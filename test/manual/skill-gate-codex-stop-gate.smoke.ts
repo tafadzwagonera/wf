@@ -9,9 +9,10 @@
  *   2. a transcript with an apply_patch tool call and no sentinels blocks, citing skill-gate.sh load
  *   3. "apply_patch" appearing only in assistant prose does not trigger the gate
  *   4. WF_MANAGED_SESSION=1 passes silently even on a blocking transcript
- *   5. load exits 0 and prints both WF_SKILL_LOADED sentinels plus recognizable skill content
+ *   5. load exits 0 and prints all WF_SKILL_LOADED sentinels plus recognizable skill content
  *   6. one sentinel in the transcript still blocks; both sentinels unlock
  *   7. a missing or absent transcript_path passes silently
+ *   8. a .vue/.tsx/.jsx apply_patch header also requires the frontend-design-nuxt sentinel; .ts and prose do not
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -31,6 +32,21 @@ const applyPatchLine = JSON.stringify({
   type: 'response_item',
   payload: { type: 'custom_tool_call', name: 'apply_patch', input: '*** Begin Patch' },
 });
+
+const patchLine = (patchBody: string): string =>
+  JSON.stringify({
+    type: 'response_item',
+    payload: { type: 'custom_tool_call', name: 'apply_patch', input: patchBody },
+  });
+
+const patchFor = (file: string, verb = 'Update'): string =>
+  `*** Begin Patch\n*** ${verb} File: ${file}\n*** End Patch`;
+
+const functionCallPatchLine = (patchBody: string): string =>
+  JSON.stringify({
+    type: 'response_item',
+    payload: { type: 'function_call', name: 'apply_patch', arguments: JSON.stringify({ input: patchBody }) },
+  });
 
 const sentinelLine = (skill: string): string =>
   JSON.stringify({
@@ -83,12 +99,10 @@ const checkLoadPrintsSentinelsAndContent = (): void => {
   console.log(chalk.bold('\nTest 5: load prints sentinels and skill content'));
   const result = runGate('load');
   assert('load exits 0', result.status === 0, result.stderr);
-  assert('prints coding-style sentinel', result.stdout.includes('WF_SKILL_LOADED: coding-style'));
-  assert(
-    'prints test-driven-development sentinel',
-    result.stdout.includes('WF_SKILL_LOADED: test-driven-development'),
-  );
-  assert('prints coding-style frontmatter', result.stdout.includes('name: coding-style'));
+  for (const skill of ['coding-style', 'test-driven-development', 'frontend-design-nuxt']) {
+    assert(`prints ${skill} sentinel`, result.stdout.includes(`WF_SKILL_LOADED: ${skill}`));
+    assert(`prints ${skill} frontmatter`, result.stdout.includes(`name: ${skill}`));
+  }
   assert('prints test-driven-development content', result.stdout.includes('The iron law'));
 };
 
@@ -110,6 +124,51 @@ const checkMissingTranscriptPasses = (workDir: string): void => {
   assert('absent transcript_path passes silently', isSilentPass(absentField), absentField.stdout + absentField.stderr);
 };
 
+const writeTranscript = (file: string, lines: string[]): void => {
+  for (const line of lines) {
+    appendLine(file, line);
+  }
+};
+
+const universalSentinels = [sentinelLine('coding-style'), sentinelLine('test-driven-development')];
+
+const checkFrontendHeaderNeedsSentinel = (workDir: string, label: string, patchTranscriptLine: string): void => {
+  const transcript = path.join(workDir, `frontend-${label.replaceAll(/\W/g, '_')}.jsonl`);
+  writeTranscript(transcript, [patchTranscriptLine, ...universalSentinels]);
+  const blocked = runGate('check-stop', { input: stopInput(transcript) });
+  assert(`${label} blocks without frontend sentinel`, blockReason(blocked.stdout) !== undefined, blocked.stdout);
+  appendLine(transcript, sentinelLine('frontend-design-nuxt'));
+  const unlocked = runGate('check-stop', { input: stopInput(transcript) });
+  assert(`${label} passes with frontend sentinel`, isSilentPass(unlocked), unlocked.stdout + unlocked.stderr);
+};
+
+const checkNonFrontendPatchesPass = (workDir: string): void => {
+  const tsTranscript = path.join(workDir, 'ts.jsonl');
+  writeTranscript(tsTranscript, [patchLine(patchFor('src/a.ts')), ...universalSentinels]);
+  const ts = runGate('check-stop', { input: stopInput(tsTranscript) });
+  assert('.ts patch passes with universal sentinels', isSilentPass(ts), ts.stdout + ts.stderr);
+  const proseTranscript = path.join(workDir, 'vue-prose.jsonl');
+  writeTranscript(proseTranscript, [
+    messageLine('*** Update File: src/a.vue'),
+    patchLine(patchFor('src/a.ts')),
+    ...universalSentinels,
+  ]);
+  const prose = runGate('check-stop', { input: stopInput(proseTranscript) });
+  assert('.vue only in a message passes silently', isSilentPass(prose), prose.stdout + prose.stderr);
+};
+
+const checkFrontendPatchNeedsFrontendSentinel = (workDir: string): void => {
+  console.log(chalk.bold('\nTest 8: frontend patches need the frontend-design-nuxt sentinel'));
+  for (const file of ['src/a.vue', 'src/a.tsx', 'src/a.jsx']) {
+    checkFrontendHeaderNeedsSentinel(workDir, `Update ${file}`, patchLine(patchFor(file)));
+  }
+  for (const verb of ['Add', 'Delete']) {
+    checkFrontendHeaderNeedsSentinel(workDir, `${verb} src/b.vue`, patchLine(patchFor('src/b.vue', verb)));
+  }
+  checkFrontendHeaderNeedsSentinel(workDir, 'function_call src/c.vue', functionCallPatchLine(patchFor('src/c.vue')));
+  checkNonFrontendPatchesPass(workDir);
+};
+
 const runChecks = (workDir: string): void => {
   const transcript = path.join(workDir, 'rollout.jsonl');
   checkMessageOnlyTranscript(transcript);
@@ -119,6 +178,7 @@ const runChecks = (workDir: string): void => {
   checkLoadPrintsSentinelsAndContent();
   checkSentinelsUnlock(transcript);
   checkMissingTranscriptPasses(workDir);
+  checkFrontendPatchNeedsFrontendSentinel(workDir);
 };
 
 const main = (): void => {

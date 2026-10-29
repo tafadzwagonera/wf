@@ -5,9 +5,9 @@ scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 skillContentDir="$scriptDir/../skills/content"
 markerDir="$HOME/.claude/skill-gate-markers"
 requiredSkills=("coding-style" "test-driven-development")
+frontendRequiredSkills=("frontend-design-nuxt")
 loadedSentinel="WF_SKILL_LOADED:"
-denyInstructions="Skill gate: load the team skills before editing code in an interactive session. Invoke the Skill tool with \"coding-style\" and again with \"test-driven-development\", then retry this edit. Each skill is recorded automatically and only needs to be loaded once per session."
-blockInstructions="Skill gate: this session edited code without loading the team skills. Run: ~/Projects/wf/src/hooks/skill-gate.sh load — read the printed coding-style and test-driven-development skills, re-check the edits you made against them (fix violations, add missing test coverage), then finish."
+blockInstructions="Skill gate: this session edited code without loading the required team skills. Run: ~/Projects/wf/src/hooks/skill-gate.sh load — read the printed skills, re-check the edits you made against them (fix violations, add missing test coverage), then finish."
 
 markerPathFor() {
   mkdir -p "$markerDir"
@@ -30,27 +30,47 @@ isCodeFile() {
   esac
 }
 
+isFrontendFile() {
+  case "$1" in
+    /tmp/*|/private/tmp/*) return 1 ;;
+    *) ;;
+  esac
+  case "$1" in
+    *.jsx|*.tsx|*.vue) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 case "${1:-}" in
   check)
     [ "${WF_MANAGED_SESSION:-}" = "1" ] && exit 0
     input="$(cat)"
     filePath="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")"
-    { [ -n "$filePath" ] && isCodeFile "$filePath"; } || exit 0
+    [ -n "$filePath" ] || exit 0
+    neededSkills=()
+    if isCodeFile "$filePath"; then neededSkills+=("${requiredSkills[@]}"); fi
+    if isFrontendFile "$filePath"; then neededSkills+=("${frontendRequiredSkills[@]}"); fi
+    [ "${#neededSkills[@]}" -gt 0 ] || exit 0
     sessionKey="$(sessionKeyFrom "$input")"
     [ -n "$sessionKey" ] || exit 0
-    allLoaded=1
-    for skill in "${requiredSkills[@]}"; do
-      [ -f "$(markerPathFor "$sessionKey" "$skill")" ] || allLoaded=0
+    missingSkills=()
+    for skill in "${neededSkills[@]}"; do
+      [ -f "$(markerPathFor "$sessionKey" "$skill")" ] || missingSkills+=("$skill")
     done
-    [ "$allLoaded" = "1" ] && exit 0
-    jq -cn --arg reason "$denyInstructions" \
+    [ "${#missingSkills[@]}" -gt 0 ] || exit 0
+    reason="Skill gate: load the required team skills before editing code in an interactive session."
+    for skill in "${missingSkills[@]}"; do
+      reason+=$'\n'"Invoke the Skill tool with \"$skill\"."
+    done
+    reason+=$'\n'"Each skill is recorded automatically and only needs to be loaded once per session."
+    jq -cn --arg reason "$reason" \
       '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$reason}}'
     ;;
   mark)
     input="$(cat)"
     skill="$(jq -r '.tool_input.skill // empty' <<<"$input")"
     sessionKey="$(sessionKeyFrom "$input")"
-    case " ${requiredSkills[*]} " in
+    case " ${requiredSkills[*]} ${frontendRequiredSkills[*]} " in
       *" $skill "*)
         [ -n "$sessionKey" ] || exit 0
         date +%Y-%m-%dT%H:%M:%S%z > "$(markerPathFor "$sessionKey" "$skill")"
@@ -73,11 +93,17 @@ case "${1:-}" in
     for skill in "${requiredSkills[@]}"; do
       grep -qF "$loadedSentinel $skill" "$transcript" || allLoaded=0
     done
-    [ "$allLoaded" = "1" ] && exit 0
+    if [ "$allLoaded" = "1" ]; then
+      patchBodies="$(jq -r 'select(.type == "response_item"
+          and (.payload.type? == "function_call" or .payload.type? == "custom_tool_call")
+          and .payload.name? == "apply_patch") | (.payload.input? // ([.payload.arguments? | fromjson? | .. | strings] | join("\n"))) // empty' "$transcript" 2>/dev/null || true)"
+      grep -Eq '^\*\*\* (Add|Update|Delete) File: .*\.(vue|tsx|jsx)$' <<<"$patchBodies" || exit 0
+      grep -qF "$loadedSentinel frontend-design-nuxt" "$transcript" && exit 0
+    fi
     jq -cn --arg reason "$blockInstructions" '{decision:"block",reason:$reason}'
     ;;
   load)
-    for skill in "${requiredSkills[@]}"; do
+    for skill in "${requiredSkills[@]}" "${frontendRequiredSkills[@]}"; do
       cat "$skillContentDir/$skill/SKILL.md"
       echo "$loadedSentinel $skill"
     done
