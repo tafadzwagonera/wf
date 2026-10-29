@@ -432,6 +432,52 @@ export default defineConfig({
 });
 ```
 
+### Type-Safe `.js` Config via a Companion `.d.ts`
+
+If you'd rather author `wf.config.js` directly (no `ts-node`/build step) but still want editor type-checking and autocomplete, pair it with a `.d.ts` file of the same base name. TypeScript's language server resolves a `<name>.js` + `<name>.d.ts` pair automatically — `wf` only ever loads the `.js` file; the `.d.ts` is for tooling only.
+
+```ts
+// wf.config.d.ts
+import type { WfConfig, WfImplementStageConfig } from 'wf/config';
+
+type BaseConfig = WfConfig & {
+  stages: NonNullable<WfConfig['stages']> & {
+    implement: WfImplementStageConfig;
+  };
+};
+
+declare const config: BaseConfig;
+
+export = config;
+```
+
+```js
+// wf.config.js
+module.exports = {
+  tracker: 'jira',
+  ai: [
+    {
+      provider: 'anthropic',
+      apiKey: process.env.ANTHROPIC_API_KEY,
+      model: 'claude-sonnet-5-5',
+    },
+  ],
+  stages: {
+    implement: {
+      provider: 'anthropic',
+      backend: 'cli',
+      skills: ['coding-style', 'test-driven-development'],
+    },
+    review: {
+      provider: 'anthropic',
+      backend: 'cli',
+    },
+  },
+};
+```
+
+Intersect in only the stage types you want strictly typed (as `implement` is above via `WfImplementStageConfig`, imported from the public `wf/config` export) — everything else still type-checks against the looser `WfConfig` shape.
+
 ### YAML Example
 
 ```yaml
