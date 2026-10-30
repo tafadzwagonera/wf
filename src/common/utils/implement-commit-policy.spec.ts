@@ -9,8 +9,8 @@ describe('resolveCommitPolicy', () => {
     expect(resolveCommitPolicy('low')).toEqual({ allowsCommit: true, complexity: 'low' });
   });
 
-  it('blocks commits for medium complexity', () => {
-    expect(resolveCommitPolicy('medium')).toEqual({ allowsCommit: false, complexity: 'medium' });
+  it('allows commits for medium complexity', () => {
+    expect(resolveCommitPolicy('medium')).toEqual({ allowsCommit: true, complexity: 'medium' });
   });
 
   it('blocks commits for high complexity', () => {
@@ -32,10 +32,10 @@ describe('formatCommitPolicyPromptSection', () => {
   });
 
   it('prohibits commits and names the complexity when commits are not allowed', () => {
-    const text = formatCommitPolicyPromptSection(resolveCommitPolicy('medium'));
+    const text = formatCommitPolicyPromptSection(resolveCommitPolicy('high'));
     expect(text).toContain('Do NOT create git commits');
     expect(text).toContain('git commit');
-    expect(text).toContain('medium');
+    expect(text).toContain('high');
   });
 
   it('does not prohibit commits when commits are allowed', () => {
@@ -71,7 +71,7 @@ describe('formatCommitPolicyPromptSection', () => {
   });
 
   it('instructs agent not to use --no-verify in the prohibit-commit branch', () => {
-    const text = formatCommitPolicyPromptSection(resolveCommitPolicy('medium'));
+    const text = formatCommitPolicyPromptSection(resolveCommitPolicy('high'));
     expect(text).toContain('--no-verify');
     expect(text).toContain('hooks must run');
   });

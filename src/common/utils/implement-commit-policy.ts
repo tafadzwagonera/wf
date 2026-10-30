@@ -17,7 +17,7 @@ const OVERRIDE_CLAUSE
  */
 export const resolveCommitPolicy = (complexity: string | undefined): CommitPolicy => {
   if (complexity === 'low') return { allowsCommit: true, complexity: 'low' };
-  if (complexity === 'medium') return { allowsCommit: false, complexity: 'medium' };
+  if (complexity === 'medium') return { allowsCommit: true, complexity: 'medium' };
   if (complexity === 'high') return { allowsCommit: false, complexity: 'high' };
   return { allowsCommit: false, complexity: 'high' };
 };

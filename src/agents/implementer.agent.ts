@@ -101,7 +101,7 @@ const defaultPrefixMapping: Record<ResolutionAction, string> = {
 
 const REPO_RELATIVE_PATH_PATTERN = /\b(?:src|test|lib|app)\//i;
 
-type PlanStepVerificationSkipReason = 'disabled' | 'no-changes' | 'no-assessed-steps' | 'new-repo' | 'commit-policy-allows-direct-commit';
+type PlanStepVerificationSkipReason = 'disabled' | 'no-changes' | 'no-assessed-steps' | 'new-repo' | 'low-complexity';
 
 interface AssessorTarget {
   assessorProvider?: WfAiProviderName;
@@ -708,7 +708,7 @@ export class ImplementerAgent {
     if (!result.hasChanges) return 'no-changes';
     if (assessedSteps.length === 0) return 'no-assessed-steps';
     if (options.isNewRepo) return 'new-repo';
-    if (policy.allowsCommit) return 'commit-policy-allows-direct-commit';
+    if (policy.complexity === 'low') return 'low-complexity';
     return null;
   }
 

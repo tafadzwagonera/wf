@@ -829,17 +829,17 @@ describe('ImplementerAgent', () => {
       expect(call.conventionsSection).toContain('Commit policy:');
     });
 
-    it('rewinds commits via resetSoftToCommit when medium complexity and HEAD moved', async () => {
+    it('rewinds commits via resetSoftToCommit when high complexity and HEAD moved', async () => {
       gitService.getRecentCommits
         .mockResolvedValueOnce([{ hash: 'baseline-sha', message: 'baseline', author: 'a', date: new Date('2024-01-01') }])
-        .mockResolvedValueOnce([{ hash: 'new-sha', message: 'agent commit', author: 'a', date: new Date('2024-01-02') }]);
+        .mockResolvedValueOnce([{ hash: 'new-sha', message: 'Agent commit', author: 'a', date: new Date('2024-01-02') }]);
       gitService.listCommitsInRange.mockImplementation(async (opts: { mergesOnly?: boolean }) =>
-        opts.mergesOnly ? [] : [{ hash: 'new-sha', subject: 'agent commit' }]);
+        opts.mergesOnly ? [] : [{ hash: 'new-sha', subject: 'Agent commit' }]);
       jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
         .mockResolvedValue({ sessionId: undefined, verificationOutcomes: [] });
 
       await agent.execute(ticketArtifact, buildPlan({
-        affectedFiles: ['repo-a/src/example.ts'], estimatedComplexity: 'medium',
+        affectedFiles: ['repo-a/src/example.ts'], estimatedComplexity: 'high',
       }), {
         trackerName: 'jira',
         repoDir: '/tmp/repo-a',
@@ -922,7 +922,7 @@ describe('ImplementerAgent', () => {
         .mockResolvedValue({ sessionId: undefined, verificationOutcomes: [] });
 
       await agent.execute(ticketArtifact, buildPlan({
-        affectedFiles: ['repo-a/src/example.ts'], estimatedComplexity: 'medium',
+        affectedFiles: ['repo-a/src/example.ts'], estimatedComplexity: 'high',
       }), {
         trackerName: 'jira',
         repoDir: '/tmp/repo-a',
@@ -945,7 +945,7 @@ describe('ImplementerAgent', () => {
         .mockResolvedValue({ sessionId: undefined, verificationOutcomes: [] });
 
       await agent.execute(ticketArtifact, buildPlan({
-        affectedFiles: ['repo-a/src/example.ts'], estimatedComplexity: 'medium',
+        affectedFiles: ['repo-a/src/example.ts'], estimatedComplexity: 'high',
       }), {
         trackerName: 'jira',
         repoDir: '/tmp/repo-a',
@@ -3316,6 +3316,21 @@ describe('ImplementerAgent', () => {
       expect(planStepVerificationService.run).not.toHaveBeenCalled();
     });
 
+    it('still calls service.run for medium estimated complexity, which now allows direct commits', async () => {
+      setupWithChanges();
+      jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({
+        sessionId: 'sess-1', verificationOutcomes: [],
+      });
+
+      await agent.execute(
+        ticketArtifact,
+        buildPlan({ affectedFiles: ['repo-a/src/example.ts'], estimatedComplexity: 'medium' }),
+        { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true },
+      );
+
+      expect(planStepVerificationService.run).toHaveBeenCalled();
+    });
+
     it('threads verificationOutcomes and commitPolicy into planStepVerification.run params', async () => {
       setupWithChanges();
       const outcome = { id: 'v1', command: 'yarn test src/foo.spec.ts', policy: 'enforced' as const, status: 'passed' as const };
@@ -3331,7 +3346,7 @@ describe('ImplementerAgent', () => {
 
       expect(planStepVerificationService.run).toHaveBeenCalledWith(expect.objectContaining({
         verificationOutcomes: [outcome],
-        commitPolicy: { allowsCommit: false, complexity: 'medium' },
+        commitPolicy: { allowsCommit: true, complexity: 'medium' },
       }));
     });
 
@@ -3349,7 +3364,7 @@ describe('ImplementerAgent', () => {
 
       const params = planStepVerificationService.run.mock.calls[0][0];
       expect(params).not.toHaveProperty('verificationOutcomes');
-      expect(params.commitPolicy).toEqual({ allowsCommit: false, complexity: 'medium' });
+      expect(params.commitPolicy).toEqual({ allowsCommit: true, complexity: 'medium' });
     });
 
     it('attaches stepVerification to result when summary is present', async () => {
@@ -3558,7 +3573,7 @@ describe('ImplementerAgent', () => {
       expect(planStepVerificationService.logSkip).toHaveBeenCalledWith('new-repo', true);
     });
 
-    it('logs skip reason "commit-policy-allows-direct-commit" for low estimated complexity', async () => {
+    it('logs skip reason "low-complexity" for low estimated complexity', async () => {
       setupWithChanges();
       jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({
         sessionId: 'sess-1', verificationOutcomes: [],
@@ -3571,7 +3586,7 @@ describe('ImplementerAgent', () => {
       );
 
       expect(planStepVerificationService.logSkip).toHaveBeenCalledWith(
-        'commit-policy-allows-direct-commit',
+        'low-complexity',
         true,
       );
     });
