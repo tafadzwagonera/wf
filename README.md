@@ -33,6 +33,7 @@ A **NestJS-based CLI** that orchestrates the `issue:*` pipeline — fetch, plan,
   - [Artifact Resolution Rules](#artifact-resolution-rules)
   - [Design Conformance Check](#design-conformance-check)
   - [JSON Parsing Tactics in Plan and Review Stages](#json-parsing-tactics-in-plan-and-review-stages)
+  - [Prior Plan Artifact Correlation](#prior-plan-artifact-correlation)
   - [Session Forking Workflow](#session-forking-workflow)
   - [Skill Loading](#skill-loading)
 - [Development](#development)
