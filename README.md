@@ -2081,6 +2081,68 @@ Line references were traced against the source as of commit `aad8f19e`; treat th
 
 This repo's own `wf.config.ts` leaves `stages.implement.modelRoutingThresholds` unset — both `maxTargetedWritesForDefault` and `maxPlanStepsForDefault` are `undefined`. Each threshold check in `detectThresholdRouting` (`shared-routing.ts:86-90`) is guarded by `thresholds?.<field> !== undefined`, so with no config neither one fires; `detectMechanicalTask` falls back entirely to the complexity/pattern heuristics (plan complexity `'low'`/`'high'`, file-to-step ratio, mechanical keyword matching) instead of the numeric limits.
 
+### Prior Plan Artifact Correlation
+
+When generating a ticket, `issue:generate` looks for prior plan artifacts in the target repo's `~/.wf/<repo>/` history and scores them against the current ticket content using Jaccard keyword similarity. Matches above the configured threshold — along with their implementation steps, risks, and affected files — are injected into the ticket-synthesis prompt so the generated ticket reflects work already planned for related changes, rather than being derived from the ticket source alone.
+
+#### Call Stacks
+
+```bash
+## Call Stack: correlatePlans(currentContent, priorPlans, repoDir)
+correlatePlans(currentContent, priorPlans, repoDir)                   // detect-prior-plans.ts:285
+  ├─ extractContentKeywords(currentContent)                           // detect-prior-plans.ts:73 -> currentSet
+  ├─ scoreCorrelations(priorPlans.plans, currentSet, 0.2)             // detect-prior-plans.ts:239
+  │    ├─ intersection = currentSet ∩ priorSet                        // detect-prior-plans.ts:245
+  │    ├─ union = currentSet ∪ priorSet                               // detect-prior-plans.ts:246
+  │    └─ overlapScore = intersection.length / union.size             // detect-prior-plans.ts:247 (keep if >= 0.2)
+  └─ gatherCorrelationMatches(scored, repoDir, {maxMatches: 3})       // detect-prior-plans.ts:262
+       └─ buildCorrelationMatch(entry, details)                       // detect-prior-plans.ts:253 -> {overlapScore, sharedKeywords}
+```
+
+```json
+{
+  "scoreCorrelations": {
+    "currentSet": ["auth", "middleware", "Token", "validation", "src/auth"],
+    "priorPlan_keywords": ["auth", "middleware", "session", "Token", "ECONNREFUSED"],
+    "intersection": ["auth", "middleware", "Token"],
+    "union_size": 10,
+    "overlapScore": 0.3,
+    "threshold": 0.2,
+    "passes": true
+  },
+  "PlanCorrelationMatch": {
+    "summary": "Implement session token validation middleware",
+    "overlapScore": 0.3,
+    "sharedKeywords": ["auth", "middleware", "Token"],
+    "affectedFiles": ["src/auth/middleware.ts", "src/services/UserService.ts"]
+  }
+}
+```
+
+```bash
+## Call Stack: buildSynthesisPrompt(sources, repoContext)
+buildSynthesisPrompt(sources, repoContext)                           // issue-generate.command.ts:1475
+  └── buildRepoContextSection(repoContext)                           // issue-generate.command.ts:1481
+        ├── formatPriorPlansPromptSection(priorPlans)                // detect-prior-plans.ts:177
+        └── formatPlanCorrelationPromptSection(planCorrelation)      // detect-prior-plans.ts:314
+              └── renders overlapScore, sharedKeywords, risks, affectedFiles
+```
+
+```json
+{
+  "planCorrelation": {
+    "matches": [{
+      "summary": "Refactor caching layer to support distributed redis",
+      "overlapScore": 0.87,
+      "sharedKeywords": ["caching", "redis", "layer", "distributed"],
+      "risks": ["Cache invalidation timing during replicated updates", "Redis failover untested"],
+      "affectedFiles": ["src/integrations/cache.ts", "src/common/cache-manager.ts"]
+    }]
+  },
+  "synthesisPromptExcerpt": "Prior plan correlation (wf):\n- [refactor] Refactor caching layer... (overlap: 0.87, shared: caching, redis, layer, distributed)\n  Risks: Cache invalidation timing during replicated updates; Redis failover untested"
+}
+```
+
 ### Project Structure
 
 ```
