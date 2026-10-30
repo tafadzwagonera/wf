@@ -25,8 +25,42 @@ export const FILE_PATH_REGEX = /[\w-/]+(?:\.[\w-]+)+/g;
 export const COMPONENT_NAME_REGEX = /\b[A-Z][a-zA-Z]+(?:Service|Controller|Module|Agent|Command|Guard|Interceptor)\b/g;
 export const ERROR_PATTERN_REGEX = /\b(?:Error|Exception|ENOENT|ECONNREFUSED|timeout|deadlock|race condition)\b/gi;
 
+const englishStopwords = (
+  'a about above after again all also am an and any are as at be because been before being below between both but by '
+  + 'can could did do does doing down during each few for from further had has have having he her here hers him his how '
+  + 'i if in into is it its just me more most my no nor not now of off on once only or other our out over own same she '
+  + 'should so some such than that the their them then there these they this those through to too under until up very '
+  + 'was we were what when where which while who whom why will with would you your'
+).split(' ');
+
+const domainStopwords = (
+  'absent adapter adapters add adding against agent agents already append array artifact assert assertion assertions '
+  + 'asserts await back backend behavior block body boolean branch build call called calls cannot case cases catch '
+  + 'change changes check claude cli code command commands commit config confirm console const containing contains '
+  + 'content context correct create current currently default describe diff directly empty entry error errors exact '
+  + 'exactly execute exist existing exists exit expect explicit explicitly export exported extend fail failing fails '
+  + 'failure failures fallback false field fields file files first fix found full function git green guard helper '
+  + 'immediately implement implementation implementer import imports include includes including inside instead '
+  + 'integrations issue jest json keep key leave length level line lines lint list local log logic logs loop make '
+  + 'manual match matches matching may message method missing mock model module must name need needed never new non '
+  + 'null object old one optional options otherwise output params parse pass passes path paths pattern per plan plus '
+  + 'present private process promise prompt provider rather read real remain remove replace repo repodir required '
+  + 'resolve restoreallmocks result return returned returning returns review run runs schema schemas scope second '
+  + 'service session set shared signature silent silently since single site sites skip smoke source spec src stage '
+  + 'stages state status step steps still string summary target test tests text three throw throws ticket top true '
+  + 'two type typecheck types typescript unchanged undefined unknown update updated use used user uses utils valid '
+  + 'value verification verify via warning without workflows write yarn aftereach anthropic openai'
+).split(' ');
+
+const topicStopwords: ReadonlySet<string> = new Set([...englishStopwords, ...domainStopwords]);
+
 const DEFAULT_LIMIT = 10;
 const EXTRACT_MAX_CHARS = 5000;
+const TOPIC_MIN_TOKEN_LENGTH = 3;
+const TOPIC_MIN_SHARED_TOKENS = 3;
+const DEFAULT_JACCARD_THRESHOLD = 0.2;
+const DEFAULT_TOPIC_JACCARD_THRESHOLD = 0.15;
+const FORMAT_MAX_SHARED_TOPICS = 10;
 const FORMAT_MAX_PLANS = 5;
 const FORMAT_MAX_CHARS = 3000;
 const FORMAT_CORRELATION_MAX_MATCHES = 5;
@@ -34,6 +68,7 @@ const FORMAT_CORRELATION_MAX_CHARS = 5000;
 
 export interface CorrelateOptions {
   jaccardThreshold?: number;
+  topicJaccardThreshold?: number;
   maxMatches?: number;
   maxFiles?: number;
   maxLinesPerFile?: number;
@@ -56,7 +91,17 @@ type PlanDetailsResult = {
   totalChars: number;
 };
 
-type CorrelationScored = { plan: PriorPlanSummary; overlapScore: number; sharedKeywords: string[] };
+type CorrelationMatchSource = PlanCorrelationMatch['matchSource'];
+
+type CorrelationScored = {
+  plan: PriorPlanSummary;
+  overlapScore: number;
+  sharedKeywords: string[];
+  sharedTopics: string[];
+  matchSource: CorrelationMatchSource;
+};
+
+type JaccardResult = { score: number; shared: string[] };
 
 const isFileEntry = (value: string | FileEntry): value is FileEntry =>
   typeof value === 'object' && value !== null && 'filePath' in value && typeof value.filePath === 'string';
@@ -78,6 +123,29 @@ export const extractContentKeywords = (text: string): string[] => {
   return [...new Set([...filePaths, ...componentNames, ...errorPatterns])];
 };
 
+const buildPlanKeywordText = (plan: ResolutionPlan): string => {
+  const affectedFilePaths = extractAffectedFilePaths(plan.affectedFiles);
+  const riskDescriptions = (plan.risks ?? []).map(r => r.description);
+  return [plan.summary, ...planStepDescriptions(plan.steps ?? []), ...affectedFilePaths, ...riskDescriptions]
+    .join(' ')
+    .slice(0, EXTRACT_MAX_CHARS);
+};
+
+/**
+ * Extract lowercase topic words from arbitrary text, dropping stopwords and short tokens.
+ *
+ * @param text - Raw text to extract topic words from
+ * @returns Deduplicated topic words
+ */
+export const extractTopicKeywords = (text: string): string[] => {
+  const tokens = text
+    .slice(0, EXTRACT_MAX_CHARS)
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(token => token.length >= TOPIC_MIN_TOKEN_LENGTH && !topicStopwords.has(token) && !/^\d+$/.test(token));
+  return [...new Set(tokens)];
+};
+
 /**
  * Extract keywords from a persisted plan artifact.
  *
@@ -86,10 +154,7 @@ export const extractContentKeywords = (text: string): string[] => {
  */
 export const extractPlanKeywords = (plan: ResolutionPlan): string[] => {
   const affectedFilePaths = extractAffectedFilePaths(plan.affectedFiles);
-  const riskDescriptions = (plan.risks ?? []).map(r => r.description);
-  const combined = [plan.summary, ...planStepDescriptions(plan.steps ?? []), ...affectedFilePaths, ...riskDescriptions]
-    .join(' ')
-    .slice(0, EXTRACT_MAX_CHARS);
+  const combined = buildPlanKeywordText(plan);
 
   const filePaths = combined.match(FILE_PATH_REGEX) ?? [];
   const componentNames = combined.match(COMPONENT_NAME_REGEX) ?? [];
@@ -110,16 +175,23 @@ const collectPlanFilesWithStats = (planPaths: string[]): Array<{ filePath: strin
   return files;
 };
 
+const buildPlanSummaryBase = (
+  plan: ResolutionPlan, filePath: string, ticketKey: string | null
+): Omit<PriorPlanSummary, 'keywords' | 'topicKeywords'> => ({
+  title: plan.summary, summary: plan.summary, filename: path.basename(filePath),
+  artifactPath: filePath, steps: planStepDescriptions(plan.steps),
+  action: plan.action, estimatedComplexity: plan.estimatedComplexity, ticketKey,
+});
+
 const parsePlanFile = (filePath: string): PriorPlanSummary | null => {
   try {
     const raw = fs.readFileSync(filePath, 'utf-8');
     const plan = parsePlanArtifact(raw, filePath);
     const manifest = readPlanArtifactManifest(buildPlanArtifactManifestPath(filePath));
     return {
-      title: plan.summary, summary: plan.summary, filename: path.basename(filePath),
-      artifactPath: filePath, keywords: extractPlanKeywords(plan), steps: planStepDescriptions(plan.steps),
-      action: plan.action, estimatedComplexity: plan.estimatedComplexity,
-      ticketKey: manifest?.ticketKey ?? null,
+      ...buildPlanSummaryBase(plan, filePath, manifest?.ticketKey ?? null),
+      keywords: extractPlanKeywords(plan),
+      topicKeywords: extractTopicKeywords(buildPlanKeywordText(plan)),
     };
   } catch {
     return null;
@@ -229,32 +301,67 @@ const loadPlanDetails = (plan: PriorPlanSummary, repoDir: string, opts: LoadPlan
 };
 
 const resolveCorrelateOpts = (opts?: CorrelateOptions) => ({
-  jaccardThreshold: opts?.jaccardThreshold ?? 0.2,
+  jaccardThreshold: opts?.jaccardThreshold ?? DEFAULT_JACCARD_THRESHOLD,
+  topicJaccardThreshold: opts?.topicJaccardThreshold ?? DEFAULT_TOPIC_JACCARD_THRESHOLD,
   maxMatches: opts?.maxMatches ?? 3,
   maxFiles: opts?.maxFiles ?? 5,
   maxLinesPerFile: opts?.maxLinesPerFile ?? 500,
   maxTotalChars: opts?.maxTotalChars ?? 8000,
 });
 
-const scoreCorrelations = (
-  plans: PriorPlanSummary[], currentSet: Set<string>, threshold: number
-): CorrelationScored[] => {
-  const scored: CorrelationScored[] = [];
-  for (const plan of plans) {
-    const priorSet = new Set(plan.keywords);
-    const intersection = [...currentSet].filter(k => priorSet.has(k));
-    const union = new Set([...currentSet, ...priorSet]);
-    const overlapScore = union.size === 0 ? 0 : intersection.length / union.size;
-    if (overlapScore >= threshold) scored.push({ plan, overlapScore, sharedKeywords: intersection });
-  }
-  return scored.sort((a, b) => b.overlapScore - a.overlapScore);
+const jaccard = (current: Set<string>, prior: Set<string>): JaccardResult => {
+  const shared = [...current].filter(k => prior.has(k));
+  const unionSize = new Set([...current, ...prior]).size;
+  return { score: unionSize === 0 ? 0 : shared.length / unionSize, shared };
 };
 
+const resolveMatchSource = (structuralFired: boolean, topicFired: boolean): CorrelationMatchSource => {
+  if (structuralFired && topicFired) return 'both';
+  return structuralFired ? 'keyword' : 'topic';
+};
+
+const compareScored = (a: CorrelationScored, b: CorrelationScored): number => {
+  const topicOnlyDiff = Number(a.matchSource === 'topic') - Number(b.matchSource === 'topic');
+  return topicOnlyDiff !== 0 ? topicOnlyDiff : b.overlapScore - a.overlapScore;
+};
+
+const isTopicGateFired = (topic: JaccardResult, topicJaccardThreshold: number): boolean =>
+  topic.score >= topicJaccardThreshold && topic.shared.length >= TOPIC_MIN_SHARED_TOKENS;
+
+type CorrelationThresholds = { jaccardThreshold: number; topicJaccardThreshold: number };
+
+type CurrentKeywordSets = { structural: Set<string>; topic: Set<string> };
+
+const scorePlan = (
+  plan: PriorPlanSummary, current: CurrentKeywordSets, opts: CorrelationThresholds
+): CorrelationScored | null => {
+  const structural = jaccard(current.structural, new Set(plan.keywords));
+  const topic = jaccard(current.topic, new Set(plan.topicKeywords ?? []));
+  const structuralFired = structural.score >= opts.jaccardThreshold;
+  const topicFired = isTopicGateFired(topic, opts.topicJaccardThreshold);
+  if (!structuralFired && !topicFired) return null;
+  const sharedKeywords = structuralFired ? structural.shared : [];
+  const sharedTopics = topicFired ? topic.shared : [];
+  const matchSource = resolveMatchSource(structuralFired, topicFired);
+  return { plan, overlapScore: Math.max(structural.score, topic.score), sharedKeywords, sharedTopics, matchSource };
+};
+
+const scoreCorrelations = (
+  plans: PriorPlanSummary[],
+  currentSet: Set<string>,
+  currentTopicSet: Set<string>,
+  opts: CorrelationThresholds
+): CorrelationScored[] =>
+  plans
+    .map(plan => scorePlan(plan, { structural: currentSet, topic: currentTopicSet }, opts))
+    .filter((entry): entry is CorrelationScored => entry !== null)
+    .sort(compareScored);
+
 const buildCorrelationMatch = (
-  { plan, overlapScore, sharedKeywords }: CorrelationScored, details: PlanDetailsResult
+  { plan, overlapScore, sharedKeywords, sharedTopics, matchSource }: CorrelationScored, details: PlanDetailsResult
 ): PlanCorrelationMatch => ({
   summary: plan.summary, filename: plan.filename, action: plan.action,
-  estimatedComplexity: plan.estimatedComplexity, overlapScore, sharedKeywords, matchSource: 'keyword',
+  estimatedComplexity: plan.estimatedComplexity, overlapScore, sharedKeywords, sharedTopics, matchSource,
   affectedFiles: details.affectedFiles, affectedFilesContext: details.affectedFilesContext,
   risks: details.risks, verification: details.verification, sourceSnippets: details.sourceSnippets,
 });
@@ -287,7 +394,11 @@ export const correlatePlans = (
 ): PlanCorrelationResult => {
   const resolved = resolveCorrelateOpts(opts);
   const currentSet = new Set(extractContentKeywords(currentContent));
-  const scored = scoreCorrelations(priorPlans.plans, currentSet, resolved.jaccardThreshold);
+  const currentTopicSet = new Set(extractTopicKeywords(currentContent));
+  const scored = scoreCorrelations(priorPlans.plans, currentSet, currentTopicSet, {
+    jaccardThreshold: resolved.jaccardThreshold,
+    topicJaccardThreshold: resolved.topicJaccardThreshold,
+  });
   const matches = gatherCorrelationMatches(scored, repoDir, { ...resolved, currentTotalChars: 0 });
   return { matches, repoName: priorPlans.repoName };
 };
@@ -298,8 +409,11 @@ const appendSnippetLines = (snippet: SourceSnippet, lines: string[]): void => {
 };
 
 const appendMatchLines = (match: PlanCorrelationMatch, lines: string[]): void => {
-  const info = `(overlap: ${match.overlapScore.toFixed(2)}, shared: ${match.sharedKeywords.join(', ')})`;
-  lines.push(`- [${match.action}] ${match.summary} ${info}`);
+  const sharedPart = match.sharedKeywords.length ? `, shared: ${match.sharedKeywords.join(', ')}` : '';
+  lines.push(`- [${match.action}] ${match.summary} (overlap: ${match.overlapScore.toFixed(2)}${sharedPart})`);
+  if (match.sharedTopics?.length) {
+    lines.push(`  Similar problem: ${match.sharedTopics.slice(0, FORMAT_MAX_SHARED_TOPICS).join(', ')}`);
+  }
   if (match.affectedFiles?.length) lines.push(`  Affected: ${match.affectedFiles.join(', ')}`);
   if (match.risks?.length) lines.push(`  Risks: ${match.risks.join('; ')}`);
   for (const snippet of match.sourceSnippets) appendSnippetLines(snippet, lines);

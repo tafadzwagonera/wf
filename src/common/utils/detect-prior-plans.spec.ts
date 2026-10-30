@@ -4,6 +4,7 @@ import {
   detectPriorPlans,
   extractPlanKeywords,
   extractContentKeywords,
+  extractTopicKeywords,
   formatPriorPlansPromptSection,
   correlatePlans,
   formatPlanCorrelationPromptSection,
@@ -192,6 +193,7 @@ describe('detectPriorPlans', () => {
     const result = detectPriorPlans(REPO_NAME);
 
     expect(result.plans).toHaveLength(1);
+    expect(result.plans[0].topicKeywords).toEqual(expect.arrayContaining(['inspect', 'pricingservice', 'bookingcontroller']));
     expect(result.plans[0]).toEqual(
       expect.objectContaining({
         filename: '2026-07-01-abc123-fix-plan.json',
@@ -551,5 +553,179 @@ describe('formatPriorPlansPromptSection', () => {
 
     expect(result).toContain('Plan 5');
     expect(result).not.toContain('Plan 6');
+  });
+});
+
+describe('extractTopicKeywords', () => {
+  it('drops standard English stopwords', () => {
+    expect(extractTopicKeywords('the and with from this that')).toEqual([]);
+  });
+
+  it('drops domain-generic words', () => {
+    expect(extractTopicKeywords('plan step fix verification')).toEqual([]);
+  });
+
+  it('drops tokens shorter than 3 characters', () => {
+    expect(extractTopicKeywords('xy continuation')).toEqual(['continuation']);
+  });
+
+  it('lowercases, strips punctuation, and dedupes', () => {
+    expect(extractTopicKeywords('Continuation, STALL! continuation; stall.')).toEqual(['continuation', 'stall']);
+  });
+
+  it('returns an empty array for empty input', () => {
+    expect(extractTopicKeywords('')).toEqual([]);
+  });
+});
+
+describe('correlatePlans topic channel', () => {
+  const TOPIC_CONTENT = 'continuation stall evidence budget truncation';
+  const TOPIC_KEYWORDS = ['continuation', 'stall', 'evidence', 'budget', 'truncation'];
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('matches topic-only with empty sharedKeywords and populated sharedTopics', () => {
+    const plans = createMockPriorPlanContext({
+      plans: [createMockPriorPlanSummary({ keywords: [], topicKeywords: TOPIC_KEYWORDS })],
+    });
+
+    const result = correlatePlans(TOPIC_CONTENT, plans, '/tmp/repo', { topicJaccardThreshold: 0.3 });
+
+    expect(result.matches).toHaveLength(1);
+    expect(result.matches[0].matchSource).toBe('topic');
+    expect(result.matches[0].sharedKeywords).toEqual([]);
+    expect(result.matches[0].sharedTopics).toEqual(expect.arrayContaining(TOPIC_KEYWORDS));
+    expect(result.matches[0].overlapScore).toBeCloseTo(1);
+  });
+
+  it('reports keyword matchSource and no sharedTopics for structural-only matches', () => {
+    const plans = createMockPriorPlanContext({
+      plans: [createMockPriorPlanSummary({ keywords: ['PricingService'], topicKeywords: [] })],
+    });
+
+    const result = correlatePlans('Fix PricingService', plans, '/tmp/repo', { topicJaccardThreshold: 0.3 });
+
+    expect(result.matches).toHaveLength(1);
+    expect(result.matches[0].matchSource).toBe('keyword');
+    expect(result.matches[0].sharedTopics ?? []).toEqual([]);
+  });
+
+  it('reports both matchSource when both channels fire', () => {
+    const plans = createMockPriorPlanContext({
+      plans: [createMockPriorPlanSummary({ keywords: ['PricingService'], topicKeywords: TOPIC_KEYWORDS })],
+    });
+
+    const result = correlatePlans(`PricingService ${TOPIC_CONTENT}`, plans, '/tmp/repo', {
+      topicJaccardThreshold: 0.3,
+    });
+
+    expect(result.matches).toHaveLength(1);
+    expect(result.matches[0].matchSource).toBe('both');
+    expect(result.matches[0].sharedKeywords).toEqual(['PricingService']);
+    expect(result.matches[0].sharedTopics).toEqual(expect.arrayContaining(TOPIC_KEYWORDS));
+  });
+
+  it('excludes plans below both thresholds', () => {
+    const plans = createMockPriorPlanContext({
+      plans: [createMockPriorPlanSummary({ keywords: ['Other'], topicKeywords: ['alpha', 'bravo', 'charlie'] })],
+    });
+
+    const result = correlatePlans(TOPIC_CONTENT, plans, '/tmp/repo', { topicJaccardThreshold: 0.3 });
+
+    expect(result.matches).toHaveLength(0);
+  });
+
+  it('excludes topic overlap above the ratio threshold but below the shared-token floor', () => {
+    const plans = createMockPriorPlanContext({
+      plans: [createMockPriorPlanSummary({ keywords: [], topicKeywords: ['continuation', 'stall'] })],
+    });
+
+    const result = correlatePlans('continuation stall', plans, '/tmp/repo', { topicJaccardThreshold: 0.3 });
+
+    expect(result.matches).toHaveLength(0);
+  });
+});
+
+describe('formatPlanCorrelationPromptSection topic matches', () => {
+  it('renders Similar problem and omits the empty shared clause for topic-only matches', () => {
+    const output = formatPlanCorrelationPromptSection({
+      matches: [
+        {
+          summary: 'Fix stall',
+          filename: 'plan.json',
+          action: 'fix',
+          overlapScore: 0.5,
+          sharedKeywords: [],
+          sharedTopics: ['continuation', 'stall'],
+          matchSource: 'topic',
+          sourceSnippets: [],
+        },
+      ],
+      repoName: 'test',
+    });
+
+    expect(output).toContain('- [fix] Fix stall (overlap: 0.50)');
+    expect(output).not.toContain('shared:');
+    expect(output).toContain('  Similar problem: continuation, stall');
+  });
+
+  it('renders both shared keywords and Similar problem for both-channel matches', () => {
+    const output = formatPlanCorrelationPromptSection({
+      matches: [
+        {
+          summary: 'Fix stall',
+          filename: 'plan.json',
+          action: 'fix',
+          overlapScore: 0.5,
+          sharedKeywords: ['PricingService'],
+          sharedTopics: ['continuation'],
+          matchSource: 'both',
+          sourceSnippets: [],
+        },
+      ],
+      repoName: 'test',
+    });
+
+    expect(output).toContain('(overlap: 0.50, shared: PricingService)');
+    expect(output).toContain('  Similar problem: continuation');
+  });
+});
+
+describe('topic channel review hardening', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('drops all-digit tokens from topic keywords', () => {
+    expect(extractTopicKeywords('continuation 1405 944 stall')).toEqual(['continuation', 'stall']);
+  });
+
+  it('ranks structural matches ahead of higher-scoring topic-only matches', () => {
+    const plans = createMockPriorPlanContext({
+      plans: [
+        createMockPriorPlanSummary({ summary: 'Topic plan', keywords: [], topicKeywords: ['continuation', 'stall', 'evidence', 'budget'] }),
+        createMockPriorPlanSummary({ summary: 'Structural plan', keywords: ['PricingService', 'OtherService'], topicKeywords: [] }),
+      ],
+    });
+
+    const result = correlatePlans('PricingService continuation stall evidence budget', plans, '/tmp/repo');
+
+    expect(result.matches.map(m => m.summary)).toEqual(['Structural plan', 'Topic plan']);
+  });
+
+  it('caps the Similar problem line at 10 topics', () => {
+    const topics = Array.from({ length: 15 }, (_, i) => `topic${String.fromCharCode(97 + i)}`);
+    const output = formatPlanCorrelationPromptSection({
+      matches: [{
+        summary: 'S', filename: 'p.json', action: 'fix', overlapScore: 0.5, sharedKeywords: [],
+        sharedTopics: topics, matchSource: 'topic', sourceSnippets: [],
+      }],
+      repoName: 'test',
+    });
+
+    expect(output).toContain('topicj');
+    expect(output).not.toContain('topick');
   });
 });
