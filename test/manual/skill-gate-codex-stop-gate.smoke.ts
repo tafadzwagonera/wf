@@ -12,7 +12,7 @@
  *   5. load exits 0 and prints all WF_SKILL_LOADED sentinels plus recognizable skill content
  *   6. one sentinel in the transcript still blocks; both sentinels unlock
  *   7. a missing or absent transcript_path passes silently
- *   8. a .vue/.tsx/.jsx apply_patch header also requires the frontend-design-nuxt sentinel; .ts and prose do not
+ *   8. a .vue apply_patch header also requires the frontend-design-nuxt sentinel; .ts/.tsx/.jsx and prose do not
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -74,6 +74,7 @@ const checkMessageOnlyTranscript = (transcript: string): void => {
 
 const checkProseMentionDoesNotTrigger = (workDir: string): void => {
   console.log(chalk.bold('\nTest 2: apply_patch in prose does not trigger'));
+  checkReactPatchesPass(workDir);
   const proseTranscript = path.join(workDir, 'prose.jsonl');
   appendLine(proseTranscript, messageLine('we could use apply_patch here'));
   const result = runGate('check-stop', { input: stopInput(proseTranscript) });
@@ -142,11 +143,21 @@ const checkFrontendHeaderNeedsSentinel = (workDir: string, label: string, patchT
   assert(`${label} passes with frontend sentinel`, isSilentPass(unlocked), unlocked.stdout + unlocked.stderr);
 };
 
+const checkReactPatchesPass = (workDir: string): void => {
+  for (const file of ['src/a.tsx', 'src/a.jsx']) {
+    const reactTranscript = path.join(workDir, `${path.basename(file)}.jsonl`);
+    writeTranscript(reactTranscript, [patchLine(patchFor(file)), ...universalSentinels]);
+    const react = runGate('check-stop', { input: stopInput(reactTranscript) });
+    assert(`${path.extname(file)} patch passes with universal sentinels`, isSilentPass(react), react.stdout + react.stderr);
+  }
+};
+
 const checkNonFrontendPatchesPass = (workDir: string): void => {
   const tsTranscript = path.join(workDir, 'ts.jsonl');
   writeTranscript(tsTranscript, [patchLine(patchFor('src/a.ts')), ...universalSentinels]);
   const ts = runGate('check-stop', { input: stopInput(tsTranscript) });
   assert('.ts patch passes with universal sentinels', isSilentPass(ts), ts.stdout + ts.stderr);
+  checkReactPatchesPass(workDir);
   const proseTranscript = path.join(workDir, 'vue-prose.jsonl');
   writeTranscript(proseTranscript, [
     messageLine('*** Update File: src/a.vue'),
@@ -159,9 +170,7 @@ const checkNonFrontendPatchesPass = (workDir: string): void => {
 
 const checkFrontendPatchNeedsFrontendSentinel = (workDir: string): void => {
   console.log(chalk.bold('\nTest 8: frontend patches need the frontend-design-nuxt sentinel'));
-  for (const file of ['src/a.vue', 'src/a.tsx', 'src/a.jsx']) {
-    checkFrontendHeaderNeedsSentinel(workDir, `Update ${file}`, patchLine(patchFor(file)));
-  }
+  checkFrontendHeaderNeedsSentinel(workDir, 'Update src/a.vue', patchLine(patchFor('src/a.vue')));
   for (const verb of ['Add', 'Delete']) {
     checkFrontendHeaderNeedsSentinel(workDir, `${verb} src/b.vue`, patchLine(patchFor('src/b.vue', verb)));
   }

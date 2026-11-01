@@ -2766,6 +2766,14 @@ The `@anthropic-ai/sdk` client constructor expects a `fetch` implementation. On 
 
 **Files**: `src/integrations/ai/adapters/anthropic.adapter.ts`
 
+### skill-gate frontend gate covers only `.vue`
+
+**Status**: By design — React files are out of scope
+
+`src/hooks/skill-gate.sh` requires the `frontend-design-nuxt` skill only for `.vue` edits (and Codex `apply_patch` headers ending in `.vue`). `.jsx` and `.tsx` are reserved for React, which `frontend-design-nuxt` does not cover, so they need only `coding-style` and `test-driven-development`. Commit `6a5dd00e` originally gated all three extensions.
+
+**Files**: `src/hooks/skill-gate.sh`
+
 ### `.wf/` directory artifacts in target repos
 
 **Status**: Mitigated — requires consumer `.gitignore`

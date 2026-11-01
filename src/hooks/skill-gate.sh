@@ -36,7 +36,7 @@ isFrontendFile() {
     *) ;;
   esac
   case "$1" in
-    *.jsx|*.tsx|*.vue) return 0 ;;
+    *.vue) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -97,7 +97,7 @@ case "${1:-}" in
       patchBodies="$(jq -r 'select(.type == "response_item"
           and (.payload.type? == "function_call" or .payload.type? == "custom_tool_call")
           and .payload.name? == "apply_patch") | (.payload.input? // ([.payload.arguments? | fromjson? | .. | strings] | join("\n"))) // empty' "$transcript" 2>/dev/null || true)"
-      grep -Eq '^\*\*\* (Add|Update|Delete) File: .*\.(vue|tsx|jsx)$' <<<"$patchBodies" || exit 0
+      grep -Eq '^\*\*\* (Add|Update|Delete) File: .*\.vue$' <<<"$patchBodies" || exit 0
       grep -qF "$loadedSentinel frontend-design-nuxt" "$transcript" && exit 0
     fi
     jq -cn --arg reason "$blockInstructions" '{decision:"block",reason:$reason}'

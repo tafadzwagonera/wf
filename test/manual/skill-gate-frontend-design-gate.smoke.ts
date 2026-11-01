@@ -1,12 +1,12 @@
 /**
- * Manual smoke test: skill-gate.sh additionally gates .vue/.tsx/.jsx edits behind frontend-design-nuxt
+ * Manual smoke test: skill-gate.sh additionally gates .vue edits behind frontend-design-nuxt
  *
  * Run: nr test:manual skill-gate-frontend-design-gate.smoke
  *
  * Verifies:
- *   1. with the two universal skills marked, .vue/.tsx/.jsx edits are denied naming only frontend-design-nuxt
+ *   1. with the two universal skills marked, a .vue edit is denied naming only frontend-design-nuxt
  *   2. with nothing marked, a .vue edit deny reason names all three skills
- *   3. .ts/.py edits never require frontend-design-nuxt
+ *   3. .ts/.tsx/.jsx/.py edits never require frontend-design-nuxt
  *   4. marking frontend-design-nuxt creates a marker and unlocks a .vue edit
  *   5. .md and /private/tmp paths stay exempt, and WF_MANAGED_SESSION=1 bypasses the gate
  */
@@ -58,7 +58,7 @@ const checkAllThreeNamedWhenNothingMarked = (gateEnv: NodeJS.ProcessEnv): void =
   for (const skill of [...UNIVERSAL_SKILLS, FRONTEND_SKILL]) {
     assert(`deny reason names ${skill}`, reason.includes(skill), reason);
   }
-  for (const filePath of ['/x/src/a.ts', '/x/src/a.py']) {
+  for (const filePath of ['/x/src/a.ts', '/x/src/a.tsx', '/x/src/a.jsx', '/x/src/a.py']) {
     const nonFrontendReason = denyReason(checkUnmarkedEdit(gateEnv, filePath).stdout) ?? '';
     assert(
       `${path.extname(filePath)} deny reason never names frontend-design-nuxt`,
@@ -73,7 +73,7 @@ const checkFrontendDeniedWithUniversalMarked = (gateEnv: NodeJS.ProcessEnv): voi
   for (const skill of UNIVERSAL_SKILLS) {
     markSkill(gateEnv, skill);
   }
-  for (const filePath of ['/x/src/a.vue', '/x/src/a.tsx', '/x/src/a.jsx']) {
+  for (const filePath of ['/x/src/a.vue']) {
     const reason = denyReason(checkEdit(gateEnv, filePath).stdout);
     assert(`${path.extname(filePath)} edit is denied`, reason !== undefined, reason);
     assert(`${path.extname(filePath)} reason names frontend-design-nuxt`, (reason ?? '').includes(FRONTEND_SKILL), reason);
@@ -85,7 +85,7 @@ const checkFrontendDeniedWithUniversalMarked = (gateEnv: NodeJS.ProcessEnv): voi
 
 const checkNonFrontendUnaffected = (gateEnv: NodeJS.ProcessEnv): void => {
   console.log(chalk.bold('\nTest 3: non-frontend edits do not need frontend-design-nuxt'));
-  for (const filePath of ['/x/src/a.ts', '/x/src/a.py']) {
+  for (const filePath of ['/x/src/a.ts', '/x/src/a.tsx', '/x/src/a.jsx', '/x/src/a.py']) {
     const result = checkEdit(gateEnv, filePath);
     assert(`${path.extname(filePath)} edit passes silently`, isSilentPass(result), result.stdout + result.stderr);
   }
