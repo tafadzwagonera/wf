@@ -1511,7 +1511,7 @@ describe('orphan deletion support', () => {
   it('allows the DeleteFile tool through canUseTool', async () => {
     const canUseTool = buildCanUseTool(new Set(), {});
     const decision = await canUseTool('mcp__wf__DeleteFile', { path: 'a.ts' }, {} as never);
-    expect(decision.behavior).toBe('allow');
+    expect(decision?.behavior).toBe('allow');
   });
 
   it('names the DeleteFile tool in the system prompt tool list', () => {

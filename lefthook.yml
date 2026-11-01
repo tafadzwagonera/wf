@@ -18,15 +18,30 @@ pre-commit:
             run: yarn build && chmod +x dist/main.js
 
 pre-push:
-  commands:
-    test:
+  parallel: true
+  jobs:
+    - name: lint
+      run: yarn lint
+    - name: typecheck
+      run: yarn typecheck
+    - name: test
       run: yarn test:ci
+    - name: build
+      run: yarn build
+    - name: security
+      run: yarn audit:check
 
 post-commit:
   skip: [rebase, merge]
   commands:
     generated-docs-check:
       run: yarn generated-docs:check
+    summary:
+      run: |
+        echo "Commit: {1}"
+        echo "Files changed: $(git diff --name-only HEAD~1 HEAD | wc -l)"
+        echo "Lines added: $(git diff --stat HEAD~1 HEAD | tail -1 | awk '{print $4}')"
+        echo "Lines removed: $(git diff --stat HEAD~1 HEAD | tail -1 | awk '{print $6}')"
 
 commit-msg:
   scripts:

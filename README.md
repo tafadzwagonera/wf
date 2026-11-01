@@ -2776,6 +2776,18 @@ The `wf` CLI creates `.wf/state/` and `.wf/logs/` directories inside target repo
 
 **Files**: `src/agents/committer.agent.ts`
 
+### `@octokit/rest` pinned to v18 (3 moderate ReDoS advisories)
+
+**Status**: Deferred — tracked, not fixed
+
+`@octokit/rest` is pinned to `^18`. Every version past v18 (19 through the current 22.x) is ESM-only, while `wf` is a pure CommonJS project (`"type": "commonjs"`) that ships as a single-executable binary via esbuild/postject. Upgrading requires converting `GitHubAdapter`'s static `import { Octokit } from '@octokit/rest'` to a dynamic `await import('@octokit/rest')`, plus re-verifying the SEA binary build still bundles an ESM dependency correctly.
+
+`yarn audit` flags 3 moderate ReDoS (catastrophic backtracking) advisories in `@octokit/request-error`, `@octokit/plugin-paginate-rest`, and `@octokit/request`, all bundled transitively by `@octokit/rest@18`. Exploitability is low in practice — triggering them requires a malicious GitHub API response, and GitHub is a trusted, controlled service.
+
+**To fix**: Migrate `GitHubAdapter` to lazy ESM import, bump `@octokit/rest` to `^22`, re-test the GitHub integration end-to-end (create ticket, PR, comments, search), and confirm the esbuild SEA bundle still packages correctly.
+
+**Files**: `src/integrations/issue-trackers/github/github-adapter.ts`, `package.json`
+
 ## Contributing
 
 1. Fork the repository

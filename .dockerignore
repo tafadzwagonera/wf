@@ -1,0 +1,7 @@
+node_modules
+dist
+coverage
+.git
+.wf
+*.log
+.DS_Store

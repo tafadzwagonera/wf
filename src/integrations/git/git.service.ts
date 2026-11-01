@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import simpleGit, { BranchSummary, SimpleGit, StatusResult } from 'simple-git';
+import { simpleGit, BranchSummary, SimpleGit, StatusResult } from 'simple-git';
 import { GitError, InvalidBranchNameError } from '../../common/utils/errors';
 import { findBranchNameViolation, safeBranchNamePattern } from './branch-name';
 import { LoggerService } from '../../common/logger/logger.service';
@@ -21,6 +21,16 @@ const createGit = (cwd?: string): SimpleGit =>
 
 const COMMIT_HOOK_BLOCK_TIMEOUT_MS = 90_000;
 
+const guardedAmbientGitEnvKeys = new Set([
+  'editor', 'git_askpass', 'git_config_global', 'git_config_system', 'git_config_count',
+  'git_config_parameters', 'git_config', 'git_editor', 'git_exec_path', 'git_external_diff',
+  'git_pager', 'git_proxy_command', 'git_template_dir', 'git_sequence_editor', 'git_ssh',
+  'git_ssh_command', 'pager', 'prefix', 'ssh_askpass', 'visual',
+]);
+
+const stripGuardedAmbientGitEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(env).filter(([key]) => !guardedAmbientGitEnvKeys.has(key.toLowerCase().trim())));
+
 /**
  * Create a SimpleGit instance for `cwd` with a block timeout and non-interactive
  * environment so git hooks run without prompting or hanging.
@@ -29,8 +39,12 @@ const COMMIT_HOOK_BLOCK_TIMEOUT_MS = 90_000;
  * @returns A SimpleGit instance with hook-friendly environment variables
  */
 const createCommitGit = (cwd: string): SimpleGit =>
-  simpleGit({ baseDir: cwd, timeout: { block: COMMIT_HOOK_BLOCK_TIMEOUT_MS } })
-    .env({ ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true' });
+  simpleGit({
+    baseDir: cwd,
+    timeout: { block: COMMIT_HOOK_BLOCK_TIMEOUT_MS },
+    unsafe: { allowUnsafeEditor: true },
+    allowEnvironment: ['GIT_TERMINAL_PROMPT', 'GIT_EDITOR'],
+  }).env({ ...stripGuardedAmbientGitEnv(process.env), GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true' });
 
 const defaultProtectedBranches = ['main', 'master', 'develop'];
 

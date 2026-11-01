@@ -14,7 +14,7 @@ const mockCwdGitInstance = {
   env: jest.fn().mockReturnThis(),
 };
 
-jest.mock('simple-git', () => jest.fn(() => mockCwdGitInstance));
+jest.mock('simple-git', () => ({ simpleGit: jest.fn(() => mockCwdGitInstance) }));
 
 describe('GitService', () => {
   let service: GitService;
@@ -667,7 +667,7 @@ describe('GitService', () => {
 
   describe('createCommitGit configuration', () => {
     it('constructs simple-git with a 90s block timeout for commits', async () => {
-      const simpleGitMock = jest.requireMock('simple-git');
+      const { simpleGit: simpleGitMock } = jest.requireMock('simple-git');
       mockCwdGitInstance.status.mockResolvedValue({ staged: ['src/a.ts'], files: [] });
       mockCwdGitInstance.commit.mockResolvedValue({ commit: 'abc123' });
 

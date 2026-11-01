@@ -1,0 +1,10 @@
+services:
+  wf:
+    build: .
+    image: wf-cli-verify
+    environment:
+      - PAGER=less
+      - EDITOR=vim
+      - VISUAL=vim
+    volumes:
+      - ../wf.config.base.js:/wf.config.base.js:ro
