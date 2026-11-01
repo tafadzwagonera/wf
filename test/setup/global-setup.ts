@@ -26,6 +26,5 @@ const repoBindingVariables = [
 
 export default (): void => {
   for (const name of repoBindingVariables) delete process.env[name];
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-test-run-'));
-  process.env['WF_TEST_RUN_DIR'] = runDir;
+  process.env['WF_TEST_RUN_DIR'] = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-test-run-'));
 };
