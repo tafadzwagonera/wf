@@ -26,7 +26,7 @@ const validPlan = {
 
 const FAKE_CLAUDE_WITH_TOOL_STREAM = `#!/usr/bin/env node
 if (process.argv[2] === '--version') {
-  console.log('2.1.219 (Claude Code)');
+  console.log('2.1.316 (Claude Code)');
   process.exit(0);
 }
 const plan = ${JSON.stringify(validPlan)};

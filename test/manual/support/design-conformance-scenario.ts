@@ -91,7 +91,7 @@ export const stopStubServer = async (stub: StubServer): Promise<void> => {
 const fakeClaudeSource = `#!/usr/bin/env node
 const fs = require('node:fs');
 const path = require('node:path');
-if (process.argv[2] === '--version') { console.log('2.1.219 (Claude Code)'); process.exit(0); }
+if (process.argv[2] === '--version') { console.log('2.1.316 (Claude Code)'); process.exit(0); }
 const { invocationLog, implementCountFile, conformanceCountFile, resolveHeroOnCall, heroFinding } = JSON.parse(fs.readFileSync(path.join(__dirname, 'scenario.json'), 'utf8'));
 const stdin = fs.readFileSync(0, 'utf8');
 const fullPrompt = process.argv.slice(2).join('\\n') + '\\n' + stdin;

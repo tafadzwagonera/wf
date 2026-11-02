@@ -97,7 +97,7 @@ const fs = require('fs');
 const args = process.argv.slice(2);
 
 if (args[0] === '--version') {
-  console.log('codex-cli 0.142.5');
+  console.log('codex-cli 0.164.0');
   process.exit(0);
 }
 

@@ -22,7 +22,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const here = __dirname;
 if (process.argv[2] === '--version') {
-  console.log('2.1.219 (Claude Code)');
+  console.log('2.1.316 (Claude Code)');
   process.exit(0);
 }
 const { plan, countFile, promptDir } = JSON.parse(fs.readFileSync(path.join(here, 'scenario.json'), 'utf8'));

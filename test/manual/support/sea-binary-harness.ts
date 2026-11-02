@@ -44,7 +44,7 @@ export const removeDir = (dir: string): void => {
 };
 
 export const recordingFakeClaudeSource = `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.1.219 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.316 (Claude Code)"; exit 0; fi
 printf '%s\\n' "$@" > "$SEA_RECORD_DIR/argv-$$.txt"
 printf '%s\\n' "$PATH" > "$SEA_RECORD_DIR/path-$$.txt"
 cat > /dev/null

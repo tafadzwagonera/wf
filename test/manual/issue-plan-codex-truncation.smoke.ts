@@ -121,7 +121,7 @@ function buildFakeCodexShellScript(repoName: string): string {
   return [
     '#!/bin/sh',
     'if [ "$1" = "--version" ]; then',
-    '  echo "codex-cli 0.142.5"',
+    '  echo "codex-cli 0.164.0"',
     '  exit 0',
     'fi',
     'cat <<\'EOF\'',
