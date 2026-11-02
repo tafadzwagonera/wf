@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: a `NO-CHANGE: <path>` line removes the file from the unvisited set and appears in the file summary
  *
- * Run: nr test:manual implement-continuation-no-change-declaration-live.smoke
+ * Run: nr test:manual implement-continuation-no-change-declaration.smoke
  *
  * Scenario: `issue:implement` on the claude CLI backend with planned files src/a.ts and src/b.ts. The fake claude
  * edits nothing on the initial run, then declares both files NO-CHANGE (plus an unplanned file) on the first

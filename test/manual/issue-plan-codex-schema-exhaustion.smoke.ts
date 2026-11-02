@@ -2,7 +2,7 @@
  * Manual smoke test: Codex plan schema-retry exhaustion gives Codex its full
  * repair opportunity before any downstream fallback, and fails cleanly
  *
- * Run: nr test:manual issue-plan-codex-schema-exhaustion-live.smoke.ts
+ * Run: nr test:manual issue-plan-codex-schema-exhaustion.smoke.ts
  *
  * Scenario: When BOTH Codex passes emit schema-invalid JSON, the schema-defense
  * loop must give Codex its full 2-pass repair opportunity — carrying the

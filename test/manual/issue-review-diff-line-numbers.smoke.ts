@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: Review issue line numbers survive post-processing (S1 diff-threading fix)
  *
- * Run: nr test:manual issue-review-diff-line-numbers-live.smoke.ts
+ * Run: nr test:manual issue-review-diff-line-numbers.smoke.ts
  *
  * Scenario: `parseAndProcessReview` used to pass the model's own JSON
  * response into `sanitizeCodeReviewTrace`/`postProcessCodeReview` where the

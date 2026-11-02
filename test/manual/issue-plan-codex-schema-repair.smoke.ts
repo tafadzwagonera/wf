@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: Codex plan schema injection closes gap (a) via in-session repair
  *
- * Run: nr test:manual issue-plan-codex-schema-repair-live.smoke.ts
+ * Run: nr test:manual issue-plan-codex-schema-repair.smoke.ts
  *
  * Scenario: Codex has no `--json-schema` flag, so the plan prompt must carry
  * the real `resolutionPlanSchema` contract inline, and a schema-invalid first

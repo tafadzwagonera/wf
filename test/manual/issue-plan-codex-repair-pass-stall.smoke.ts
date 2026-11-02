@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: Codex stall on the repair pass propagates unretried, unmasked as parse
  *
- * Run: nr test:manual issue-plan-codex-repair-pass-stall-live.smoke.ts
+ * Run: nr test:manual issue-plan-codex-repair-pass-stall.smoke.ts
  *
  * Scenario: A stall (empty result) on the REPAIR pass specifically must not
  * be swallowed by `runCodexRetryPass`'s try/catch and relabeled as a parse

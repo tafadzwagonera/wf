@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: the claude-cli implement continuation loop stops after 2 consecutive passes that change no files
  *
- * Run: nr test:manual implement-continuation-noop-cutoff-live.smoke
+ * Run: nr test:manual implement-continuation-noop-cutoff.smoke
  *
  * Scenario: `node dist/main.js issue:implement <plan> --silent --no-branch --skip-install` on the claude CLI
  * backend with a 15-file plan and a fake `claude` that answers every pass without editing anything. The loop must

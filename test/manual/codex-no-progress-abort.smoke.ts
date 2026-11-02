@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: ten consecutive agent-text messages with no command/file activity abort the codex run as stalled
  *
- * Run: nr test:manual codex-no-progress-abort-live.smoke
+ * Run: nr test:manual codex-no-progress-abort.smoke
  *
  * Scenario: A codex child that keeps emitting item.completed/agent_message
  * events without ever running a command, editing a file, or calling a tool
@@ -30,7 +30,7 @@
  * with those tests and unable to observe anything they don't already.
  *
  * Wire up: same temp-repo + fake-executable-on-PATH harness as
- * codex-inactivity-ignores-agent-text-live.smoke.ts — write a plan artifact, then invoke
+ * codex-inactivity-ignores-agent-text.smoke.ts — write a plan artifact, then invoke
  * `node dist/main.js issue:implement` against it with the fake codex on PATH.
  * Teardown: remove the temp repo, fake binaries, and isolated HOME tree.
  */

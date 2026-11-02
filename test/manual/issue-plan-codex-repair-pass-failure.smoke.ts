@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: Codex repair-pass failure degrades to a parse error, not a crash
  *
- * Run: nr test:manual issue-plan-codex-repair-pass-failure-live.smoke.ts
+ * Run: nr test:manual issue-plan-codex-repair-pass-failure.smoke.ts
  *
  * Scenario: If the in-session repair pass itself fails (e.g. `codex exec
  * resume` reports "thread not found" — a stale-resume-shaped error, not a

@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: Claude CLI review retry resumes session instead of fresh-starting
  *
- * Run: nr test:manual issue-review-claude-session-resume-live.smoke.ts
+ * Run: nr test:manual issue-review-claude-session-resume.smoke.ts
  *
  * Scenario: S4 removed `handleReviewFreshStart`, which used to null out the
  * session id on every review-stage retry. Live-verify a review-stage

@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: issue:plan fails loudly when Codex truncates output
  *
- * Run: yarn test:manual test-issue-plan-codex-truncation-live
+ * Run: yarn test:manual test-issue-plan-codex-truncation
  *
  * Scenario: The user configures `stages.plan.backend: 'cli'` with the OpenAI
  * provider and the Codex CLI emits a partial plan plus `stop_reason:

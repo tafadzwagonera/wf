@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: Markdown-fenced valid plan JSON is accepted without a spurious retry
  *
- * Run: nr test:manual issue-plan-claude-fenced-json-live.smoke.ts
+ * Run: nr test:manual issue-plan-claude-fenced-json.smoke.ts
  *
  * Scenario: `resolveStageResponseIssues`/`resolveStageZodIssues` were fixed
  * to use the fence-aware `parseJsonResponse` instead of raw `JSON.parse`. A

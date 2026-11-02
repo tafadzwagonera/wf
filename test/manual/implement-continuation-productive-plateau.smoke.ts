@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: a continuation loop that keeps writing files is not cut off by the no-op rule
  *
- * Run: nr test:manual implement-continuation-productive-plateau-live.smoke
+ * Run: nr test:manual implement-continuation-productive-plateau.smoke
  *
  * Scenario: `issue:implement` on the claude CLI backend with a 15-file plan; the fake claude writes an unplanned
  * file on every continuation pass, so passes change files but the planned workload never drops. The no-op cutoff

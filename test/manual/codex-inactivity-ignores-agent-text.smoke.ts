@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: inactivity timeout fires during a text-only agent stream
  *
- * Run: nr test:manual codex-inactivity-ignores-agent-text-live.smoke
+ * Run: nr test:manual codex-inactivity-ignores-agent-text.smoke
  *
  * Scenario: Before this fix, every NDJSON message — including plain agent
  * text — reset the 2-minute inactivity timer, so a chatty-but-stuck codex
@@ -28,7 +28,7 @@
  *      completion without being killed early.
  *
  * Wire up: same temp-repo + fake-executable-on-PATH harness as
- * codex-no-progress-abort-live.smoke.ts, with a Node script as the fake
+ * codex-no-progress-abort.smoke.ts, with a Node script as the fake
  * codex binary so the drip has real wall-clock gaps between NDJSON lines.
  * Teardown: remove the temp repo, fake binaries, and isolated HOME tree.
  */

@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: Claude CLI plan schema-miss repairs in-session via --resume
  *
- * Run: nr test:manual issue-plan-claude-schema-repair-live.smoke.ts
+ * Run: nr test:manual issue-plan-claude-schema-repair.smoke.ts
  *
  * Scenario: Claude's CLI pass loop now validates JSON in-loop; a
  * schema-invalid pass 1 result must trigger exactly one resumed repair pass
