@@ -1,8 +1,10 @@
 import { ConfigService } from '@nestjs/config';
 import chalk from 'chalk';
 import * as path from 'node:path';
-import type { PlanProblem } from '../../../common/types/agent.types';
+import type { BuildTaskBriefParams, PlanProblem } from '../../../common/types/agent.types';
 import { AiProviderError } from '../../../common/utils/errors';
+import { formatPlanRisks } from '../../../common/utils/plan-risk';
+import { planStepDescriptions } from '../../../common/utils/plan-steps';
 import type {
   TicketArtifact,
   PlanArtifact,
@@ -11,7 +13,7 @@ import type {
   VerificationScript,
   VerificationOutcome,
 } from '../../../agents/interfaces';
-import { DEFAULT_OPENAI_MODEL, DEFAULT_OPENAI_MECHANICAL_MODEL, resolveModelRouting, resolveProviderModel, discoverChangedFiles, redGreenWorkflowInstruction, collectPlanProblems, planProblemInstruction } from './shared-routing';
+import { DEFAULT_OPENAI_MODEL, DEFAULT_OPENAI_MECHANICAL_MODEL, resolveModelRouting, resolveProviderModel, discoverChangedFiles, redGreenWorkflowInstruction, collectPlanProblems, planProblemInstruction, buildTaskBrief } from './shared-routing';
 import { buildSystemPrompt } from './anthropic-agent.adapter';
 import { formatUiDesignScreenshotPathsPromptSection } from '../prompt-fragments';
 import { buildSkillPromptFragment, fragmentIncludesSkill, TDD_SKILL_ID } from '../../../skills/skill-content';
@@ -36,6 +38,7 @@ type GenerateAndVerifyParams = {
   trackedFilePaths: string[];
   conventionsSection?: string;
   skillNames?: string[];
+  figmaContextSection?: string;
   uiDesignScreenshotPaths?: string[];
   verificationPassOffset?: number;
 };
@@ -95,6 +98,15 @@ const codexImplementTail
 const codexTddImplementTail
   = `Implement the changes described above now. Read existing files, apply changes. ${redGreenWorkflowInstruction} After all behaviors are green, run each verification command provided exactly as written, in order. Do not modify or pipe the commands. ${planProblemInstruction}`;
 
+const buildCodexTaskBriefParams = (params: GenerateAndVerifyParams): BuildTaskBriefParams => ({
+  ticketKey: params.ticket.ticketKey, repoName: params.repoName,
+  repoFiles: params.repoFiles, trackedFilePaths: params.trackedFilePaths,
+  verificationScripts: params.verificationScripts, planSteps: planStepDescriptions(params.planArtifact.plan.steps),
+  planSummary: params.planArtifact.plan.summary, planAction: params.planArtifact.plan.action,
+  planRisks: formatPlanRisks(params.planArtifact.plan.risks), contextFiles: params.contextFiles,
+  figmaContextSection: params.figmaContextSection, phases: params.planArtifact.plan.phases ?? undefined,
+});
+
 const buildCodexImplementPrompt = async (params: GenerateAndVerifyParams, repoDir: string): Promise<string> => {
   const systemPrompt = buildCodexRawSystemPrompt(params, repoDir);
   const preamble = buildPriorStagePreamble(params.options);
@@ -102,8 +114,9 @@ const buildCodexImplementPrompt = async (params: GenerateAndVerifyParams, repoDi
     ? `\n\n${formatUiDesignScreenshotPathsPromptSection(params.uiDesignScreenshotPaths)}`
     : '';
   const skillFragment = await buildCodexSkillFragment(params);
+  const taskBrief = buildTaskBrief(buildCodexTaskBriefParams(params));
   const tail = fragmentIncludesSkill(skillFragment, TDD_SKILL_ID) ? codexTddImplementTail : codexImplementTail;
-  return `${preamble}${systemPrompt}${screenshotPaths}${skillFragment}\n\n${tail}`;
+  return `${preamble}${systemPrompt}\n\n${taskBrief}${screenshotPaths}${skillFragment}\n\n${tail}`;
 };
 
 const logCommandStarted = (message: CodexCliMessage): boolean => {

@@ -275,6 +275,32 @@ describe('CodexCliAdapter', () => {
     expect(logged.some((line: string) => line.includes('Codex initialized'))).toBe(true);
   });
 
+  it('puts the plan steps, files to implement and verification commands in the implement prompt', async () => {
+    mockSpawnCodex.mockReturnValue(yieldCodexResult());
+    const baseParams = createBaseParams();
+
+    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    await adapter.generateAndVerify({
+      ...baseParams,
+      planArtifact: {
+        ...baseParams.planArtifact,
+        plan: { ...baseParams.planArtifact.plan, steps: [{ description: 'Append the marker line to README.md' }] },
+      },
+      repoFiles: ['README.md'],
+      verificationScripts: [
+        { id: 'smoke', name: 'smoke', command: 'yarn test readme.spec.ts', policy: 'enforced', aliases: [] },
+      ],
+    });
+
+    expect(mockBuildCodexCliArgs).toHaveBeenCalledTimes(1);
+    const { prompt } = mockBuildCodexCliArgs.mock.calls[0][0];
+    expect(prompt).toContain('Plan steps:');
+    expect(prompt).toContain('Append the marker line to README.md');
+    expect(prompt).toContain('Files to implement:');
+    expect(prompt).toMatch(/Files to implement:\n\s*- README\.md/);
+    expect(prompt).toContain('yarn test readme.spec.ts');
+  });
+
   it('builds codex args with full-auto permission mode', async () => {
     mockSpawnCodex.mockReturnValue(
       (async function* () {
