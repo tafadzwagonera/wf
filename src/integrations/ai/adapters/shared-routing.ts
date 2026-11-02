@@ -5,7 +5,7 @@ import { appendToLogFile } from '../../../common/logger/log-file-writer';
 import { ConfigurationError } from '../../../common/utils/errors';
 import { planStepDescriptions } from '../../../common/utils/plan-steps';
 import { fragmentIncludesSkill, TDD_SKILL_ID } from '../../../skills/skill-content';
-import { headlessPipelineInstruction, implementerDeleteOrphanRule, implementerSearchRule } from '../prompt-fragments';
+import { generatedNamingGuidance, headlessPipelineInstruction, implementerDeleteOrphanRule, implementerSearchRule } from '../prompt-fragments';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -419,6 +419,7 @@ const buildImplementerEditingRuleLines = (t: ImplementerToolNames): string[] => 
   'Fix lint violations in every file you touch rather than suppressing them with eslint-disable comments — suppression masks real problems.',
   'If you need to create a file not listed in "Files to implement", first check whether any verification command contains an inline allowlist of file paths. If it does, the new file must not cause that check to fail. Creating an unplanned file that is caught by a verification grep or assertion will block you — the verification whitelist is frozen and cannot be changed during this session.',
   consolidateStateRule,
+  generatedNamingGuidance,
 ];
 
 const buildImplementerCompletionRuleLines = (t: ImplementerToolNames): string[] => [

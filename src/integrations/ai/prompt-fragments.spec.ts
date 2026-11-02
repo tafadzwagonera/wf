@@ -8,6 +8,7 @@ import {
   planSubAgentGuidance,
   implementerSearchRule,
   implementerDeleteOrphanRule,
+  generatedNamingGuidance,
   needleSearchReminder,
   buildReviewPrompt,
   reviewInstructions,
@@ -310,6 +311,14 @@ describe('planFileListingInstructions', () => {
     expect(planFileListingInstructions).toContain('"severity" (low/medium/high)');
     expect(planFileListingInstructions).toContain('do not estimate complexity yourself');
     expect(planFileListingInstructions).not.toContain('Estimated complexity');
+  });
+});
+
+describe('generated naming guidance', () => {
+  it('asks the planner to match sibling naming and update references to the old name', () => {
+    expect(planStepPrinciples).toContain(generatedNamingGuidance);
+    expect(generatedNamingGuidance).toContain('neighbouring files');
+    expect(generatedNamingGuidance).toContain('journals, indexes, READMEs');
   });
 });
 

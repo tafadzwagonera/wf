@@ -20,6 +20,12 @@ export const implementerDeleteOrphanRule = (searchTool: string): string =>
   + 'anywhere in the repo, delete it rather than leaving an orphaned module behind — do not just note it as dead '
   + 'code for a future ticket.';
 
+export const generatedNamingGuidance = 'When a generator or tool emits a file with a default or auto-generated name (e.g. a '
+  + 'migration named after a random word pair), name it the way the sibling files are named — look at what the '
+  + 'neighbouring files and the repository\'s conventions do, and give it a descriptive name if they do. Then bring '
+  + 'everything that refers to the old name in line (journals, indexes, READMEs, docs, imports), since a rename that '
+  + 'leaves those behind breaks them.';
+
 export const needleSearchReminder = 'Search for the needle case-insensitively across the whole repository, '
   + 'including non-code files such as docs, specs, config, env files and CI.';
 
@@ -55,7 +61,7 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
      a new approach to the same interaction or choosing a Tailwind class (duplicate links,
      scroll-reset-on-navigation, aria-hidden/tabindex suppression, native control suppression,
      heading and grid-gap class choices).
-   - Prefer re-running generators over manually patching generated output.
+   - Prefer re-running generators over manually patching generated output. ${generatedNamingGuidance}
    - When a step adds or renames a config field, schema property, or option, trace it to its
      consumer and list every copy point (raw schema, normalizer, derived types, docs) in the same
      step — a value that validates but is never read is a defect, not future-proofing.
