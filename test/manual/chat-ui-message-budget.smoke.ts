@@ -7,11 +7,11 @@ const service = new ChatUIService({
   getProviderShortName: () => 'AI',
 } as AiService);
 
-// Override inquirer to capture prompt messages without waiting for input
+// Override readLine to capture prompt messages without waiting for input
 const capturedMessages: string[] = [];
-(service as any).inquirer = async (config: any) => {
-  capturedMessages.push(config.message);
-  return { message: 'exit' };
+(service as any).readLine = async (prompt: string) => {
+  capturedMessages.push(prompt);
+  return 'exit';
 };
 
 interface TestCase {

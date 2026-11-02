@@ -1,8 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { createPromptModule } from 'inquirer';
+import { createInterface } from 'node:readline/promises';
 import chalk from 'chalk';
 import { ConversationMessage, ConversationContext, WorkflowStage } from './interfaces';
 import { AiService, REVIEW_VERDICT_APPROVED, REVIEW_VERDICT_CHANGES_REQUESTED } from '../ai.service';
+
+const CLOSED_INPUT_ANSWER = 'exit';
+
+const openTerminalInterface = () =>
+  createInterface({ input: process.stdin, output: process.stdout, terminal: Boolean(process.stdin.isTTY) });
 
 /**
  * Format the header line for a chat intro given a stage and provider name.
@@ -15,7 +20,7 @@ const formatIntroHeader = (stage: WorkflowStage, provider: string): string =>
   `Current Stage: ${stage.toUpperCase()} | Provider: ${provider}`;
 
 /**
- * Build the inquirer prompt message for a given turn.
+ * Build the chat prompt message for a given turn.
  *
  * @param turnNumber - Current turn number
  * @param turnsLeft - Remaining turns
@@ -23,7 +28,7 @@ const formatIntroHeader = (stage: WorkflowStage, provider: string): string =>
  * @returns Formatted chalk prompt string
  */
 const buildPromptMessage = (turnNumber: number, turnsLeft: number, maxTurns: number): string =>
-  chalk.cyan(`💬 You [${turnsLeft} turns left (${turnNumber}/${maxTurns})]:`);
+  chalk.cyan(`💬 You [${turnsLeft} turns left (${turnNumber}/${maxTurns})]: `);
 
 /**
  * Format a single line of assistant response content.
@@ -70,7 +75,19 @@ const formatHistoryEntry = (msg: ConversationMessage, index: number, providerNam
  */
 @Injectable()
 export class ChatUIService {
-  private inquirer = createPromptModule();
+  private readLine = async (prompt: string): Promise<string> => {
+    const rl = openTerminalInterface();
+    const closedBeforeAnswer = new Promise<string>(resolve => rl.once('close', () => resolve(CLOSED_INPUT_ANSWER)));
+    rl.on('SIGINT', () => {
+      rl.close();
+      process.kill(process.pid, 'SIGINT');
+    });
+    try {
+      return await Promise.race([rl.question(prompt), closedBeforeAnswer]);
+    } finally {
+      rl.close();
+    }
+  };
 
   constructor(private readonly aiService: AiService) {}
 
@@ -126,15 +143,12 @@ export class ChatUIService {
    */
   async promptUserInput(conversationTurn: number, maxTurns: number): Promise<{ input: string; shouldExit: boolean }> {
     const turnsLeft = maxTurns - conversationTurn;
-    const answer = await this.inquirer({
-      type: 'input',
-      name: 'message',
-      prefix: ' ',
-      message: buildPromptMessage(conversationTurn, turnsLeft, maxTurns),
-      validate: (input: string) => input.trim() ? true : 'Please enter a message or command',
-    });
-
-    const input = answer.message.trim();
+    const prompt = buildPromptMessage(conversationTurn, turnsLeft, maxTurns);
+    let input = '';
+    while (!input) {
+      input = (await this.readLine(prompt)).trim();
+      if (!input) console.log(chalk.yellow('Please enter a message or command'));
+    }
     return { input, shouldExit: this.isExitCommand(input) };
   }
 

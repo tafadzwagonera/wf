@@ -1,7 +1,11 @@
+import { EventEmitter } from 'node:events';
+import { createInterface } from 'node:readline/promises';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ChatUIService } from './chat-ui.service';
 import { ConversationMessage } from './interfaces';
 import { AiService, REVIEW_VERDICT_APPROVED } from '../ai.service';
+
+jest.mock('node:readline/promises', () => ({ createInterface: jest.fn() }));
 
 // Mock chalk before any imports
 jest.mock('chalk', () => {
@@ -66,6 +70,7 @@ describe('ChatUIService', () => {
 
   afterEach(() => {
     consoleLogSpy?.mockRestore();
+    jest.restoreAllMocks();
     jest.clearAllMocks();
     mockAiService.getProviderShortName.mockImplementation(() => 'Claude');
   });
@@ -120,59 +125,107 @@ describe('ChatUIService', () => {
   });
 
   describe('promptUserInput', () => {
-    it('should return exit flag for exit commands', async () => {
-      // Mock inquirer to return exit command
-      const mockInquirer = jest.fn().mockResolvedValue({ message: 'exit' });
-      (service as any).inquirer = mockInquirer;
+    it.each(['exit', 'quit', 'continue', 'EXIT', 'Quit'])('should flag "%s" as an exit command', async cmd => {
+      const mockReadLine = jest.fn().mockResolvedValueOnce(cmd);
+      (service as any).readLine = mockReadLine;
 
       const result = await service.promptUserInput(1, 20);
 
-      expect(result.input).toBe('exit');
-      expect(result.shouldExit).toBe(true);
-    });
-
-    it('should recognize all exit commands', async () => {
-      const exitCommands = ['exit', 'quit', 'continue', 'EXIT', 'Quit'];
-      const mockInquirer = jest.fn();
-      (service as any).inquirer = mockInquirer;
-
-      for (const cmd of exitCommands) {
-        mockInquirer.mockResolvedValueOnce({ message: cmd });
-        const result = await service.promptUserInput(1, 20);
-        expect(result.shouldExit).toBe(true);
-      }
+      expect(result).toEqual({ input: cmd, shouldExit: true });
+      expect(mockReadLine).toHaveBeenCalledTimes(1);
     });
 
     it('should not flag regular messages as exit', async () => {
-      const mockInquirer = jest.fn().mockResolvedValue({ message: 'Can you explain this?' });
-      (service as any).inquirer = mockInquirer;
+      const mockReadLine = jest.fn().mockResolvedValueOnce('Can you explain this?');
+      (service as any).readLine = mockReadLine;
 
       const result = await service.promptUserInput(1, 20);
 
-      expect(result.input).toBe('Can you explain this?');
-      expect(result.shouldExit).toBe(false);
+      expect(result).toEqual({ input: 'Can you explain this?', shouldExit: false });
     });
 
     it('should display remaining turns in prompt message', async () => {
-      const mockInquirer = jest.fn().mockResolvedValue({ message: 'hello' });
-      (service as any).inquirer = mockInquirer;
+      const mockReadLine = jest.fn().mockResolvedValueOnce('hello');
+      (service as any).readLine = mockReadLine;
 
       await service.promptUserInput(2, 20);
 
-      expect(mockInquirer).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: expect.stringContaining('18 turns left (2/20)'),
-        })
-      );
+      expect(mockReadLine).toHaveBeenCalledTimes(1);
+      expect(mockReadLine.mock.calls[0][0]).toContain('18 turns left (2/20)');
     });
 
     it('should trim whitespace from input', async () => {
-      const mockInquirer = jest.fn().mockResolvedValue({ message: '  test message  ' });
-      (service as any).inquirer = mockInquirer;
+      const mockReadLine = jest.fn().mockResolvedValueOnce('  test message  ');
+      (service as any).readLine = mockReadLine;
 
       const result = await service.promptUserInput(1, 20);
 
       expect(result.input).toBe('test message');
+    });
+
+    it('should re-prompt when input is blank', async () => {
+      const mockReadLine = jest.fn().mockResolvedValueOnce('   ').mockResolvedValueOnce('hello');
+      (service as any).readLine = mockReadLine;
+
+      const result = await service.promptUserInput(1, 20);
+
+      expect(result).toEqual({ input: 'hello', shouldExit: false });
+      expect(mockReadLine).toHaveBeenCalledTimes(2);
+      expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining('Please enter a message or command'));
+    });
+  });
+
+  describe('readLine', () => {
+    const mockCreateInterface = createInterface as unknown as jest.Mock;
+
+    const createMockReadline = (question: () => Promise<string>) => {
+      const mockReadline: any = new EventEmitter();
+      mockReadline.question = jest.fn(question);
+      mockReadline.close = jest.fn(() => mockReadline.emit('close'));
+      mockCreateInterface.mockReturnValue(mockReadline);
+      return mockReadline;
+    };
+
+    it('should return the typed answer and close the interface', async () => {
+      const mockReadline = createMockReadline(async () => 'typed answer');
+
+      const answer = await (service as any).readLine('prompt> ');
+
+      expect(answer).toBe('typed answer');
+      expect(mockReadline.question).toHaveBeenCalledWith('prompt> ');
+      expect(mockReadline.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('should resolve to exit when stdin closes before an answer', async () => {
+      const mockReadline = createMockReadline(() => new Promise<string>(() => undefined));
+
+      const pending = (service as any).readLine('prompt> ');
+      mockReadline.emit('close');
+
+      await expect(pending).resolves.toBe('exit');
+    });
+
+    it('should close the interface and re-raise SIGINT on Ctrl+C', async () => {
+      const mockReadline = createMockReadline(() => new Promise<string>(() => undefined));
+      const mockKill = jest.spyOn(process, 'kill').mockImplementation(() => true);
+
+      const pending = (service as any).readLine('prompt> ');
+      mockReadline.emit('SIGINT');
+      await pending;
+
+      expect(mockReadline.close).toHaveBeenCalled();
+      expect(mockKill).toHaveBeenCalledWith(process.pid, 'SIGINT');
+    });
+
+    it.each([true, undefined])('should set terminal mode from stdin.isTTY=%s', async isTTY => {
+      createMockReadline(async () => 'x');
+      const originalIsTTY = process.stdin.isTTY;
+      Object.defineProperty(process.stdin, 'isTTY', { value: isTTY, configurable: true });
+
+      await (service as any).readLine('prompt> ');
+      Object.defineProperty(process.stdin, 'isTTY', { value: originalIsTTY, configurable: true });
+
+      expect(mockCreateInterface).toHaveBeenCalledWith(expect.objectContaining({ terminal: Boolean(isTTY) }));
     });
   });
 
