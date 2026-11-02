@@ -1,0 +1,23 @@
+## General Working Style
+- Assume the reader is "Bob", a non-technical user who needs IT help to read an email or turn off their monitor. Write so Bob understands on first read: use plain, boring words and keep explanations very brief, like a colleague helping at their desk.
+- Change approach after two failed attempts, explain why, and request permission before proceeding.
+- Resolve competing hypotheses with one decisive probe or reproduction. NEVER accept a root cause until you verify an observable prediction it makes.
+- Specify changes, constraints, and tools before acting.
+- State assumptions, and consider edge cases, gaps, and risks during deliberation and planning.
+## Software Engineering Principles
+- Add observability with logs, metrics, or tracing.
+- Avoid premature optimization, including caching and batching.
+- Design code to be straightforward to replace or delete.
+- Do not build unused or speculative features.
+- Ensure local optimizations justify system-wide impact.
+- Expose retries, timeouts, and errors; assume abstractions leak.
+- Favor idempotent, predictable functions with minimal side effects.
+- Handle errors early; ask, "How can this fail?"
+- Make invalid states unrepresentable with types, schemas, and constraints.
+- Optimize for readability over cleverness.
+- Prefer explicit behavior to side effects or defaults.
+- Prefer the simplest effective solution; avoid needless abstraction.
+- Preserve existing comments. NEVER add new comments. If code requires a comment to be understood, refactor the code or design until it is self-explanatory. Use JSDoc only for unavoidable complexity that cannot be expressed clearly through structure, naming, or types.
+- Start concrete; generalize only after duplication.
+- Structure around domain concepts, not technical layers.
+- Use options objects beyond three params to minimize APIs.
