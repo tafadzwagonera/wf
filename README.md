@@ -1673,7 +1673,7 @@ The step number is the 1-based number in the task brief's `Plan steps:` list. A 
 
 Each report prints `Plan problem reported for step N: <reason> (instead: <instead>)`, is written once at the end of the run to `run.planProblems` in the newest `.wf/state/implement-verification/<repo>/<ticket>-*.json` file, and is appended to that step's text as `[IMPLEMENTER REPORTED PLAN PROBLEM - plan step N]`. The spec-fidelity auditor then judges whether the alternative is sound (sound: literal mismatches become warnings; unsound: they stay errors), fix-round prompts show `Step <index> (<status>) - plan step <n>` and tell the agent to keep a satisfying alternative, and `issue:review` lists the reports in its context. Verification commands still run and still gate the result. The OpenAI Agents backend records and shows reports but skips plan-step verification because it returns no session id.
 
-The Codex CLI adapter (`codex-cli.adapter.ts`) operates in a single-pass mode and does not have a continuation loop. It calls `buildBehavioralContext` for its system prompt but does not embed `buildTaskBrief` in a user message — the task context is supplied by the caller through the existing system prompt chain.
+The Codex CLI adapter (`codex-cli.adapter.ts`) operates in a single-pass mode and does not have a continuation loop. Codex has no `--append-system-prompt` flag, so it sends one stdin prompt: the system prompt, then the `buildTaskBrief` output (plan steps, files to implement, verification commands), then the implement instruction.
 
 ### Data Flow
 
@@ -2615,6 +2615,34 @@ yarn format
 ### Important: Stale Dist
 
 TypeScript changes have **no effect on the `wf` binary** until `yarn build` (which runs `nest build`) completes. Manual tests bypass this because they use `ts-node` directly, but any invocation via the global `wf` command reads from `dist/`. Always rebuild after code changes.
+
+### Live CLI Smoke Test (Docker)
+
+`test/manual/implement-real-cli-live.smoke.ts` runs `wf issue:implement` against the real `claude` and `codex` binaries instead of fake scripts. For each CLI it creates a throwaway git repo with a one-line `README.md` and a plan that appends a marker line to it (`Live smoke marker: claude` or `Live smoke marker: codex`). It checks that:
+
+1. The CLI signs in with no API key in its environment.
+2. `issue:implement` exits 0.
+3. `README.md` ends with the marker line.
+4. `README.md` is the only file changed.
+
+The test uses `claude-haiku-5-5` and `gpt-5.6-luna` and spends real API credits (two small edits).
+
+wf removes `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from the environment of headless CLI runs, so the test signs each CLI in inside a temporary home directory instead. Claude gets an `apiKeyHelper` script that returns the key. Codex gets `codex login --with-api-key`. Both are deleted when the run ends.
+
+The `Dockerfile` installs pinned versions of both CLIs (`@anthropic-ai/claude-code@2.1.316`, `@openai/codex@0.164.0`), and `docker-compose.yml` passes both keys through from your shell. Export the keys, rebuild the image, then run:
+
+```bash
+export ANTHROPIC_API_KEY=... OPENAI_API_KEY=...
+docker compose build
+docker compose run --rm -T -v "$PWD/live-logs:/logs" -e LIVE_SMOKE_LOG_DIR=/logs \
+  --entrypoint yarn wf test:manual implement-real-cli-live.smoke
+```
+
+Each run streams its output to `live-logs/anthropic.log` and `live-logs/openai.log`, so you can follow it with `tail -f`.
+
+`docker-compose.yml` sets `security_opt: seccomp=unconfined` because Codex's `--sandbox workspace-write` mode cannot start in a default container (`bwrap: No permissions to create a new namespace`). This weakens the container's isolation, so use it only for this test.
+
+Both CLIs pass all checks in Docker. The test can also run outside Docker with `yarn test:manual implement-real-cli-live.smoke`, which needs real `claude` and `codex` binaries on your PATH. That host run has not been tried yet.
 
 ## Testing
 

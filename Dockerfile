@@ -2,6 +2,8 @@ FROM node:22.17-alpine
 
 RUN apk add --no-cache git
 
+RUN npm install -g @anthropic-ai/claude-code@2.1.316 @openai/codex@0.164.0
+
 WORKDIR /app
 
 COPY . .

@@ -1,10 +1,14 @@
 services:
   wf:
     build: .
-    image: wf-cli-verify
+    image: wf-cli
+    security_opt:
+      - seccomp=unconfined
     environment:
       - PAGER=less
       - EDITOR=vim
       - VISUAL=vim
+      - ANTHROPIC_API_KEY
+      - OPENAI_API_KEY
     volumes:
       - ../wf.config.base.js:/wf.config.base.js:ro
