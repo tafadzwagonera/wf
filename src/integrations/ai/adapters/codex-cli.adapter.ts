@@ -15,7 +15,7 @@ import { DEFAULT_OPENAI_MODEL, DEFAULT_OPENAI_MECHANICAL_MODEL, resolveModelRout
 import { buildSystemPrompt } from './anthropic-agent.adapter';
 import { formatUiDesignScreenshotPathsPromptSection } from '../prompt-fragments';
 import { buildSkillPromptFragment, fragmentIncludesSkill, TDD_SKILL_ID } from '../../../skills/skill-content';
-import { assertCodexCliAvailable, buildCodexCliArgs, CLI_INACTIVITY_TIMEOUT_MS, CLI_TIMEOUT_MS, getCodexCliVersion, spawnCodex, type CodexCliMessage } from './codex-cli-runner';
+import { assertCodexCliAvailable, buildCodexCliArgs, CLI_INACTIVITY_TIMEOUT_MS, CLI_TIMEOUT_MS, spawnCodex, type CodexCliMessage } from './codex-cli-runner';
 import {
   printVerificationReport, getEnforcedFailures,
   buildVerificationFixPrompt, runProgrammaticVerification,
@@ -303,7 +303,7 @@ const buildStreamContext = async (
   const implementPrompt = params.options.initialPromptOverride ?? await buildCodexImplementPrompt(params, repoDir);
   const cliArgs = buildCodexCliArgs({
     prompt: implementPrompt, model, cwd: repoDir, permissionMode: 'full-auto',
-    sessionId: params.options.resumeProviderSessionId, codexVersion: getCodexCliVersion(),
+    sessionId: params.options.resumeProviderSessionId,
   });
   return {
     cliArgs, repoDir, implementPrompt, timeoutMs, inactivityTimeoutMs,
@@ -404,8 +404,7 @@ export class CodexCliAdapter implements ImplementerBackend {
     this.logFixPassStart(p.passNumber, p.codeFailures.length);
     const fixPrompt = buildVerificationFixPrompt(p.codeFailures, p.repoFiles, p.skillFragment);
     const fixArgs = buildCodexCliArgs(
-      { prompt: fixPrompt, model: p.model, cwd: p.ctx.repoDir, permissionMode: 'full-auto', sessionId: p.sessionId,
-        codexVersion: getCodexCliVersion() },
+      { prompt: fixPrompt, model: p.model, cwd: p.ctx.repoDir, permissionMode: 'full-auto', sessionId: p.sessionId },
     );
     const fixCtx = { ...p.ctx, cliArgs: fixArgs, implementPrompt: fixPrompt };
     const { sessionId, wrote } = await processCodexStream(fixCtx, p.sessionId);

@@ -57,8 +57,10 @@ describe('claude-cli-runner', () => {
     it('does not throw when claude is available', () => {
       mockExecSync
         .mockReturnValueOnce(Buffer.from('/usr/local/bin/claude'))
-        .mockReturnValueOnce('2.1.228 (Claude Code)' as any);
+        .mockReturnValueOnce('2.1.316 (Claude Code)' as any);
       expect(() => assertClaudeCliAvailable()).not.toThrow();
+      expect(mockExecSync).toHaveBeenCalledTimes(2);
+      expect(mockExecSync.mock.calls[1][0]).toBe('claude --version');
     });
 
     it('throws with install instructions when claude is missing', () => {
@@ -86,11 +88,22 @@ describe('claude-cli-runner', () => {
       expect(() => assertClaudeCliAvailable()).toThrow(/2\.1\.80 is too old/);
     });
 
+    it.each(['2.1.219', '2.1.283'])('throws with the 2.1.284 floor when the installed patch is %s', version => {
+      mockExecSync
+        .mockReturnValueOnce(Buffer.from('/usr/local/bin/claude'))
+        .mockReturnValueOnce(`${version} (Claude Code)` as any);
+      expect(() => assertClaudeCliAvailable()).toThrow(/>=2\.1\.284/);
+      expect(mockExecSync).toHaveBeenCalledTimes(2);
+      expect(mockExecSync.mock.calls[1][0]).toBe('claude --version');
+    });
+
     it('does not throw when the installed patch matches the minimum', () => {
       mockExecSync
         .mockReturnValueOnce(Buffer.from('/usr/local/bin/claude'))
-        .mockReturnValueOnce('2.1.219 (Claude Code)' as any);
+        .mockReturnValueOnce('2.1.284 (Claude Code)' as any);
       expect(() => assertClaudeCliAvailable()).not.toThrow();
+      expect(mockExecSync).toHaveBeenCalledTimes(2);
+      expect(mockExecSync.mock.calls[1][0]).toBe('claude --version');
     });
 
     it('does not throw when the installed minor version is newer than the minimum', () => {

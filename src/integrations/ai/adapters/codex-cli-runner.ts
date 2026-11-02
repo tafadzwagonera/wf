@@ -46,7 +46,6 @@ export interface CodexCliRunnerParams {
   tools?: string[];
   permissionMode?: string;
   env?: Record<string, string>;
-  codexVersion?: { major: number; minor: number; patch: number };
   screenshots?: UiDesignScreenshot[];
   outputSchemaPath?: string;
 }
@@ -64,9 +63,7 @@ const CODEX_ERROR_LINE_PATTERN = /^ERROR:\s*(.+)$/;
 
 const SIGKILL_GRACE_MS = 5000;
 const REQUIRED_CODEX_CLI_MAJOR = 0;
-const REQUIRED_CODEX_CLI_MIN_MINOR = 142;
-// SHIM: remove when 0.142-0.146 support is dropped — always use --sandbox workspace-write.
-const SANDBOX_WRITE_MIN_MINOR = 147;
+const REQUIRED_CODEX_CLI_MIN_MINOR = 147;
 const SKIP_VERSION_CHECK_ENV = 'WF_SKIP_CLI_VERSION_CHECK';
 
 const parseErrorMessageJson = (raw: string): string => {
@@ -96,21 +93,12 @@ export const parseCodexCliVersion = (raw: string): { major: number; minor: numbe
   return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) };
 };
 
-let cachedCodexVersion: { major: number; minor: number; patch: number } | undefined;
-
-export const getCodexCliVersion = (): { major: number; minor: number; patch: number } | undefined =>
-  cachedCodexVersion;
-
-/** @internal Test-only — resets the cached version for test isolation. */
-export const resetCodexCliVersionCache = (): void => {
-  cachedCodexVersion = undefined;
-};
-
 const assertBinaryExists = (name: string, installUrl: string): void => {
   try {
     execSync(`command -v ${name}`, { stdio: 'pipe' });
   } catch {
-    throw new ConfigurationError(`${name} CLI is not installed. Install it by following: ${installUrl}`);
+    const displayName = name.charAt(0).toUpperCase() + name.slice(1);
+    throw new ConfigurationError(`${displayName} CLI is not installed. Install it by following: ${installUrl}`);
   }
 };
 
@@ -148,7 +136,7 @@ const validateVersionRange = (
 };
 
 export const assertCodexCliAvailable = (): void => {
-  assertBinaryExists('Codex', 'https://github.com/openai/codex');
+  assertBinaryExists('codex', 'https://github.com/openai/codex');
 
   if (process.env[SKIP_VERSION_CHECK_ENV] === '1') return;
 
@@ -162,13 +150,7 @@ export const assertCodexCliAvailable = (): void => {
   }
 
   validateVersionRange(version, REQUIRED_CODEX_CLI_MAJOR, REQUIRED_CODEX_CLI_MIN_MINOR);
-  cachedCodexVersion = version;
 };
-
-const resolveAutoApprovalArgs = (version?: { minor: number }): string[] =>
-  version && version.minor >= SANDBOX_WRITE_MIN_MINOR
-    ? ['--sandbox', 'workspace-write']
-    : ['--full-auto'];
 
 // Always passes --json so the CLI emits NDJSON on stdout; omitting it breaks parseNdjsonLine.
 export const buildCodexCliArgs = (params: CodexCliRunnerParams): string[] => {
@@ -182,7 +164,7 @@ export const buildCodexCliArgs = (params: CodexCliRunnerParams): string[] => {
   const args: string[] = ['exec', '--json'];
   if (params.model) args.push('--model', params.model);
   if (params.outputSchemaPath) args.push('--output-schema', params.outputSchemaPath);
-  if (params.permissionMode === 'full-auto') args.push(...resolveAutoApprovalArgs(params.codexVersion));
+  if (params.permissionMode === 'full-auto') args.push('--sandbox', 'workspace-write');
   return args;
 };
 

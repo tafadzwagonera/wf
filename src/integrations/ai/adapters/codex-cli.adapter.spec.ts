@@ -27,9 +27,6 @@ const mockRunProgrammaticVerification = runProgrammaticVerification as jest.Mock
   typeof runProgrammaticVerification
 >;
 const mockSpawnCodex = codexRunner.spawnCodex as jest.MockedFunction<typeof codexRunner.spawnCodex>;
-const mockGetCodexCliVersion = codexRunner.getCodexCliVersion as jest.MockedFunction<
-  typeof codexRunner.getCodexCliVersion
->;
 
 const createMockConfigService = (overrides: Record<string, unknown> = {}): Pick<ConfigService, 'get'> => ({
   get: jest.fn((key: string, fallback?: unknown) => (key in overrides ? overrides[key] : fallback)),
@@ -43,7 +40,6 @@ describe('CodexCliAdapter', () => {
     );
     mockAssertCodexCliAvailable.mockImplementation(() => undefined);
     mockBuildCodexCliArgs.mockImplementation(() => ['codex', 'exec', '--json']);
-    mockGetCodexCliVersion.mockReturnValue({ major: 0, minor: 147, patch: 0 });
   });
 
   afterEach(() => {
@@ -279,7 +275,7 @@ describe('CodexCliAdapter', () => {
     expect(logged.some((line: string) => line.includes('Codex initialized'))).toBe(true);
   });
 
-  it('forwards codexVersion to buildCodexCliArgs', async () => {
+  it('builds codex args with full-auto permission mode', async () => {
     mockSpawnCodex.mockReturnValue(
       (async function* () {
         yield { type: 'result', result: 'done', session_id: 'codex-session', num_turns: 1 };
@@ -289,9 +285,9 @@ describe('CodexCliAdapter', () => {
     const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
     await adapter.generateAndVerify(createBaseParams());
 
-    expect(mockBuildCodexCliArgs).toHaveBeenCalledWith(
-      expect.objectContaining({ codexVersion: { major: 0, minor: 147, patch: 0 } }),
-    );
+    expect(mockBuildCodexCliArgs).toHaveBeenCalledTimes(1);
+    const firstCallParams = mockBuildCodexCliArgs.mock.calls[0][0];
+    expect(firstCallParams).toHaveProperty('permissionMode', 'full-auto');
   });
 
   it('uses initialPromptOverride as the prompt when set', async () => {

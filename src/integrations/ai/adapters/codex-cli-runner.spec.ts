@@ -2,8 +2,7 @@ import { EventEmitter } from 'events';
 import { Readable, Writable } from 'stream';
 import {
   assertCodexCliAvailable, buildCodexCliArgs, buildCodexStdinPrompt, buildInactivityTimeoutMessage,
-  buildTimeoutMessage, extractCodexErrorMessages, getCodexCliVersion, parseCodexCliVersion,
-  resetCodexCliVersionCache, spawnCodex, type CodexCliMessage,
+  buildTimeoutMessage, extractCodexErrorMessages, parseCodexCliVersion, spawnCodex, type CodexCliMessage,
 } from './codex-cli-runner';
 import { execSync, spawn } from 'child_process';
 import { restoreEnv, withEnv } from '../../../common/testing/env';
@@ -45,7 +44,6 @@ describe('codex-cli-runner', () => {
     restoreEnv();
     jest.restoreAllMocks();
     mockExecSync.mockReset();
-    resetCodexCliVersionCache();
   });
 
   describe('buildCodexStdinPrompt', () => {
@@ -125,7 +123,7 @@ describe('codex-cli-runner', () => {
       expect(args).toEqual(expect.arrayContaining(['resume', 'session-1', '--output-schema', '/tmp/schema.json']));
     });
 
-    it('includes --full-auto when permissionMode is full-auto', () => {
+    it('includes --sandbox workspace-write when permissionMode is full-auto', () => {
       const args = buildCodexCliArgs({
         prompt: 'test',
         model: 'gpt-5.4-mini',
@@ -133,10 +131,13 @@ describe('codex-cli-runner', () => {
         permissionMode: 'full-auto',
       });
 
-      expect(args).toContain('--full-auto');
+      const sandboxIndex = args.indexOf('--sandbox');
+      expect(sandboxIndex).toBeGreaterThan(-1);
+      expect(args[sandboxIndex + 1]).toBe('workspace-write');
+      expect(args).not.toContain('--full-auto');
     });
 
-    it('omits --full-auto when permissionMode is not set', () => {
+    it('omits auto-approval flags when permissionMode is not set', () => {
       const args = buildCodexCliArgs({
         prompt: 'test',
         model: 'gpt-5.4-mini',
@@ -144,43 +145,7 @@ describe('codex-cli-runner', () => {
       });
 
       expect(args).not.toContain('--full-auto');
-    });
-
-    describe('version-aware auto-approval flag', () => {
-      const baseParams = { prompt: 'test', model: 'gpt-5.4-mini', cwd: '/repo', permissionMode: 'full-auto' as const };
-
-      it.each([
-        ['v0.147.0', { major: 0, minor: 147, patch: 0 }],
-        ['v0.200.0', { major: 0, minor: 200, patch: 0 }],
-      ])('uses --sandbox workspace-write for %s', (_label, codexVersion) => {
-        const args = buildCodexCliArgs({ ...baseParams, codexVersion });
-        expect(args.join(' ')).toContain('--sandbox workspace-write');
-        expect(args).not.toContain('--full-auto');
-      });
-
-      it.each([
-        ['v0.146.9', { major: 0, minor: 146, patch: 9 }],
-        ['v0.142.0', { major: 0, minor: 142, patch: 0 }],
-      ])('uses --full-auto for %s', (_label, codexVersion) => {
-        const args = buildCodexCliArgs({ ...baseParams, codexVersion });
-        expect(args).toContain('--full-auto');
-        expect(args).not.toContain('--sandbox');
-      });
-
-      it('defaults to --full-auto when codexVersion is omitted', () => {
-        const args = buildCodexCliArgs(baseParams);
-        expect(args).toContain('--full-auto');
-        expect(args).not.toContain('--sandbox');
-      });
-
-      it('omits auto-approval flags when permissionMode is not full-auto', () => {
-        const args = buildCodexCliArgs({
-          prompt: 'test', model: 'gpt-5.4-mini', cwd: '/repo',
-          codexVersion: { major: 0, minor: 147, patch: 0 },
-        });
-        expect(args).not.toContain('--full-auto');
-        expect(args).not.toContain('--sandbox');
-      });
+      expect(args).not.toContain('--sandbox');
     });
   });
 
@@ -188,8 +153,37 @@ describe('codex-cli-runner', () => {
     it('does not throw when codex is available and version matches', () => {
       mockExecSync
         .mockReturnValueOnce(Buffer.from('/usr/local/bin/codex'))
-        .mockReturnValueOnce('codex-cli 0.142.5' as any);
+        .mockReturnValueOnce('codex-cli 0.164.0' as any);
       expect(() => assertCodexCliAvailable()).not.toThrow();
+      expect(mockExecSync).toHaveBeenCalledTimes(2);
+      expect(mockExecSync.mock.calls[1][0]).toBe('codex --version');
+    });
+
+    it('throws with the 0.147 floor when the installed minor version is 0.146.9', () => {
+      mockExecSync
+        .mockReturnValueOnce(Buffer.from('/usr/local/bin/codex'))
+        .mockReturnValueOnce('codex-cli 0.146.9' as any);
+      expect(() => assertCodexCliAvailable()).toThrow(/>=0\.147/);
+      expect(mockExecSync).toHaveBeenCalledTimes(2);
+      expect(mockExecSync.mock.calls[1][0]).toBe('codex --version');
+    });
+
+    it('does not throw when the installed version is exactly 0.147.0', () => {
+      mockExecSync
+        .mockReturnValueOnce(Buffer.from('/usr/local/bin/codex'))
+        .mockReturnValueOnce('codex-cli 0.147.0' as any);
+      expect(() => assertCodexCliAvailable()).not.toThrow();
+      expect(mockExecSync).toHaveBeenCalledTimes(2);
+      expect(mockExecSync.mock.calls[1][0]).toBe('codex --version');
+    });
+
+    it('looks up the lowercase codex binary so case-sensitive filesystems find it', () => {
+      mockExecSync
+        .mockReturnValueOnce(Buffer.from('/usr/local/bin/codex'))
+        .mockReturnValueOnce('codex-cli 0.164.0' as any);
+      assertCodexCliAvailable();
+      expect(mockExecSync).toHaveBeenCalled();
+      expect(mockExecSync.mock.calls[0][0]).toBe('command -v codex');
     });
 
     it('throws with install instructions when codex is missing', () => {
@@ -246,33 +240,6 @@ describe('codex-cli-runner', () => {
 
     it('handles leading and trailing whitespace', () => {
       expect(parseCodexCliVersion('  codex-cli 0.142.5  ')).toEqual({ major: 0, minor: 142, patch: 5 });
-    });
-  });
-
-  describe('version cache', () => {
-    it('caches parsed version after assertCodexCliAvailable succeeds', () => {
-      mockExecSync
-        .mockReturnValueOnce(Buffer.from('/usr/local/bin/codex'))
-        .mockReturnValueOnce('codex-cli 0.147.0' as any);
-      assertCodexCliAvailable();
-      expect(getCodexCliVersion()).toEqual({ major: 0, minor: 147, patch: 0 });
-    });
-
-    it('returns undefined when version check is skipped', () => {
-      withEnv({ WF_SKIP_CLI_VERSION_CHECK: '1' });
-      mockExecSync.mockReturnValueOnce(Buffer.from('/usr/local/bin/codex'));
-      assertCodexCliAvailable();
-      expect(getCodexCliVersion()).toBeUndefined();
-    });
-
-    it('clears cached version via resetCodexCliVersionCache', () => {
-      mockExecSync
-        .mockReturnValueOnce(Buffer.from('/usr/local/bin/codex'))
-        .mockReturnValueOnce('codex-cli 0.147.0' as any);
-      assertCodexCliAvailable();
-      expect(getCodexCliVersion()).toBeDefined();
-      resetCodexCliVersionCache();
-      expect(getCodexCliVersion()).toBeUndefined();
     });
   });
 

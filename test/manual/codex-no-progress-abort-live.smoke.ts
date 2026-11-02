@@ -30,7 +30,7 @@
  * with those tests and unable to observe anything they don't already.
  *
  * Wire up: same temp-repo + fake-executable-on-PATH harness as
- * codex-cli-version-flag-live.smoke.ts — write a plan artifact, then invoke
+ * codex-inactivity-ignores-agent-text-live.smoke.ts — write a plan artifact, then invoke
  * `node dist/main.js issue:implement` against it with the fake codex on PATH.
  * Teardown: remove the temp repo, fake binaries, and isolated HOME tree.
  */

@@ -28,7 +28,7 @@
  *      completion without being killed early.
  *
  * Wire up: same temp-repo + fake-executable-on-PATH harness as
- * codex-cli-version-flag-live.smoke.ts, with a Node script as the fake
+ * codex-no-progress-abort-live.smoke.ts, with a Node script as the fake
  * codex binary so the drip has real wall-clock gaps between NDJSON lines.
  * Teardown: remove the temp repo, fake binaries, and isolated HOME tree.
  */
