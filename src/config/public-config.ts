@@ -13,6 +13,7 @@ export type {
   WfImplementStageModelsConfig,
   WfPlanSkillName,
   WfPlanStageConfig,
+  WfReviewStageConfig,
   WfVerificationConditionsConfig,
 } from '../common/types/config.schema';
 

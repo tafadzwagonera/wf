@@ -438,46 +438,123 @@ export default defineConfig({
 If you'd rather author `wf.config.js` directly (no `ts-node`/build step) but still want editor type-checking and autocomplete, pair it with a `.d.ts` file of the same base name. TypeScript's language server resolves a `<name>.js` + `<name>.d.ts` pair automatically — `wf` only ever loads the `.js` file; the `.d.ts` is for tooling only.
 
 ```ts
-// wf.config.d.ts
-import type { WfConfig, WfImplementStageConfig } from 'wf/config';
+// wf.config.base.d.ts
+import type { WfConfig, WfImplementStageConfig, WfReviewStageConfig } from 'wf/config';
 
 type BaseConfig = WfConfig & {
   stages: NonNullable<WfConfig['stages']> & {
     implement: WfImplementStageConfig;
+    review: WfReviewStageConfig;
   };
 };
 
-declare const config: BaseConfig;
+declare const base: BaseConfig;
 
-export = config;
+export = base;
 ```
 
 ```js
-// wf.config.js
+// wf.config.base.js
 module.exports = {
-  tracker: 'jira',
   ai: [
     {
-      provider: 'anthropic',
       apiKey: process.env.ANTHROPIC_API_KEY,
       model: 'claude-sonnet-5-5',
+      provider: 'anthropic',
+    },
+    {
+      apiKey: process.env.OPENAI_API_KEY,
+      default: true,
+      model: 'gpt-5.6-terra',
+      provider: 'openai',
+    },
+    {
+      apiKey: process.env.GEMINI_API_KEY,
+      maxTokens: 8192,
+      model: 'gemini-2.5-flash',
+      provider: 'google',
     },
   ],
+  atlassian: {
+    baseUrl: 'https://yourcompany.atlassian.net',
+    bitbucket: {
+      apiToken: process.env.ATLASSIAN_BITBUCKET_API_TOKEN,
+      workspace: 'your-workspace',
+    },
+    email: 'your-email@company.com',
+    jira: {
+      apiToken: process.env.ATLASSIAN_JIRA_API_TOKEN,
+    },
+  },
+  git: {
+    branchNamePattern: String.raw`^(bugfix|build|chore|ci|docs|feat|feature|fix|perf|performance|refactor|revert|style|test)\/[A-Z]+-[0-9]+__|-.+$`,
+  },
+  slack: {
+    botToken: process.env.SLACK_BOT_TOKEN,
+    userToken: process.env.SLACK_USER_TOKEN,
+  },
   stages: {
-    implement: {
-      provider: 'anthropic',
+    commit: {
+      backend: 'standard',
+      provider: 'google',
+    },
+    generate: {
       backend: 'cli',
+      provider: 'anthropic',
+    },
+    implement: {
+      backend: 'cli',
+      inactivityTimeoutMs: 0,
+      provider: 'anthropic',
       skills: ['coding-style', 'test-driven-development'],
+      timeoutMs: 0,
+      verificationConditions: {
+        policyFile: 'verification.policy.json',
+      },
+    },
+    plan: {
+      backend: 'cli',
+      inactivityTimeoutMs: 0,
+      maxTokens: 128000,
+      provider: 'anthropic',
+      skills: ['test-driven-development', 'writing-plans'],
     },
     review: {
-      provider: 'anthropic',
       backend: 'cli',
+      inactivityTimeoutMs: 0,
+      provider: 'anthropic',
+      sonar: true,
     },
+  },
+  tracker: 'jira',
+};
+```
+
+Keep a shared base like this in a parent folder and load it from each project's `wf.config.js`, overriding only what differs:
+
+```js
+// wf.config.js
+const base = require('../wf.config.base');
+
+module.exports = {
+  ...base,
+  stages: {
+    ...base.stages,
+    review: { ...base.stages.review, sonar: false },
   },
 };
 ```
 
-Intersect in only the stage types you want strictly typed (as `implement` is above via `WfImplementStageConfig`, imported from the public `wf/config` export) — everything else still type-checks against the looser `WfConfig` shape.
+```ts
+// wf.config.d.ts
+import type base from '../wf.config.base';
+
+declare const config: typeof base;
+
+export = config;
+```
+
+Setting `timeoutMs` and `inactivityTimeoutMs` to `0` removes the matching time limit (see [Defaults and Notes](#defaults-and-notes)). Intersect in only the stage types you want strictly typed (`implement` and `review` above, imported from the public `wf/config` export) — everything else still type-checks against the looser `WfConfig` shape.
 
 ### YAML Example
 
