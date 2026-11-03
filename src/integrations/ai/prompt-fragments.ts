@@ -173,7 +173,8 @@ export const reviewInstructions = `   Review principles — apply judgment to ea
    Still report documentation issues — code comments, README.md, and Markdown specs — but
    never attach a risk score to them: they carry no probability of runtime or compile-time
    failure, so report severity alone and omit the "risk" field entirely from the JSON for
-   that issue. Also set "origin": "documentation" on it — the tool uses this tag to keep
+   that issue. Always set "origin": "documentation" on it — the tag is mandatory for every
+   comment, README.md and Markdown finding, and the tool uses it to keep
    documentation findings out of the approve/reject decision, so a documentation issue
    can never block approval regardless of the severity you give it. Reserve "risk" for
    code-related issues: compile-time and runtime behavior, configuration changes,

@@ -1,4 +1,4 @@
-import { deriveRiskAdjustedSeverity, formatIssueSeverityLabel } from './risk-adjusted-severity';
+import { deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isDocumentationIssue } from './risk-adjusted-severity';
 
 describe('deriveRiskAdjustedSeverity', () => {
   afterEach(() => {
@@ -39,5 +39,56 @@ describe('formatIssueSeverityLabel', () => {
 
   it('shows the demotion when risk lowers the severity', () => {
     expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.5 })).toBe('error → warning (risk 0.5)');
+  });
+
+  it.each([
+    ['warning', 0.9, { origin: 'documentation' }, 'warning'],
+    ['warning', 0.9, { origin: 'comment-policy' }, 'warning'],
+    ['error', 0.5, { origin: 'documentation' }, 'error'],
+    ['warning', 0.9, { file: 'README.md' }, 'warning'],
+    ['error', 0.5, { file: 'docs/spec.md' }, 'error'],
+  ] as const)('omits risk and demotion for documentation issue %s with risk %s %j', (
+    severity, risk, extra, expected
+  ) => {
+    expect(formatIssueSeverityLabel({ severity, risk, ...extra })).toBe(expected);
+  });
+
+  it.each([
+    ['error', 0.9, 'error (risk 0.9)'],
+    ['error', 0.5, 'error → warning (risk 0.5)'],
+  ] as const)('keeps the risk label for code issue %s with risk %s', (severity, risk, expected) => {
+    expect(formatIssueSeverityLabel({ severity, risk, file: 'src/a.ts' })).toBe(expected);
+  });
+});
+
+describe('deriveRiskAdjustedSeverity for documentation issues', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    [{ origin: 'documentation' }],
+    [{ origin: 'comment-policy' }],
+    [{ file: 'README.md' }],
+  ] as const)('returns the stated severity without risk weighting for %j', extra => {
+    expect(deriveRiskAdjustedSeverity({ severity: 'error', risk: 0.3, ...extra })).toBe('error');
+  });
+});
+
+describe('isDocumentationIssue', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    [{ origin: 'documentation' }, true],
+    [{ origin: 'comment-policy' }, true],
+    [{ file: 'README.md' }, true],
+    [{ file: 'README.MD' }, true],
+    [{ file: 'src/a.ts' }, false],
+    [{ file: 'src/a.ts', origin: undefined }, false],
+    [{}, false],
+  ] as const)('classifies %j as %s', (issue, expected) => {
+    expect(isDocumentationIssue(issue)).toBe(expected);
   });
 });

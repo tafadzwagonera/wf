@@ -113,6 +113,30 @@ describe('deriveApproval', () => {
       expect(result).toBe(true);
     });
 
+    it('returns true when an untagged error issue targets a Markdown file', () => {
+      const issues = [
+        { severity: 'error' as const, message: 'Stale README', file: 'README.md', line: 1, risk: 0.9 },
+      ];
+      expect(deriveApproval(issues, true)).toBe(true);
+    });
+
+    it('returns false when an untagged error issue targets a code file', () => {
+      const issues = [
+        { severity: 'error' as const, message: 'Bug', file: 'src/test.ts', line: 1, risk: 0.9 },
+      ];
+      expect(deriveApproval(issues, true)).toBe(false);
+    });
+
+    it('returns true when a documentation-origin error issue carries risk', () => {
+      const issues = [
+        {
+          severity: 'error' as const, message: 'Comment restates the code', file: 'src/test.ts', line: 1,
+          origin: 'documentation' as const, risk: 0.9,
+        },
+      ];
+      expect(deriveApproval(issues, true)).toBe(true);
+    });
+
     it('still blocks on an unrelated error issue alongside an error-severity documentation issue', () => {
       const issues = [
         {
