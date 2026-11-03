@@ -1,5 +1,5 @@
 import inquirer from 'inquirer';
-import type { ProviderSessionCandidate, StageConfigFingerprint } from '../types/session.types';
+import type { ProviderSessionCandidate, StageConfigFingerprint } from '../types/session.schema';
 
 export type ProviderSessionSelection
   = { kind: 'latest'; providerSessionId: string; stage: string }

@@ -12,9 +12,9 @@ import type {
   GoInfra,
   EcosystemInfra,
   TestInfraContext,
-} from '../types/detection.types';
+} from '../types/detection.schema';
 
-export type { Ecosystem, EcosystemInfra, NodeInfra, TerraformInfra, PythonInfra, GoInfra, TestInfraContext } from '../types/detection.types';
+export type { Ecosystem, EcosystemInfra, NodeInfra, TerraformInfra, PythonInfra, GoInfra, TestInfraContext } from '../types/detection.schema';
 
 const nodeFrameworks: NodeFramework[] = ['jest', 'vitest', 'mocha', 'tap', 'ava'];
 

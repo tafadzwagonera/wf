@@ -7,14 +7,14 @@ import type {
   SlackThreadResult,
   SlackChannelHistoryResult,
   SlackApiOptions,
-} from '../../common/types/slack.types';
+} from '../../common/types/slack.schema';
 
 export type {
   SlackMessage,
   SlackThreadResult,
   SlackChannelHistoryResult,
   SlackApiOptions,
-} from '../../common/types/slack.types';
+} from '../../common/types/slack.schema';
 
 /**
  * Build the ordered list of tokens to attempt for a Slack API call.

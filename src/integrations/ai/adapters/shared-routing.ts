@@ -11,14 +11,14 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 import type { ResolutionPlan } from '../ai.service';
-import type { planPhaseSchema } from '../../../common/schemas/ai.schema';
+import type { planPhaseSchema } from '../../../common/types/ai.schema';
 import type { z } from 'zod';
-import type { WfImplementStageModelRoutingThresholdsConfig } from '../../../common/types/config.types';
+import type { WfImplementStageModelRoutingThresholdsConfig } from '../../../common/types/config.schema';
 
 export type PlanPhase = z.infer<typeof planPhaseSchema>;
 import type { VerificationScript, ModelRouting } from '../../../agents/interfaces';
-import type { BuildTaskBriefParams, BuildPlanContextParams, PlanProblem } from '../../../common/types/agent.types';
-export type { BuildTaskBriefParams, BuildPlanContextParams } from '../../../common/types/agent.types';
+import type { BuildTaskBriefParams, BuildPlanContextParams, PlanProblem } from '../../../common/types/agent.schema';
+export type { BuildTaskBriefParams, BuildPlanContextParams } from '../../../common/types/agent.schema';
 
 const execAsync = promisify(exec);
 

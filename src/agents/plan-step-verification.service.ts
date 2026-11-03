@@ -8,18 +8,18 @@ import { planProblemInstruction } from '../integrations/ai/adapters/shared-routi
 import { GitService } from '../integrations/git/git.service';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { appendToLogFile } from '../common/logger/log-file-writer';
-import { stepAssessmentResponseJsonSchema, stepAssessmentResponseSchema } from '../common/schemas/step-verification.schema';
-import type { PlanComplexity } from '../common/types/ai.types';
-import type { StepAssessment, StepVerificationSummary } from '../common/types/step-verification.types';
+import { stepAssessmentResponseJsonSchema, stepAssessmentResponseSchema } from '../common/types/step-verification.schema';
+import type { PlanComplexity } from '../common/types/ai.schema';
+import type { StepAssessment, StepVerificationSummary } from '../common/types/step-verification.schema';
 import { ApiError, ConfigurationError, ERROR_CODE } from '../common/errors/app.error';
 import { isAiProviderErrorLike } from '../common/utils/errors';
 import { mentionsPath } from '../common/utils/mentions-path';
-import type { WfAiProviderName, WfBackendMode, WfStepVerificationMode } from '../common/types/config.types';
+import type { WfAiProviderName, WfBackendMode, WfStepVerificationMode } from '../common/types/config.schema';
 import { PullStepAssessorService, type PullStepAssessmentParams } from './pull-step-assessor.service';
 import type { AssessableStep } from './step-spec-fidelity.service';
 import { collectUntrackedFiles, type UntrackedFile } from './untracked-files';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
-import type { VerificationOutcome } from '../common/types/agent.types';
+import type { VerificationOutcome } from '../common/types/agent.schema';
 import type { CommitPolicy } from '../common/utils/implement-commit-policy';
 import {
   EVIDENCE_CEILING_CHARS,

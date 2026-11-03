@@ -20,3 +20,6 @@ export const commitDescriptionResponseJsonSchema = {
 export const commitDescriptionRecordSchema = commitDescriptionResponseSchema.extend({
   diffSha256: z.string().regex(/^[a-f0-9]{64}$/),
 });
+
+export type CommitDescriptionResponse = z.infer<typeof commitDescriptionResponseSchema>;
+export type CommitDescriptionRecord = z.infer<typeof commitDescriptionRecordSchema>;

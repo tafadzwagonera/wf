@@ -9,3 +9,5 @@ export const batchSummarySchema = z.object({
     }),
   ),
 });
+
+export type BatchSummary = z.infer<typeof batchSummarySchema>;

@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
-import { sessionStateSchema } from '../schemas/session.schema';
+import { sessionStateSchema } from '../types/session.schema';
 import { appendRecords, defaultRecordLimits, stageOrder } from './session-records';
 import type {
   SessionState,
@@ -12,7 +12,7 @@ import type {
   StageRecordEntry,
   ProviderSessionCandidate,
   SessionValidationResult,
-} from '../types/session.types';
+} from '../types/session.schema';
 import { getWfSessionDir } from '../utils/wf-paths';
 import { buildSessionFileName, stripSessionDatePrefix } from '../utils/session-file-name';
 import { appendToLogFile } from '../logger/log-file-writer';

@@ -17,7 +17,7 @@ import { execSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { IssueCommand } from '../../src/commands/issue.command';
-import type { ResolutionAction } from '../../src/common/types/agent.types';
+import type { ResolutionAction } from '../../src/common/types/agent.schema';
 import { createReporter, summarise } from './support/reporter';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';
 import { seedPlanArtifact } from './support/plan-artifact-seed';

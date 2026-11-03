@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import chalk from 'chalk';
 import * as path from 'node:path';
-import type { BuildTaskBriefParams, PlanProblem } from '../../../common/types/agent.types';
+import type { BuildTaskBriefParams, PlanProblem } from '../../../common/types/agent.schema';
 import { AiProviderError } from '../../../common/utils/errors';
 import { formatPlanRisks } from '../../../common/utils/plan-risk';
 import { planStepDescriptions } from '../../../common/utils/plan-steps';

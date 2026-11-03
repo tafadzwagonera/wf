@@ -17,7 +17,7 @@ import {
   validatePlanQualityWithLookups,
 } from './plan-quality';
 import { findConfigReadClusters } from './find-existing-resolvers';
-import type { NodeInfra, TestInfraContext } from '../types/detection.types';
+import type { NodeInfra, TestInfraContext } from '../types/detection.schema';
 import { formatRunnerInvocation } from './verification-commands';
 
 jest.mock('./find-existing-resolvers');

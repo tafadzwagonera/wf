@@ -1,5 +1,5 @@
-import { planComplexitySchema } from '../schemas/ai.schema';
-import type { PlanRisk } from '../types/ai.types';
+import { planComplexitySchema } from '../types/ai.schema';
+import type { PlanRisk } from '../types/ai.schema';
 
 const SEVERITY_PREFIX_PATTERN = /^\[(low|medium|high)]\s+(.*)$/i;
 

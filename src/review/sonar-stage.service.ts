@@ -11,9 +11,9 @@ import {
   type PlanArtifactManifest,
 } from '../common/utils/plan-artifact';
 import { promptForSourceBranch } from '../common/utils/source-branch-prompt';
-import type { StageProgressCallback } from '../common/types/agent.types';
-import type { BranchInfo } from '../common/types/git.types';
-import type { SessionState } from '../common/types/session.types';
+import type { StageProgressCallback } from '../common/types/agent.schema';
+import type { BranchInfo } from '../common/types/git.schema';
+import type { SessionState } from '../common/types/session.schema';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 
 /**

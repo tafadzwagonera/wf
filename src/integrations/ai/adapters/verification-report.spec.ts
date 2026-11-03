@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { execSync, spawn, type ChildProcess } from 'node:child_process';
 import { resolveSkippedSteps, printVerificationReport, checkVerificationStall, STALL_THRESHOLD, buildVerificationFixPrompt, detectVerificationStatus, runProgrammaticVerification, runScriptWithEarlyExit } from './verification-report';
-import type { VerificationOutcome, VerificationScript } from '../../../common/types/agent.types';
+import type { VerificationOutcome, VerificationScript } from '../../../common/types/agent.schema';
 import { signalProcessTree } from '../../../common/utils/signal-process-tree';
 
 jest.mock('node:child_process', () => ({

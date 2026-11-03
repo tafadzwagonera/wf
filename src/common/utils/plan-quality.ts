@@ -1,5 +1,5 @@
-import type { ResolutionPlan } from '../types/ai.types';
-import type { NodeInfra, TestInfraContext } from '../types/detection.types';
+import type { ResolutionPlan } from '../types/ai.schema';
+import type { NodeInfra, TestInfraContext } from '../types/detection.schema';
 import { ValidationError } from '../errors/app.error';
 import type { SkillQualityRule } from '../../skills/skill.types';
 import type { PackageManager } from './detect-repo-conventions';

@@ -1,4 +1,4 @@
-import type { PlanComplexity, PlanModelOutput } from '../types/ai.types';
+import type { PlanComplexity, PlanModelOutput } from '../types/ai.schema';
 
 type EstimablePlan = Pick<PlanModelOutput, 'steps' | 'affectedFiles' | 'phases' | 'newRepositories' | 'risks'>;
 

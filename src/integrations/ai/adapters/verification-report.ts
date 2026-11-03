@@ -3,7 +3,7 @@ import chalk from 'chalk';
 import { needleSearchReminder } from '../prompt-fragments';
 import { executeWithCatch } from '../../../common/utils/execute-with-catch';
 import { signalProcessTree } from '../../../common/utils/signal-process-tree';
-import type { VerificationOutcome, VerificationScript } from '../../../common/types/agent.types';
+import type { VerificationOutcome, VerificationScript } from '../../../common/types/agent.schema';
 
 /**
  * Fills in 'skipped' entries for verification scripts that have no matching outcome.

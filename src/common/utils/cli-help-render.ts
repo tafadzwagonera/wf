@@ -1,6 +1,6 @@
 import chalk from 'chalk';
 import { formatCliCommandTokens } from './cli-command-colors';
-import type { CommandHelpExample } from '../types/bootstrap.types';
+import type { CommandHelpExample } from '../types/bootstrap.schema';
 
 export const MAX_HELP_WIDTH = 80;
 

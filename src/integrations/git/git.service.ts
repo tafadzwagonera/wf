@@ -4,11 +4,11 @@ import { simpleGit, BranchSummary, SimpleGit, StatusResult } from 'simple-git';
 import { GitError, InvalidBranchNameError } from '../../common/utils/errors';
 import { findBranchNameViolation, safeBranchNamePattern } from './branch-name';
 import { LoggerService } from '../../common/logger/logger.service';
-import type { BranchInfo, CommitInfo, CommitOptions, CreateBranchOptions } from '../../common/types/git.types';
+import type { BranchInfo, CommitInfo, CommitOptions, CreateBranchOptions } from '../../common/types/git.schema';
 import { capitalizeCommitMessageDescription } from '../../common/utils/commit-subject-case';
 import { executeAsyncWithCatch } from '../../common/utils/execute-with-catch';
 
-export type { BranchInfo, CommitOptions, CommitInfo, CreateBranchOptions } from '../../common/types/git.types';
+export type { BranchInfo, CommitOptions, CommitInfo, CreateBranchOptions } from '../../common/types/git.schema';
 
 /**
  * Create a SimpleGit instance pointed at the given directory.

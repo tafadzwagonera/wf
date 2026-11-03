@@ -49,3 +49,9 @@ export const chatSessionOptionsSchema = z.object({
   repoDir: z.string().optional(),
   resumeProviderSessionId: z.string().optional(),
 });
+
+export type ChatSessionOptions = z.infer<typeof chatSessionOptionsSchema>;
+export type ConversationContext = z.infer<typeof conversationContextSchema>;
+export type ConversationMessage = z.infer<typeof conversationMessageSchema>;
+export type ConversationState = z.infer<typeof conversationStateSchema>;
+export type WorkflowStage = z.infer<typeof workflowStageSchema>;

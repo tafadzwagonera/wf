@@ -27,3 +27,8 @@ export const commitInfoSchema = z.object({
   author: z.string(),
   date: z.date(),
 });
+
+export type BranchInfo = z.infer<typeof branchInfoSchema>;
+export type CommitOptions = z.infer<typeof commitOptionsSchema>;
+export type CommitInfo = z.infer<typeof commitInfoSchema>;
+export type CreateBranchOptions = z.infer<typeof createBranchOptionsSchema>;

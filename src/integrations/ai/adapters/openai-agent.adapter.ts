@@ -69,7 +69,7 @@ import { TDD_SKILL_ID } from '../../../skills/skill-content';
 import { buildSkillPromptFragment } from '../../../skills';
 import { buildUiDesignComplianceSystemPromptSection } from '../prompt-fragments';
 import type { ResolutionPlan } from '../ai.service';
-import type { PlanProblem } from '../../../common/types/agent.types';
+import type { PlanProblem } from '../../../common/types/agent.schema';
 
 const execAsync = promisify(exec);
 const MAX_BUFFER_IN_BYTES = 1024 * 1024 * 10;

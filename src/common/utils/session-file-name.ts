@@ -1,5 +1,5 @@
 import { ValidationError } from '../errors/app.error';
-import type { SessionState } from '../types/session.types';
+import type { SessionState } from '../types/session.schema';
 
 const DATE_PREFIX_PATTERN = /^\d{4}-\d{2}-\d{2}-/;
 

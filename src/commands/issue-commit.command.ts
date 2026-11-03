@@ -23,7 +23,7 @@ import {
   type PlanArtifactReference,
 } from '../common/utils/plan-artifact';
 import { appendToLogFile } from '../common/logger/log-file-writer';
-import type { CommitDescriptionResponse } from '../common/types/commit-description.types';
+import type { CommitDescriptionResponse } from '../common/types/commit-description.schema';
 import { CommitDescriptionStageService } from '../workflows/stages/commit-description-stage.service';
 import { CommitStageService } from '../workflows/stages/commit-stage.service';
 import { withRepoLock } from '../common/utils/repo-lock';

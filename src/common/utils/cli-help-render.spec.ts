@@ -13,7 +13,7 @@ jest.mock('chalk', () => {
 });
 
 import { getVisibleLength, buildWrappedLines, wrapStyledTokens, renderExamplesSection, MAX_HELP_WIDTH } from './cli-help-render';
-import type { CommandHelpExample } from '../types/bootstrap.types';
+import type { CommandHelpExample } from '../types/bootstrap.schema';
 
 afterEach(() => {
   jest.restoreAllMocks();

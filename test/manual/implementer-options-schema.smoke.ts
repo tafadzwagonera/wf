@@ -18,7 +18,7 @@ import {
   planArtifactSchema,
   resolutionActionSchema,
   modelRoutingSchema,
-} from '../../src/common/schemas/agent.schema';
+} from '../../src/common/types/agent.schema';
 
 import type { ImplementerOptions, TicketArtifact, PlanArtifact, ModelRouting } from '../../src/agents/interfaces';
 import { createReporter, summarise } from './support/reporter';

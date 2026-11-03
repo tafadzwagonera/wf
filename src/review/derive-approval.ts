@@ -1,4 +1,4 @@
-import type { CodeIssue, CodeReview } from '../common/types/review.types';
+import type { CodeIssue, CodeReview } from '../common/types/review.schema';
 import { deriveRiskAdjustedSeverity } from './risk-adjusted-severity';
 
 const isDocumentationIssue = (issue: CodeIssue): boolean =>

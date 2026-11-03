@@ -6,7 +6,7 @@ import type { EvidenceSection } from './plan-step-evidence-budget';
 import { stripRepoNamePrefix } from './plan-step-verification.service';
 import { AiService } from '../integrations/ai/ai.service';
 import { GitService } from '../integrations/git/git.service';
-import { stepFidelityResponseJsonSchema } from '../common/schemas/step-spec-fidelity.schema';
+import { stepFidelityResponseJsonSchema } from '../common/types/step-spec-fidelity.schema';
 import { collectUntrackedFiles } from './untracked-files';
 
 jest.mock('../common/logger/log-file-writer', () => ({ appendToLogFile: jest.fn() }));

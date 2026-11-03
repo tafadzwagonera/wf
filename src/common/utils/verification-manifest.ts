@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { isValidRegexPattern, verificationPolicySchema } from '../schemas/verification.schema';
+import { isValidRegexPattern, verificationPolicySchema } from '../types/verification.schema';
 import { ValidationError } from '../errors/app.error';
 import type {
   VerificationPolicy,
@@ -8,7 +8,7 @@ import type {
   VerificationWaiver,
   VerificationManifest,
   PlanVerificationConfig,
-} from '../types/verification.types';
+} from '../types/verification.schema';
 
 export type {
   VerificationPolicy,
@@ -16,7 +16,7 @@ export type {
   VerificationWaiver,
   VerificationManifest,
   PlanVerificationConfig,
-} from '../types/verification.types';
+} from '../types/verification.schema';
 
 const validPolicies = new Set<string>(verificationPolicySchema.options);
 

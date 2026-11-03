@@ -54,3 +54,10 @@ export const generatedTicketSourceManifestSchema = z.object({
   trackerName: z.string(),
   sources: z.array(z.string()),
 });
+
+export type GeneratedTicketSourceManifest = z.infer<typeof generatedTicketSourceManifestSchema>;
+export type PlanArtifactFormat = z.infer<typeof planArtifactFormatSchema>;
+export type PlanArtifactManifest = z.infer<typeof planArtifactManifestSchema>;
+export type PlanArtifactReference = z.infer<typeof planArtifactReferenceSchema>;
+export type PlanTokenResolution = z.infer<typeof planTokenResolutionSchema>;
+export type ResolutionAction = z.infer<typeof resolutionActionSchema>;

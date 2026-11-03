@@ -20,7 +20,7 @@ import {
   hashGeneratedTicketSources,
 } from '../common/utils/generated-ticket-artifact';
 import { UniversalTicket, TicketType, TicketPriority } from '../common/dto/universal-ticket.dto';
-import { generateTicketSchema } from '../common/schemas/generate-ticket.schema';
+import { generateTicketSchema } from '../common/types/generate-ticket.schema';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import inquirer from 'inquirer';
 import chalk from 'chalk';

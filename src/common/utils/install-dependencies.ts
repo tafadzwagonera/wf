@@ -1,4 +1,5 @@
 import { execSync, spawnSync } from 'child_process';
+import type { SpawnSyncOptionsWithStringEncoding } from 'child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { detectPackageManager } from './detect-repo-conventions';
@@ -88,8 +89,8 @@ const boundedOutput = (value: string | Buffer | undefined, maxOutputBytes: numbe
 const durationSince = (startedAt: number): number => Date.now() - startedAt;
 
 const commandOptions = (repoDir: string, options: VerificationCommandOptions) => ({
-  cwd: repoDir, encoding: 'utf-8' as const, timeout: options.timeoutMs, maxBuffer: options.maxOutputBytes,
-});
+  cwd: repoDir, encoding: 'utf-8', timeout: options.timeoutMs, maxBuffer: options.maxOutputBytes,
+} satisfies SpawnSyncOptionsWithStringEncoding);
 
 const unavailableInstallResult = (
   packageManager: PackageManager, command: string, startedAt: number,

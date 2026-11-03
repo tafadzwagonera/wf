@@ -37,3 +37,9 @@ export const dryRunSummarySchema = z.object({
   gitOperationCount: z.number(),
   terminalOutputLines: z.array(z.string()).optional(),
 });
+
+export type ApiCallPreview = z.infer<typeof apiCallPreviewSchema>;
+export type DryRunSummary = z.infer<typeof dryRunSummarySchema>;
+export type FileReadPreview = z.infer<typeof fileReadPreviewSchema>;
+export type FileWritePreview = z.infer<typeof fileWritePreviewSchema>;
+export type GitOperationPreview = z.infer<typeof gitOperationPreviewSchema>;

@@ -14,8 +14,8 @@ import { formatReviewCallStack, formatReviewStateTransition } from '../../integr
 import { ReviewArtifact, TicketArtifact } from '../../agents/interfaces';
 import { StageAgentService, buildSanitisedJsonSchema } from '../../integrations/ai/stage-agent.service';
 import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
-import { batchSummarySchema } from '../../common/schemas/batch-summary.schema';
-import { formatIssueFileLocation } from '../../common/schemas/review.schema';
+import { batchSummarySchema } from '../../common/types/batch-summary.schema';
+import { formatIssueFileLocation } from '../../common/types/review.schema';
 import { formatIssueSeverityLabel } from '../../review/risk-adjusted-severity';
 import {
   splitDiffByFile,
@@ -28,7 +28,7 @@ import {
 } from '../../review/summarise-diff';
 import { resolveDefaultStageBackend } from '../../config/stage-backend-defaults';
 import { deriveReviewArtifactPath } from '../../common/utils/plan-artifact';
-import { ProviderSessionIdCallback, StageProgressCallback } from '../../common/types/agent.types';
+import { ProviderSessionIdCallback, StageProgressCallback } from '../../common/types/agent.schema';
 import { isAiProviderErrorLike } from '../../common/utils/errors';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';

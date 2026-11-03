@@ -39,7 +39,7 @@ jest.mock('inquirer', () => ({
 import inquirer from 'inquirer';
 import { ConfigCleanCommand } from './config-clean.command';
 import { ErrorHandler } from '../common/utils/error-handler';
-import type { SessionState } from '../common/types/session.types';
+import type { SessionState } from '../common/types/session.schema';
 
 const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
 

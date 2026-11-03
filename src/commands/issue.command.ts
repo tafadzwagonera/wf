@@ -1,5 +1,5 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
-import type { PlanRisk } from '../common/types/ai.types';
+import type { PlanRisk } from '../common/types/ai.schema';
 import { formatPlanRisk } from '../common/utils/plan-risk';
 import { formatIssueSeverityLabel } from '../review/risk-adjusted-severity';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
@@ -49,11 +49,11 @@ import {
   ImplementerResult,
 } from '../agents/interfaces';
 import type { ModelRouting } from '../agents/interfaces';
-import type { ProviderSessionIdCallback, RecordsCallback } from '../common/types/agent.types';
+import type { ProviderSessionIdCallback, RecordsCallback } from '../common/types/agent.schema';
 import { isResumableBackend, SessionService } from '../common/session/session.service';
 import { collectPriorRecords } from '../common/session/session-records';
-import type { PlanTokenResolution } from '../common/types/plan-artifact.types';
-import type { ProviderSessionCandidate, SessionState, StageConfigFingerprint } from '../common/types/session.types';
+import type { PlanTokenResolution } from '../common/types/plan-artifact.schema';
+import type { ProviderSessionCandidate, SessionState, StageConfigFingerprint } from '../common/types/session.schema';
 import { resolveDefaultStageBackend, type StageBackendDefaultStageName } from '../config/stage-backend-defaults';
 import { resolveProviderModel } from '../integrations/ai/adapters/shared-routing';
 import * as crypto from 'node:crypto';

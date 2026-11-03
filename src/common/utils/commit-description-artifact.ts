@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
-import { commitDescriptionRecordSchema } from '../schemas/commit-description.schema';
-import type { CommitDescriptionRecord, CommitDescriptionResponse } from '../types/commit-description.types';
+import { commitDescriptionRecordSchema } from '../types/commit-description.schema';
+import type { CommitDescriptionRecord, CommitDescriptionResponse } from '../types/commit-description.schema';
 import { stripSupportedPlanExtension } from './plan-artifact';
 
 export const deriveCommitDescriptionPath = (reviewArtifactPath: string): string =>

@@ -31,7 +31,7 @@ import { parseReposOption } from './utils/repos-option';
 import { printCommandHeader } from '../common/utils/command-header.helper';
 import { ReviewStageService } from '../workflows/stages/review-stage.service';
 import { ConversationService } from '../integrations/ai/conversation/conversation.service';
-import { ConversationContext } from '../common/types/conversation.types';
+import { ConversationContext } from '../common/types/conversation.schema';
 import { SessionService } from '../common/session/session.service';
 import { deriveReviewArtifactPath } from '../common/utils/plan-artifact';
 import { retryOnTransient } from '../common/utils/retry-on-transient';
@@ -48,7 +48,7 @@ import {
 } from '../review/comment-policy-stage.service';
 import { buildFigmaContextSection } from '../integrations/ai/prompt-fragments';
 import { buildPreReviewContext } from '../common/utils/build-pre-review-context';
-import type { PlanArtifactFormat as OutputFormat } from '../common/types/plan-artifact.types';
+import type { PlanArtifactFormat as OutputFormat } from '../common/types/plan-artifact.schema';
 import type { ReviewVerification, VerificationCommandResult } from '../common/utils/review-verification.types';
 import { CommitDescriptionStageService } from '../workflows/stages/commit-description-stage.service';
 import { deriveCommitDescriptionPath } from '../common/utils/commit-description-artifact';

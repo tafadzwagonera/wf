@@ -1,4 +1,4 @@
-import type { ResolutionPlan } from '../types/ai.types';
+import type { ResolutionPlan } from '../types/ai.schema';
 import { findConfigReadClusters, findFunctionsByName } from './find-existing-resolvers';
 import { buildPlannedPathSet } from './planned-paths';
 import type { PlanQualityViolation } from './plan-quality';

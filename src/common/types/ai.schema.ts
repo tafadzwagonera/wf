@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { planVerificationConfigSchema } from './verification.schema';
-import { codeIssueSchema, codeReviewSchema, nullableOptional } from './review.schema';
+import { nullableOptional } from './review.schema';
 
 export const aiStageName = z.enum(['plan', 'implement', 'review', 'generate', 'commit', 'create']);
 
@@ -107,5 +107,17 @@ export const planModelOutputSchema = z.object(planModelOutputShape);
 
 export const resolutionPlanSchema = z.object({ ...planModelOutputShape, estimatedComplexity: planComplexitySchema });
 
-// Re-export review schemas used in AI context
-export { codeIssueSchema, codeReviewSchema };
+export { codeIssueSchema, codeReviewSchema } from './review.schema';
+
+export type AIStageName = z.infer<typeof aiStageName>;
+export type AIRequest = z.infer<typeof aiRequestSchema>;
+export type AIResponse = z.infer<typeof aiResponseSchema>;
+export type AIConversationRequest = z.infer<typeof aiConversationRequestSchema>;
+export type FindingsDocument = z.infer<typeof findingsDocumentSchema>;
+export type FileStatus = z.infer<typeof fileStatusSchema>;
+export type FileEntry = z.infer<typeof fileEntrySchema>;
+export type ResolutionPlan = z.infer<typeof resolutionPlanSchema>;
+export type PlanComplexity = z.infer<typeof planComplexitySchema>;
+export type PlanRisk = z.infer<typeof planRiskSchema>;
+export type PlanModelOutput = z.infer<typeof planModelOutputSchema>;
+export type PlanStep = z.infer<typeof planStepSchema>;

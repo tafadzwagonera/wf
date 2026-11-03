@@ -1,4 +1,4 @@
-import type { WfConfig } from '../common/types/config.types';
+import type { WfConfig } from '../common/types/config.schema';
 
 export type {
   WfAiProviderName,
@@ -14,7 +14,7 @@ export type {
   WfPlanSkillName,
   WfPlanStageConfig,
   WfVerificationConditionsConfig,
-} from '../common/types/config.types';
+} from '../common/types/config.schema';
 
 export interface WfAtlassianConfig {
   baseUrl?: string;

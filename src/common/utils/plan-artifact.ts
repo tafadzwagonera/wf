@@ -2,21 +2,21 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as YAML from 'yaml';
 import { type ResolutionPlan, type FileEntry, normalizeFileEntries } from '../../integrations/ai/ai.service';
-import { planComplexitySchema, planPhaseSchema } from '../schemas/ai.schema';
-import type { PlanComplexity, PlanStep } from '../types/ai.types';
+import { planComplexitySchema, planPhaseSchema } from '../types/ai.schema';
+import type { PlanComplexity, PlanStep } from '../types/ai.schema';
 import { combineLegacyPlanSteps } from './plan-steps';
 import { estimatePlanComplexity } from './estimate-plan-complexity';
 import { formatPlanRisk, normalizePlanRisks } from './plan-risk';
-import type { ResolutionAction, TicketArtifact } from '../types/agent.types';
+import type { ResolutionAction, TicketArtifact } from '../types/agent.schema';
 import { resolveCustomArtifactDir } from '../../agents/utils';
 import type {
   PlanArtifactFormat, PlanArtifactManifest, PlanArtifactReference, PlanTokenResolution,
-} from '../types/plan-artifact.types';
+} from '../types/plan-artifact.schema';
 import { hashGeneratedTicketSources } from './generated-ticket-artifact';
 import { normalizePlanVerification } from './verification-manifest';
 import { PlanArtifactNotFoundError, AmbiguousPlanArtifactError, ValidationError, WorkflowParseError } from '../errors/app.error';
 
-export type { PlanArtifactManifest, PlanArtifactReference } from '../types/plan-artifact.types';
+export type { PlanArtifactManifest, PlanArtifactReference } from '../types/plan-artifact.schema';
 
 export const deriveReviewArtifactPath = (
   ticketPath: string, repoScope?: string, format: PlanArtifactFormat = 'md'

@@ -15,7 +15,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { ImplementerAgent } from '../../src/agents/implementer.agent';
 import { resolveCommitPolicy, type CommitComplexity } from '../../src/common/utils/implement-commit-policy';
-import type { PlanArtifact } from '../../src/common/types/agent.types';
+import type { PlanArtifact } from '../../src/common/types/agent.schema';
 import chalk from 'chalk';
 import { createReporter, summarise } from './support/reporter';
 

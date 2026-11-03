@@ -2,13 +2,13 @@ import { Injectable } from '@nestjs/common';
 import chalk from 'chalk';
 import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
 import { deriveRiskAdjustedSeverity, formatIssueSeverityLabel } from '../../review/risk-adjusted-severity';
-import { formatIssueFileLocation } from '../schemas/review.schema';
+import { formatIssueFileLocation } from '../types/review.schema';
 import { formatReviewCallStack, formatReviewStateTransition } from '../../integrations/ai/review-trace';
 import {
   REVIEW_VERDICT_APPROVED,
   REVIEW_VERDICT_CHANGES_REQUESTED,
-} from '../types/review.types';
-import type { CodeReview } from '../types/review.types';
+} from '../types/review.schema';
+import type { CodeReview } from '../types/review.schema';
 import {
   BEST_EFFORT_TEXT,
   HINDRANCE_TEXT,

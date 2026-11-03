@@ -1,4 +1,4 @@
-import type { SessionState, StageRecord, StageRecordEntry } from '../types/session.types';
+import type { SessionState, StageRecord, StageRecordEntry } from '../types/session.schema';
 import { appendRecords, collectPriorRecords, formatRecordsForStage } from './session-records';
 
 const limits = { maxRecordsPerRepo: 3, maxTextLength: 20 };

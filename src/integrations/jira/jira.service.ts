@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { CreateTicketRequest, JiraSearchRequest, JiraTicket, UpdateTicketRequest } from './dto/jira.dto';
+import { TicketPriority } from '../../common/dto/universal-ticket.dto';
 import { JiraApiError } from '../../common/utils/errors';
 import { LoggerService } from '../../common/logger/logger.service';
 import { IssueTrackerConfigService } from '../issue-trackers/issue-tracker-config.service';
@@ -335,7 +336,7 @@ const priorityAliasNames = {
   medium: ['Medium', 'Minor'],
   low: ['Low', 'Trivial'],
   lowest: ['Lowest', 'Trivial'],
-} as const;
+} as const satisfies Record<TicketPriority, readonly string[]>;
 
 type JiraCreateIssueType = {
   id: string;

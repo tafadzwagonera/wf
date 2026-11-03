@@ -21,7 +21,7 @@ import { loadAnthropicAgentSdk } from './load-anthropic-agent-sdk';
 import { isNodeOnPath, locateClaudeExecutable } from './locate-claude-executable';
 import { isSeaRuntime } from '../../../common/utils/runtime-assets';
 import type { VerificationScript } from '../../../agents/interfaces';
-import type { PlanStep } from '../../../common/types/ai.types';
+import type { PlanStep } from '../../../common/types/ai.schema';
 import { createTempDir as createManagedTempDir } from '../../../common/testing/temp-dir';
 
 jest.mock('@anthropic-ai/claude-agent-sdk', () => ({

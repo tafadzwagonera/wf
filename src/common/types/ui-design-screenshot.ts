@@ -1,4 +1,4 @@
-import type { StageProgressCallback } from './agent.types';
+import type { StageProgressCallback } from './agent.schema';
 
 export interface UiDesignScreenshot {
   path: string;

@@ -20,3 +20,8 @@ export const slackChannelHistoryResultSchema = z.object({
 export const slackApiOptionsSchema = z.object({
   fallbackOnChannelNotFound: z.boolean().optional(),
 });
+
+export type SlackApiOptions = z.infer<typeof slackApiOptionsSchema>;
+export type SlackChannelHistoryResult = z.infer<typeof slackChannelHistoryResultSchema>;
+export type SlackMessage = z.infer<typeof slackMessageSchema>;
+export type SlackThreadResult = z.infer<typeof slackThreadResultSchema>;

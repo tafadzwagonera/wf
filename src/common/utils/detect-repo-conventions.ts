@@ -1,10 +1,10 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as YAML from 'yaml';
-import type { GitHooksContext, RepoLanguage, RepoConventionsContext } from '../types/detection.types';
+import type { GitHooksContext, RepoLanguage, RepoConventionsContext } from '../types/detection.schema';
 import { buildSkipDirs, walkDir } from './walk-dir';
 
-export type { RepoLanguage, RepoConventionsContext } from '../types/detection.types';
+export type { RepoLanguage, RepoConventionsContext } from '../types/detection.schema';
 
 export type PackageManager = 'bun' | 'pnpm' | 'yarn' | 'npm';
 

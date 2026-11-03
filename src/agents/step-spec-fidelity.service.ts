@@ -4,14 +4,14 @@ import { GitService } from '../integrations/git/git.service';
 import {
   stepFidelityResponseSchema,
   stepFidelityResponseJsonSchema,
-} from '../common/schemas/step-spec-fidelity.schema';
+} from '../common/types/step-spec-fidelity.schema';
 import type {
   StepFidelityFinding,
   StepFidelityFailure,
   StepFidelityVerificationResult,
-} from '../common/types/step-spec-fidelity.types';
-import type { PlanProblem } from '../common/types/agent.types';
-import type { WfAiProviderName, WfBackendMode } from '../common/types/config.types';
+} from '../common/types/step-spec-fidelity.schema';
+import type { PlanProblem } from '../common/types/agent.schema';
+import type { WfAiProviderName, WfBackendMode } from '../common/types/config.schema';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { splitDiffIntoFileSections } from '../common/utils/commit-diff-stat';

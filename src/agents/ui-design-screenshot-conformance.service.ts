@@ -9,10 +9,10 @@ import { appendToLogFile } from '../common/logger/log-file-writer';
 import {
   designConformanceResponseJsonSchema,
   designConformanceResponseSchema,
-} from '../common/schemas/design-conformance.schema';
-import type { AIRequest } from '../common/types/ai.types';
-import type { DesignConformanceFinding } from '../common/types/design-conformance.types';
-import type { WfAiProviderName, WfBackendMode, WfImplementStageConfig } from '../common/types/config.types';
+} from '../common/types/design-conformance.schema';
+import type { AIRequest } from '../common/types/ai.schema';
+import type { DesignConformanceFinding } from '../common/types/design-conformance.schema';
+import type { WfAiProviderName, WfBackendMode, WfImplementStageConfig } from '../common/types/config.schema';
 import type { UiDesignScreenshot } from '../common/types/ui-design-screenshot';
 import { sliceHeadTail } from './plan-step-evidence-budget';
 

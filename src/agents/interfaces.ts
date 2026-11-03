@@ -8,8 +8,8 @@ import type {
   VerificationScript,
   VerificationOutcome,
   PlanProblem,
-} from '../common/types/agent.types';
-import type { StepVerificationSummary } from '../common/types/step-verification.types';
+} from '../common/types/agent.schema';
+import type { StepVerificationSummary } from '../common/types/step-verification.schema';
 
 export type {
   VerificationScript,
@@ -29,7 +29,7 @@ export type {
   ModelRouting,
   FindingsArtifact,
   PlanProblem,
-} from '../common/types/agent.types';
+} from '../common/types/agent.schema';
 
 export type ImplementerResult
   = | {

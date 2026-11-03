@@ -3,7 +3,7 @@ import { AiProviderError, ConfigurationError } from '../../../common/utils/error
 import { AppError, ERROR_CODE } from '../../../common/errors/app.error';
 import { formatPlanRisks } from '../../../common/utils/plan-risk';
 import { planStepDescriptions } from '../../../common/utils/plan-steps';
-import type { PlanProblem } from '../../../common/types/agent.types';
+import type { PlanProblem } from '../../../common/types/agent.schema';
 import {
   type CanUseTool,
   type SDKResultMessage,

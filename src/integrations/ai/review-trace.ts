@@ -1,5 +1,5 @@
 import { inspect } from 'util';
-import { convertCapturedToEntries, convertChangesToEntries } from '../../common/schemas/review.schema';
+import { convertCapturedToEntries, convertChangesToEntries } from '../../common/types/review.schema';
 import type {
   ReviewTraceCallStackNode,
   ReviewTraceCapturedEntry,
@@ -7,14 +7,14 @@ import type {
   ReviewTraceValueChange,
   ReviewTraceStateNode,
   ReviewTraceStateTransition,
-} from '../../common/types/review.types';
+} from '../../common/types/review.schema';
 
 export type {
   ReviewTraceCallStackNode,
   ReviewTraceValueChange,
   ReviewTraceStateNode,
   ReviewTraceStateTransition,
-} from '../../common/types/review.types';
+} from '../../common/types/review.schema';
 
 /**
  * Format an object value using Node's inspect utility.

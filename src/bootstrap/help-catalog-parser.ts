@@ -1,9 +1,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { CommandHelpEntry, CommandHelpOption } from '../common/types/bootstrap.types';
+import type { CommandHelpEntry, CommandHelpOption } from '../common/types/bootstrap.schema';
 import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
 
-export type { CommandHelpEntry, CommandHelpOption, CommandHelpExample } from '../common/types/bootstrap.types';
+export type { CommandHelpEntry, CommandHelpOption, CommandHelpExample } from '../common/types/bootstrap.schema';
 
 const STRING_LITERAL_PATTERN = /'((?:\\.|[^'])*)'|"((?:\\.|[^"])*)"|`((?:\\.|[^`])*)`/g;
 

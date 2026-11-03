@@ -2,8 +2,8 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
-import type { CodeReview } from '../common/types/review.types';
-import { REVIEW_VERDICT_APPROVED } from '../common/types/review.types';
+import type { CodeReview } from '../common/types/review.schema';
+import { REVIEW_VERDICT_APPROVED } from '../common/types/review.schema';
 import { GitService } from '../integrations/git/git.service';
 import { TicketArtifact, ReviewArtifact, ReviewerOptions } from './interfaces';
 import { ReviewStageService } from '../workflows/stages/review-stage.service';
@@ -132,7 +132,7 @@ export class ReviewerAgent {
     const content = fs.readFileSync(reviewPath, 'utf-8');
     const approved = content.includes(`✔ ${REVIEW_VERDICT_APPROVED}`);
     return {
-      review: { summary: '', issues: [], suggestions: [], approved } as CodeReview,
+      review: { summary: '', issues: [], suggestions: [], approved } satisfies CodeReview,
       path: reviewPath,
       approved,
     };

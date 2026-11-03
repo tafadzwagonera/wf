@@ -7,8 +7,8 @@ import type {
   PriorPlanContext,
   PriorPlanSummary,
   SourceSnippet,
-} from '../types/detection.types';
-import type { FileEntry, ResolutionPlan } from '../types/ai.types';
+} from '../types/detection.schema';
+import type { FileEntry, ResolutionPlan } from '../types/ai.schema';
 import {
   CANONICAL_PLAN_STEM,
   parsePlanArtifact,

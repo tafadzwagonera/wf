@@ -4,12 +4,12 @@ import chalk from 'chalk';
 import { violatesUppercaseDescription } from '../common/utils/commit-subject-case';
 import { GitService } from '../integrations/git/git.service';
 import { safeBranchNamePattern, sanitizeBranchNameInput, validateBranchNameInput } from '../integrations/git/branch-name';
-import type { BranchInfo } from '../common/types/git.types';
-import type { StageRecordEntry } from '../common/types/session.types';
-import type { RecordsCallback } from '../common/types/agent.types';
+import type { BranchInfo } from '../common/types/git.schema';
+import type { StageRecordEntry } from '../common/types/session.schema';
+import type { RecordsCallback } from '../common/types/agent.schema';
 import { AiService, buildFindingsPrompt, findingsSystemPrompt, normalizeFileEntries, parseJsonResponse } from '../integrations/ai/ai.service';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
-import type { FindingsDocument } from '../common/types/ai.types';
+import type { FindingsDocument } from '../common/types/ai.schema';
 import {
   ImplementBackendSelection,
   ImplementerBackend,
@@ -32,7 +32,7 @@ import {
   writeImplementVerificationRunFile,
 } from '../common/utils/implement-verification';
 import { splitDiffIntoFileSections } from '../common/utils/commit-diff-stat';
-import type { DesignConformanceFinding } from '../common/types/design-conformance.types';
+import type { DesignConformanceFinding } from '../common/types/design-conformance.schema';
 import {
   UiDesignScreenshotConformanceService,
   buildDesignConformanceFixPrompt,
@@ -53,7 +53,7 @@ import {
   type StepVerificationModeDirective,
 } from './plan-step-verification.service';
 import { StepSpecFidelityService, type AssessableStep } from './step-spec-fidelity.service';
-import type { StepFidelityFailure, StepFidelityFinding } from '../common/types/step-spec-fidelity.types';
+import type { StepFidelityFailure, StepFidelityFinding } from '../common/types/step-spec-fidelity.schema';
 import { FigmaStageService, type FigmaResolveResult } from '../review/figma-stage.service';
 import { UiDesignScreenshotsStageService } from '../review/ui-design-screenshots-stage.service';
 import { buildFigmaContextSection } from '../integrations/ai/prompt-fragments';
@@ -62,7 +62,7 @@ import * as path from 'node:path';
 import type { NormalizedVerificationConditionsConfig } from '../config/wf-config-loader';
 import type {
   WfAiProviderName, WfBackendMode, WfImplementStageConfig, WfPlanStepVerificationConfig,
-} from '../common/types/config.types';
+} from '../common/types/config.schema';
 import { filterVerificationStepsForRepo, loadVerificationManifest, mergeVerificationSteps, normalizeTargetedStepCommand, type VerificationStep } from '../common/utils/verification-manifest';
 import { AnthropicAgentAdapter } from '../integrations/ai/adapters/anthropic-agent.adapter';
 import { OpenAIAgentAdapter } from '../integrations/ai/adapters/openai-agent.adapter';

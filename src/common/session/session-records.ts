@@ -1,4 +1,4 @@
-import type { SessionState, StageRecordEntry } from '../types/session.types';
+import type { SessionState, StageRecordEntry } from '../types/session.schema';
 
 export type RecordLimits = { maxRecordsPerRepo: number; maxTextLength: number };
 

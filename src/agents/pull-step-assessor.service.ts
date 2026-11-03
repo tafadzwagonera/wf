@@ -4,9 +4,9 @@ import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import {
   pullStepAssessmentResponseJsonSchema,
   pullStepAssessmentResponseSchema,
-} from '../common/schemas/step-verification.schema';
-import type { WfAiProviderName, WfBackendMode } from '../common/types/config.types';
-import type { PullStepAssessmentResponse } from '../common/types/step-verification.types';
+} from '../common/types/step-verification.schema';
+import type { WfAiProviderName, WfBackendMode } from '../common/types/config.schema';
+import type { PullStepAssessmentResponse } from '../common/types/step-verification.schema';
 import { ConfigurationError } from '../common/utils/errors';
 import { buildStepResponseShapeLines, unverifiableRule } from './plan-step-evidence-budget';
 import type { AssessableStep } from './step-spec-fidelity.service';

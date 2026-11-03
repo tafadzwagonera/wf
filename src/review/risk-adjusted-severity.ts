@@ -1,4 +1,4 @@
-import type { CodeIssue, CodeIssueSeverity } from '../common/types/review.types';
+import type { CodeIssue, CodeIssueSeverity } from '../common/types/review.schema';
 
 const ERROR_SCORE_THRESHOLD = 2;
 const WARNING_SCORE_THRESHOLD = 1;

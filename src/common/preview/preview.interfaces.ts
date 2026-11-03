@@ -4,4 +4,4 @@ export type {
   FileReadPreview,
   GitOperationPreview,
   DryRunSummary,
-} from '../types/preview.types';
+} from '../types/preview.schema';

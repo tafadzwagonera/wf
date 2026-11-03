@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { sessionStateSchema } from '../src/common/schemas/session.schema';
+import { sessionStateSchema } from '../src/common/types/session.schema';
 import { buildSessionFileName } from '../src/common/utils/session-file-name';
 import { getWfSessionDir } from '../src/common/utils/wf-paths';
 

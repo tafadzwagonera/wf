@@ -32,3 +32,5 @@ export const designConformanceResponseJsonSchema = {
 export const designConformanceFindingSchema = designConformanceDeviationSchema.extend({
   screenshot: z.string(),
 });
+
+export type DesignConformanceFinding = z.infer<typeof designConformanceFindingSchema>;

@@ -4,7 +4,7 @@ import * as YAML from 'yaml';
 import { resolveArtifactDir, resolveCustomArtifactDir } from '../../agents/utils';
 import { deriveReviewArtifactPath, stripSupportedPlanExtension, supportedPlanExtensions } from './plan-artifact';
 import { readDirEntries } from './read-dir-entries';
-import type { PlanArtifactFormat } from '../types/plan-artifact.types';
+import type { PlanArtifactFormat } from '../types/plan-artifact.schema';
 
 /**
  * Resolve the file path for a code review artifact.

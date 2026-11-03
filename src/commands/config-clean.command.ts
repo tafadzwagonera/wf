@@ -2,7 +2,7 @@ import { SubCommand, CommandRunner, Option } from 'nest-commander';
 import chalk from 'chalk';
 import inquirer from 'inquirer';
 import { SessionService } from '../common/session/session.service';
-import type { SessionState } from '../common/types/session.types';
+import type { SessionState } from '../common/types/session.schema';
 import { ValidationError } from '../common/utils/errors';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 

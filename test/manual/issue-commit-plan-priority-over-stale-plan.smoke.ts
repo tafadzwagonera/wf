@@ -28,7 +28,7 @@ import { IssueCommand } from '../../src/commands/issue.command';
 import { CommitStageService } from '../../src/workflows/stages/commit-stage.service';
 import { resolveCommitScopeSummary } from '../../src/common/utils/resolve-commit-scope-summary';
 import { buildPlanArtifactManifest, writePlanArtifactManifest } from '../../src/common/utils/plan-artifact';
-import type { PlanArtifact } from '../../src/common/types/agent.types';
+import type { PlanArtifact } from '../../src/common/types/agent.schema';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';

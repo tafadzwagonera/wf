@@ -2,9 +2,9 @@ import * as path from 'node:path';
 
 import { detectRepoConventions, hasMeaningfulConventionsData, formatRepoConventionsPromptSection } from './detect-repo-conventions';
 import { appendToLogFile } from '../logger/log-file-writer';
-import type { CrossRepoPattern, CrossRepoContext, RepoConventionsContext } from '../types/detection.types';
+import type { CrossRepoPattern, CrossRepoContext, RepoConventionsContext } from '../types/detection.schema';
 
-export type { CrossRepoPattern, CrossRepoContext } from '../types/detection.types';
+export type { CrossRepoPattern, CrossRepoContext } from '../types/detection.schema';
 
 const testFrameworks = ['jest', 'vitest', 'mocha', 'pytest', 'testify'];
 

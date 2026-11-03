@@ -16,3 +16,7 @@ export const commandHelpEntrySchema = z.object({
   options: z.array(commandHelpOptionSchema).optional(),
   examples: z.array(commandHelpExampleSchema).optional(),
 });
+
+export type CommandHelpEntry = z.infer<typeof commandHelpEntrySchema>;
+export type CommandHelpExample = z.infer<typeof commandHelpExampleSchema>;
+export type CommandHelpOption = z.infer<typeof commandHelpOptionSchema>;

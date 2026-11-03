@@ -7,7 +7,7 @@ import {
   hashPlanArtifactSources,
   writePlanArtifactManifest,
 } from '../../../src/common/utils/plan-artifact';
-import type { ResolutionAction } from '../../../src/common/types/agent.types';
+import type { ResolutionAction } from '../../../src/common/types/agent.schema';
 
 export type SeedPlanArtifactOptions = {
   artifactDir: string;

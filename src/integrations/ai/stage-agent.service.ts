@@ -60,16 +60,16 @@ import {
   PlanModelOutput,
   sanitizeCodeReviewTrace,
 } from './ai.service';
-import type { AIRequest } from '../../common/types/ai.types';
-import { planModelOutputSchema } from '../../common/schemas/ai.schema';
+import type { AIRequest } from '../../common/types/ai.schema';
+import { planModelOutputSchema } from '../../common/types/ai.schema';
 import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
 import { coerceLegacyPlanShape } from '../../common/utils/plan-steps';
-import { codeReviewSchema } from '../../common/schemas/review.schema';
-import { generateTicketSchema } from '../../common/schemas/generate-ticket.schema';
+import { codeReviewSchema } from '../../common/types/review.schema';
+import { generateTicketSchema } from '../../common/types/generate-ticket.schema';
 import { AiProviderError, ConfigurationError, ExecutionError, isAiProviderErrorLike } from '../../common/utils/errors';
 import { formatZodError, isZodErrorLike } from '../../common/utils/zod-error.util';
-import type { TestInfraContext } from '../../common/types/detection.types';
-import type { WfAiProviderName } from '../../common/types/config.types';
+import type { TestInfraContext } from '../../common/types/detection.schema';
+import type { WfAiProviderName } from '../../common/types/config.schema';
 import { formatTestInfraPromptSection } from '../../common/utils/detect-test-infra';
 import { postProcessCodeReview } from '../../review/code-review-post-processing';
 import {
@@ -93,7 +93,7 @@ import {
   type ReuseCandidateContext,
   formatReuseCandidatesPromptSection,
 } from '../../common/utils/detect-reuse-candidates';
-import type { AgentStageName, ProviderSessionIdCallback, StageProgressCallback } from '../../common/types/agent.types';
+import type { AgentStageName, ProviderSessionIdCallback, StageProgressCallback } from '../../common/types/agent.schema';
 import { resolveProviderModel } from './adapters/shared-routing';
 import { buildSkillPromptFragment } from '../../skills';
 import { estimateLlmCostUsd } from './llm-cost';
@@ -301,7 +301,7 @@ const extractAssistantText = (message: ClaudeCliMessage): string | undefined => 
   return turnText || undefined;
 };
 
-export type { StageProgressCallback, AgentStageName } from '../../common/types/agent.types';
+export type { StageProgressCallback, AgentStageName } from '../../common/types/agent.schema';
 
 export type AgentChatSession = {
   agent?: unknown;

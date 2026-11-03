@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module';
 import { IssueImplementCommand } from '../commands/issue-implement.command';
-import { normalizedAiProviderConfigSchema, wfConfigSchema } from '../common/schemas/config.schema';
+import { normalizedAiProviderConfigSchema, wfConfigSchema } from '../common/types/config.schema';
 import { createTempDir } from '../common/testing/temp-dir';
 import { collectSchemaLeafPaths } from '../common/testing/zod-schema-paths';
 import { buildFixture, createFieldCases, FieldCase } from './wf-config-bootstrap.fixture';

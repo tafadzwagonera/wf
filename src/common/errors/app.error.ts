@@ -1,6 +1,6 @@
-import type { ErrorCode } from '../schemas/error.schema';
-import { ERROR_CODE } from '../schemas/error.schema';
-export { ERROR_CODE } from '../schemas/error.schema';
+import type { ErrorCode } from '../types/error.schema';
+import { ERROR_CODE } from '../types/error.schema';
+export { ERROR_CODE } from '../types/error.schema';
 
 export class AppError extends Error {
   constructor(

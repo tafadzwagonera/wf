@@ -58,3 +58,16 @@ export const pullStepAssessmentResponseJsonSchema = {
     inspectedPaths: { type: 'array', items: { type: 'string' } },
   },
 } as const;
+
+export type StepStatus = z.infer<typeof stepStatusSchema>;
+export type StepAssessment = z.infer<typeof stepAssessmentSchema>;
+export type StepAssessmentResponse = z.infer<typeof stepAssessmentResponseSchema>;
+export type PullStepAssessmentResponse = z.infer<typeof pullStepAssessmentResponseSchema>;
+
+export type StepVerificationSummary = {
+  rounds: number;
+  done: number;
+  pending: number;
+  unverifiable: number;
+  suppressed: number;
+};

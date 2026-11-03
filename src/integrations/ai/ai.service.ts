@@ -54,13 +54,13 @@ import type {
   FileEntry,
   ResolutionPlan,
   PlanModelOutput,
-} from '../../common/types/ai.types';
-import type { CodeReview } from '../../common/types/review.types';
-import { codeReviewSchema } from '../../common/schemas/review.schema';
-import { planModelOutputSchema } from '../../common/schemas/ai.schema';
+} from '../../common/types/ai.schema';
+import type { CodeReview } from '../../common/types/review.schema';
+import { codeReviewSchema } from '../../common/types/review.schema';
+import { planModelOutputSchema } from '../../common/types/ai.schema';
 import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
 import { coerceLegacyPlanShape } from '../../common/utils/plan-steps';
-import type { ResolutionAction, StageProgressCallback, AgentStageName } from '../../common/types/agent.types';
+import type { ResolutionAction, StageProgressCallback, AgentStageName } from '../../common/types/agent.schema';
 import { JSON_OUTPUT_RULES } from './json-output-rules';
 import {
   buildPlanTestConventionsBlock,
@@ -77,7 +77,7 @@ import {
 } from './prompt-fragments';
 import { UiDesignScreenshotsStageService } from '../../review/ui-design-screenshots-stage.service';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
-import { agentStageNameSchema } from '../../common/schemas/agent.schema';
+import { agentStageNameSchema } from '../../common/types/agent.schema';
 import { estimateLlmCostUsd } from './llm-cost';
 import type { StageAgentService } from './stage-agent.service';
 
@@ -92,9 +92,9 @@ export type {
   FileEntry,
   ResolutionPlan,
   PlanModelOutput,
-} from '../../common/types/ai.types';
-export type { CodeIssue, CodeReview } from '../../common/types/review.types';
-export { REVIEW_VERDICT_APPROVED, REVIEW_VERDICT_CHANGES_REQUESTED } from '../../common/types/review.types';
+} from '../../common/types/ai.schema';
+export type { CodeIssue, CodeReview } from '../../common/types/review.schema';
+export { REVIEW_VERDICT_APPROVED, REVIEW_VERDICT_CHANGES_REQUESTED } from '../../common/types/review.schema';
 
 const DEFAULT_PLAN_MAX_TOKENS = 16384 as const;
 const DEFAULT_FINDINGS_MAX_TOKENS = 16384 as const;

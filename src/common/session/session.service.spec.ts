@@ -3,7 +3,7 @@ import * as logFileWriter from '../logger/log-file-writer';
 import { ConfigService } from '@nestjs/config';
 import { SessionService } from './session.service';
 import { SessionModule } from './session.module';
-import type { SessionState, StageConfigFingerprint, StageRecordEntry } from '../types/session.types';
+import type { SessionState, StageConfigFingerprint, StageRecordEntry } from '../types/session.schema';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';

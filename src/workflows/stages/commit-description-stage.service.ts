@@ -14,10 +14,10 @@ import { appendToLogFile } from '../../common/logger/log-file-writer';
 import {
   commitDescriptionResponseJsonSchema,
   commitDescriptionResponseSchema,
-} from '../../common/schemas/commit-description.schema';
-import type { ResolutionAction, StageProgressCallback } from '../../common/types/agent.types';
-import type { AIStageName } from '../../common/types/ai.types';
-import type { CommitDescriptionResponse } from '../../common/types/commit-description.types';
+} from '../../common/types/commit-description.schema';
+import type { ResolutionAction, StageProgressCallback } from '../../common/types/agent.schema';
+import type { AIStageName } from '../../common/types/ai.schema';
+import type { CommitDescriptionResponse } from '../../common/types/commit-description.schema';
 import { hashCommitDescriptionDiff } from '../../common/utils/commit-description-artifact';
 import {
   formatDiffStatSummary,

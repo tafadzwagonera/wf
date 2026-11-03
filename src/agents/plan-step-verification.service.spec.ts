@@ -16,8 +16,8 @@ import { AiService } from '../integrations/ai/ai.service';
 import { GitService } from '../integrations/git/git.service';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { ConfigurationError } from '../common/errors/app.error';
-import type { StepAssessment } from '../common/types/step-verification.types';
-import { stepAssessmentResponseJsonSchema } from '../common/schemas/step-verification.schema';
+import type { StepAssessment } from '../common/types/step-verification.schema';
+import { stepAssessmentResponseJsonSchema } from '../common/types/step-verification.schema';
 
 type ExecCallback = (error: Error | null, result?: { stdout: string }) => void;
 

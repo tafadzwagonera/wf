@@ -1,4 +1,4 @@
-import type { PlanStep } from '../types/ai.types';
+import type { PlanStep } from '../types/ai.schema';
 
 const legacyTextKeys = ['description', 'text', 'title', 'content'] as const;
 

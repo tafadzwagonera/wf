@@ -21,7 +21,7 @@ import { CommitterAgent } from '../../src/agents/committer.agent';
 import { ReviewerAgent } from '../../src/agents/reviewer.agent';
 import { GitService } from '../../src/integrations/git/git.service';
 import { CommitStageService } from '../../src/workflows/stages/commit-stage.service';
-import { REVIEW_VERDICT_APPROVED } from '../../src/common/types/review.types';
+import { REVIEW_VERDICT_APPROVED } from '../../src/common/types/review.schema';
 import { extractSummary, slugify, resolveRepoBasePath } from '../../src/agents/utils';
 import { deriveReviewArtifactPath } from '../../src/common/utils/plan-artifact';
 import { createReporter } from './support/reporter';

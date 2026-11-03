@@ -1,4 +1,4 @@
-import type { CodeReview } from '../common/types/review.types';
+import type { CodeReview } from '../common/types/review.schema';
 import { deriveApproval } from './derive-approval';
 
 describe('deriveApproval', () => {

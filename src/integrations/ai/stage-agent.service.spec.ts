@@ -5,8 +5,8 @@ import { AiProviderError, ExecutionError } from '../../common/utils/errors';
 import { discoverDirAgentConfigs } from './adapters/discover-dir-agent-configs';
 import { headlessPipelineInstruction, planSubAgentGuidance } from './prompt-fragments';
 import { z } from 'zod';
-import { planModelOutputSchema } from '../../common/schemas/ai.schema';
-import { batchSummarySchema } from '../../common/schemas/batch-summary.schema';
+import { planModelOutputSchema } from '../../common/types/ai.schema';
+import { batchSummarySchema } from '../../common/types/batch-summary.schema';
 import * as logFileWriter from '../../common/logger/log-file-writer';
 
 jest.mock('./adapters/claude-cli-runner', () => ({

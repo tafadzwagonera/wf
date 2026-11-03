@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { Test } from '@nestjs/testing';
 import { AiService } from '../../integrations/ai/ai.service';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
-import { commitDescriptionResponseJsonSchema } from '../../common/schemas/commit-description.schema';
+import { commitDescriptionResponseJsonSchema } from '../../common/types/commit-description.schema';
 import { hashCommitDescriptionDiff } from '../../common/utils/commit-description-artifact';
 import { CommitDescriptionStageService } from './commit-description-stage.service';
 

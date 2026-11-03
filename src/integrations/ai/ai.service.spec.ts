@@ -3,8 +3,8 @@ import { AiService, parseJsonResponse } from './ai.service';
 import { LoggerService } from '../../common/logger/logger.service';
 import type { LlmAdapter } from './llm-adapter.interface';
 import { AiProviderError } from '../../common/utils/errors';
-import { stepAssessmentResponseJsonSchema } from '../../common/schemas/step-verification.schema';
-import { stepFidelityResponseJsonSchema } from '../../common/schemas/step-spec-fidelity.schema';
+import { stepAssessmentResponseJsonSchema } from '../../common/types/step-verification.schema';
+import { stepFidelityResponseJsonSchema } from '../../common/types/step-spec-fidelity.schema';
 
 jest.mock('../../common/logger/log-file-writer', () => ({
   appendToLogFile: jest.fn(),

@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import YAML from 'yaml';
 import { ValidationError } from '../common/utils/errors';
-import { wfConfigSchema } from '../common/schemas/config.schema';
+import { wfConfigSchema } from '../common/types/config.schema';
 import { formatFieldNames } from '../common/utils/zod-error.util';
 import { findModelProviderMismatch } from '../common/utils/model-provider-match';
 import { setWfPathOverrides } from '../common/utils/wf-paths';
@@ -32,7 +32,7 @@ import type {
   NormalizedReviewStageConfig,
   WfPlanStageConfig,
   WfReviewStageConfig,
-} from '../common/types/config.types';
+} from '../common/types/config.schema';
 
 export type {
   NormalizedAiStageTargetConfig,
@@ -41,7 +41,7 @@ export type {
   NormalizedCreateStageConfig,
   NormalizedPlanStageConfig,
   NormalizedReviewStageConfig,
-} from '../common/types/config.types';
+} from '../common/types/config.schema';
 
 import {
   type StageBackendDefaultStageName,
@@ -67,7 +67,7 @@ const configFileNames = [
 
 type SupportedStageName = StageBackendDefaultStageName;
 type SupportedModelStageName = Exclude<SupportedStageName, 'implement'>;
-const modelStageNames = ['plan', 'review', 'generate', 'commit'] as const;
+const modelStageNames = ['plan', 'review', 'generate', 'commit'] as const satisfies readonly SupportedModelStageName[];
 
 const agentSupportedProviders = new Set<WfAiProviderName>(['anthropic', 'openai']);
 

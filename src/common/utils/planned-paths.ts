@@ -1,4 +1,4 @@
-import type { ResolutionPlan } from '../types/ai.types';
+import type { ResolutionPlan } from '../types/ai.schema';
 
 /**
  * Normalizes an affectedFiles entry to a plain file path string.

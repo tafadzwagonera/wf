@@ -1,4 +1,4 @@
-import type { ResolutionPlan } from '../common/types/ai.types';
+import type { ResolutionPlan } from '../common/types/ai.schema';
 
 type SkillStage = 'plan' | 'implement' | 'review';
 

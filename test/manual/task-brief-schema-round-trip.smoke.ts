@@ -19,7 +19,7 @@ import { ZodError } from 'zod';
 import {
   buildTaskBriefParamsSchema,
   buildPlanContextParamsSchema,
-} from '../../src/common/schemas/agent.schema';
+} from '../../src/common/types/agent.schema';
 import { buildTaskBrief, buildPlanContext } from '../../src/integrations/ai/adapters/shared-routing';
 import { createReporter, summarise } from './support/reporter';
 

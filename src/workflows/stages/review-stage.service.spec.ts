@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { AiService } from '../../integrations/ai/ai.service';
 import { ReviewStageService } from './review-stage.service';
 import { StageAgentService } from '../../integrations/ai/stage-agent.service';
-import { codeReviewSchema } from '../../common/schemas/review.schema';
+import { codeReviewSchema } from '../../common/types/review.schema';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { AiProviderError } from '../../common/utils/errors';

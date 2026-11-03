@@ -17,7 +17,7 @@ import {
   writePlanArtifactManifest,
 } from '../../common/utils/plan-artifact';
 import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
-import type { PlanRisk } from '../../common/types/ai.types';
+import type { PlanRisk } from '../../common/types/ai.schema';
 import { extractFigmaLinks, resolvePostParseFigmaLinks } from '../../common/utils/extract-figma-links';
 import { PlanArtifact, PlannerOptions, ResolutionAction, TicketArtifact } from '../../agents/interfaces';
 import { AiProviderError, AppError, isAiProviderErrorLike, PlanArtifactNotFoundError, ValidationError, WorkflowParseError } from '../../common/utils/errors';
@@ -30,7 +30,7 @@ import type { RepoConventionsContext,
   PriorPlanContext,
   PlanCorrelationResult,
   CrossRepoContext
-} from '../../common/types/detection.types';
+} from '../../common/types/detection.schema';
 import type { ReuseCandidateContext } from '../../common/utils/detect-reuse-candidates';
 import { executeAsyncWithCatch } from '../../common/utils/execute-with-catch';
 

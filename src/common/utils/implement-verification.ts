@@ -9,8 +9,8 @@ import type {
   PlanProblem,
   VerificationAttemptArtifact,
   VerificationFailureClassification,
-} from '../types/agent.types';
-import type { DesignConformanceFinding } from '../types/design-conformance.types';
+} from '../types/agent.schema';
+import type { DesignConformanceFinding } from '../types/design-conformance.schema';
 import type {
   ImplementVerificationRunFile,
   VerificationSignal,
@@ -19,7 +19,7 @@ import type {
   ImplementProgressVerificationSnapshot,
   ImplementProgressMutation,
   ImplementProgressStreamEvent,
-} from '../types/implement-verification.types';
+} from '../types/implement-verification.schema';
 
 export type {
   ImplementVerificationRunFile,
@@ -28,7 +28,7 @@ export type {
   ImplementProgressVerificationSnapshot,
   ImplementProgressMutation,
   ImplementProgressStreamEvent,
-} from '../types/implement-verification.types';
+} from '../types/implement-verification.schema';
 
 const syntaxErrorPatterns: Array<RegExp> = [
   /SyntaxError/i,
