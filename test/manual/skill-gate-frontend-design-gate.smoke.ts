@@ -1,14 +1,16 @@
 /**
- * Manual smoke test: skill-gate.sh additionally gates .vue edits behind frontend-design-nuxt
+ * Manual smoke test: skill-gate.sh additionally gates .vue edits behind frontend-design-nuxt and
+ * .jsx/.tsx edits behind frontend-design-react
  *
  * Run: nr test:manual skill-gate-frontend-design-gate.smoke
  *
  * Verifies:
  *   1. with the two universal skills marked, a .vue edit is denied naming only frontend-design-nuxt
  *   2. with nothing marked, a .vue edit deny reason names all three skills
- *   3. .ts/.tsx/.jsx/.py edits never require frontend-design-nuxt
+ *   3. .ts/.py edits never require a frontend skill
  *   4. marking frontend-design-nuxt creates a marker and unlocks a .vue edit
- *   5. .md and /private/tmp paths stay exempt, and WF_MANAGED_SESSION=1 bypasses the gate
+ *   5. with the universal skills marked, a .tsx/.jsx edit is denied naming only frontend-design-react until marked
+ *   6. .md and /private/tmp paths stay exempt, and WF_MANAGED_SESSION=1 bypasses the gate
  */
 import * as path from 'node:path';
 import chalk from 'chalk';
@@ -27,6 +29,7 @@ const assert = (label: string, condition: boolean, detail?: string): void =>
 const SESSION_ID = 'smoke-frontend-session';
 const UNMARKED_SESSION_ID = 'smoke-unmarked-session';
 const FRONTEND_SKILL = 'frontend-design-nuxt';
+const REACT_SKILL = 'frontend-design-react';
 const UNIVERSAL_SKILLS = ['coding-style', 'test-driven-development'];
 
 const denyReason = (stdout: string): string | undefined => {
@@ -85,7 +88,7 @@ const checkFrontendDeniedWithUniversalMarked = (gateEnv: NodeJS.ProcessEnv): voi
 
 const checkNonFrontendUnaffected = (gateEnv: NodeJS.ProcessEnv): void => {
   console.log(chalk.bold('\nTest 3: non-frontend edits do not need frontend-design-nuxt'));
-  for (const filePath of ['/x/src/a.ts', '/x/src/a.tsx', '/x/src/a.jsx', '/x/src/a.py']) {
+  for (const filePath of ['/x/src/a.ts', '/x/src/a.py']) {
     const result = checkEdit(gateEnv, filePath);
     assert(`${path.extname(filePath)} edit passes silently`, isSilentPass(result), result.stdout + result.stderr);
   }
@@ -100,8 +103,23 @@ const checkMarkingUnlocks = (gateEnv: NodeJS.ProcessEnv, markerDir: string): voi
   assert('.vue edit passes silently', isSilentPass(result), result.stdout + result.stderr);
 };
 
+const checkReactDeniedUntilMarked = (gateEnv: NodeJS.ProcessEnv): void => {
+  console.log(chalk.bold('\nTest 5: .tsx and .jsx edits need frontend-design-react'));
+  for (const filePath of ['/x/src/a.tsx', '/x/src/a.jsx']) {
+    const reason = denyReason(checkEdit(gateEnv, filePath).stdout);
+    assert(`${path.extname(filePath)} edit is denied`, reason !== undefined, reason);
+    assert(`${path.extname(filePath)} reason names ${REACT_SKILL}`, (reason ?? '').includes(REACT_SKILL), reason);
+    assert(`${path.extname(filePath)} reason omits ${FRONTEND_SKILL}`, !(reason ?? '').includes(FRONTEND_SKILL), reason);
+  }
+  markSkill(gateEnv, REACT_SKILL);
+  for (const filePath of ['/x/src/a.tsx', '/x/src/a.jsx']) {
+    const result = checkEdit(gateEnv, filePath);
+    assert(`${path.extname(filePath)} edit passes once marked`, isSilentPass(result), result.stdout + result.stderr);
+  }
+};
+
 const checkExemptions = (gateEnv: NodeJS.ProcessEnv): void => {
-  console.log(chalk.bold('\nTest 5: exemptions'));
+  console.log(chalk.bold('\nTest 6: exemptions'));
   const markdown = runGate('check', { input: editCheckInput('other-session', '/x/README.md'), env: gateEnv });
   assert('.md passes silently', isSilentPass(markdown), markdown.stdout + markdown.stderr);
   const temp = runGate('check', { input: editCheckInput('other-session', '/private/tmp/x/a.vue'), env: gateEnv });
@@ -120,6 +138,7 @@ const runChecks = (home: string): void => {
   checkAllThreeNamedWhenNothingMarked(gateEnv);
   checkNonFrontendUnaffected(gateEnv);
   checkMarkingUnlocks(gateEnv, markerDir);
+  checkReactDeniedUntilMarked(gateEnv);
   checkExemptions(gateEnv);
 };
 

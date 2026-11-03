@@ -16,6 +16,7 @@
     "skills/figma-design-check/SKILL.md": "src/skills/content/figma-design-check/SKILL.md",
     "skills/figma-implement/SKILL.md": "src/skills/content/figma-implement/SKILL.md",
     "skills/frontend-design-nuxt/SKILL.md": "src/skills/content/frontend-design-nuxt/SKILL.md",
+    "skills/frontend-design-react/SKILL.md": "src/skills/content/frontend-design-react/SKILL.md",
     "skills/lint/SKILL.md": "src/skills/content/lint/SKILL.md",
     "skills/plan/SKILL.md": "src/skills/content/plan/SKILL.md",
     "skills/run-and-prune-manual-tests/SKILL.md": "src/skills/content/run-and-prune-manual-tests/SKILL.md",

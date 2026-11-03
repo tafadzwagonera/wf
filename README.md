@@ -611,7 +611,7 @@ node --experimental-strip-types ./node_modules/.bin/wf issue:fetch WBP-2971
 - `ai[].default` is optional when only one provider is configured, and required when two or more providers are configured.
 - `ai[].maxTokens` is only applied to Gemini provider entries using Gemini models; other providers ignore it.
 - `stages.generate`, `stages.plan`, `stages.review`, and `stages.implement` accept `{ provider, model, backend? }`.
-- `stages.plan` and `stages.implement` accept a typed `skills` array to opt in to registered skills for the stage. Valid skill names are enforced per stage: plan accepts `frontend-design-nuxt`, `test-driven-development`, and `writing-plans`; implement accepts `coding-style`, `frontend-design-nuxt`, and `test-driven-development`. Each skill ID must be registered in the skill registry and must support the target stage; a mismatch throws a `ConfigurationError`. In interactive sessions, unknown skill IDs prompt for correction; in non-interactive mode they throw immediately. For both the plan and implement stages, all backends (Anthropic Agent SDK, OpenAI Agents SDK, Claude CLI, and Codex CLI) inline the full SKILL.md content directly into the prompt — no native Skill tool resolution, ~/.claude/skills/, or ~/.codex/skills/ path is consulted at runtime. When `test-driven-development` is configured on the implement stage, the closing instruction switches from "run the verification commands after all edits" to a red-green loop (write the failing test, confirm it fails, implement, re-run) on every backend. The skill fragment is also appended to verification fix-pass prompts and to `initialPromptOverride` turns on the Claude CLI and Anthropic backends. On the plan stage the same skill orders each failing-spec step immediately before its implementation step.
+- `stages.plan` and `stages.implement` accept a typed `skills` array to opt in to registered skills for the stage. Valid skill names are enforced per stage: plan accepts `frontend-design-nuxt`, `frontend-design-react`, `test-driven-development`, and `writing-plans`; implement accepts `coding-style`, `frontend-design-nuxt`, `frontend-design-react`, and `test-driven-development`. Each skill ID must be registered in the skill registry and must support the target stage; a mismatch throws a `ConfigurationError`. In interactive sessions, unknown skill IDs prompt for correction; in non-interactive mode they throw immediately. For both the plan and implement stages, all backends (Anthropic Agent SDK, OpenAI Agents SDK, Claude CLI, and Codex CLI) inline the full SKILL.md content directly into the prompt — no native Skill tool resolution, ~/.claude/skills/, or ~/.codex/skills/ path is consulted at runtime. When `test-driven-development` is configured on the implement stage, the closing instruction switches from "run the verification commands after all edits" to a red-green loop (write the failing test, confirm it fails, implement, re-run) on every backend. The skill fragment is also appended to verification fix-pass prompts and to `initialPromptOverride` turns on the Claude CLI and Anthropic backends. On the plan stage the same skill orders each failing-spec step immediately before its implementation step.
 - Skills are centralized in `src/skills/content/`, and each skill's audience (interactive CLIs and/or headless) is declared in `src/skills/skill-taxonomy.ts`. Run `yarn sync:skills` to symlink interactive skills into `~/.claude/skills` and `~/.codex/skills`; the wf runtime still inlines SKILL.md and never reads those directories.
 - `stages.plan`, `stages.implement`, and `stages.review` accept `maxTokens?: number` to set the output token ceiling for the stage (default: 16384). Increase this if the model truncates verbose JSON responses. This setting applies to provider-backed stages only; Claude Code CLI and Codex CLI do not expose a wf-controlled output-token limit, so the CLI backend detects truncation (`stop_reason: 'max_tokens'`) automatically instead of applying this knob.
 - `stages.plan`, `stages.review`, `stages.generate`, and `stages.implement` accept `timeoutMs?: number` to set the wall-clock timeout for CLI backend invocations (default: 15 minutes). They also accept `inactivityTimeoutMs?: number` to set the per-message inactivity timeout (default: 2 minutes). The two timeouts serve different purposes:
@@ -2223,6 +2223,7 @@ wf/
 │   │   └── content/               # Bundled SKILL.md files (one subdirectory per skill ID)
 │   │       ├── coding-style/
 │   │       ├── frontend-design-nuxt/
+│   │       ├── frontend-design-react/
 │   │       ├── test-driven-development/
 │   │       └── writing-plans/
 │   ├── review/                    # Review output formatting and trace rendering
@@ -2481,8 +2482,9 @@ src/skills/index.ts
   │     └── registerSkill({ id: 'coding-style', stages: ['implement'] })         // coding-style.skill.ts:3
   │           └── knownSkills.set('coding-style', skill)                         // skill-registry.ts:11
   ├── import './frontend-design-nuxt.skill'                                      // index.ts:2
-  ├── import './test-driven-development.skill'                                   // index.ts:3
-  └── import './writing-plans.skill'                                             // index.ts:4
+  ├── import './frontend-design-react.skill'                                     // index.ts:3
+  ├── import './test-driven-development.skill'                                   // index.ts:4
+  └── import './writing-plans.skill'                                             // index.ts:5
         └── registerSkill({ id: 'writing-plans', stages: ['plan'], getQualityRules })  // writing-plans.skill.ts:5
               └── duplicate-id guard throws ValidationError                      // skill-registry.ts:8-9
 ```
@@ -2794,11 +2796,11 @@ The `@anthropic-ai/sdk` client constructor expects a `fetch` implementation. On 
 
 **Files**: `src/integrations/ai/adapters/anthropic.adapter.ts`
 
-### skill-gate frontend gate covers only `.vue`
+### skill-gate frontend gate covers `.vue`, `.jsx`, and `.tsx`
 
-**Status**: By design — React files are out of scope
+**Status**: By design — each frontend stack has its own skill
 
-`src/hooks/skill-gate.sh` requires the `frontend-design-nuxt` skill only for `.vue` edits (and Codex `apply_patch` headers ending in `.vue`). `.jsx` and `.tsx` are reserved for React, which `frontend-design-nuxt` does not cover, so they need only `coding-style` and `test-driven-development`. Commit `6a5dd00e` originally gated all three extensions.
+`src/hooks/skill-gate.sh` requires `frontend-design-nuxt` for `.vue` edits and `frontend-design-react` for `.jsx` and `.tsx` edits (and the matching Codex `apply_patch` headers). A session that edits both kinds needs both skills. `.ts` edits need only `coding-style` and `test-driven-development`. Commit `6a5dd00e` originally gated `.vue`, `.jsx`, and `.tsx` behind a single skill.
 
 **Files**: `src/hooks/skill-gate.sh`
 

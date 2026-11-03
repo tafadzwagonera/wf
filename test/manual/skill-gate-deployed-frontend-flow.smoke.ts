@@ -1,6 +1,6 @@
 /**
  * Manual smoke test: the hook commands deployed by sync:hooks deny a .vue edit until
- * frontend-design-nuxt is marked
+ * frontend-design-nuxt is marked and a .tsx edit until frontend-design-react is marked
  *
  * Run: nr test:manual skill-gate-deployed-frontend-flow.smoke
  *
@@ -25,6 +25,7 @@ const assert = (label: string, condition: boolean, detail?: string): void =>
 
 const SESSION_ID = 'smoke-deployed-session';
 const FRONTEND_SKILL = 'frontend-design-nuxt';
+const REACT_SKILL = 'frontend-design-react';
 const UNIVERSAL_SKILLS = ['coding-style', 'test-driven-development'];
 
 const denyReasonOf = (stdout: string): string => {
@@ -68,6 +69,17 @@ const checkUnlockedAfterMark = (home: string): void => {
   assert('three markers exist', markers.length === 3, markers.join(', '));
 };
 
+const checkReactDeniedUntilMarked = (home: string): void => {
+  console.log(chalk.bold('\nTest 4: deployed check denies .tsx until frontend-design-react is marked'));
+  const reason = denyReasonOf(edit(home, '/x/src/a.tsx').stdout);
+  assert('.tsx deny names frontend-design-react', reason.includes(REACT_SKILL), reason);
+  assert('.tsx deny omits frontend-design-nuxt', !reason.includes(FRONTEND_SKILL), reason);
+  assert('.tsx deny omits universal skills', UNIVERSAL_SKILLS.every(skill => !reason.includes(skill)), reason);
+  mark(home, REACT_SKILL);
+  const tsx = edit(home, '/x/src/a.tsx');
+  assert('.tsx edit passes silently once marked', isSilentPass(tsx), tsx.stdout + tsx.stderr);
+};
+
 const runChecks = (home: string): void => {
   seedHome(home);
   console.log(chalk.bold('Test 1: sync run'));
@@ -75,6 +87,7 @@ const runChecks = (home: string): void => {
   assert('sync:hooks exits 0', sync.status === 0, sync.stderr);
   checkDeniedUntilMarked(home);
   checkUnlockedAfterMark(home);
+  checkReactDeniedUntilMarked(home);
 };
 
 const main = (): void => {

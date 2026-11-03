@@ -1,5 +1,6 @@
 import './coding-style.skill';
 import './frontend-design-nuxt.skill';
+import './frontend-design-react.skill';
 import './test-driven-development.skill';
 import './writing-plans.skill';
 
