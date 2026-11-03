@@ -105,6 +105,9 @@ const CONTRACTION_PATTERN = new RegExp(
   'gi'
 );
 
+const restoreEscapedLineBreaks = (description: string): string =>
+  description.includes('\n') ? description : description.replaceAll(String.raw`\n`, '\n');
+
 const SYNTHESIS_PROMPT_TEMPLATE = [
   'Synthesize the following sources into a single Jira ticket. Every sentence must earn its place; omit filler, redundancy, and preamble.\n',
   'Return ONLY a valid JSON object with no surrounding commentary or code fence. Do not wrap the output in markdown. The object must have exactly these fields:\n',
@@ -1508,6 +1511,7 @@ export class IssueGenerateCommand extends CommandRunner {
    * @returns Nothing
    */
   private normalizeTicketTextFields(ticket: UniversalTicket): void {
+    ticket.description = restoreEscapedLineBreaks(ticket.description);
     this.normalizeNestedValue(ticket);
   }
 

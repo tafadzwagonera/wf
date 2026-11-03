@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 
 const DIST_MAIN = path.join(__dirname, '../../dist/main.js');
 
@@ -22,6 +22,29 @@ const runIssueCreate = (artifactPath: string): { status: number | null; output: 
     output: `${result.stdout ?? ''}${result.stderr ?? ''}`,
   };
 };
+
+const toRunResult = (result: SpawnSyncReturns<string>): { status: number | null; output: string } => ({
+  status: result.status,
+  output: `${result.stdout ?? ''}${result.stderr ?? ''}`,
+});
+
+const runIssueCreateFromStdin = (
+  input: string,
+  extraArgs: string[] = []
+): { status: number | null; output: string } =>
+  toRunResult(
+    spawnSync(
+      process.execPath,
+      [DIST_MAIN, 'issue:create', '--tracker', 'jira', '--ticket-project', 'TEST', ...extraArgs],
+      { cwd: path.join(__dirname, '../..'), encoding: 'utf-8', input, stdio: 'pipe' }
+    )
+  );
+
+const ticketWithDescription = (description: string): string =>
+  ['# Escaped line breaks', '', '**Type:** task', '**Priority:** medium', '', '## Description', '', description]
+    .join('\n');
+
+const LITERAL_ESCAPE_ERROR = 'Jira payload formatting check failed: literal "\\n" escape found in text node';
 
 function writeSuspiciousArtifact(filePath: string): void {
   fs.writeFileSync(
@@ -82,11 +105,34 @@ function checkEmptyArtifact(artifactPath: string): void {
   console.log('  PASS: empty Jira description is rejected before create');
 }
 
+function checkLiteralEscapes(): void {
+  const escaped = runIssueCreateFromStdin(
+    ticketWithDescription(String.raw`## Description\n### Summary\nText\n- item`)
+  );
+  assert.strictEqual(escaped.status, 1, `literal-escape ticket should exit 1:\n${escaped.output}`);
+  assert(escaped.output.includes(LITERAL_ESCAPE_ERROR), `unexpected literal-escape output:\n${escaped.output}`);
+  assert(!escaped.output.includes('Ticket created successfully'), 'literal-escape ticket must not be created');
+  console.log('  PASS: description with literal backslash-n escapes is rejected before create');
+}
+
+function checkEscapeInsideCodeBlock(): void {
+  const codeBlockTicket = ticketWithDescription(
+    ['### Summary', 'Logging fix.', '', '```ts', String.raw`console.log("a\nb");`, '```', '- item'].join('\n')
+  );
+  const preview = runIssueCreateFromStdin(codeBlockTicket, ['--dry-run']);
+  assert.strictEqual(preview.status, 0, `code-block ticket dry run should exit 0:\n${preview.output}`);
+  assert(!preview.output.includes(LITERAL_ESCAPE_ERROR), `code block was flagged:\n${preview.output}`);
+  assert(preview.output.includes('Suspicious raw markers: none'), `unexpected markers:\n${preview.output}`);
+  console.log('  PASS: literal backslash-n inside a code block is not flagged');
+}
+
 function runChecks(suspiciousArtifactPath: string, emptyArtifactPath: string): void {
   writeSuspiciousArtifact(suspiciousArtifactPath);
   writeEmptyAfterStripArtifact(emptyArtifactPath);
   checkSuspiciousArtifact(suspiciousArtifactPath);
   checkEmptyArtifact(emptyArtifactPath);
+  checkLiteralEscapes();
+  checkEscapeInsideCodeBlock();
   console.log('\nAll issue:create validation gate smoke checks passed.\n');
 }
 

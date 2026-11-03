@@ -609,6 +609,55 @@ describe('IssueCreateCommand', () => {
     expect(issueTrackerService.getAdapter).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['a heading', 'heading'],
+    ['a paragraph', 'paragraph'],
+  ])('blocks live Jira creates when %s contains a literal backslash-n escape', async (_label, nodeType) => {
+    const command = await buildCommand();
+    const issueTrackerService = (command as any).issueTrackerService as jest.Mocked<IssueTrackerService>;
+    const jiraAdapter = (command as any).jiraAdapter as { buildCreatePayload: jest.Mock };
+    const artifactPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', '2026-08-29-literal-newlines.md');
+
+    mockExistsSync.mockImplementation(input => String(input) === artifactPath);
+    jiraAdapter.buildCreatePayload.mockReturnValueOnce({
+      fields: {
+        description: {
+          type: 'doc',
+          version: 1,
+          content: [{ type: nodeType, content: [{ type: 'text', text: 'Description\\n### Summary\\nText' }] }],
+        },
+      },
+    });
+
+    await expect(command.run(['2026-08-29-literal-newlines.md'], {})).rejects.toThrow(
+      'Jira payload formatting check failed: literal "\\n" escape found in text node'
+    );
+
+    expect(issueTrackerService.getAdapter).not.toHaveBeenCalled();
+  });
+
+  it('allows a literal backslash-n escape inside a code block', async () => {
+    const command = await buildCommand();
+    const jiraAdapter = (command as any).jiraAdapter as { buildCreatePayload: jest.Mock };
+    const artifactPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', '2026-08-29-code-newlines.md');
+
+    mockExistsSync.mockImplementation(input => String(input) === artifactPath);
+    jiraAdapter.buildCreatePayload.mockReturnValueOnce({
+      fields: {
+        description: {
+          type: 'doc',
+          version: 1,
+          content: [
+            { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: 'Summary' }] },
+            { type: 'codeBlock', content: [{ type: 'text', text: 'console.log("a\\nb");' }] },
+          ],
+        },
+      },
+    });
+
+    await expect(command.run(['2026-08-29-code-newlines.md'], {})).resolves.toBeUndefined();
+  });
+
   it('rejects invalid priority overrides with the allowed values', () => {
     expect(() => IssueCreateCommand.prototype.parsePriority.call({}, 'urgent')).toThrow(
       'Invalid priority: urgent. Valid priorities: highest, high, medium, low, lowest'

@@ -78,6 +78,7 @@ import { DryRunPreviewService } from '../common/preview/dry-run-preview.service'
 import { SlackService } from '../integrations/slack/slack.service';
 import { ErrorHandler } from '../common/utils/error-handler';
 import { hashGeneratedTicketSources } from '../common/utils/generated-ticket-artifact';
+import { TicketType, UniversalTicket } from '../common/dto/universal-ticket.dto';
 import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
 import inquirer from 'inquirer';
 import * as os from 'os';
@@ -248,6 +249,30 @@ describe('IssueGenerateCommand', () => {
       const { command } = await buildCommand();
 
       expect(() => command.parseFormat('xml')).toThrow('Invalid format');
+    });
+  });
+
+  describe('literal newline escapes in generated descriptions', () => {
+    const buildTicket = (description: string) =>
+      Object.assign(new UniversalTicket(), { title: 'Title', type: TicketType.TASK, description });
+
+    it('turns literal backslash-n escapes into line breaks when the description has no real line breaks', async () => {
+      const { command } = await buildCommand();
+      const ticket = buildTicket('## Description\\n### Summary\\nText\\n- item');
+
+      (command as any).normalizeTicketTextFields(ticket);
+
+      expect(ticket.description).toBe('## Description\n### Summary\nText\n- item');
+    });
+
+    it('keeps literal backslash-n escapes when the description already has real line breaks', async () => {
+      const { command } = await buildCommand();
+      const description = '### Summary\n```ts\nconsole.log("a\\nb");\n```';
+      const ticket = buildTicket(description);
+
+      (command as any).normalizeTicketTextFields(ticket);
+
+      expect(ticket.description).toBe(description);
     });
   });
 
@@ -1793,6 +1818,7 @@ describe('IssueGenerateCommand', () => {
         title: 'Generated Title',
         type: 'task',
         priority: 'medium',
+        description: 'Generated summary',
       } as any;
 
       (fs.readdirSync as jest.MockedFunction<typeof fs.readdirSync>).mockReturnValue([]);

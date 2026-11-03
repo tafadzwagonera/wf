@@ -57,8 +57,9 @@ const nodeTypeCounters: Record<string, keyof DescriptionFormattingStats> = {
   orderedList: 'orderedListCount',
 };
 
-const detectSuspiciousMarkers = (text: string): string[] => {
+const detectSuspiciousMarkers = (text: string, insideCodeBlock: boolean): string[] => {
   const markers: string[] = [];
+  if (!insideCodeBlock && text.includes(String.raw`\n`)) markers.push('literal "\\n" escape found in text node');
   if (text.includes('{code')) markers.push('raw {code} marker found in text node');
   if (text.includes('{noformat}')) markers.push('raw {noformat} marker found in text node');
   if (text.includes('{{') || text.includes('}}')) markers.push('raw "{{...}}" inline code marker found in text node');
@@ -68,7 +69,8 @@ const detectSuspiciousMarkers = (text: string): string[] => {
 
 const buildDescriptionFormattingStats = (
   node: unknown,
-  stats: DescriptionFormattingStats = createEmptyFormattingStats()
+  stats: DescriptionFormattingStats = createEmptyFormattingStats(),
+  insideCodeBlock = false
 ): DescriptionFormattingStats => {
   if (!node || typeof node !== 'object') return stats;
 
@@ -77,11 +79,11 @@ const buildDescriptionFormattingStats = (
 
   if (counterKey) (stats[counterKey] as number)++;
   if (adfNode.type === 'text' && typeof adfNode.text === 'string') {
-    stats.suspiciousMarkers.push(...detectSuspiciousMarkers(adfNode.text));
+    stats.suspiciousMarkers.push(...detectSuspiciousMarkers(adfNode.text, insideCodeBlock));
   }
 
   for (const child of adfNode.content ?? []) {
-    buildDescriptionFormattingStats(child, stats);
+    buildDescriptionFormattingStats(child, stats, insideCodeBlock || adfNode.type === 'codeBlock');
   }
   return stats;
 };
