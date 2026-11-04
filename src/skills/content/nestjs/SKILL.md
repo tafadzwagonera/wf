@@ -29,7 +29,7 @@ The existing codebase is the reference. Match its layout, naming, and idiom for 
 
 ## Testing
 
-- Build the unit under test with `Test.createTestingModule({...}).compile()` and `module.get()` in `beforeEach`, at both service and controller level.
+- In `beforeEach`, instantiate the unit under test using `Test.createTestingModule({...}).compile()` and `module.get()` for each class that participates in dependency injection, such as those decorated with `@Controller(...)` or `@Injectable()`.
 - Solitary tests replace every collaborator with `jest.mock('./x.service')` or a `useValue` stub. Sociable tests keep real collaborators such as mappers and pure helpers, and fake only I/O boundaries (`DataSource`, `ConfigService`, HTTP or SDK clients).
 - Provide the logger with `getLoggerToken(Class.name)`.
 - Use `useValue` with an instance, never the class itself. Do not monkey-patch `configService.get = ...`.

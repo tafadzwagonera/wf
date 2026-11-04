@@ -21,6 +21,26 @@ These protect data. Do not relax them.
 - Index foreign keys and columns used for lookups.
 - Keep entities free of business logic and map them to DTOs at the boundary.
 
+## Repository access
+
+> Some services inject `DataSource` and reach their repository through a private getter instead of `@InjectRepository`.
+
+When the surrounding service already uses this pattern, follow it. Do not mix it with `@InjectRepository` in the same service.
+
+```ts
+constructor(private readonly dataSource: DataSource) {}
+
+private get repository(): Repository<TransactionEntity> {
+  return this.dataSource.getRepository(TransactionEntity);
+}
+```
+
+- One getter per entity the service owns. Keep it private and name it for the entity (`repository` when there is only one). A service that needs several entities from other modules calls those modules' services instead of adding more getters.
+- The getter resolves the repository on each access, so it always reflects the current `DataSource`. Never cache it in a field.
+- The service depends on `DataSource` only, so a unit test provides one `DataSource` stub whose `getRepository` returns the fake repository, and asserts that `getRepository` was called with the entity class.
+- Inside `dataSource.transaction(async manager => ...)`, use `manager`, not the getter. The getter's repository runs outside the transaction, so its reads and writes are not rolled back with the rest.
+- Parameterise every value in query-builder strings, JSON path keys included. Do not copy an interpolated `'$.${key}'` path from existing code. Validate the key against an allow-list, or bind the whole path as a parameter.
+
 ## Scope
 
 Applies to `*.entity.ts`, `migrations/`, data source files, and `.ts` files in a repo that depends on `typeorm`. Column typing, soft deletes, and data source options follow the codebase.
