@@ -47,6 +47,12 @@ A **NestJS-based CLI** that orchestrates the `issue:*` pipeline — fetch, plan,
 - [Development](#development)
 - [Testing](#testing)
 - [Known Issues](#known-issues)
+  - [CLI plan stage JSON output is non-deterministic](#cli-plan-stage-json-output-is-non-deterministic)
+  - [node-fetch polyfill required for Node < 18](#node-fetch-polyfill-required-for-node--18)
+  - [`@octokit/rest` pinned to v18 (3 moderate ReDoS advisories)](#octokitrest-pinned-to-v18-3-moderate-redos-advisories)
+  - [skill-gate frontend gate covers `.vue`, `.jsx`, and `.tsx`](#skill-gate-frontend-gate-covers-vue-jsx-and-tsx)
+  - [Skills re-injected on resumed provider sessions](#skills-re-injected-on-resumed-provider-sessions)
+  - [`.wf/` directory artifacts in target repos](#wf-directory-artifacts-in-target-repos)
 
 ## Prerequisites
 
