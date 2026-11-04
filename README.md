@@ -564,7 +564,7 @@ import type { WfConfig, WfImplementStageConfig, WfReviewStageConfig } from 'wf/c
 
 type BaseConfig = WfConfig & {
   stages: NonNullable<WfConfig['stages']> & {
-    implement: WfImplementStageConfig;
+    implement: WfImplementStageConfig & Required<Pick<WfImplementStageConfig, 'skills'>>;
     review: WfReviewStageConfig;
   };
 };
@@ -661,6 +661,10 @@ module.exports = {
   ...base,
   stages: {
     ...base.stages,
+    implement: {
+      ...base.stages.implement,
+      skills: [...base.stages.implement.skills, 'nestjs', 'typescript'],
+    },
     review: { ...base.stages.review, sonar: false },
   },
 };
@@ -675,7 +679,7 @@ declare const config: typeof base;
 export = config;
 ```
 
-Setting `timeoutMs` and `inactivityTimeoutMs` to `0` removes the matching time limit (see [Defaults and Notes](#defaults-and-notes)). Intersect in only the stage types you want strictly typed (`implement` and `review` above, imported from the public `wf/config` export) — everything else still type-checks against the looser `WfConfig` shape.
+Setting `timeoutMs` and `inactivityTimeoutMs` to `0` removes the matching time limit (see [Defaults and Notes](#defaults-and-notes)). Intersect in only the stage types you want strictly typed (`implement` and `review` above, imported from the public `wf/config` export; `implement` also marks `skills` as required so the spread in the override type-checks) — everything else still type-checks against the looser `WfConfig` shape.
 
 ### TypeScript Config Support
 
