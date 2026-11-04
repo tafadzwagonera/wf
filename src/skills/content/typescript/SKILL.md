@@ -16,6 +16,8 @@ The existing codebase is the reference. Match its layout, naming, and idiom for 
 - Prefer discriminated unions over a set of boolean flags, so impossible states cannot be built.
 - Default to `readonly` for properties and arrays that are not meant to change.
 - Keep the export surface small. Export only what another module uses.
+- Prefer `satisfies Type` over `as Type` when checking a value against a type. `satisfies` makes TypeScript infer the type from the code and report any mismatch with `Type`, while `as` silences mismatches. Check that the repo's TypeScript is 4.9 or newer before using `satisfies`.
+- Use a type annotation (`const bar: Type`) when the value should be held to `Type` as a contract: parameters, return types, exported signatures, declarations with no initial value, and any variable that must stay typed as `Type`. Use `satisfies` instead when the narrower inferred type should be kept, for example the literal keys of a config object.
 - At untyped boundaries (parsed JSON, `catch` variables, third-party callbacks) take `unknown` and narrow it. This is the way to replace `any`, not a reason to add casts.
 
 ## Scope
