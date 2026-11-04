@@ -24,6 +24,14 @@ A **NestJS-based CLI** that orchestrates the `issue:*` pipeline — fetch, plan,
   - [Publish a release](#publish-a-release)
   - [Hold a release candidate before promoting](#hold-a-release-candidate-before-promoting)
 - [Configuration](#configuration)
+  - [Defaults and Notes](#defaults-and-notes)
+  - [Generate API Tokens](#generate-api-tokens)
+  - [JavaScript / TypeScript Example](#javascript--typescript-example)
+  - [JavaScript Config Module Formats](#javascript-config-module-formats)
+  - [Token Scopes](#token-scopes)
+  - [Type-Safe `.js` Config via a Companion `.d.ts`](#type-safe-js-config-via-a-companion-dts)
+  - [TypeScript Config Support](#typescript-config-support)
+  - [YAML Example](#yaml-example)
 - [Usage](#usage)
 - [Commands](#commands)
   - [Issue API](#issue-api)
@@ -2886,6 +2894,18 @@ The `@anthropic-ai/sdk` client constructor expects a `fetch` implementation. On 
 
 **Files**: `src/integrations/ai/adapters/anthropic.adapter.ts`
 
+### `@octokit/rest` pinned to v18 (3 moderate ReDoS advisories)
+
+**Status**: Deferred — tracked, not fixed
+
+`@octokit/rest` is pinned to `^18`. Every version past v18 (19 through the current 22.x) is ESM-only, while `wf` is a pure CommonJS project (`"type": "commonjs"`) that ships as a single-executable binary via esbuild/postject. Upgrading requires converting `GitHubAdapter`'s static `import { Octokit } from '@octokit/rest'` to a dynamic `await import('@octokit/rest')`, plus re-verifying the SEA binary build still bundles an ESM dependency correctly.
+
+`yarn audit` flags 3 moderate ReDoS (catastrophic backtracking) advisories in `@octokit/request-error`, `@octokit/plugin-paginate-rest`, and `@octokit/request`, all bundled transitively by `@octokit/rest@18`. Exploitability is low in practice — triggering them requires a malicious GitHub API response, and GitHub is a trusted, controlled service.
+
+**To fix**: Migrate `GitHubAdapter` to lazy ESM import, bump `@octokit/rest` to `^22`, re-test the GitHub integration end-to-end (create ticket, PR, comments, search), and confirm the esbuild SEA bundle still packages correctly.
+
+**Files**: `src/integrations/issue-trackers/github/github-adapter.ts`, `package.json`
+
 ### skill-gate frontend gate covers `.vue`, `.jsx`, and `.tsx`
 
 **Status**: By design — each frontend stack has its own skill
@@ -2917,18 +2937,6 @@ The `wf` CLI creates `.wf/state/` and `.wf/logs/` directories inside target repo
 **Workaround**: Add `.wf/` to the target repo's `.gitignore`.
 
 **Files**: `src/agents/committer.agent.ts`
-
-### `@octokit/rest` pinned to v18 (3 moderate ReDoS advisories)
-
-**Status**: Deferred — tracked, not fixed
-
-`@octokit/rest` is pinned to `^18`. Every version past v18 (19 through the current 22.x) is ESM-only, while `wf` is a pure CommonJS project (`"type": "commonjs"`) that ships as a single-executable binary via esbuild/postject. Upgrading requires converting `GitHubAdapter`'s static `import { Octokit } from '@octokit/rest'` to a dynamic `await import('@octokit/rest')`, plus re-verifying the SEA binary build still bundles an ESM dependency correctly.
-
-`yarn audit` flags 3 moderate ReDoS (catastrophic backtracking) advisories in `@octokit/request-error`, `@octokit/plugin-paginate-rest`, and `@octokit/request`, all bundled transitively by `@octokit/rest@18`. Exploitability is low in practice — triggering them requires a malicious GitHub API response, and GitHub is a trusted, controlled service.
-
-**To fix**: Migrate `GitHubAdapter` to lazy ESM import, bump `@octokit/rest` to `^22`, re-test the GitHub integration end-to-end (create ticket, PR, comments, search), and confirm the esbuild SEA bundle still packages correctly.
-
-**Files**: `src/integrations/issue-trackers/github/github-adapter.ts`, `package.json`
 
 ## Contributing
 
