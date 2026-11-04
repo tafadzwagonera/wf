@@ -31,6 +31,18 @@ const loadOneSkill = async (skillId: string, backend: string, color: (text: stri
   return `## Skill: ${skillId}\n${content.trimEnd()}`;
 };
 
+export const splitSkillsByLoaded = (
+  skillIds: string[], loadedSkillIds: string[],
+): { toLoad: string[]; alreadyLoaded: string[] } => ({
+  toLoad: skillIds.filter(id => !loadedSkillIds.includes(id)),
+  alreadyLoaded: skillIds.filter(id => loadedSkillIds.includes(id)),
+});
+
+export const logSkippedSkill = (skillId: string, backend: string, color: (text: string) => string): void => {
+  console.log(color(`  [${backend}] Skill('${skillId}') already loaded in session, skipping`));
+  appendToLogFile('INFO', `Skill('${skillId}') already loaded in session, skipping`, backend);
+};
+
 /** Builds a prompt fragment from bundled SKILL.md files. Throws ConfigurationError if any skill has no bundled file. */
 export const buildSkillPromptFragment = async (
   skillIds: string[],

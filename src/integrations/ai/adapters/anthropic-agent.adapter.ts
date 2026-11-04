@@ -747,6 +747,7 @@ type GenerateAndVerifyParams = {
   trackedFilePaths: string[];
   conventionsSection?: string;
   skillNames?: string[];
+  tddConfigured?: boolean;
   figmaContextSection?: string;
   uiDesignScreenshotPaths?: string[];
 };
@@ -863,7 +864,7 @@ const buildAgentSessionTaskBriefParams = (s: AgentSessionParams, skillFragment: 
   trackedFilePaths: s.params.trackedFilePaths, verificationScripts: s.params.verificationScripts,
   planSteps: planStepDescriptions(s.params.planArtifact.plan.steps), planSummary: s.params.planArtifact.plan.summary,
   planRisks: formatPlanRisks(s.params.planArtifact.plan.risks), planAction: s.params.planArtifact.plan.action,
-  skillFragment: skillFragment.length > 0 ? skillFragment : undefined,
+  skillFragment: skillFragment.length > 0 ? skillFragment : undefined, tddConfigured: s.params.tddConfigured,
   figmaContextSection: joinContextSections(
     s.params.figmaContextSection, formatUiDesignScreenshotPathsPromptSection(s.params.uiDesignScreenshotPaths ?? []),
   ),

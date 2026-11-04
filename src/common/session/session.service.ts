@@ -236,6 +236,23 @@ export class SessionService {
     );
   }
 
+  async recordLoadedSkills(session: SessionState, stage: string, skillIds: string[]): Promise<SessionState> {
+    if (!session.stages[stage] || skillIds.length === 0) return session;
+    return this.persistSession(
+      this.updateStage(session, stage, record => ({
+        ...record,
+        loadedSkills: [...new Set([...record.loadedSkills, ...skillIds])],
+      }))
+    );
+  }
+
+  getResumedLoadedSkills(
+    session: SessionState, nextStage: string, currentFingerprint: StageConfigFingerprint
+  ): string[] {
+    const candidate = this.resolveCompatibleProviderSession(session, nextStage, currentFingerprint, []);
+    return candidate ? session.stages[candidate.stage]?.loadedSkills ?? [] : [];
+  }
+
   async recordProviderSessionId(
     session: SessionState,
     stage: string,
@@ -459,6 +476,7 @@ export class SessionService {
       config: { provider: fingerprint.provider, backend: fingerprint.backend },
       model,
       modelsUsed: [],
+      loadedSkills: [],
       providerSessionId: null,
       summary: null,
       startedAt: new Date().toISOString(),

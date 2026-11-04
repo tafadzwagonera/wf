@@ -140,6 +140,7 @@ export const implementerOptionsSchema = z.object({
   branchNamePattern: z.string().optional(),
   priorStageSummary: z.string().optional(),
   resumeProviderSessionId: z.string().optional(),
+  loadedSkills: z.array(z.string()).optional(),
   isNewRepo: z.boolean().optional(),
   initialPromptOverride: z.string().optional(),
   /** Force the Figma implementation skill on, overriding `stages.implement.figma` config (CLI `--figma`). */
@@ -166,6 +167,7 @@ export const buildTaskBriefParamsSchema = z.object({
   planRisks: z.array(z.string()).optional(),
   planAction: resolutionActionSchema.optional(),
   skillFragment: z.string().optional(),
+  tddConfigured: z.boolean().optional(),
   figmaContextSection: z.string().optional(),
   phases: z.array(planPhaseSchema).optional(),
 });

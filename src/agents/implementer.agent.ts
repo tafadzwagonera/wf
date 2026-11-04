@@ -26,7 +26,8 @@ import {
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { extractSummary, isRepoResolvable, slugify, truncateSlug, MAX_BRANCH_NAME_LENGTH } from './utils';
 import { ConfigurationError, ExecutionError, GitError, InvalidBranchNameError, ValidationError } from '../common/utils/errors';
-import { resolveSkills } from '../skills';
+import { logSkippedSkill, resolveSkills, splitSkillsByLoaded } from '../skills';
+import { TDD_SKILL_ID } from '../skills/skill-content';
 import {
   appendDesignConformanceToRunFile, appendPlanProblemsToRunFile, formatBackendSelection,
   writeImplementVerificationRunFile,
@@ -269,6 +270,7 @@ export class ImplementerAgent {
   private latestRunArtifactPath: string | undefined;
 
   private latestUiDesignScreenshotPaths: string[] | undefined;
+  private latestResolvedSkills: string[] | undefined;
 
   constructor(
     private readonly configService: ConfigService,
@@ -539,11 +541,18 @@ export class ImplementerAgent {
     });
   }
 
-  private async resolveImplementSkillNames(): Promise<string[] | undefined> {
+  private async resolveImplementSkillIds(): Promise<string[]> {
     const ids = this.configService.get<string[]>('stages.implement.skills') ?? [];
-    if (!ids.length) return undefined;
+    if (!ids.length) return [];
     const skills = await resolveSkills(ids, { interactive: this.isInteractiveSession(), stage: 'implement' });
     return skills.map(s => s.id);
+  }
+
+  private skipLoadedSkills(skillIds: string[], options: ImplementerOptions): string[] | undefined {
+    const loadedSkills = options.resumeProviderSessionId ? options.loadedSkills ?? [] : [];
+    const { toLoad, alreadyLoaded } = splitSkillsByLoaded(skillIds, loadedSkills);
+    for (const id of alreadyLoaded) logSkippedSkill(id, 'implementer', chalk.cyan);
+    return toLoad.length ? toLoad : undefined;
   }
 
   private async runFigmaStage(
@@ -576,7 +585,7 @@ export class ImplementerAgent {
     const planProblems = adapterResult.planProblems ?? [];
     return {
       type: 'implementation', hasChanges, branchName, sessionId, verificationOutcomes, passCount, modelsUsed,
-      planProblems,
+      planProblems, resolvedSkills: this.latestResolvedSkills,
     };
   }
 
@@ -986,9 +995,11 @@ export class ImplementerAgent {
 
   private async resolveSkillParams(
     ticket: TicketArtifact, options: ImplementerOptions, planArtifactPath: string
-  ): Promise<{ skillNames?: string[]; figmaContextSection?: string; uiDesignScreenshotPaths?: string[] }> {
-    const [skillNames, figmaResult, uiResult] = await Promise.all([
-      this.resolveImplementSkillNames(),
+  ): Promise<{
+    skillNames?: string[]; tddConfigured?: boolean; figmaContextSection?: string; uiDesignScreenshotPaths?: string[];
+  }> {
+    const [skillIds, figmaResult, uiResult] = await Promise.all([
+      this.resolveImplementSkillIds(),
       this.runFigmaStage(ticket, options, planArtifactPath),
       this.uiDesignScreenshotsStageService
         ? this.uiDesignScreenshotsStageService.resolveIfEnabled({ artifactPath: planArtifactPath })
@@ -997,7 +1008,9 @@ export class ImplementerAgent {
     const uiDesignScreenshotPaths = uiResult?.paths?.length ? uiResult.paths : undefined;
     this.latestUiDesignScreenshotPaths = uiDesignScreenshotPaths;
     const figmaContextSection = buildFigmaContextSection(figmaResult?.frames ?? []);
-    return { skillNames, figmaContextSection, uiDesignScreenshotPaths };
+    this.latestResolvedSkills = skillIds.length ? skillIds : undefined;
+    const skillNames = this.skipLoadedSkills(skillIds, options);
+    return { skillNames, tddConfigured: skillIds.includes(TDD_SKILL_ID), figmaContextSection, uiDesignScreenshotPaths };
   }
 
   private async executeBackendAdapter(

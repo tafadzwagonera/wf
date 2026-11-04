@@ -985,6 +985,40 @@ describe('ClaudeCliAdapter', () => {
     expect(mockBuildCliArgs.mock.calls[0][0].prompt).toBe(`custom override${fragment}`);
   });
 
+  it('keeps the red-green tail when TDD is configured but no skill fragment is injected', async () => {
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    mockSpawnCli.mockReturnValue(
+      (async function* () {
+        yield { type: 'result', result: 'done', session_id: 's1', num_turns: 1 } as never;
+      })()
+    );
+
+    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    await adapter.generateAndVerify({
+      ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
+      planArtifact: {
+        plan: {
+          action: 'feature', summary: 'test', steps: [{ description: 'step 1' }], estimatedComplexity: 'low',
+          affectedFiles: [], affectedRepositories: [], risks: [],
+        },
+        action: 'feature',
+        path: '/tmp/p.json',
+      },
+      options: { trackerName: 'jira', repoDir: '/repo' },
+      verificationScripts: [],
+      repoFiles: [],
+      repoName: 'repo',
+      trackedFilePaths: [],
+      conventionsSection: 'conventions',
+      tddConfigured: true,
+    } as never);
+
+    expect(mockBuildCliArgs).toHaveBeenCalled();
+    const { prompt } = mockBuildCliArgs.mock.calls[0][0];
+    expect(prompt).toContain('confirm it fails');
+    expect(prompt).not.toContain('After ALL edits are complete');
+  });
+
   it('includes the skill fragment in the verification fix-pass prompt', async () => {
     const fragment = '\n\n## Skill: test-driven-development\nContent';
     jest.spyOn(skillContent, 'buildSkillPromptFragment').mockResolvedValue(fragment);

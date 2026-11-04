@@ -35,6 +35,7 @@ export type ImplementerResult
   = | {
     type: 'implementation'; hasChanges: boolean; branchName: string | null; sessionId?: string;
     verificationOutcomes: VerificationOutcome[]; passCount?: number; modelsUsed?: string[];
+    resolvedSkills?: string[];
     stepVerification?: StepVerificationSummary;
     planProblems?: PlanProblem[];
   }
@@ -94,6 +95,7 @@ export interface ImplementerBackend {
     trackedFilePaths: string[];
     conventionsSection?: string;
     skillNames?: string[];
+    tddConfigured?: boolean;
     figmaContextSection?: string;
     uiDesignScreenshotPaths?: string[];
     verificationPassOffset?: number;

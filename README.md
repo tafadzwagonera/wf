@@ -2601,10 +2601,11 @@ The implement stage resolves once, then fans out per backend:
 ```
 ## Call Stack: wf issue:implement
 ImplementerAgent.execute()                                                       // implementer.agent.ts:281
-  └── resolveImplementSkillNames()                                               // implementer.agent.ts:403
+  └── resolveImplementSkillIds()                                                 // implementer.agent.ts:403
         ├── configService.get('stages.implement.skills') ?? []                   // implementer.agent.ts:404
         ├── resolveSkills(ids, { interactive, stage: 'implement' })              // implementer.agent.ts:406
-        └── skills.map(s => s.id) → skillNames                                   // implementer.agent.ts:407
+        └── skills.map(s => s.id) → skillIds                                     // implementer.agent.ts:407
+  └── skipLoadedSkills(skillIds, options) → skillNames  // drops skills the resumed session already holds
   └── adapter.generateAndVerify({ ..., skillNames })
         ├── ClaudeCliAdapter: createCliSessionParams()                           // claude-cli.adapter.ts:437
         │     ├── buildSkillPromptFragment(params.skillNames, ...)               // claude-cli.adapter.ts:440-442
@@ -2708,7 +2709,7 @@ The test uses `claude-haiku-5-5` and `gpt-5.6-luna` and spends real API credits 
 
 wf removes `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from the environment of headless CLI runs, so the test signs each CLI in inside a temporary home directory instead. Claude gets an `apiKeyHelper` script that returns the key. Codex gets `codex login --with-api-key`. Both are deleted when the run ends.
 
-The `Dockerfile` installs pinned versions of both CLIs (`@anthropic-ai/claude-code@2.1.316`, `@openai/codex@0.164.0`), and `docker-compose.yml` passes both keys through from your shell. Export the keys, rebuild the image, then run:
+The `Dockerfile` installs pinned versions of both CLIs (`@anthropic-ai/claude-code@2.1.316`, `@openai/codex@0.164.0`), and `docker-compose.yml` passes both keys through from your shell. The image also installs `bash` and `ripgrep` (with `USE_BUILTIN_RIPGREP=0`) because the models' Bash and Grep tools need them on Alpine; add any other tool a model should be able to run to the `apk add` line in the `Dockerfile`. Export the keys, rebuild the image, then run:
 
 ```bash
 export ANTHROPIC_API_KEY=... OPENAI_API_KEY=...
@@ -2880,6 +2881,20 @@ The `@anthropic-ai/sdk` client constructor expects a `fetch` implementation. On 
 `src/hooks/skill-gate.sh` requires `frontend-design-nuxt` for `.vue` edits and `frontend-design-react` for `.jsx` and `.tsx` edits (and the matching Codex `apply_patch` headers). A session that edits both kinds needs both skills. `.ts` edits need only `coding-style` and `test-driven-development`. Commit `6a5dd00e` originally gated `.vue`, `.jsx`, and `.tsx` behind a single skill.
 
 **Files**: `src/hooks/skill-gate.sh`
+
+### Skills re-injected on resumed provider sessions
+
+**Status**: Mitigated for the implement stage — skills the plan stage already injected are skipped on resume
+
+`wf` pastes skill text (for example `test-driven-development` and `coding-style`) into the stage prompt itself. When the implement stage resumes the plan stage's provider session, the session already holds that text, but `wf` pastes it again and logs `Skill('<name>') loaded` a second time. This wastes tokens and repeats instructions. Stage records now store `loadedSkills`, and the implement stage skips those skills when it resumes the session that holds them (logging `Skill('<name>') already loaded in session, skipping`). Changing the model between stages does not start a fresh session, so skipping applies then too. The plan stage has no earlier session to resume from, so it still injects its skills in full, and a plan-quality retry resumes the supplied session, not its first attempt, so it also gets them in full.
+
+In a multi-repo implement run, each repo gets its own provider session, but only the primary repo's session ID is saved on the stage record. Loaded-skill tracking therefore covers the primary repo only; the other repos keep receiving the full skills. If the provider drops a stale resume ID and starts a fresh session, the skipped skills are not re-injected.
+
+`Skill: <name>` log lines are separate. They are the model's own Skill tool calls, not `wf` injections.
+
+**Workaround**: None needed for the implement stage.
+
+**Files**: `src/skills/skill-content.ts`, `src/common/session/session.service.ts`, `src/commands/issue.command.ts`
 
 ### `.wf/` directory artifacts in target repos
 

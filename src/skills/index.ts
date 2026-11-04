@@ -5,5 +5,5 @@ import './test-driven-development.skill';
 import './writing-plans.skill';
 
 export { knownSkills, resolveSkills, collectQualityRules } from './skill-registry';
-export { readSkillContent, buildSkillPromptFragment } from './skill-content';
+export { readSkillContent, buildSkillPromptFragment, splitSkillsByLoaded, logSkippedSkill } from './skill-content';
 export { skillTaxonomy } from './skill-taxonomy';

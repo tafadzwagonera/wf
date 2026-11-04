@@ -524,11 +524,11 @@ const implementTail
 const tddImplementTail
   = `Implement the changes described above now. Use Read to inspect existing files, then Write or Edit to apply changes. ${redGreenWorkflowInstruction} After all behaviors are green, run each command listed under "Verification commands:" exactly as written, in order, using Bash. Do not modify or pipe the commands. ${planProblemInstruction} Do not output any text or plan before making your first tool call.`;
 
+const usesTddTail = (params: BuildTaskBriefParams): boolean =>
+  Boolean(params.tddConfigured) || fragmentIncludesSkill(params.skillFragment, TDD_SKILL_ID);
+
 export const buildInitialUserPrompt = (params: BuildTaskBriefParams): string =>
-  [
-    buildTaskBrief(params),
-    fragmentIncludesSkill(params.skillFragment, TDD_SKILL_ID) ? tddImplementTail : implementTail,
-  ].join('\n\n');
+  [buildTaskBrief(params), usesTddTail(params) ? tddImplementTail : implementTail].join('\n\n');
 
 export const resolveInitialUserPrompt = (override: string | undefined, params: BuildTaskBriefParams): string =>
   override == null ? buildInitialUserPrompt(params) : `${override}${params.skillFragment ?? ''}`;

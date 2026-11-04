@@ -1,5 +1,7 @@
 import * as path from 'path';
-import { readSkillContent, buildSkillPromptFragment, fragmentIncludesSkill, TDD_SKILL_ID } from './skill-content';
+import {
+  readSkillContent, buildSkillPromptFragment, fragmentIncludesSkill, logSkippedSkill, splitSkillsByLoaded, TDD_SKILL_ID,
+} from './skill-content';
 import { ConfigurationError } from '../common/errors/app.error';
 import * as logFileWriter from '../common/logger/log-file-writer';
 
@@ -125,5 +127,35 @@ describe('fragmentIncludesSkill', () => {
   it('matches regex metacharacters in the id literally', () => {
     expect(fragmentIncludesSkill('## Skill: a.b', 'a.b')).toBe(true);
     expect(fragmentIncludesSkill('## Skill: axb', 'a.b')).toBe(false);
+  });
+});
+
+describe('splitSkillsByLoaded', () => {
+  it('separates skills already loaded in the session from skills still to load', () => {
+    expect(splitSkillsByLoaded(['coding-style', 'test-driven-development'], ['test-driven-development', 'lint']))
+      .toEqual({ toLoad: ['coding-style'], alreadyLoaded: ['test-driven-development'] });
+  });
+
+  it('keeps every skill to load when nothing is loaded yet', () => {
+    expect(splitSkillsByLoaded(['coding-style', 'lint'], []))
+      .toEqual({ toLoad: ['coding-style', 'lint'], alreadyLoaded: [] });
+  });
+});
+
+describe('logSkippedSkill', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('prints and logs the skip line with the caller backend label and colour', () => {
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const fileSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => {});
+
+    logSkippedSkill('coding-style', 'claude-cli', text => `<${text}>`);
+
+    expect(logSpy).toHaveBeenCalledWith("<  [claude-cli] Skill('coding-style') already loaded in session, skipping>");
+    expect(fileSpy).toHaveBeenCalledWith(
+      'INFO', "Skill('coding-style') already loaded in session, skipping", 'claude-cli'
+    );
   });
 });

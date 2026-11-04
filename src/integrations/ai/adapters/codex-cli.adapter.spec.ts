@@ -486,6 +486,21 @@ describe('CodexCliAdapter', () => {
     expect(builtArgs.prompt).not.toContain('After ALL edits are complete');
   });
 
+  it('uses the red-green tail when TDD is configured but its fragment was skipped', async () => {
+    mockSpawnCodex.mockReturnValue(
+      (async function* () {
+        yield { type: 'result', result: 'done', session_id: 's', num_turns: 1, total_cost_usd: 0 };
+      })()
+    );
+
+    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    await adapter.generateAndVerify({ ...createBaseParams(), tddConfigured: true });
+
+    const builtArgs = mockBuildCodexCliArgs.mock.calls[0][0];
+    expect(builtArgs.prompt).toContain('confirm it fails');
+    expect(builtArgs.prompt).not.toContain('After ALL edits are complete');
+  });
+
   it('keeps the legacy tail without the TDD skill fragment', async () => {
     mockSpawnCodex.mockReturnValue(
       (async function* () {

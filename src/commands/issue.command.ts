@@ -53,7 +53,9 @@ import type { ProviderSessionIdCallback, RecordsCallback } from '../common/types
 import { isResumableBackend, SessionService } from '../common/session/session.service';
 import { collectPriorRecords } from '../common/session/session-records';
 import type { PlanTokenResolution } from '../common/types/plan-artifact.schema';
-import type { ProviderSessionCandidate, SessionState, StageConfigFingerprint } from '../common/types/session.schema';
+import type {
+  ProviderSessionCandidate, SessionState, SessionValidationResult, StageConfigFingerprint,
+} from '../common/types/session.schema';
 import { resolveDefaultStageBackend, type StageBackendDefaultStageName } from '../config/stage-backend-defaults';
 import { resolveProviderModel } from '../integrations/ai/adapters/shared-routing';
 import * as crypto from 'node:crypto';
@@ -150,7 +152,7 @@ interface ResolvedWorkflowContext {
 
 interface StageSessionResult {
   providerSessionSelection?: ProviderSessionSelection;
-  sessionContext: { resumeProviderSessionId?: string; priorStageSummary?: string };
+  sessionContext: { resumeProviderSessionId?: string; loadedSkills?: string[]; priorStageSummary?: string };
   sessionState: SessionState | undefined;
 }
 
@@ -172,6 +174,7 @@ type InteractiveChatOptions = {
 
 type ImplementSessionContext = {
   resumeProviderSessionId?: string;
+  loadedSkills?: string[];
   priorStageSummary?: string;
   onRecords?: RecordsCallback;
 };
@@ -1330,6 +1333,10 @@ export class IssueCommand extends CommandRunner {
     if (sessionState && planArtifact.sessionId) {
       sessionState = await this.sessionService.recordProviderSessionId(sessionState, 'plan', planArtifact.sessionId);
     }
+    if (sessionState && planArtifact.sessionId) {
+      const planSkills = getLoadedWfConfig().stages?.plan?.skills ?? [];
+      sessionState = await this.sessionService.recordLoadedSkills(sessionState, 'plan', planSkills);
+    }
     if (sessionState && planArtifact.modelUsed) {
       sessionState = await this.sessionService.recordStageModels(sessionState, 'plan', [planArtifact.modelUsed]);
     }
@@ -1436,27 +1443,44 @@ export class IssueCommand extends CommandRunner {
     if (!sessionState) return { sessionContext: {}, sessionState };
 
     const fingerprint = this.resolveStageFingerprint(stage);
-    const validation = this.sessionService.validateForStage(
-      sessionState, stage, fingerprint, s => this.resolveStageFingerprint(s)
-    );
-    for (const w of validation.warnings) console.log(chalk.yellow(`  ⚠ ${w}`));
-
+    const validation = this.validateStageSession(sessionState, stage, fingerprint);
     const providerSessionSelection = await this.selectStageProviderSession(
       fingerprint, validation.providerSessionCandidate
     );
     const started = await this.recordStageStart(sessionState, stage);
     return {
       providerSessionSelection,
-      sessionContext: this.createStageSessionContext(providerSessionSelection, validation.priorSummary),
+      sessionContext: this.createStageSessionContext(
+        providerSessionSelection, validation.priorSummary,
+        this.resolveLoadedSkills(sessionState, stage, fingerprint, providerSessionSelection)
+      ),
       sessionState: started,
     };
   }
 
+  private validateStageSession(
+    sessionState: SessionState, stage: string, fingerprint: StageConfigFingerprint
+  ): SessionValidationResult {
+    const validation = this.sessionService.validateForStage(
+      sessionState, stage, fingerprint, s => this.resolveStageFingerprint(s)
+    );
+    for (const w of validation.warnings) console.log(chalk.yellow(`  ⚠ ${w}`));
+    return validation;
+  }
+
   private createStageSessionContext(
-    selection: ProviderSessionSelection, priorStageSummary: string | null
+    selection: ProviderSessionSelection, priorStageSummary: string | null, loadedSkills: string[]
   ): StageSessionResult['sessionContext'] {
     const resumeProviderSessionId = selection.kind === 'new' ? undefined : selection.providerSessionId;
-    return { resumeProviderSessionId, priorStageSummary: priorStageSummary ?? undefined };
+    return { resumeProviderSessionId, loadedSkills, priorStageSummary: priorStageSummary ?? undefined };
+  }
+
+  private resolveLoadedSkills(
+    sessionState: SessionState, stage: string, fingerprint: StageConfigFingerprint,
+    selection: ProviderSessionSelection
+  ): string[] {
+    if (selection.kind !== 'latest') return [];
+    return this.sessionService.getResumedLoadedSkills(sessionState, stage, fingerprint);
   }
 
   private async selectStageProviderSession(
@@ -1624,6 +1648,9 @@ export class IssueCommand extends CommandRunner {
           if (primaryRepoSessionId) {
             const providerSessionId = primaryRepoSessionId;
             await sessionRef.update(session => this.sessionService.recordProviderSessionId(session, 'implement', providerSessionId));
+            const { resolvedSkills = [] } = result.implementerResult;
+            const loadedSkills = [...sessionContext.loadedSkills ?? [], ...resolvedSkills];
+            await sessionRef.update(session => this.sessionService.recordLoadedSkills(session, 'implement', loadedSkills));
           }
         }
         if (result.earlyReturn) {
@@ -1676,16 +1703,24 @@ export class IssueCommand extends CommandRunner {
     return { implementerResult: result, earlyReturn: false };
   }
 
+  private async recordImplementSession(
+    sessionRef: SessionRef, result: ImplementerResult | undefined, primaryRepoSessionId: string | undefined
+  ): Promise<void> {
+    const resumableSessionId = primaryRepoSessionId
+      ?? (result?.type === 'implementation' ? result.sessionId : undefined);
+    if (!resumableSessionId) return;
+    await sessionRef.update(session => this.sessionService.recordProviderSessionId(session, 'implement', resumableSessionId));
+    if (primaryRepoSessionId || result?.type !== 'implementation') return;
+    const { resolvedSkills = [] } = result;
+    await sessionRef.update(session => this.sessionService.recordLoadedSkills(session, 'implement', resolvedSkills));
+  }
+
   private async finalizeImplementSession(
     sessionState: SessionState | undefined, result: ImplementerResult | undefined,
     planArtifact: PlanArtifact, primaryRepoSessionId: string | undefined
   ): Promise<SessionState | undefined> {
     const sessionRef = createSessionRef(sessionState);
-    const resumableSessionId = primaryRepoSessionId
-      ?? (result?.type === 'implementation' ? result.sessionId : undefined);
-    if (resumableSessionId) {
-      await sessionRef.update(session => this.sessionService.recordProviderSessionId(session, 'implement', resumableSessionId));
-    }
+    await this.recordImplementSession(sessionRef, result, primaryRepoSessionId);
     if (result?.type === 'implementation' && result.modelsUsed?.length) {
       const { modelsUsed } = result;
       await sessionRef.update(session => this.sessionService.recordStageModels(session, 'implement', modelsUsed));

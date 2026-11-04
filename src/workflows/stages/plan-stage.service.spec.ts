@@ -636,6 +636,27 @@ describe('PlanStageService', () => {
     );
   });
 
+  it('retries a plan-quality violation against the supplied session, not the first attempt session', async () => {
+    jest.spyOn(console, 'log').mockImplementation();
+    const { service, stageAgentService } = await buildService(true);
+    (stageAgentService.generatePlan as jest.Mock)
+      .mockResolvedValueOnce({
+        plan: { ...mockPlan, steps: [{ description: 'Rename AuthService in repo-a/src/auth.ts.' }], affectedRepositories: ['repo-a'] },
+        sessionId: 'first-attempt-session',
+      })
+      .mockResolvedValueOnce({ plan: mockPlan, sessionId: 'retry-session' });
+
+    await service.generatePlan('Ticket body', {
+      action: 'fix', ticketKey: 'WBP-404', affectedRepositories: ['repo-a'], resumeProviderSessionId: 'supplied-session',
+    });
+
+    const { calls } = (stageAgentService.generatePlan as jest.Mock).mock;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][0].resumeProviderSessionId).toBe('supplied-session');
+    expect(calls[1][0].resumeProviderSessionId).toBe('supplied-session');
+    expect(calls[1][0].planQualityFeedback).toEqual(expect.arrayContaining([expect.stringContaining('[rename-target-required]')]));
+  });
+
   it('prints the blocking violations before retrying plan generation with feedback', async () => {
     const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
     const { service, aiService } = await buildService();

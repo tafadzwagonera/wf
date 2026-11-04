@@ -2071,6 +2071,51 @@ describe('ImplementerAgent', () => {
       ).rejects.toThrow('does not support the "implement" stage');
     });
 
+    it('skips skills the resumed session already loaded and keeps the TDD flag', async () => {
+      registerSkill({ id: 'test-driven-development', stages: ['plan', 'implement'] });
+      registerSkill({ id: 'coding-style', stages: ['plan', 'implement'] });
+      const configGet = configService.get as jest.Mock;
+      configGet.mockImplementation((key: string, fallback?: unknown) => {
+        if (key === 'stages.implement.skills') return ['test-driven-development', 'coding-style'];
+        if (key === 'stages.implement.provider') return 'anthropic';
+        if (key === 'stages.implement.verificationConditions') return undefined;
+        if (key === 'git.branchPrefixMapping') return { feature: 'feature', fix: 'bugfix', investigate: 'chore' };
+        return fallback;
+      });
+      const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify');
+
+      await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
+        trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true,
+        resumeProviderSessionId: 'plan-session', loadedSkills: ['test-driven-development'],
+      });
+
+      expect(adapterSpy).toHaveBeenCalledTimes(1);
+      expect(adapterSpy.mock.calls[0][0].skillNames).toEqual(['coding-style']);
+      expect(adapterSpy.mock.calls[0][0].tddConfigured).toBe(true);
+      expect(appendToLogFile).toHaveBeenCalledWith(
+        'INFO', "Skill('test-driven-development') already loaded in session, skipping", expect.any(String)
+      );
+    });
+
+    it('keeps every skill when there is no resume source', async () => {
+      registerSkill({ id: 'test-driven-development', stages: ['plan', 'implement'] });
+      const configGet = configService.get as jest.Mock;
+      configGet.mockImplementation((key: string, fallback?: unknown) => {
+        if (key === 'stages.implement.skills') return ['test-driven-development'];
+        if (key === 'stages.implement.provider') return 'anthropic';
+        if (key === 'stages.implement.verificationConditions') return undefined;
+        if (key === 'git.branchPrefixMapping') return { feature: 'feature', fix: 'bugfix', investigate: 'chore' };
+        return fallback;
+      });
+      const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify');
+
+      await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
+        trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true, loadedSkills: ['test-driven-development'],
+      });
+
+      expect(adapterSpy.mock.calls[0][0].skillNames).toEqual(['test-driven-development']);
+    });
+
     it('passes undefined skillNames when no skills are configured', async () => {
       const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify');
 

@@ -1,6 +1,8 @@
 FROM node:22.17-alpine
 
-RUN apk add --no-cache git
+RUN apk add --no-cache git bash ripgrep
+
+ENV USE_BUILTIN_RIPGREP=0
 
 RUN npm install -g @anthropic-ai/claude-code@2.1.316 @openai/codex@0.164.0
 

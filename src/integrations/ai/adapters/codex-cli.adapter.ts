@@ -38,6 +38,7 @@ type GenerateAndVerifyParams = {
   trackedFilePaths: string[];
   conventionsSection?: string;
   skillNames?: string[];
+  tddConfigured?: boolean;
   figmaContextSection?: string;
   uiDesignScreenshotPaths?: string[];
   verificationPassOffset?: number;
@@ -115,7 +116,8 @@ const buildCodexImplementPrompt = async (params: GenerateAndVerifyParams, repoDi
     : '';
   const skillFragment = await buildCodexSkillFragment(params);
   const taskBrief = buildTaskBrief(buildCodexTaskBriefParams(params));
-  const tail = fragmentIncludesSkill(skillFragment, TDD_SKILL_ID) ? codexTddImplementTail : codexImplementTail;
+  const tddUsed = params.tddConfigured || fragmentIncludesSkill(skillFragment, TDD_SKILL_ID);
+  const tail = tddUsed ? codexTddImplementTail : codexImplementTail;
   return `${preamble}${systemPrompt}\n\n${taskBrief}${screenshotPaths}${skillFragment}\n\n${tail}`;
 };
 

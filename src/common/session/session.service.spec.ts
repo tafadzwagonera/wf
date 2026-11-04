@@ -142,7 +142,7 @@ describe('SessionService', () => {
       createdAt: new Date('2026-01-01T00:00:00.000Z').toISOString(),
       stages: {
         plan: {
-          config: mockFingerprint, model: 'claude', modelsUsed: [],
+          config: mockFingerprint, model: 'claude', modelsUsed: [], loadedSkills: [],
           records: [],
           providerSessionId: 'provider-abc',
           summary: null, startedAt: new Date().toISOString(), completedAt: null,
@@ -154,7 +154,7 @@ describe('SessionService', () => {
       createdAt: new Date('2026-02-01T00:00:00.000Z').toISOString(),
       stages: {
         plan: {
-          config: mockFingerprint, model: 'claude', modelsUsed: [],
+          config: mockFingerprint, model: 'claude', modelsUsed: [], loadedSkills: [],
           records: [],
           providerSessionId: 'provider-abc',
           summary: null, startedAt: new Date().toISOString(), completedAt: null,
@@ -173,7 +173,7 @@ describe('SessionService', () => {
     const session = createMockSessionState({
       stages: {
         plan: {
-          config: mockFingerprint, model: 'claude', modelsUsed: [],
+          config: mockFingerprint, model: 'claude', modelsUsed: [], loadedSkills: [],
           records: [],
           providerSessionId: 'provider-abc',
           summary: null, startedAt: new Date().toISOString(), completedAt: null,
@@ -249,6 +249,48 @@ describe('SessionService', () => {
     const second = await service.recordStageModels(first, 'implement', ['claude-haiku-4-5-20251001', 'claude-opus-5']);
 
     expect(second.stages['implement'].modelsUsed).toEqual(['claude-haiku-4-5-20251001', 'claude-opus-5']);
+  });
+
+  describe('loaded skills', () => {
+    it('recordLoadedSkills merges new skills with the stage skills and removes duplicates', async () => {
+      const started = await service.recordStageStart(createMockSessionState(), 'plan', mockFingerprint, 'claude');
+      const first = await service.recordLoadedSkills(started, 'plan', ['coding-style', 'test-driven-development']);
+      const second = await service.recordLoadedSkills(first, 'plan', ['test-driven-development', 'lint']);
+
+      expect(second.stages.plan.loadedSkills).toEqual(['coding-style', 'test-driven-development', 'lint']);
+      expect((await service.load(second.sessionId))?.stages.plan.loadedSkills).toEqual(second.stages.plan.loadedSkills);
+    });
+
+    it('recordLoadedSkills ignores a stage that was never started', async () => {
+      const session = createMockSessionState();
+
+      const updated = await service.recordLoadedSkills(session, 'plan', ['coding-style']);
+
+      expect(updated).toBe(session);
+    });
+
+    it('getResumedLoadedSkills returns the skills of the stage the provider session resumes from', async () => {
+      let session = createMockSessionState();
+      session = await service.recordStageStart(session, 'plan', mockFingerprint, 'claude');
+      session = await service.recordProviderSessionId(session, 'plan', 'plan-session');
+      session = await service.recordLoadedSkills(session, 'plan', ['test-driven-development']);
+      session = await service.recordStageComplete(session, 'plan', 'Plan complete');
+
+      expect(service.getResumedLoadedSkills(session, 'implement', mockFingerprint)).toEqual(['test-driven-development']);
+    });
+
+    it('getResumedLoadedSkills returns an empty list when there is no resume source', () => {
+      expect(service.getResumedLoadedSkills(createMockSessionState(), 'implement', mockFingerprint)).toEqual([]);
+    });
+
+    it('parses a stage record written before loadedSkills existed', async () => {
+      const started = await service.recordStageStart(createMockSessionState(), 'plan', mockFingerprint, 'claude');
+      const { loadedSkills: _omitted, ...legacyPlan } = started.stages.plan;
+      const legacy = { ...started, stages: { plan: legacyPlan } };
+      fs.writeFileSync(path.join(tmpDir, buildSessionFileName(started)), JSON.stringify(legacy));
+
+      expect((await service.load(started.sessionId))?.stages.plan.loadedSkills).toEqual([]);
+    });
   });
 
   it('recordStageModels ignores a stage that was never started', async () => {
@@ -379,7 +421,7 @@ describe('SessionService', () => {
       const rawStage = {
         config: { provider: 'anthropic', backend: 'cli' },
         model: 'm',
-        modelsUsed: [],
+        modelsUsed: [], loadedSkills: [],
         providerSessionId: null,
         summary: null,
         startedAt: new Date().toISOString(),
@@ -491,7 +533,7 @@ describe('SessionService', () => {
           fetch: {
             config: mockFingerprint,
             model: 'claude-sonnet-4-20250514',
-            modelsUsed: [],
+            modelsUsed: [], loadedSkills: [],
             records: [],
             providerSessionId: null,
             summary: null,
@@ -510,7 +552,7 @@ describe('SessionService', () => {
           plan: {
             config: mockFingerprint,
             model: 'claude-sonnet-4-20250514',
-            modelsUsed: [],
+            modelsUsed: [], loadedSkills: [],
             records: [],
             providerSessionId: null,
             summary: 'done',
@@ -528,7 +570,7 @@ describe('SessionService', () => {
       const buildStage = () => ({
         config: mockFingerprint,
         model: 'claude-sonnet-4-20250514',
-        modelsUsed: [],
+        modelsUsed: [], loadedSkills: [],
         records: [],
         providerSessionId: null,
         summary: 'done',
@@ -559,7 +601,7 @@ describe('SessionService', () => {
         plan: {
           config: mockFingerprint,
           model: 'claude-sonnet-4-20250514',
-          modelsUsed: [],
+          modelsUsed: [], loadedSkills: [],
           records: [],
           providerSessionId: null,
           summary: null,

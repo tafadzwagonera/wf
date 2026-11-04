@@ -100,7 +100,7 @@ import inquirer from 'inquirer';
 import { getWfHomeDir } from '../common/utils/wf-paths';
 import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
 import * as logFileWriter from '../common/logger/log-file-writer';
-import { initializeWfConfig } from '../config/wf-config-loader';
+import { getLoadedWfConfig, initializeWfConfig } from '../config/wf-config-loader';
 import { selectProviderSession } from '../common/utils/provider-session-prompt';
 import { toRepoKeys } from '../agents/utils';
 
@@ -115,6 +115,8 @@ const mockSessionService = {
   recordStageStart: jest.fn().mockImplementation(session => Promise.resolve(session)),
   recordProviderSessionId: jest.fn().mockImplementation(session => Promise.resolve(session)),
   recordStageModels: jest.fn().mockImplementation(session => Promise.resolve(session)),
+  recordLoadedSkills: jest.fn().mockImplementation(session => Promise.resolve(session)),
+  getResumedLoadedSkills: jest.fn().mockReturnValue([]),
   appendStageRecords: jest.fn().mockImplementation(session => Promise.resolve(session)),
   recordStageComplete: jest.fn().mockImplementation(session => Promise.resolve(session)),
   recordSourceBranch: jest.fn().mockImplementation((session, sourceBranch) =>
@@ -173,6 +175,10 @@ const resetMockSessionService = (): void => {
   mockSessionService.recordStageStart.mockImplementation(session => Promise.resolve(session));
   mockSessionService.recordProviderSessionId.mockReset();
   mockSessionService.recordProviderSessionId.mockImplementation(session => Promise.resolve(session));
+  mockSessionService.recordLoadedSkills.mockReset();
+  mockSessionService.recordLoadedSkills.mockImplementation(session => Promise.resolve(session));
+  mockSessionService.getResumedLoadedSkills.mockReset();
+  mockSessionService.getResumedLoadedSkills.mockReturnValue([]);
   mockSessionService.recordStageModels.mockReset();
   mockSessionService.recordStageModels.mockImplementation(session => Promise.resolve(session));
   mockSessionService.appendStageRecords.mockReset();
@@ -326,8 +332,11 @@ describe('IssueCommand', () => {
       kind: 'latest', stage: 'plan', providerSessionId: 'plan-session',
     });
 
+    mockSessionService.getResumedLoadedSkills.mockReturnValue(['test-driven-development']);
+
     const result = await (command as any).prepareStageSession(createMockSessionState(), 'implement');
 
+    expect(mockSessionService.getResumedLoadedSkills).toHaveBeenCalledTimes(1);
     expect(selectProviderSession).toHaveBeenCalledWith({
       candidate: mockCandidate,
       fingerprint: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6' },
@@ -335,6 +344,7 @@ describe('IssueCommand', () => {
     });
     expect(result.sessionContext).toEqual({
       resumeProviderSessionId: 'plan-session',
+      loadedSkills: ['test-driven-development'],
       priorStageSummary: 'Plan summary',
     });
   });
@@ -376,7 +386,7 @@ describe('IssueCommand', () => {
     const result = await (command as any).prepareStageSession(createMockSessionState(), 'implement');
 
     expect(selectProviderSession).not.toHaveBeenCalled();
-    expect(result.sessionContext).toEqual({ priorStageSummary: 'Plan summary' });
+    expect(result.sessionContext).toEqual({ loadedSkills: [], priorStageSummary: 'Plan summary' });
   });
 
   it('rejects plan-token + --custom-plan together', async () => {
@@ -3371,6 +3381,45 @@ describe('IssueCommand', () => {
       expect(mockSessionService.recordProviderSessionId).toHaveBeenCalledTimes(1);
       expect(mockSessionService.recordProviderSessionId).toHaveBeenCalledWith(mockSession, 'implement', 'primary-sid');
     });
+
+    it('passes the resumed session loadedSkills to the implementer options', async () => {
+      const command = await buildCommand();
+      const executeMock = jest.fn().mockResolvedValueOnce({
+        type: 'implementation', hasChanges: false, branchName: null, sessionId: 'primary-sid', verificationOutcomes: [],
+      });
+      (command as any).agents = { implementer: { execute: executeMock } };
+      const mockSession: any = { ticketKey: 'WBP-SCOPE', stages: {} };
+
+      await (command as any).runImplementLoop(
+        mockTicketArtifact, mockPlanArtifact, ['repoA'], { silent: true },
+        { resumeProviderSessionId: 'plan-sid', loadedSkills: ['test-driven-development'] }, 'repoA', mockSession
+      );
+
+      expect(executeMock).toHaveBeenCalledTimes(1);
+      expect(executeMock.mock.calls[0][2]).toEqual(expect.objectContaining({
+        resumeProviderSessionId: 'plan-sid', loadedSkills: ['test-driven-development'],
+      }));
+    });
+
+    it('records inherited and resolved skills for the primary repo session', async () => {
+      const command = await buildCommand();
+      const executeMock = jest.fn().mockResolvedValueOnce({
+        type: 'implementation', hasChanges: true, branchName: null, sessionId: 'primary-sid',
+        verificationOutcomes: [], resolvedSkills: ['coding-style'],
+      });
+      (command as any).agents = { implementer: { execute: executeMock } };
+      const mockSession: any = { ticketKey: 'WBP-SCOPE', stages: {} };
+
+      await (command as any).runImplementLoop(
+        mockTicketArtifact, mockPlanArtifact, ['repoA'], { silent: true },
+        { resumeProviderSessionId: 'plan-sid', loadedSkills: ['test-driven-development'] }, 'repoA', mockSession
+      );
+
+      expect(mockSessionService.recordLoadedSkills).toHaveBeenCalledTimes(1);
+      expect(mockSessionService.recordLoadedSkills).toHaveBeenCalledWith(
+        mockSession, 'implement', ['test-driven-development', 'coding-style']
+      );
+    });
   });
 
   describe('finalizeImplementSession primaryRepoSessionId', () => {
@@ -3977,6 +4026,41 @@ describe('IssueCommand', () => {
       await command.run(['WBP-RECPLAN2'], { from: 'plan', to: 'plan', action: 'fix' });
 
       expect(mockSessionService.recordStageModels).toHaveBeenCalledWith(expect.any(Object), 'plan', ['claude-sonnet-4-6']);
+    });
+
+    it('records the configured plan skills after the plan session is recorded', async () => {
+      const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-RECPLAN3.md');
+      const ticketPlanPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-RECPLAN3-fix-plan.json');
+      const mockOrchestrator = {
+        fetcher: {
+          loadFromDisk: jest.fn().mockReturnValue({ ticketKey: 'WBP-RECPLAN3', content: '#', path: ticketPath }),
+        },
+        planner: {
+          execute: jest.fn().mockResolvedValue({
+            plan: { action: 'fix', summary: 'Plan', estimatedComplexity: 'low', steps: [], affectedFiles: [], affectedRepositories: [] },
+            action: 'fix', path: ticketPlanPath, fromCache: false, sessionId: 'plan-sess-3', modelUsed: 'claude-sonnet-4-6',
+          }),
+        },
+      };
+      (getLoadedWfConfig as jest.Mock).mockReturnValue({
+        tracker: 'jira', stages: { plan: { skills: ['test-driven-development'] } },
+      });
+      jest.spyOn(require('fs'), 'readdirSync').mockReturnValue([] as any);
+      jest.spyOn(require('fs'), 'existsSync').mockReturnValue(false);
+      jest.spyOn(process, 'exit').mockImplementation(() => {
+        throw new Error('process.exit called');
+      });
+
+      try {
+        const command = await buildCmd(mockOrchestrator);
+        await command.run(['WBP-RECPLAN3'], { from: 'plan', to: 'plan', action: 'fix' });
+      } finally {
+        (getLoadedWfConfig as jest.Mock).mockReturnValue({ tracker: 'jira' });
+      }
+
+      expect(mockSessionService.recordLoadedSkills).toHaveBeenCalledWith(
+        expect.any(Object), 'plan', ['test-driven-development']
+      );
     });
 
     it('records review providerSessionId before the discuss-review prompt', async () => {

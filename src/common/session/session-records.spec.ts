@@ -15,7 +15,7 @@ const createMockEntry = (overrides?: Partial<StageRecordEntry>): StageRecordEntr
 const createMockStageRecord = (records: StageRecordEntry[], completedAt: string | null = null): StageRecord => ({
   config: { provider: 'anthropic', backend: 'cli' },
   model: 'm',
-  modelsUsed: [],
+  modelsUsed: [], loadedSkills: [],
   providerSessionId: null,
   summary: null,
   startedAt: '2026-10-15T00:00:00.000Z',

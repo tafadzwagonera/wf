@@ -30,6 +30,7 @@ export const stageRecordSchema = z.object({
    * existed still parse.
    */
   modelsUsed: z.array(z.string()).default([]),
+  loadedSkills: z.array(z.string()).default([]),
   providerSessionId: z.string().nullable().default(null),
   summary: z.string().nullable().default(null),
   startedAt: z.string(),

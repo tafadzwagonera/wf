@@ -86,6 +86,7 @@ type GenerateAndVerifyParams = {
   trackedFilePaths: string[];
   conventionsSection?: string;
   skillNames?: string[];
+  tddConfigured?: boolean;
   figmaContextSection?: string;
   uiDesignScreenshotPaths?: string[];
   verificationPassOffset?: number;
@@ -456,7 +457,8 @@ const buildCliTaskBriefParams = (
   verificationScripts: params.verificationScripts, planSteps: planStepDescriptions(params.planArtifact.plan.steps),
   planSummary: params.planArtifact.plan.summary, planAction: params.planArtifact.plan.action,
   planRisks: formatPlanRisks(params.planArtifact.plan.risks), contextFiles: params.contextFiles,
-  skillFragment: skillFragment.length > 0 ? skillFragment : undefined, figmaContextSection: params.figmaContextSection,
+  skillFragment: skillFragment.length > 0 ? skillFragment : undefined, tddConfigured: params.tddConfigured,
+  figmaContextSection: params.figmaContextSection,
   phases: params.planArtifact.plan.phases ?? undefined,
 });
 

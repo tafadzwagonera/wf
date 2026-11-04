@@ -539,6 +539,13 @@ describe('buildInitialUserPrompt', () => {
     expect(result).toContain('exactly as written');
     expect(result).toContain('before making your first tool call');
   });
+
+  it('uses the red-green tail when TDD is configured but its fragment was skipped', () => {
+    const result = buildInitialUserPrompt({ ...baseParams, skillFragment: '', tddConfigured: true });
+    expect(result).not.toContain('After ALL edits are complete');
+    expect(result).toContain('confirm it fails');
+    expect(result.endsWith('before making your first tool call.')).toBe(true);
+  });
 });
 
 describe('resolveInitialUserPrompt', () => {
