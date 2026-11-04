@@ -346,6 +346,65 @@ Create one of these files in the consumer project root:
 
 When multiple files exist, `wf` uses this precedence order from top to bottom. When `--repos` points to a local checkout, `wf` bootstraps config from that repository instead of the caller's current working directory.
 
+### Defaults and Notes
+
+- Built-in defaults cover provider/model selection, branch prefixes, workflow directory, and log level. State and log directories default to `~/.wf/state` and `~/.wf/logs` respectively, and can be overridden with absolute `state.directory` and `log.directory` config values; relative override values are silently ignored. See [Artifact Resolution Rules](#artifact-resolution-rules).
+- `ai[].provider` selects the backing AI provider for each entry.
+- `ai[].default` is optional when only one provider is configured, and required when two or more providers are configured.
+- `ai[].maxTokens` is only applied to Gemini provider entries using Gemini models; other providers ignore it.
+- `stages.generate`, `stages.plan`, `stages.review`, and `stages.implement` accept `{ provider, model, backend? }`.
+- `stages.plan` and `stages.implement` accept a typed `skills` array to opt in to registered skills for the stage. Valid skill names are enforced per stage: plan accepts `ecs`, `express`, `frontend-design-nuxt`, `frontend-design-react`, `nestjs`, `serverless-deployments`, `test-driven-development`, `typeorm`, `typescript`, and `writing-plans`; implement accepts `coding-style`, `ecs`, `express`, `frontend-design-nuxt`, `frontend-design-react`, `nestjs`, `serverless-deployments`, `test-driven-development`, `typeorm`, and `typescript`. Each skill ID must be registered in the skill registry and must support the target stage; a mismatch throws a `ConfigurationError`. In interactive sessions, unknown skill IDs prompt for correction; in non-interactive mode they throw immediately. For both the plan and implement stages, all backends (Anthropic Agent SDK, OpenAI Agents SDK, Claude CLI, and Codex CLI) inline the full SKILL.md content directly into the prompt — no native Skill tool resolution, ~/.claude/skills/, or ~/.codex/skills/ path is consulted at runtime. When `test-driven-development` is configured on the implement stage, the closing instruction switches from "run the verification commands after all edits" to a red-green loop (write the failing test, confirm it fails, implement, re-run) on every backend. The skill fragment is also appended to verification fix-pass prompts and to `initialPromptOverride` turns on the Claude CLI and Anthropic backends. On the plan stage the same skill orders each failing-spec step immediately before its implementation step.
+- Skills are centralized in `src/skills/content/`, and each skill's audience (interactive CLIs and/or headless) is declared in `src/skills/skill-taxonomy.ts`. Run `yarn sync:skills` to symlink interactive skills into `~/.claude/skills` and `~/.codex/skills`; the wf runtime still inlines SKILL.md and never reads those directories.
+- `stages.plan`, `stages.implement`, and `stages.review` accept `maxTokens?: number` to set the output token ceiling for the stage (default: 16384). Increase this if the model truncates verbose JSON responses. This setting applies to provider-backed stages only; Claude Code CLI and Codex CLI do not expose a wf-controlled output-token limit, so the CLI backend detects truncation (`stop_reason: 'max_tokens'`) automatically instead of applying this knob.
+- `stages.plan`, `stages.review`, `stages.generate`, and `stages.implement` accept `timeoutMs?: number` to set the wall-clock timeout for CLI backend invocations (default: 15 minutes). They also accept `inactivityTimeoutMs?: number` to set the per-message inactivity timeout (default: 2 minutes). The two timeouts serve different purposes:
+  - **`timeoutMs`** (wall-clock) — an absolute upper bound on how long the subprocess is allowed to run from the moment it is spawned, regardless of whether it is producing output. It fires exactly once and cannot be reset.
+  - **`inactivityTimeoutMs`** (inactivity) — resets on each output message from the subprocess. For the Claude CLI backend, system housekeeping messages (`rate_limit_event`, `system/status`, `system/api_retry`, `system/compact_boundary`) do not reset the timer; only substantive progress does. The Codex CLI backend resets the timer only on command execution, file changes, and tool calls — plain agent-text messages do not reset it, so a chatty-but-stuck agent is still killed on schedule instead of surviving indefinitely on talk alone.
+
+  A model that is actively working but takes 8 minutes total is fine — the wall-clock timer has not fired and inactivity is reset continuously. A model that starts thinking silently and produces nothing for 2 minutes is killed by the inactivity timeout even if the wall-clock timer still has time remaining. Increase `inactivityTimeoutMs` (e.g. `600000` for 10 minutes) when using models with extended thinking that produce no output for several minutes. Set either value to `0` to disable the corresponding limit entirely (`timeoutMs: 0` removes the wall-clock kill; `inactivityTimeoutMs: 0` removes the inactivity kill).
+  - **No-progress abort (Codex CLI only)** — independent of both timeouts, ten consecutive agent-text messages with no intervening command execution, file change, or tool call abort the run immediately as a stall (`subtype: no_progress`), surfaced as a non-retryable `AiProviderError`. This catches a codex agent that keeps talking without doing anything (e.g. arguing with a blocking external tool) well before either timeout would fire.
+- `stages.generate`, `stages.plan`, and `stages.review` also accept `outputFormat?: 'json' | 'md' | 'yaml' | 'yml'` to override the per-stage default format (generate=md, plan=json, review=md). For `stages.review`, `outputFormat` also sets the extension and serialization of the cached ticket review artifact (`<ticket>-review.<format>`); read paths find the artifact regardless of the format it was written in.
+- `stages.review` accepts `maxDiffLength?: number` (integer ≥ 1, default 80 000) to override the character threshold above which the review diff is split and summarised before being sent to the model. Oversized patches are batched into as few CLI calls as possible — grouping files within a 60 000-character chunk budget — so provider session overhead scales with the number of chunks, not with the number of files.
+- `stages.review` accepts `epilogueTimeoutMs?: number` (integer ≥ 0, default 30 000) to set the wall-clock timeout for the CLI epilogue that converts the structured review JSON into human-readable text. Applies only when `backend` is `cli`. Set to `0` to disable the timeout; reduce it when epilogue latency matters more than completeness.
+- `stages.commit` accepts `{ provider, model, backend? }`.
+- `stages.implement` does not accept `outputFormat`, and `wfConfigSchema` rejects unknown top-level keys, matching load-time validation. The `plan`, `review`, `generate`, and `commit` stages also reject unknown keys, and `skills` is accepted only on `plan` and `implement`. Stage `model` values and `stages.implement.models` values must be non-empty, and `verificationConditions` must set `policyFile` or a non-empty `scripts` map.
+- `stages.create` accepts only `verificationConditions`. Configuring `provider`, `model`, `backend`, or `skills` there fails validation because `issue:create` has no AI-backed create stage.
+- `stages.implement` also accepts `planStepVerification?: { enabled?: boolean; stallWindow?: number; mode?: 'push' | 'pull'; provider?: WfAiProviderName; model?: string; backend?: 'agent' | 'cli' | 'standard' }`. It runs by default: set `enabled` to `false` to turn it off (unset or `true` both run it), and it skips itself with a log line when there are no changes, no assessed steps, a new repo, or a commit policy that allows direct commits. When it runs, a post-implementation AI auditor assesses each plan step as `done`, `partially-done`, `not-done`, `not-applicable`, or `unverifiable`. Terminal `done`, `not-applicable`, and `unverifiable` verdicts are sticky; only pending steps receive another fidelity pre-pass and fix round. `stallWindow` (default: 3) uses pending-count progress to stop a non-shrinking pending set. `mode` selects the assessor strategy; when omitted, wf routes automatically: high-complexity plans use pull, low-complexity plans use push, and medium-complexity plans use push when the measured diff fits the push evidence budget and pull when it exceeds it; the choice and its reason are logged as `step-verify.mode=<mode> (<reason>)`, and auto routing falls back to push when the assessor provider is not anthropic or openai. An explicit push or pull always wins. `push` collects git diff evidence and, when verification commands ran during implementation, injects a `## Command execution evidence` section listing their outcomes, the commit policy, staged files, and commit count — allowing command-execution plan steps to be assessed as `done` or `not-done` rather than `unverifiable`; hand-off parts of a step that the evidence cannot show (unregistered commands, git-state checks, commit or PR message wording) are marked `not-applicable` instead of `partially-done`, and the planner prompt directs verification commands into `verification.targeted` rather than hand-off plan steps; `pull` spawns an agent with live repository access via `chatTurn` so the assessor can read files directly, is given a host-built `## Mandatory inspection checklist` of every changed and untracked file plus the `## Command execution evidence` section, and must list the files it inspected in `inspectedPaths`; a `done` or `not-applicable` step that names a checklist file missing from `inspectedPaths` is downgraded to `unverifiable` (`step-verify.pull.coverage-gap`), and an empty `inspectedPaths` for a non-empty checklist fails the attempt. A pull provider outside anthropic or openai ends only the verification run (`step-verify.error`), not the implement workflow. `provider` and `model` override the provider and model used by both the step assessor and the spec-fidelity pre-pass; `provider` must be `anthropic` or `openai` when `mode` is `pull`. Setting `model` without `provider` borrows the implement stage provider. `backend` overrides the AI backend used by both the step assessor and the spec-fidelity pre-pass (`'agent'`, `'cli'`, or `'standard'`); when set alongside `provider` and `model`, it takes effect instead of the default implement-stage backend. When `backend` is `'cli'`, the routing follows the same rule as the implement stage itself: `provider: 'anthropic'` selects Claude CLI, `provider: 'openai'` selects Codex CLI. Omit to inherit the implement-stage backend. Push-mode diff evidence is sized from the measured changeset rather than fixed caps: up to 60k characters is sent whole, up to 240k (including the changed-files list) is still sent whole in one call, and larger changesets are assessed in phases — one call per group of steps, each with the full changed-files list and uncut diffs of the files its steps name (`step-verify.assess.phased`). A file counts as named by a step only when its whole repo-relative path appears in the step text (an optional leading `./` is accepted), so a step naming `src/a.tsx` no longer pulls in `src/a.ts`; this applies to phased grouping, evidence prioritisation, the spec-fidelity diff budget, and the pull-mode coverage-gap check. Only a group that still cannot fit is cut to head and tail slices with an `## Evidence completeness` section and a gap-aware `unverifiable` rule, and WARN logs flag it (`step-verify.evidence.over-ceiling`, `step-verify.diff.truncated`, `step-verify.diff.omitted`, `step-verify.unverifiable.evidence-gap`); `step-verify.evidence.budget` is always logged. Files named in the plan's `affectedFiles` are prioritised alongside files named in step text. The spec-fidelity pre-pass applies the same allocation to its diff with a 120k ceiling, keeps files named in the step whole, and logs `step-fidelity.diff.truncated` when it cuts. Fidelity findings use repo-relative paths, retain untracked-file evidence when the diff is capped, and a concrete finding that survives one targeted fix round is suppressed, logged at WARN level, and counted in the summary. Assessor replies are index-checked: an index outside the assessed set, or none of the expected indices, fails the attempt (`step-verify.assess.attempt-failed`) and is retried once rather than being filled in as not-done. Assessed and completed events include `unverifiable` counts.
+- `stages.implement` also accepts `designConformance?: { enabled?: boolean; maxScreenshots?: number; stallWindow?: number; provider?: WfAiProviderName; model?: string; backend?: 'agent' | 'cli' | 'standard' }` (strict; off by default). When `enabled` is `true`, or when `wf issue` is started with `--ui-design-screenshots` (the flag overrides `enabled`, even `false`, and keeps the other fields from this block), and the plan artifact lists `uiDesignScreenshots`, `issue:implement` runs an advisory check after verification: one sequential AI call per screenshot (at most `maxScreenshots`, a positive integer, default no cap) compares the implement diff with that image. Deviations are printed under `Design conformance (advisory)`, logged under `design-check`, and saved as `run.designConformance` in the newest implement-verification run file; the check never fails the run. When deviations are found, fix rounds resume the implement session with the still-pending deviations (matched by screenshot and area) and re-check, stopping when none remain or the pending count stops shrinking over `stallWindow` rounds (a positive integer, default 3). `provider`, `model` and `backend` follow the `planStepVerification` override rules, and each one that is unset falls back to `stages.implement` (`model` alone uses the implement stage provider, `provider` requires `model`). `backend` `standard` sends the screenshot inline through the provider API (anthropic or openai); `cli` runs the Claude CLI (anthropic) or Codex CLI (openai) with the screenshot path in the prompt; `agent` runs the Anthropic Agent SDK with the screenshot directory readable. The OpenAI agent backend cannot read images and any provider other than anthropic or openai is unsupported; both are skipped with a warning. It costs about one model call per screenshot. Separately, the Anthropic agent and Claude CLI implementers now receive the screenshot paths (the Anthropic sandbox and `--add-dir` grant read access to each parent directory) and the OpenAI agent logs a warning that it cannot show them.
+- Stage targets explicitly override the default `ai.provider` and `ai.model`.
+- Prefer `verificationConditions.policyFile` to point at a repository-owned verification manifest. This keeps baseline verification policy tool-agnostic and reusable from CI or other executors.
+- `verificationConditions.scripts` remains supported as a fallback when a manifest is not present.
+- Manifest baseline checks run in declaration order. Recommended sequence: `format` → `lint --fix` → `lint` → `build`. This removes formatting noise before the final lint/build gate and makes retries focus on real code issues.
+- Prefer portable wrappers such as `yarn lint`, `bash ./scripts/verify.sh`, or `node ./scripts/verify.mjs` instead of relying on executable bits or shell-specific features.
+- Explicit model values are checked against their provider's well-known prefix (`claude-` for anthropic, `gpt-`/`o1-`/`o3-`/`o4-` for openai, `gemini-` for google, `deepseek-` for deepseek) wherever they appear: `ai[]` entries, stage targets, `stages.implement.models.default` and `.mechanical`, and `stages.implement.planStepVerification.model` (checked against its own `provider`, else the implement provider). A mismatch fails config load with a `ValidationError`; unknown prefixes pass. Programmatic provider/model overrides are checked the same way and raise an `AiProviderError`.
+- `git.branchNamePattern` sets a regex enforced when `issue:implement` creates a branch and used to validate names entered at the branch prompt; an invalid regex fails config validation at startup, and `--branch-name-pattern` overrides it per run. `git.branchPrefixMapping` overrides the prefix per action type (`feature`, `fix`, `investigate`).
+- `git.protectedBranches` lists branches that `push()` refuses to target directly (defaults to `['main', 'master', 'develop']`). Set to `[]` to disable the guard.
+- `slack.botToken` and `slack.userToken` are used by `issue:generate` to fetch Slack thread content from permalinks.
+- `fetch` cannot be overridden.
+- `wf config get` and `wf config list` read the normalized runtime config.
+- `wf config set` is advisory only and points you at the config file to edit.
+
+### Generate API Tokens
+
+**Anthropic API Key:**
+
+- Go to: https://console.anthropic.com/settings/keys
+- Create a new API key
+
+**Jira API Token:**
+
+- Go to: https://id.atlassian.com/manage-profile/security/api-tokens
+- Create a new API token
+- Ensure your Jira user has necessary project permissions
+
+**BitBucket API Token** (for BitBucket tracker support):
+
+- Go to: BitBucket Settings → Personal Settings → App passwords → API tokens
+- Create a new token with the scopes listed in [Token Scopes](#token-scopes)
+- Copy the generated token
+- Set `atlassian.bitbucket.apiToken` and `atlassian.bitbucket.workspace` in `wf.config.*`
+
+**⚠ Note:** BitBucket app passwords were deprecated on September 9, 2025. Only API tokens are supported.
+
 ### JavaScript / TypeScript Example
 
 ```ts
@@ -446,6 +505,54 @@ export default defineConfig({
   },
 });
 ```
+
+### JavaScript Config Module Formats
+
+- `wf.config.js` supports both `module.exports = { ... }` and `export default { ... }`.
+- In repositories whose nearest `package.json` sets `"type": "module"`, `wf.config.js` may still use CommonJS exports. This is useful when `issue:generate --repos <local-checkout>` or another repo-scoped command bootstraps config from a sibling checkout that has not renamed the file to `.cjs`.
+
+### Token Scopes
+
+Reference for recreating each token with the same access level. The minimal sets below are derived from the API calls wf actually makes (`src/integrations/jira/jira.service.ts`, `src/integrations/issue-trackers/bitbucket/bitbucket-adapter.ts`, `src/integrations/slack/slack.service.ts`).
+
+**`ATLASSIAN_JIRA_API_TOKEN`** (scoped Atlassian API token, created at https://id.atlassian.com/manage-profile/security/api-tokens):
+
+- `read:jira-work` — fetch issues, list priorities, read create metadata, and search via `POST /rest/api/3/search/jql`
+- `write:jira-work` — create issues (`POST /rest/api/3/issue`) and update issue fields (`PUT /rest/api/3/issue/{key}`)
+- `read:jira-user` — read user fields (assignee, reporter) returned on issues and set `assignee.accountId` on create/update
+
+Scoped tokens still inherit the account's Jira project permissions, so the account needs Browse, Create, and Edit issue permissions on the target projects.
+
+**⚠ Note:** wf calls Jira directly at `atlassian.baseUrl` (e.g. `https://yoursite.atlassian.net/rest/api/3/...`). Scoped API tokens (created via the "Select app" / "Select scopes" token flow) only authenticate against the `api.atlassian.com/ex/jira/{cloudId}/...` gateway, not the tenant domain, and will fail Basic Auth with a 401/404 against `baseUrl`. Until wf's Jira integration routes through that gateway, use a **classic API token** (no app/scope selection step) for `ATLASSIAN_JIRA_API_TOKEN`.
+
+**`ATLASSIAN_BITBUCKET_API_TOKEN`** (scoped Atlassian API token):
+
+- `read:issue:bitbucket` — get, list, and search issues
+- `write:issue:bitbucket` — create and update issues, post issue comments
+- `read:pullrequest:bitbucket` — list pull requests by branch/title
+- `write:pullrequest:bitbucket` — post PR comments, including inline review comments
+- `read:repository:bitbucket` — fetch PR diffs (`pullrequests.getDiff`); the diff endpoint reads repository content, not just PR metadata, so `read:pullrequest:bitbucket` alone returns 403
+
+**`SLACK_BOT_TOKEN` / `SLACK_USER_TOKEN`** (Slack app OAuth scopes, configured at https://app.slack.com/app-settings → OAuth & Permissions):
+
+Both tokens are only used for read-only `conversations.history` and `conversations.replies` calls.
+
+Bot Token Scopes:
+
+- `channels:history` — view messages in public channels the bot has been added to
+- `channels:read` — view basic information about public channels in the workspace
+- `groups:history` — view messages in private channels the bot has been added to
+- `im:history` — view messages in direct messages the bot has been added to
+- `mpim:history` — view messages in group direct messages the bot has been added to
+
+User Token Scopes:
+
+- `channels:history` — view messages in the user's public channels
+- `groups:history` — view messages in the user's private channels
+- `im:history` — view messages in the user's direct messages
+- `mpim:history` — view messages in the user's group direct messages
+
+The bot token is tried first and must be a member of any channel it reads (`/invite @<bot-name>`); the user token is the fallback for DMs/private conversations the bot cannot see. After changing scopes, reinstall the Slack app for them to take effect.
 
 ### Type-Safe `.js` Config via a Companion `.d.ts`
 
@@ -570,6 +677,23 @@ export = config;
 
 Setting `timeoutMs` and `inactivityTimeoutMs` to `0` removes the matching time limit (see [Defaults and Notes](#defaults-and-notes)). Intersect in only the stage types you want strictly typed (`implement` and `review` above, imported from the public `wf/config` export) — everything else still type-checks against the looser `WfConfig` shape.
 
+### TypeScript Config Support
+
+- Bun and Deno support TypeScript config files natively.
+- Node.js supports TypeScript configs natively on `>= 22.13.0` when started with `--experimental-strip-types`.
+- Otherwise install `jiti@>=2.2.0` in the consumer project. `wf` does not install it for you.
+- The standalone binary bundles its own `jiti`, so `wf.config.ts` loads there without installing anything in the consumer project.
+
+```bash
+yarn add --dev jiti
+```
+
+```bash
+node --experimental-strip-types ./node_modules/.bin/wf issue:fetch WBP-2971
+```
+
+**⚠ Self-import pitfall (wf repository only):** inside the wf repository itself, `wf.config.ts` must import `defineConfig` relatively (`import { defineConfig } from './src/config/public-config'`), not as `import { defineConfig } from 'wf/config'`. The package spelling is a self-reference there: `tsc --noEmit` resolves it through this package's own `exports` map to a `dist/` declaration file, cannot map that output back to a source file, and fails with `TS2209: The project root is ambiguous`. Consumer projects that depend on wf are unaffected and should keep using `'wf/config'`.
+
 ### YAML Example
 
 ```yaml
@@ -672,130 +796,6 @@ Verification step policies:
 | `override` | Targeted-only. Replaces a baseline step with the same `id`. After dedup, executes as `enforced`. |
 
 When a plan includes `targeted` verification steps whose `id` matches a baseline step, the baseline entry wins unless the targeted step uses `policy: "override"`. Targeted steps with new IDs are appended after the baseline. In multi-repo plans, each targeted step may carry a `repo` field (matching an entry in `affectedRepositories`) to scope it to a specific repository; steps tagged for a different repo are silently dropped when `issue:implement` runs against another repo. When no targeted step carries a `repo` field the plan is treated as a legacy artifact and all steps pass through unchanged, preserving backward compatibility. In plans where at least one step has a `repo` field, steps that lack `repo` are dropped (treat them as unscoped).
-
-### TypeScript Config Support
-
-- Bun and Deno support TypeScript config files natively.
-- Node.js supports TypeScript configs natively on `>= 22.13.0` when started with `--experimental-strip-types`.
-- Otherwise install `jiti@>=2.2.0` in the consumer project. `wf` does not install it for you.
-- The standalone binary bundles its own `jiti`, so `wf.config.ts` loads there without installing anything in the consumer project.
-
-```bash
-yarn add --dev jiti
-```
-
-```bash
-node --experimental-strip-types ./node_modules/.bin/wf issue:fetch WBP-2971
-```
-
-**⚠ Self-import pitfall (wf repository only):** inside the wf repository itself, `wf.config.ts` must import `defineConfig` relatively (`import { defineConfig } from './src/config/public-config'`), not as `import { defineConfig } from 'wf/config'`. The package spelling is a self-reference there: `tsc --noEmit` resolves it through this package's own `exports` map to a `dist/` declaration file, cannot map that output back to a source file, and fails with `TS2209: The project root is ambiguous`. Consumer projects that depend on wf are unaffected and should keep using `'wf/config'`.
-
-### JavaScript Config Module Formats
-
-- `wf.config.js` supports both `module.exports = { ... }` and `export default { ... }`.
-- In repositories whose nearest `package.json` sets `"type": "module"`, `wf.config.js` may still use CommonJS exports. This is useful when `issue:generate --repos <local-checkout>` or another repo-scoped command bootstraps config from a sibling checkout that has not renamed the file to `.cjs`.
-
-### Defaults and Notes
-
-- Built-in defaults cover provider/model selection, branch prefixes, workflow directory, and log level. State and log directories default to `~/.wf/state` and `~/.wf/logs` respectively, and can be overridden with absolute `state.directory` and `log.directory` config values; relative override values are silently ignored. See [Artifact Resolution Rules](#artifact-resolution-rules).
-- `ai[].provider` selects the backing AI provider for each entry.
-- `ai[].default` is optional when only one provider is configured, and required when two or more providers are configured.
-- `ai[].maxTokens` is only applied to Gemini provider entries using Gemini models; other providers ignore it.
-- `stages.generate`, `stages.plan`, `stages.review`, and `stages.implement` accept `{ provider, model, backend? }`.
-- `stages.plan` and `stages.implement` accept a typed `skills` array to opt in to registered skills for the stage. Valid skill names are enforced per stage: plan accepts `ecs`, `express`, `frontend-design-nuxt`, `frontend-design-react`, `nestjs`, `serverless-deployments`, `test-driven-development`, `typeorm`, `typescript`, and `writing-plans`; implement accepts `coding-style`, `ecs`, `express`, `frontend-design-nuxt`, `frontend-design-react`, `nestjs`, `serverless-deployments`, `test-driven-development`, `typeorm`, and `typescript`. Each skill ID must be registered in the skill registry and must support the target stage; a mismatch throws a `ConfigurationError`. In interactive sessions, unknown skill IDs prompt for correction; in non-interactive mode they throw immediately. For both the plan and implement stages, all backends (Anthropic Agent SDK, OpenAI Agents SDK, Claude CLI, and Codex CLI) inline the full SKILL.md content directly into the prompt — no native Skill tool resolution, ~/.claude/skills/, or ~/.codex/skills/ path is consulted at runtime. When `test-driven-development` is configured on the implement stage, the closing instruction switches from "run the verification commands after all edits" to a red-green loop (write the failing test, confirm it fails, implement, re-run) on every backend. The skill fragment is also appended to verification fix-pass prompts and to `initialPromptOverride` turns on the Claude CLI and Anthropic backends. On the plan stage the same skill orders each failing-spec step immediately before its implementation step.
-- Skills are centralized in `src/skills/content/`, and each skill's audience (interactive CLIs and/or headless) is declared in `src/skills/skill-taxonomy.ts`. Run `yarn sync:skills` to symlink interactive skills into `~/.claude/skills` and `~/.codex/skills`; the wf runtime still inlines SKILL.md and never reads those directories.
-- `stages.plan`, `stages.implement`, and `stages.review` accept `maxTokens?: number` to set the output token ceiling for the stage (default: 16384). Increase this if the model truncates verbose JSON responses. This setting applies to provider-backed stages only; Claude Code CLI and Codex CLI do not expose a wf-controlled output-token limit, so the CLI backend detects truncation (`stop_reason: 'max_tokens'`) automatically instead of applying this knob.
-- `stages.plan`, `stages.review`, `stages.generate`, and `stages.implement` accept `timeoutMs?: number` to set the wall-clock timeout for CLI backend invocations (default: 15 minutes). They also accept `inactivityTimeoutMs?: number` to set the per-message inactivity timeout (default: 2 minutes). The two timeouts serve different purposes:
-  - **`timeoutMs`** (wall-clock) — an absolute upper bound on how long the subprocess is allowed to run from the moment it is spawned, regardless of whether it is producing output. It fires exactly once and cannot be reset.
-  - **`inactivityTimeoutMs`** (inactivity) — resets on each output message from the subprocess. For the Claude CLI backend, system housekeeping messages (`rate_limit_event`, `system/status`, `system/api_retry`, `system/compact_boundary`) do not reset the timer; only substantive progress does. The Codex CLI backend resets the timer only on command execution, file changes, and tool calls — plain agent-text messages do not reset it, so a chatty-but-stuck agent is still killed on schedule instead of surviving indefinitely on talk alone.
-
-  A model that is actively working but takes 8 minutes total is fine — the wall-clock timer has not fired and inactivity is reset continuously. A model that starts thinking silently and produces nothing for 2 minutes is killed by the inactivity timeout even if the wall-clock timer still has time remaining. Increase `inactivityTimeoutMs` (e.g. `600000` for 10 minutes) when using models with extended thinking that produce no output for several minutes. Set either value to `0` to disable the corresponding limit entirely (`timeoutMs: 0` removes the wall-clock kill; `inactivityTimeoutMs: 0` removes the inactivity kill).
-  - **No-progress abort (Codex CLI only)** — independent of both timeouts, ten consecutive agent-text messages with no intervening command execution, file change, or tool call abort the run immediately as a stall (`subtype: no_progress`), surfaced as a non-retryable `AiProviderError`. This catches a codex agent that keeps talking without doing anything (e.g. arguing with a blocking external tool) well before either timeout would fire.
-- `stages.generate`, `stages.plan`, and `stages.review` also accept `outputFormat?: 'json' | 'md' | 'yaml' | 'yml'` to override the per-stage default format (generate=md, plan=json, review=md). For `stages.review`, `outputFormat` also sets the extension and serialization of the cached ticket review artifact (`<ticket>-review.<format>`); read paths find the artifact regardless of the format it was written in.
-- `stages.review` accepts `maxDiffLength?: number` (integer ≥ 1, default 80 000) to override the character threshold above which the review diff is split and summarised before being sent to the model. Oversized patches are batched into as few CLI calls as possible — grouping files within a 60 000-character chunk budget — so provider session overhead scales with the number of chunks, not with the number of files.
-- `stages.review` accepts `epilogueTimeoutMs?: number` (integer ≥ 0, default 30 000) to set the wall-clock timeout for the CLI epilogue that converts the structured review JSON into human-readable text. Applies only when `backend` is `cli`. Set to `0` to disable the timeout; reduce it when epilogue latency matters more than completeness.
-- `stages.commit` accepts `{ provider, model, backend? }`.
-- `stages.implement` does not accept `outputFormat`, and `wfConfigSchema` rejects unknown top-level keys, matching load-time validation. The `plan`, `review`, `generate`, and `commit` stages also reject unknown keys, and `skills` is accepted only on `plan` and `implement`. Stage `model` values and `stages.implement.models` values must be non-empty, and `verificationConditions` must set `policyFile` or a non-empty `scripts` map.
-- `stages.create` accepts only `verificationConditions`. Configuring `provider`, `model`, `backend`, or `skills` there fails validation because `issue:create` has no AI-backed create stage.
-- `stages.implement` also accepts `planStepVerification?: { enabled?: boolean; stallWindow?: number; mode?: 'push' | 'pull'; provider?: WfAiProviderName; model?: string; backend?: 'agent' | 'cli' | 'standard' }`. It runs by default: set `enabled` to `false` to turn it off (unset or `true` both run it), and it skips itself with a log line when there are no changes, no assessed steps, a new repo, or a commit policy that allows direct commits. When it runs, a post-implementation AI auditor assesses each plan step as `done`, `partially-done`, `not-done`, `not-applicable`, or `unverifiable`. Terminal `done`, `not-applicable`, and `unverifiable` verdicts are sticky; only pending steps receive another fidelity pre-pass and fix round. `stallWindow` (default: 3) uses pending-count progress to stop a non-shrinking pending set. `mode` selects the assessor strategy; when omitted, wf routes automatically: high-complexity plans use pull, low-complexity plans use push, and medium-complexity plans use push when the measured diff fits the push evidence budget and pull when it exceeds it; the choice and its reason are logged as `step-verify.mode=<mode> (<reason>)`, and auto routing falls back to push when the assessor provider is not anthropic or openai. An explicit push or pull always wins. `push` collects git diff evidence and, when verification commands ran during implementation, injects a `## Command execution evidence` section listing their outcomes, the commit policy, staged files, and commit count — allowing command-execution plan steps to be assessed as `done` or `not-done` rather than `unverifiable`; hand-off parts of a step that the evidence cannot show (unregistered commands, git-state checks, commit or PR message wording) are marked `not-applicable` instead of `partially-done`, and the planner prompt directs verification commands into `verification.targeted` rather than hand-off plan steps; `pull` spawns an agent with live repository access via `chatTurn` so the assessor can read files directly, is given a host-built `## Mandatory inspection checklist` of every changed and untracked file plus the `## Command execution evidence` section, and must list the files it inspected in `inspectedPaths`; a `done` or `not-applicable` step that names a checklist file missing from `inspectedPaths` is downgraded to `unverifiable` (`step-verify.pull.coverage-gap`), and an empty `inspectedPaths` for a non-empty checklist fails the attempt. A pull provider outside anthropic or openai ends only the verification run (`step-verify.error`), not the implement workflow. `provider` and `model` override the provider and model used by both the step assessor and the spec-fidelity pre-pass; `provider` must be `anthropic` or `openai` when `mode` is `pull`. Setting `model` without `provider` borrows the implement stage provider. `backend` overrides the AI backend used by both the step assessor and the spec-fidelity pre-pass (`'agent'`, `'cli'`, or `'standard'`); when set alongside `provider` and `model`, it takes effect instead of the default implement-stage backend. When `backend` is `'cli'`, the routing follows the same rule as the implement stage itself: `provider: 'anthropic'` selects Claude CLI, `provider: 'openai'` selects Codex CLI. Omit to inherit the implement-stage backend. Push-mode diff evidence is sized from the measured changeset rather than fixed caps: up to 60k characters is sent whole, up to 240k (including the changed-files list) is still sent whole in one call, and larger changesets are assessed in phases — one call per group of steps, each with the full changed-files list and uncut diffs of the files its steps name (`step-verify.assess.phased`). A file counts as named by a step only when its whole repo-relative path appears in the step text (an optional leading `./` is accepted), so a step naming `src/a.tsx` no longer pulls in `src/a.ts`; this applies to phased grouping, evidence prioritisation, the spec-fidelity diff budget, and the pull-mode coverage-gap check. Only a group that still cannot fit is cut to head and tail slices with an `## Evidence completeness` section and a gap-aware `unverifiable` rule, and WARN logs flag it (`step-verify.evidence.over-ceiling`, `step-verify.diff.truncated`, `step-verify.diff.omitted`, `step-verify.unverifiable.evidence-gap`); `step-verify.evidence.budget` is always logged. Files named in the plan's `affectedFiles` are prioritised alongside files named in step text. The spec-fidelity pre-pass applies the same allocation to its diff with a 120k ceiling, keeps files named in the step whole, and logs `step-fidelity.diff.truncated` when it cuts. Fidelity findings use repo-relative paths, retain untracked-file evidence when the diff is capped, and a concrete finding that survives one targeted fix round is suppressed, logged at WARN level, and counted in the summary. Assessor replies are index-checked: an index outside the assessed set, or none of the expected indices, fails the attempt (`step-verify.assess.attempt-failed`) and is retried once rather than being filled in as not-done. Assessed and completed events include `unverifiable` counts.
-- `stages.implement` also accepts `designConformance?: { enabled?: boolean; maxScreenshots?: number; stallWindow?: number; provider?: WfAiProviderName; model?: string; backend?: 'agent' | 'cli' | 'standard' }` (strict; off by default). When `enabled` is `true`, or when `wf issue` is started with `--ui-design-screenshots` (the flag overrides `enabled`, even `false`, and keeps the other fields from this block), and the plan artifact lists `uiDesignScreenshots`, `issue:implement` runs an advisory check after verification: one sequential AI call per screenshot (at most `maxScreenshots`, a positive integer, default no cap) compares the implement diff with that image. Deviations are printed under `Design conformance (advisory)`, logged under `design-check`, and saved as `run.designConformance` in the newest implement-verification run file; the check never fails the run. When deviations are found, fix rounds resume the implement session with the still-pending deviations (matched by screenshot and area) and re-check, stopping when none remain or the pending count stops shrinking over `stallWindow` rounds (a positive integer, default 3). `provider`, `model` and `backend` follow the `planStepVerification` override rules, and each one that is unset falls back to `stages.implement` (`model` alone uses the implement stage provider, `provider` requires `model`). `backend` `standard` sends the screenshot inline through the provider API (anthropic or openai); `cli` runs the Claude CLI (anthropic) or Codex CLI (openai) with the screenshot path in the prompt; `agent` runs the Anthropic Agent SDK with the screenshot directory readable. The OpenAI agent backend cannot read images and any provider other than anthropic or openai is unsupported; both are skipped with a warning. It costs about one model call per screenshot. Separately, the Anthropic agent and Claude CLI implementers now receive the screenshot paths (the Anthropic sandbox and `--add-dir` grant read access to each parent directory) and the OpenAI agent logs a warning that it cannot show them.
-- Stage targets explicitly override the default `ai.provider` and `ai.model`.
-- Prefer `verificationConditions.policyFile` to point at a repository-owned verification manifest. This keeps baseline verification policy tool-agnostic and reusable from CI or other executors.
-- `verificationConditions.scripts` remains supported as a fallback when a manifest is not present.
-- Manifest baseline checks run in declaration order. Recommended sequence: `format` → `lint --fix` → `lint` → `build`. This removes formatting noise before the final lint/build gate and makes retries focus on real code issues.
-- Prefer portable wrappers such as `yarn lint`, `bash ./scripts/verify.sh`, or `node ./scripts/verify.mjs` instead of relying on executable bits or shell-specific features.
-- Explicit model values are checked against their provider's well-known prefix (`claude-` for anthropic, `gpt-`/`o1-`/`o3-`/`o4-` for openai, `gemini-` for google, `deepseek-` for deepseek) wherever they appear: `ai[]` entries, stage targets, `stages.implement.models.default` and `.mechanical`, and `stages.implement.planStepVerification.model` (checked against its own `provider`, else the implement provider). A mismatch fails config load with a `ValidationError`; unknown prefixes pass. Programmatic provider/model overrides are checked the same way and raise an `AiProviderError`.
-- `git.branchNamePattern` sets a regex enforced when `issue:implement` creates a branch and used to validate names entered at the branch prompt; an invalid regex fails config validation at startup, and `--branch-name-pattern` overrides it per run. `git.branchPrefixMapping` overrides the prefix per action type (`feature`, `fix`, `investigate`).
-- `git.protectedBranches` lists branches that `push()` refuses to target directly (defaults to `['main', 'master', 'develop']`). Set to `[]` to disable the guard.
-- `slack.botToken` and `slack.userToken` are used by `issue:generate` to fetch Slack thread content from permalinks.
-- `fetch` cannot be overridden.
-- `wf config get` and `wf config list` read the normalized runtime config.
-- `wf config set` is advisory only and points you at the config file to edit.
-
-### Generate API Tokens
-
-**Anthropic API Key:**
-
-- Go to: https://console.anthropic.com/settings/keys
-- Create a new API key
-
-**Jira API Token:**
-
-- Go to: https://id.atlassian.com/manage-profile/security/api-tokens
-- Create a new API token
-- Ensure your Jira user has necessary project permissions
-
-**BitBucket API Token** (for BitBucket tracker support):
-
-- Go to: BitBucket Settings → Personal Settings → App passwords → API tokens
-- Create a new token with the scopes listed in [Token Scopes](#token-scopes)
-- Copy the generated token
-- Set `atlassian.bitbucket.apiToken` and `atlassian.bitbucket.workspace` in `wf.config.*`
-
-**⚠ Note:** BitBucket app passwords were deprecated on September 9, 2025. Only API tokens are supported.
-
-### Token Scopes
-
-Reference for recreating each token with the same access level. The minimal sets below are derived from the API calls wf actually makes (`src/integrations/jira/jira.service.ts`, `src/integrations/issue-trackers/bitbucket/bitbucket-adapter.ts`, `src/integrations/slack/slack.service.ts`).
-
-**`ATLASSIAN_JIRA_API_TOKEN`** (scoped Atlassian API token, created at https://id.atlassian.com/manage-profile/security/api-tokens):
-
-- `read:jira-work` — fetch issues, list priorities, read create metadata, and search via `POST /rest/api/3/search/jql`
-- `write:jira-work` — create issues (`POST /rest/api/3/issue`) and update issue fields (`PUT /rest/api/3/issue/{key}`)
-- `read:jira-user` — read user fields (assignee, reporter) returned on issues and set `assignee.accountId` on create/update
-
-Scoped tokens still inherit the account's Jira project permissions, so the account needs Browse, Create, and Edit issue permissions on the target projects.
-
-**⚠ Note:** wf calls Jira directly at `atlassian.baseUrl` (e.g. `https://yoursite.atlassian.net/rest/api/3/...`). Scoped API tokens (created via the "Select app" / "Select scopes" token flow) only authenticate against the `api.atlassian.com/ex/jira/{cloudId}/...` gateway, not the tenant domain, and will fail Basic Auth with a 401/404 against `baseUrl`. Until wf's Jira integration routes through that gateway, use a **classic API token** (no app/scope selection step) for `ATLASSIAN_JIRA_API_TOKEN`.
-
-**`ATLASSIAN_BITBUCKET_API_TOKEN`** (scoped Atlassian API token):
-
-- `read:issue:bitbucket` — get, list, and search issues
-- `write:issue:bitbucket` — create and update issues, post issue comments
-- `read:pullrequest:bitbucket` — list pull requests by branch/title
-- `write:pullrequest:bitbucket` — post PR comments, including inline review comments
-- `read:repository:bitbucket` — fetch PR diffs (`pullrequests.getDiff`); the diff endpoint reads repository content, not just PR metadata, so `read:pullrequest:bitbucket` alone returns 403
-
-**`SLACK_BOT_TOKEN` / `SLACK_USER_TOKEN`** (Slack app OAuth scopes, configured at https://app.slack.com/app-settings → OAuth & Permissions):
-
-Both tokens are only used for read-only `conversations.history` and `conversations.replies` calls.
-
-Bot Token Scopes:
-
-- `channels:history` — view messages in public channels the bot has been added to
-- `channels:read` — view basic information about public channels in the workspace
-- `groups:history` — view messages in private channels the bot has been added to
-- `im:history` — view messages in direct messages the bot has been added to
-- `mpim:history` — view messages in group direct messages the bot has been added to
-
-User Token Scopes:
-
-- `channels:history` — view messages in the user's public channels
-- `groups:history` — view messages in the user's private channels
-- `im:history` — view messages in the user's direct messages
-- `mpim:history` — view messages in the user's group direct messages
-
-The bot token is tried first and must be a member of any channel it reads (`/invite @<bot-name>`); the user token is the fallback for DMs/private conversations the bot cannot see. After changing scopes, reinstall the Slack app for them to take effect.
 
 ## Usage
 
