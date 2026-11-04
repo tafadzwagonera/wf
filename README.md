@@ -18,11 +18,19 @@ A **NestJS-based CLI** that orchestrates the `issue:*` pipeline — fetch, plan,
 
 - [Installation](#installation)
 - [Release](#release)
-  - [Install a released binary](#install-a-released-binary)
-  - [Test the install locally](#test-the-install-locally)
-  - [Run the tests](#run-the-tests)
-  - [Publish a release](#publish-a-release)
-  - [Hold a release candidate before promoting](#hold-a-release-candidate-before-promoting)
+  - [Release Types](#release-types)
+  - [Tests](#tests)
+  - [Current Configuration](#current-configuration)
+  - [Binary Installation](#binary-installation)
+    - [Binary Anatomy](#binary-anatomy)
+    - [Installing a Release Binary](#installing-a-release-binary)
+    - [Testing a Release Binary](#testing-a-release-binary)
+  - [Publishing a Release](#publishing-a-release)
+    - [Local](#local)
+    - [Release Candidate](#release-candidate)
+    - [General Availability](#general-availability)
+    - [Hold a Release Candidate Before Promoting](#hold-a-release-candidate-before-promoting)
+    - [Recovering From a Failed Tag Build](#recovering-from-a-failed-tag-build)
 - [Configuration](#configuration)
   - [Defaults and Notes](#defaults-and-notes)
   - [Generate API Tokens](#generate-api-tokens)
@@ -76,9 +84,85 @@ Agent SDK stages in the binary run through your installed Claude Code CLI, so a 
 
 ## Release
 
-This section explains how to install a released `wf` binary, how to test that install on your own machine, and how to publish a new release. The binary is one file. It does not need Node.js, Yarn or `node_modules`.
+This section explains the kinds of release `wf` supports, how the tests are organised, how the release is configured today, how to install and test a release binary, and how to publish each kind of release. The binary is one file. It does not need Node.js, Yarn or `node_modules`.
 
-### Install a released binary
+### Release Types
+
+| Type | Example version | Where it lives | Who gets it |
+|------|-----------------|----------------|-------------|
+| Local | The version in `package.json` | `~/.local/bin/wf` on your machine | Only you. Nothing is tagged or pushed. |
+| Release candidate (`rc`) | `0.1.0-rc.1`, `0.1.0-rc.2` | A GitHub pre-release with tag `v0.1.0-rc.1` | People who name the tag when installing. The plain install command skips it. |
+| General availability (`ga`) | `0.1.0` | A GitHub release with tag `v0.1.0` | Everyone. The plain install command picks it up. |
+
+A tag with `-rc` in it is published as a pre-release. Any other tag is published as a normal release.
+
+### Tests
+
+```bash
+yarn test          # unit tests, including the SEA-specific specs
+yarn typecheck
+yarn lint
+```
+
+The unit tests for the binary are:
+
+| Spec | What it covers |
+|------|----------------|
+| `src/common/utils/runtime-assets.spec.ts`, `runtime-assets.extract.spec.ts` | Reading embedded files, and extracting them with the right permissions |
+| `src/common/utils/git-shim-path.spec.ts` | Extracting the git shim, and carrying on without it if that fails |
+| `src/integrations/ai/adapters/anthropic-agent.adapter.spec.ts` | The `claude` lookup and its error messages |
+| `src/integrations/ai/adapters/locate-claude-executable.spec.ts` | Finding `claude` and `node` on `PATH` |
+| `src/integrations/ai/adapters/claude-cli-runner.sea.spec.ts` | The extracted `no-mcp.json` path passed to `claude` |
+| `src/config/wf-config-loader.sea.spec.ts`, `wf-config-loader.sea-missing-jiti.spec.ts` | Loading `wf.config.ts` with the built-in `jiti` |
+| `src/skills/sea-config.spec.ts` | Every skill is listed in `scripts/sea/sea-config.json` |
+
+The binary itself is tested with manual smoke tests. Build it first with `yarn build:sea`, then run one test at a time:
+
+```bash
+yarn test:manual sea-binary-runs-without-repo-or-node.smoke
+yarn test:manual sea-binary-ts-config-bundled-jiti.smoke
+yarn test:manual sea-binary-cli-backend-extracts-shim-and-mcp-config.smoke
+yarn test:manual sea-binary-agent-sdk-requires-claude-on-path.smoke
+```
+
+### Current Configuration
+
+- Version tool: `yarn release` runs `commit-and-tag-version`. It bumps `package.json`, commits, and tags in one step. The commit message is `chore(release): Set version to <tag>`, and no changelog file is written (`.versionrc`).
+- Workflow: `.github/workflows/release.yml`. It runs on a pushed tag matching `v*`, or by hand with Run workflow. It has three jobs:
+  1. `build` runs once for each of `darwin-arm64`, `darwin-x64`, `linux-x64` and `linux-arm64`. It runs the tests, builds the binary, runs `yarn smoke:binary`, packs the tarball and uploads it.
+  2. `verify-install` downloads each tarball on a clean machine and runs `install.sh` against it. It also runs the bad-checksum and unsupported-chip checks, and installs in a bare `ubuntu:22.04` container on Linux.
+  3. `publish` runs only for a tag. It writes `SHA256SUMS` and creates the GitHub release. It is the only job allowed to write.
+
+  If `build` or `verify-install` fails, nothing is published. A tag build also stops if the tag does not match the `package.json` version.
+- Scripts: `yarn build:sea`, `yarn smoke:binary`, `yarn release:local` and `yarn release:dry-run` live in `scripts/sea/`.
+- Checked so far: a manual dry run of the workflow passed on all four targets, so the `macos-15-intel` and `ubuntu-22.04-arm` runners are available to this repository.
+- Not yet checked: a real Agent SDK stage run through the binary, and the Gatekeeper behaviour on a downloaded binary.
+
+Version bump rules before `1.0.0`:
+- A `feat:` commit gives a patch bump, and a `BREAKING CHANGE:` footer gives a minor bump. `1.0.0` only comes from `yarn release --release-as 1.0.0`.
+- `feat!:` is rejected by the lefthook commit-msg regex, so mark breaking changes with a `BREAKING CHANGE:` footer.
+- Run `yarn release` from a clean working tree.
+- The pre-push hook reruns `yarn test:ci` when you push.
+
+### Binary Installation
+
+#### Binary Anatomy
+
+`dist-bundle/wf` is a Node.js single executable application (SEA). `yarn build:sea` makes it in three steps:
+
+1. `yarn build` compiles the TypeScript project.
+2. `scripts/sea/build-bundle.ts` uses esbuild to bundle the app and its dependencies into `dist-bundle/wf.cjs`. It fails if a dependency cannot be bundled, such as a native addon, or if the Agent SDK is missing.
+3. `scripts/sea/build-binary.sh` copies the `node` program, embeds the bundle and the files listed in `scripts/sea/sea-config.json` (skills, `no-mcp.json`, the git shim, `package.json`, the command help catalogue) with `postject`, and signs the result on macOS.
+
+What this means when you run it:
+- The file carries its own Node.js, so the user needs no Node.js, Yarn or `node_modules`.
+- The binary writes a few small helper files to `~/.wf/bin/` (the git shim and `no-mcp.json`) the first time it needs them.
+- A `wf.config.ts` file loads without installing anything in your project. The binary includes its own copy of `jiti`.
+- Agent SDK stages run through your installed Claude Code CLI. A real `claude` command must be on `PATH`. If it is missing, or it is a script and `node` is not on `PATH`, the stage stops with a message that says so.
+
+A release publishes one tarball per target, named `wf-<version>-<os>-<arch>.tar.gz`, plus `SHA256SUMS` and `install.sh`.
+
+#### Installing a Release Binary
 
 1. Open a terminal on macOS or Ubuntu.
 2. Run the install command:
@@ -120,17 +204,15 @@ curl -fsSL https://github.com/tafadzwagonera/wf/releases/latest/download/install
 curl -fsSL https://github.com/tafadzwagonera/wf/releases/download/v0.1.0-rc.1/install.sh | WF_VERSION=v0.1.0-rc.1 sh
 ```
 
-To update, run the install command again. It replaces the old file. To remove `wf`, delete `~/.local/bin/wf`. The binary also writes a few small helper files to `~/.wf/bin/` the first time it needs them. You can delete that folder too.
+To update, run the install command again. It replaces the old file. To remove `wf`, delete `~/.local/bin/wf`. You can also delete `~/.wf/bin/`.
 
 Things to know:
 
-- `wf` stages that use the Anthropic Agent SDK run through the Claude Code CLI. A real `claude` command must be on your `PATH`. If it is missing, the stage stops with a message that says so.
-- A `wf.config.ts` file loads without installing anything in your project. The binary includes its own copy of `jiti`.
 - The release must be public for the `curl` command to work without a token.
 - If macOS blocks a downloaded binary, run `xattr -d com.apple.quarantine ~/.local/bin/wf`. Files fetched with `curl` are normally not blocked.
 - If `which wf` still shows an older `wf` (for example a development copy linked into the nvm folder), that one comes first on your `PATH`. Run `npm unlink -g wf` and then `hash -r`, or put `~/.local/bin` earlier in `PATH`.
 
-### Test the install locally
+#### Testing a Release Binary
 
 Do these steps before you publish. They run the same checks as the release workflow, on your machine. You need Node.js and Yarn for this part.
 
@@ -150,7 +232,7 @@ What each line does:
 
 This only tests the binary. The full steps below also test the installer and the checksum check.
 
-Wrapped: `yarn release:dry-run` runs steps 1 through 4 below in one go, for your machine's own OS/arch. Use it as the normal pre-publish check. Run the steps by hand only when you need to repeat one in isolation, or to cover the optional Docker step.
+Wrapped: `yarn release:dry-run` runs the tests, typecheck, lint, binary build and smoke test, then packs and installs a tarball for your machine's own OS/arch and runs the installer checks (steps 1 through 4 below). Use it as the normal pre-publish check. Run the steps by hand only when you need to repeat one in isolation, or to cover the optional Docker step.
 
 1. Build the binary:
 
@@ -171,7 +253,7 @@ Wrapped: `yarn release:dry-run` runs steps 1 through 4 below in one go, for your
    - `issue:cowsay` prints the version from `package.json`;
    - the file type is correct and, on macOS, `codesign -v` passes.
 
-   If you change a command description, the help text changes, and this check fails. Update the golden file with the new output.
+   If you change a command description, the help text changes, and this check fails. A failing diff does not mean the binary is broken. It means the reference copy is out of date. Fix it by rebuilding (`yarn build:sea`), writing the new output over the reference file with `env -i PATH=/usr/bin:/bin HOME="$(mktemp -d)" dist-bundle/wf --help > scripts/sea/golden/help.txt`, reviewing the diff to confirm only the expected wording changed, then committing `scripts/sea/golden/help.txt` by itself before re-running `yarn smoke:binary`.
 
 3. Pack the binary the same way the workflow does, and test the installer against it:
 
@@ -209,69 +291,38 @@ Wrapped: `yarn release:dry-run` runs steps 1 through 4 below in one go, for your
 
 6. Clean up the temporary folder: `rm -rf "$WORK"`.
 
-### Run the tests
+### Publishing a Release
 
-```bash
-yarn test          # unit tests, including the SEA-specific specs
-yarn typecheck
-yarn lint
-```
-
-The unit tests for this feature are:
-
-| Spec | What it covers |
-|------|----------------|
-| `src/common/utils/runtime-assets.spec.ts`, `runtime-assets.extract.spec.ts` | Reading embedded files, and extracting them with the right permissions |
-| `src/common/utils/git-shim-path.spec.ts` | Extracting the git shim, and carrying on without it if that fails |
-| `src/integrations/ai/adapters/anthropic-agent.adapter.spec.ts` | The `claude` lookup and its error messages |
-| `src/integrations/ai/adapters/locate-claude-executable.spec.ts` | Finding `claude` and `node` on `PATH` |
-| `src/integrations/ai/adapters/claude-cli-runner.sea.spec.ts` | The extracted `no-mcp.json` path passed to `claude` |
-| `src/config/wf-config-loader.sea.spec.ts`, `wf-config-loader.sea-missing-jiti.spec.ts` | Loading `wf.config.ts` with the built-in `jiti` |
-| `src/skills/sea-config.spec.ts` | Every skill is listed in `scripts/sea/sea-config.json` |
-
-The binary itself is tested with manual smoke tests. Build it first with `yarn build:sea`, then run one test at a time:
-
-```bash
-yarn test:manual sea-binary-runs-without-repo-or-node.smoke
-yarn test:manual sea-binary-ts-config-bundled-jiti.smoke
-yarn test:manual sea-binary-cli-backend-extracts-shim-and-mcp-config.smoke
-yarn test:manual sea-binary-agent-sdk-requires-claude-on-path.smoke
-```
-
-### Publish a release
-
-Checklist:
+Checklist for every published release (`rc` or `ga`):
 
 - Working tree is clean (`git status`).
-- `yarn smoke:binary` passes on a fresh `yarn build:sea`. This compares the binary's live `--help` output against the committed reference copy at `scripts/sea/golden/help.txt`. A failing diff there does not mean the binary is broken — it means a command's description text changed in `src/commands/` since the reference copy was last generated, so the reference copy is out of date. Fix it by rebuilding (`yarn build:sea`), writing the new output over the reference file with `env -i PATH=/usr/bin:/bin HOME="$(mktemp -d)" dist-bundle/wf --help > scripts/sea/golden/help.txt`, reviewing the diff to confirm only the expected wording changed, then committing `scripts/sea/golden/help.txt` by itself before re-running `yarn smoke:binary`.
 - `yarn test`, `yarn typecheck`, and `yarn lint` all pass.
-- `yarn release:dry-run` passes locally. It runs the tests, typecheck, lint, binary build, and smoke test, then packs and installs a tarball for your own machine's OS/arch and runs the installer's idempotency, bad-checksum, and unsupported-architecture checks against it — the same checks as CI's `build` and `verify-install` jobs, minus the other three OS/arch targets and the bare `ubuntu:22.04` container check.
-- A dry run of the Release workflow (step 2 below) is green on all four `build` and `verify-install` jobs. This is the one CI runs across all targets; run it after the local dry run passes, before pushing a real tag.
-- You know which version command you need: `yarn release` (promote to stable or continue a sequence), `yarn release --prerelease rc` (cut another candidate), or `yarn release --release-as X.Y.Z` (force a specific version).
-- If you are re-publishing a fix under an existing tag instead of cutting a new one, re-point the tag with `git tag -f vX.Y.Z HEAD` and push it with `git push origin vX.Y.Z --force` — not `--follow-tags`, which only pushes new tags and silently skips one that already exists on origin.
-- After pushing, the Actions run finishes green and the release page shows the right pre-release flag and all four tarballs plus `SHA256SUMS` and `install.sh`.
-- The installed binary reports the expected version (`wf issue:cowsay`).
+- `yarn smoke:binary` passes on a fresh `yarn build:sea`.
+- `yarn release:dry-run` passes locally. It covers the same checks as CI's `build` and `verify-install` jobs, minus the other three OS/arch targets and the bare `ubuntu:22.04` container check.
+- A dry run of the Release workflow is green on all four `build` and `verify-install` jobs. In GitHub, open Actions, choose Release, and click Run workflow. This builds and checks everything and publishes nothing. `publish` shows as skipped, which is correct for a manual run.
+- The `dist-bundle/` line is in `.gitignore`.
 
-The release workflow is in `.github/workflows/release.yml`. It has three jobs:
+#### Local
 
-1. `build` runs once for each of `darwin-arm64`, `darwin-x64`, `linux-x64` and `linux-arm64`. It runs the tests, builds the binary, runs `yarn smoke:binary`, packs the tarball and uploads it.
-2. `verify-install` downloads each tarball on a clean machine and runs `install.sh` against it. It also runs the bad-checksum and unsupported-chip checks, and installs in a bare `ubuntu:22.04` container on Linux.
-3. `publish` runs only for a tag. It writes `SHA256SUMS` and creates the GitHub release. It is the only job allowed to write.
+No tag, no push, no GitHub release. Follow "Testing a Release Binary" above, starting with `yarn release:local`.
 
-If `build` or `verify-install` fails, nothing is published.
+#### Release Candidate
 
-Steps:
+1. Commit and push your work to `master`.
+2. Bump the version, commit and tag in one step:
 
-1. Commit and push your work to `master`. Include the `dist-bundle/` line in `.gitignore`.
-2. Do a dry run. In GitHub, open Actions, choose Release, and click Run workflow. This builds and checks everything and publishes nothing. All `build` and `verify-install` jobs must be green. `publish` shows as skipped, which is correct for a manual run.
-3. Bump the version, commit and tag in one step. For a test release run `yarn release --prerelease rc`. The workflow stops a tag build if the tag does not match the `package.json` version, and this command keeps them in step.
-4. Push the commit and the tag. A tag with `-rc` in it is published as a pre-release. Pushing the tag starts the real release workflow, so only do it when you mean it:
+   ```bash
+   yarn release --prerelease rc
+   ```
+
+   This gives `0.1.0-rc.1` for the first candidate, then `rc.2`, and so on. The workflow stops a tag build if the tag does not match the `package.json` version, and this command keeps them in step.
+3. Push the commit and the tag. Pushing the tag starts the real release workflow, so only do it when you mean it:
 
    ```bash
    git push --follow-tags origin master
    ```
 
-5. Watch the run until it finishes. It takes about 5 minutes. Use the Actions tab, or:
+4. Watch the run until it finishes. It takes about 5 minutes. Use the Actions tab, or:
 
    ```bash
    gh run list --workflow=release.yml --limit 3
@@ -279,10 +330,10 @@ Steps:
    ```
 
    All `build` and `verify-install` jobs must be green, and then `publish` runs. If any job fails, nothing is published.
-6. Open the release page, `https://github.com/tafadzwagonera/wf/releases/tag/v0.1.0-rc.1`. Check that:
+5. Open the release page, `https://github.com/tafadzwagonera/wf/releases/tag/v0.1.0-rc.1`. Check that:
    - it is marked as a pre-release;
    - it lists four tarballs (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`), `SHA256SUMS` and `install.sh`.
-7. Install it from a clean place. Use a second machine if you can, or a fresh shell. The short install link skips pre-releases, so name the tag:
+6. Install it from a clean place. Use a second machine if you can, or a fresh shell. The short install link skips pre-releases, so name the tag:
 
    ```bash
    curl -fsSL https://github.com/tafadzwagonera/wf/releases/download/v0.1.0-rc.1/install.sh | WF_VERSION=v0.1.0-rc.1 sh
@@ -291,29 +342,30 @@ Steps:
    ```
 
    `wf issue:cowsay` should print `wf v0.1.0-rc.1 is installed and working!`. This also proves the repository is public, because `curl` sends no token.
-8. On macOS, check that the binary opens without a Gatekeeper warning. If it is blocked, run `xattr -d com.apple.quarantine ~/.local/bin/wf`, or look into Apple notarization.
-9. Run one real Agent SDK stage with the installed binary. Use a stage with `backend: 'agent'` and a real `claude` on your `PATH`. No automated test covers this.
-10. For the real release, run `yarn release` (or `yarn release --release-as X.Y.Z`), then push the commit and tag:
+7. On macOS, check that the binary opens without a Gatekeeper warning. If it is blocked, run `xattr -d com.apple.quarantine ~/.local/bin/wf`, or look into Apple notarization.
+8. Run one real Agent SDK stage with the installed binary. Use a stage with `backend: 'agent'` and a real `claude` on your `PATH`. No automated test covers this.
 
-    ```bash
-    git push --follow-tags origin master
-    ```
+#### General Availability
 
-    After this, the plain install command in the Installation section works.
+1. Make sure a release candidate has been installed and checked as above. See "Hold a Release Candidate Before Promoting" if commits landed after it.
+2. Run `yarn release`. It turns the latest candidate, for example `0.1.0-rc.2`, into `0.1.0`. Use `yarn release --release-as X.Y.Z` to force a specific version.
+3. Push the commit and the tag:
 
-Version bump rules before `1.0.0`:
-- A `feat:` commit gives a patch bump, and a `BREAKING CHANGE:` footer gives a minor bump. `1.0.0` only comes from `yarn release --release-as 1.0.0`.
-- `feat!:` is rejected by the lefthook commit-msg regex, so mark breaking changes with a `BREAKING CHANGE:` footer.
-- Run `yarn release` from a clean working tree.
-- The pre-push hook reruns `yarn test:ci` when you push.
+   ```bash
+   git push --follow-tags origin master
+   ```
 
-If a tag build fails, fix the problem and push the fix. If a half-created release exists on GitHub, delete it first. Then pick one path:
-- Preferred: run `yarn release` on the fixed commit to cut a new, higher version. No tag is deleted.
-- Reuse the number: delete the tag locally and on GitHub (`git tag -d vX.Y.Z` and `git push origin :refs/tags/vX.Y.Z`). Keep the same `package.json` version on the fix commit, then re-tag by hand with `git tag vX.Y.Z && git push origin vX.Y.Z`. Do not rerun `yarn release` here, because it would bump the version again instead of recreating the tag.
+4. Watch the run and check the release page as for a release candidate. This time the release must not be marked as a pre-release.
+5. Install with the plain command and check the version:
 
-Checked so far: a manual dry run of the workflow passed on all four targets, so the `macos-15-intel` and `ubuntu-22.04-arm` runners are available to this repository. Not yet checked: a real Agent SDK stage run through the binary (step 9), and the Gatekeeper behaviour on a downloaded binary (step 8).
+   ```bash
+   curl -fsSL https://github.com/tafadzwagonera/wf/releases/latest/download/install.sh | sh
+   wf issue:cowsay
+   ```
 
-### Hold a release candidate before promoting
+After this, the plain install command in the Installation section works for everyone.
+
+#### Hold a Release Candidate Before Promoting
 
 Use this when a release candidate such as `0.1.0-rc.2` should run for a while before you release `0.1.0`. The plain install command skips pre-releases, so only people who name the tag get the candidate. Check `git tag` first to see which candidates already exist.
 
@@ -331,6 +383,13 @@ Things to know:
   - Ship another candidate first. Run `yarn release --prerelease rc` to cut `0.1.0-rc.3` with the new commits in it. Test it, then promote it.
 - If you merge nothing after the candidate, none of this applies. `HEAD` is the candidate commit.
 - Run `yarn release` from a clean working tree in every case.
+
+#### Recovering From a Failed Tag Build
+
+If a tag build fails, fix the problem and push the fix. If a half-created release exists on GitHub, delete it first. Then pick one path:
+- Preferred: run `yarn release` on the fixed commit to cut a new, higher version. No tag is deleted.
+- Reuse the number: delete the tag locally and on GitHub (`git tag -d vX.Y.Z` and `git push origin :refs/tags/vX.Y.Z`). Keep the same `package.json` version on the fix commit, then re-tag by hand with `git tag vX.Y.Z && git push origin vX.Y.Z`. Do not rerun `yarn release` here, because it would bump the version again instead of recreating the tag.
+- Re-point an existing tag: `git tag -f vX.Y.Z HEAD`, then `git push origin vX.Y.Z --force`. Do not use `--follow-tags`, which only pushes new tags and silently skips one that already exists on origin.
 
 ## Configuration
 
