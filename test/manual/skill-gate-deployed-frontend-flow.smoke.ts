@@ -27,6 +27,7 @@ const SESSION_ID = 'smoke-deployed-session';
 const FRONTEND_SKILL = 'frontend-design-nuxt';
 const REACT_SKILL = 'frontend-design-react';
 const UNIVERSAL_SKILLS = ['coding-style', 'test-driven-development'];
+const TYPESCRIPT_SKILL = 'typescript';
 
 const denyReasonOf = (stdout: string): string => {
   try {
@@ -56,8 +57,9 @@ const checkDeniedUntilMarked = (home: string): void => {
   const reason = denyReasonOf(edit(home, '/x/src/a.vue').stdout);
   assert('.vue deny names frontend-design-nuxt', reason.includes(FRONTEND_SKILL), reason);
   assert('.vue deny omits universal skills', UNIVERSAL_SKILLS.every(skill => !reason.includes(skill)), reason);
+  mark(home, TYPESCRIPT_SKILL);
   const ts = edit(home, '/x/src/a.ts');
-  assert('.ts edit passes silently', isSilentPass(ts), ts.stdout + ts.stderr);
+  assert('.ts edit passes silently once typescript is marked', isSilentPass(ts), ts.stdout + ts.stderr);
 };
 
 const checkUnlockedAfterMark = (home: string): void => {
@@ -66,7 +68,7 @@ const checkUnlockedAfterMark = (home: string): void => {
   const vue = edit(home, '/x/src/a.vue');
   assert('.vue edit passes silently', isSilentPass(vue), vue.stdout + vue.stderr);
   const markers = listEntries(path.join(home, '.claude', 'skill-gate-markers'));
-  assert('three markers exist', markers.length === 3, markers.join(', '));
+  assert('four markers exist', markers.length === 4, markers.join(', '));
 };
 
 const checkReactDeniedUntilMarked = (home: string): void => {

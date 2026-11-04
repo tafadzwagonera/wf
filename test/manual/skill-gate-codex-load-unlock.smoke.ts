@@ -66,12 +66,13 @@ const checkVueUnlocksViaLoad = (home: string, workDir: string): void => {
   assert('passes after load output is in the transcript', isSilentPass(unlocked), unlocked.stdout + unlocked.stderr);
 };
 
-const checkTsNeedsOnlyUniversal = (home: string, workDir: string): void => {
-  console.log(chalk.bold('\nTest 3: .ts patch needs only the universal sentinels'));
+const checkTsNeedsUniversalAndTypescript = (home: string, workDir: string): void => {
+  console.log(chalk.bold('\nTest 3: .ts patch needs the universal and typescript sentinels'));
   const transcript = path.join(workDir, 'ts.jsonl');
   fs.writeFileSync(transcript, patchTranscriptLine('src/a.ts'));
   fs.appendFileSync(transcript, outputTranscriptLine('WF_SKILL_LOADED: coding-style'));
   fs.appendFileSync(transcript, outputTranscriptLine('WF_SKILL_LOADED: test-driven-development'));
+  fs.appendFileSync(transcript, outputTranscriptLine('WF_SKILL_LOADED: typescript'));
   const result = stopCheck(home, transcript);
   assert('passes without the frontend sentinel', isSilentPass(result), result.stdout + result.stderr);
 };
@@ -82,7 +83,7 @@ const runChecks = (home: string, workDir: string): void => {
   const sync = runSyncHooks(home);
   assert('sync:hooks exits 0', sync.status === 0, sync.stderr);
   checkVueUnlocksViaLoad(home, workDir);
-  checkTsNeedsOnlyUniversal(home, workDir);
+  checkTsNeedsUniversalAndTypescript(home, workDir);
 };
 
 const main = (): void => {

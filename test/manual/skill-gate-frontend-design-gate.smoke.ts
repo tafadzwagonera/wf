@@ -31,6 +31,7 @@ const UNMARKED_SESSION_ID = 'smoke-unmarked-session';
 const FRONTEND_SKILL = 'frontend-design-nuxt';
 const REACT_SKILL = 'frontend-design-react';
 const UNIVERSAL_SKILLS = ['coding-style', 'test-driven-development'];
+const TYPESCRIPT_SKILL = 'typescript';
 
 const denyReason = (stdout: string): string | undefined => {
   try {
@@ -73,7 +74,7 @@ const checkAllThreeNamedWhenNothingMarked = (gateEnv: NodeJS.ProcessEnv): void =
 
 const checkFrontendDeniedWithUniversalMarked = (gateEnv: NodeJS.ProcessEnv): void => {
   console.log(chalk.bold('Test 1: frontend edits need frontend-design-nuxt'));
-  for (const skill of UNIVERSAL_SKILLS) {
+  for (const skill of [...UNIVERSAL_SKILLS, TYPESCRIPT_SKILL]) {
     markSkill(gateEnv, skill);
   }
   for (const filePath of ['/x/src/a.vue']) {
@@ -96,9 +97,9 @@ const checkNonFrontendUnaffected = (gateEnv: NodeJS.ProcessEnv): void => {
 
 const checkMarkingUnlocks = (gateEnv: NodeJS.ProcessEnv, markerDir: string): void => {
   console.log(chalk.bold('\nTest 4: marking frontend-design-nuxt unlocks .vue'));
-  assert('two markers before', listEntries(markerDir).length === 2, listEntries(markerDir).join(', '));
+  assert('three markers before', listEntries(markerDir).length === 3, listEntries(markerDir).join(', '));
   markSkill(gateEnv, FRONTEND_SKILL);
-  assert('three markers after', listEntries(markerDir).length === 3, listEntries(markerDir).join(', '));
+  assert('four markers after', listEntries(markerDir).length === 4, listEntries(markerDir).join(', '));
   const result = checkEdit(gateEnv, '/x/src/a.vue');
   assert('.vue edit passes silently', isSilentPass(result), result.stdout + result.stderr);
 };

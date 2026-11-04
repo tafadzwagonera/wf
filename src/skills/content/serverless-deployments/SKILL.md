@@ -1,0 +1,35 @@
+---
+name: serverless-deployments
+description: Serverless and Lambda deployment conventions for IaC, stages, permissions, and reliability.
+---
+
+**Category:** Stack skill.
+
+The existing codebase is the reference. Match its layout, naming, and idiom for the area you are touching. Where the code and any written guidance disagree, follow the code and mention the gap. The sections below describe the standard new code is held to when the surrounding code gives no clearer lead.
+
+## Infrastructure
+
+- Define everything in IaC. Isolate stages by account or by non-overlapping resource names.
+- Pin the runtime and deploy-tool versions, and check the runtime against the current AWS supported list before choosing one.
+- Set timeout and memory explicitly on each function.
+- Give log groups a finite retention and define alarms as code.
+- Bundle and tree-shake. Add provisioned concurrency only with a stated need.
+- Before copying the `!GetAtt` short form, confirm the repo's template parser accepts it.
+
+## Permissions and secrets (hard constraints)
+
+- Give each function its own least-privilege role.
+- Resolve secrets and configuration at deploy time from SSM or Secrets Manager. Never write literals into templates.
+- Do not deploy to shared or production stages from a laptop.
+
+## Reliability
+
+- Handlers must be idempotent because delivery is at-least-once. Attach a DLQ or on-failure destination to asynchronous invocations.
+
+## Tagging
+
+- Use the framework's tag mechanisms (`provider.tags`, `stackTags`) and map each stage to an allowed environment value.
+
+## Scope
+
+Applies to `serverless.yml|yaml|ts`, SAM `template.yaml`, and CDK Lambda definitions.

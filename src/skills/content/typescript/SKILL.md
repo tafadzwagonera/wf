@@ -1,0 +1,23 @@
+---
+name: typescript
+description: TypeScript type-safety conventions for .ts and .tsx edits.
+---
+
+**Category:** Stack skill.
+
+The existing codebase is the reference. Match its layout, naming, and idiom for the area you are touching. Where the code and any written guidance disagree, follow the code and mention the gap. The sections below describe the standard new code is held to when the surrounding code gives no clearer lead.
+
+## Type safety
+
+> Let the compiler find mistakes before runtime does.
+
+- Keep `strict` on in `tsconfig`. If the repo has it off, do not loosen it further and do not enable it as a side effect of an unrelated change.
+- Avoid the `!` non-null assertion. Model the null case with a guard, a default, or a type that cannot be null.
+- Prefer discriminated unions over a set of boolean flags, so impossible states cannot be built.
+- Default to `readonly` for properties and arrays that are not meant to change.
+- Keep the export surface small. Export only what another module uses.
+- At untyped boundaries (parsed JSON, `catch` variables, third-party callbacks) take `unknown` and narrow it. This is the way to replace `any`, not a reason to add casts.
+
+## Scope
+
+Applies to `.ts` and `.tsx` files. Naming, control flow, and documentation belong to `coding-style`.

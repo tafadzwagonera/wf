@@ -1,6 +1,6 @@
 /**
- * Manual smoke test: skill-gate.sh gates Claude Code code edits behind the coding-style and
- * test-driven-development skills, scoped per session, bypassed for headless wf runs
+ * Manual smoke test: skill-gate.sh gates Claude Code code edits behind the coding-style,
+ * test-driven-development and (for .ts/.tsx) typescript skills, scoped per session, bypassed for headless wf runs
  *
  * Run: nr test:manual skill-gate-claude-edit-gate.smoke
  *
@@ -8,8 +8,8 @@
  *   1. check denies a .ts edit (and a notebook edit) when no skill markers exist for the session
  *   2. check ignores non-code files and /private/tmp paths
  *   3. check exits silently under WF_MANAGED_SESSION=1 even with no markers
- *   4. marking coding-style alone still denies; marking test-driven-development too unlocks
- *   5. both markers land under $HOME/.claude/skill-gate-markers
+ *   4. marking coding-style alone still denies; .ts also needs test-driven-development and typescript
+ *   5. the three markers land under $HOME/.claude/skill-gate-markers
  *   6. a different session_id in the same HOME is still denied
  *   7. marking an unrelated skill creates no marker
  */
@@ -59,14 +59,17 @@ const checkHeadlessBypass = (gateEnv: NodeJS.ProcessEnv): void => {
 };
 
 const checkMarkingUnlocks = (gateEnv: NodeJS.ProcessEnv, markerDir: string): void => {
-  console.log(chalk.bold('\nTest 4: marking both skills unlocks the session'));
+  console.log(chalk.bold('\nTest 4: marking all three skills unlocks the session'));
   runGate('mark', { input: skillMarkInput(sessionId, 'coding-style'), env: gateEnv });
   const partial = runGate('check', { input: editCheckInput(sessionId, '/x/src/a.ts'), env: gateEnv });
   assert('coding-style alone still denies', isDeny(partial.stdout), partial.stdout + partial.stderr);
   runGate('mark', { input: skillMarkInput(sessionId, 'test-driven-development'), env: gateEnv });
+  const stillMissingTypescript = runGate('check', { input: editCheckInput(sessionId, '/x/src/a.ts'), env: gateEnv });
+  assert('typescript still required for .ts', isDeny(stillMissingTypescript.stdout), stillMissingTypescript.stdout);
+  runGate('mark', { input: skillMarkInput(sessionId, 'typescript'), env: gateEnv });
   const unlocked = runGate('check', { input: editCheckInput(sessionId, '/x/src/a.ts'), env: gateEnv });
-  assert('both skills marked passes silently', isSilentPass(unlocked), unlocked.stdout + unlocked.stderr);
-  assert('two markers exist in skill-gate-markers', listEntries(markerDir).length === 2, listEntries(markerDir).join(', '));
+  assert('all three skills marked passes silently', isSilentPass(unlocked), unlocked.stdout + unlocked.stderr);
+  assert('three markers exist in skill-gate-markers', listEntries(markerDir).length === 3, listEntries(markerDir).join(', '));
 };
 
 const checkSessionScoping = (gateEnv: NodeJS.ProcessEnv): void => {
@@ -78,7 +81,7 @@ const checkSessionScoping = (gateEnv: NodeJS.ProcessEnv): void => {
 const checkUnrelatedSkillIgnored = (gateEnv: NodeJS.ProcessEnv, markerDir: string): void => {
   console.log(chalk.bold('\nTest 6: unrelated skills leave no marker'));
   runGate('mark', { input: skillMarkInput(sessionId, 'lint'), env: gateEnv });
-  assert('marker count unchanged after marking lint', listEntries(markerDir).length === 2, listEntries(markerDir).join(', '));
+  assert('marker count unchanged after marking lint', listEntries(markerDir).length === 3, listEntries(markerDir).join(', '));
 };
 
 const runChecks = (home: string): void => {

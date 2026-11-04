@@ -17,4 +17,10 @@ export const skillTaxonomy: Record<string, SkillAudience> = {
   'run-and-prune-manual-tests': { interactive: ['claude', 'codex'], headless: false },
   'conclude-feature-wf': { interactive: ['claude', 'codex'], headless: false },
   'conclude-feature': { interactive: ['claude', 'codex'], headless: false },
+  ecs: { interactive: ['claude', 'codex'], headless: true },
+  express: { interactive: ['claude', 'codex'], headless: true },
+  nestjs: { interactive: ['claude', 'codex'], headless: true },
+  'serverless-deployments': { interactive: ['claude', 'codex'], headless: true },
+  typeorm: { interactive: ['claude', 'codex'], headless: true },
+  typescript: { interactive: ['claude', 'codex'], headless: true },
 };

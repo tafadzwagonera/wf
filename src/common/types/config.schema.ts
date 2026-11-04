@@ -21,17 +21,29 @@ export const wfAiProviderNameSchema = z.enum(['anthropic', 'openai', 'google', '
 export const wfBackendModeSchema = z.enum(['agent', 'cli', 'standard']);
 
 export const wfPlanSkillNameSchema = z.enum([
+  'ecs',
+  'express',
   'frontend-design-nuxt',
   'frontend-design-react',
+  'nestjs',
+  'serverless-deployments',
   'test-driven-development',
+  'typeorm',
+  'typescript',
   'writing-plans',
 ]);
 
 export const wfImplementSkillNameSchema = z.enum([
   'coding-style',
+  'ecs',
+  'express',
   'frontend-design-nuxt',
   'frontend-design-react',
+  'nestjs',
+  'serverless-deployments',
   'test-driven-development',
+  'typeorm',
+  'typescript',
 ]);
 
 export const wfAiProviderConfigSchema = z.object({

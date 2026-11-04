@@ -31,8 +31,22 @@ const assert = (label: string, condition: boolean, detail?: string): void => {
   else fail(label, detail);
 };
 
-const planSkills = ['frontend-design-react', 'test-driven-development', 'writing-plans'];
-const implementSkills = ['coding-style', 'frontend-design-react', 'test-driven-development'];
+const planSkills = [
+  'frontend-design-react',
+  'test-driven-development',
+  'writing-plans',
+  'nestjs',
+  'typeorm',
+  'ecs',
+];
+const implementSkills = [
+  'coding-style',
+  'frontend-design-react',
+  'test-driven-development',
+  'typescript',
+  'express',
+  'serverless-deployments',
+];
 const backendLabel = 'claude-cli';
 
 function makeTempConfig(): string {
