@@ -106,7 +106,7 @@ const gateSkills = [
   'nestjs',
   'express',
   'typeorm',
-  'serverless-deployments',
+  'serverless',
   'ecs',
 ];
 
@@ -228,7 +228,7 @@ const checkStackPatchNeedsSentinel = (workDir: string, file: string, skill: stri
 const checkStackPatchesNeedStackSentinels = (workDir: string): void => {
   console.log(chalk.bold('\nTest 9: stack patches need their stack skill sentinel'));
   checkStackPatchNeedsSentinel(workDir, 'Dockerfile', 'ecs', '/x');
-  checkStackPatchNeedsSentinel(workDir, 'serverless.yml', 'serverless-deployments', '/x');
+  checkStackPatchNeedsSentinel(workDir, 'serverless.yml', 'serverless', '/x');
   checkStackPatchNeedsSentinel(workDir, 'src/a.service.ts', 'nestjs', writeNestPackage(workDir));
 };
 

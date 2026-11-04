@@ -1,6 +1,6 @@
 import { registerSkill } from './skill-registry';
 
 registerSkill({
-  id: 'serverless-deployments',
+  id: 'serverless',
   stages: ['plan', 'implement'],
 });

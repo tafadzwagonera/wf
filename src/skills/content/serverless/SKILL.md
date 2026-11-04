@@ -1,5 +1,5 @@
 ---
-name: serverless-deployments
+name: serverless
 description: Serverless and Lambda deployment conventions for IaC, stages, permissions, and reliability.
 ---
 

@@ -4,7 +4,7 @@ import './express.skill';
 import './frontend-design-nuxt.skill';
 import './frontend-design-react.skill';
 import './nestjs.skill';
-import './serverless-deployments.skill';
+import './serverless.skill';
 import './test-driven-development.skill';
 import './typeorm.skill';
 import './typescript.skill';

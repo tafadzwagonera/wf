@@ -20,7 +20,7 @@ export const skillTaxonomy: Record<string, SkillAudience> = {
   ecs: { interactive: ['claude', 'codex'], headless: true },
   express: { interactive: ['claude', 'codex'], headless: true },
   nestjs: { interactive: ['claude', 'codex'], headless: true },
-  'serverless-deployments': { interactive: ['claude', 'codex'], headless: true },
+  serverless: { interactive: ['claude', 'codex'], headless: true },
   typeorm: { interactive: ['claude', 'codex'], headless: true },
   typescript: { interactive: ['claude', 'codex'], headless: true },
 };

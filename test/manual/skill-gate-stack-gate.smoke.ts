@@ -1,5 +1,5 @@
 /**
- * Manual smoke test: skill-gate.sh gates stack edits (nestjs, express, typeorm, serverless-deployments, ecs)
+ * Manual smoke test: skill-gate.sh gates stack edits (nestjs, express, typeorm, serverless, ecs)
  *
  * Run: nr test:manual skill-gate-stack-gate.smoke
  *
@@ -78,8 +78,8 @@ const checkNearestManifest = (gateEnv: NodeJS.ProcessEnv, root: string): void =>
 const fileKindCases: Array<[string, string]> = [
   ['plain/src/user.entity.ts', 'typeorm'],
   ['plain/src/migrations/1-init.ts', 'typeorm'],
-  ['plain/serverless.yml', 'serverless-deployments'],
-  ['plain/template.yaml', 'serverless-deployments'],
+  ['plain/serverless.yml', 'serverless'],
+  ['plain/template.yaml', 'serverless'],
   ['plain/Dockerfile', 'ecs'],
   ['plain/Dockerfile.prod', 'ecs'],
   ['plain/task-definition.json', 'ecs'],

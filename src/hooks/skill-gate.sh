@@ -11,7 +11,7 @@ typescriptRequiredSkills=("typescript")
 nestRequiredSkills=("nestjs")
 expressRequiredSkills=("express")
 typeormRequiredSkills=("typeorm")
-serverlessRequiredSkills=("serverless-deployments")
+serverlessRequiredSkills=("serverless")
 ecsRequiredSkills=("ecs")
 allGateSkills=("${requiredSkills[@]}" "${frontendRequiredSkills[@]}" "${reactRequiredSkills[@]}"
   "${typescriptRequiredSkills[@]}" "${nestRequiredSkills[@]}" "${expressRequiredSkills[@]}"

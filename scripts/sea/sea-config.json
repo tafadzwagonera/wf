@@ -24,7 +24,7 @@
     "skills/plan/SKILL.md": "src/skills/content/plan/SKILL.md",
     "skills/run-and-prune-manual-tests/SKILL.md": "src/skills/content/run-and-prune-manual-tests/SKILL.md",
     "skills/run-manual-tests/SKILL.md": "src/skills/content/run-manual-tests/SKILL.md",
-    "skills/serverless-deployments/SKILL.md": "src/skills/content/serverless-deployments/SKILL.md",
+    "skills/serverless/SKILL.md": "src/skills/content/serverless/SKILL.md",
     "skills/test-driven-development/SKILL.md": "src/skills/content/test-driven-development/SKILL.md",
     "skills/typeorm/SKILL.md": "src/skills/content/typeorm/SKILL.md",
     "skills/typescript/SKILL.md": "src/skills/content/typescript/SKILL.md",

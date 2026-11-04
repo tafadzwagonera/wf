@@ -29,7 +29,7 @@ interface CliResult {
   output: string;
 }
 
-const STACK_SKILLS = ['express', 'nestjs', 'typescript', 'typeorm', 'ecs', 'serverless-deployments'];
+const STACK_SKILLS = ['express', 'nestjs', 'typescript', 'typeorm', 'ecs', 'serverless'];
 
 const writeRepoWithSkills = (skillIds: string[]): string => {
   const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-stack-skills-config-'));

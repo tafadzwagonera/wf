@@ -45,7 +45,7 @@ const implementSkills = [
   'test-driven-development',
   'typescript',
   'express',
-  'serverless-deployments',
+  'serverless',
 ];
 const backendLabel = 'claude-cli';
 
