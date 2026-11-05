@@ -1,6 +1,7 @@
 import * as path from 'path';
 import {
-  readSkillContent, buildSkillPromptFragment, fragmentIncludesSkill, logSkippedSkill, splitSkillsByLoaded, TDD_SKILL_ID,
+  readSkillContent, buildSkillPromptFragment, buildSkillPromptFragmentQuietly, buildSkillReminder,
+  fragmentIncludesSkill, logSkippedSkill, splitSkillsByLoaded, TDD_SKILL_ID,
 } from './skill-content';
 import { ConfigurationError } from '../common/errors/app.error';
 import * as logFileWriter from '../common/logger/log-file-writer';
@@ -157,5 +158,49 @@ describe('logSkippedSkill', () => {
     expect(fileSpy).toHaveBeenCalledWith(
       'INFO', "Skill('coding-style') already loaded in session, skipping", 'claude-cli'
     );
+  });
+});
+
+describe('buildSkillPromptFragmentQuietly', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('returns the same fragment as buildSkillPromptFragment without printing or logging', async () => {
+    mockReadAsset.mockReturnValue('# Body');
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const fileSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => {});
+    const loud = await buildSkillPromptFragment(['a', 'b'], 'x', noopColor);
+    logSpy.mockClear();
+    fileSpy.mockClear();
+
+    const quiet = await buildSkillPromptFragmentQuietly(['a', 'b']);
+
+    expect(quiet).toBe(loud);
+    expect(logSpy).not.toHaveBeenCalled();
+    expect(fileSpy).not.toHaveBeenCalled();
+  });
+
+  it('returns an empty string for no skills', async () => {
+    expect(await buildSkillPromptFragmentQuietly([])).toBe('');
+  });
+
+  it('throws ConfigurationError when a skill has no bundled file', async () => {
+    mockReadAsset.mockImplementation(() => {
+      throw new Error('ENOENT');
+    });
+    await expect(buildSkillPromptFragmentQuietly(['missing'])).rejects.toThrow(ConfigurationError);
+  });
+});
+
+describe('buildSkillReminder', () => {
+  it.each([
+    [undefined, ''],
+    [[], ''],
+    [['a'], '\n\nFollow the loaded skill: `a`.'],
+    [['a', 'b'], '\n\nFollow the loaded skills: `a` and `b`.'],
+    [['a', 'b', 'c'], '\n\nFollow the loaded skills: `a`, `b` and `c`.'],
+  ])('renders %j as a single-line reminder', (skillNames, expected) => {
+    expect(buildSkillReminder(skillNames)).toBe(expected);
   });
 });

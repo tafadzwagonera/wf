@@ -514,7 +514,7 @@ describe('CodexCliAdapter', () => {
     expect(mockBuildCodexCliArgs.mock.calls[0][0].prompt).toContain('After ALL edits are complete');
   });
 
-  it('includes the skill fragment in the verification fix-pass prompt', async () => {
+  it('ends the verification fix-pass prompt with a skill reminder', async () => {
     jest.spyOn(skillContent, 'buildSkillPromptFragment')
       .mockResolvedValue('\n\n## Skill: test-driven-development\nContent');
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -539,7 +539,38 @@ describe('CodexCliAdapter', () => {
 
     const prompts = mockBuildCodexCliArgs.mock.calls.map(([args]) => args.prompt);
     const fixPrompt = prompts.find(prompt => prompt.includes('enforced verification commands failed'));
-    expect(fixPrompt).toContain('## Skill: test-driven-development');
+    expect(fixPrompt).toContain('Follow the loaded skill: `test-driven-development`.');
+    expect(fixPrompt).not.toContain('## Skill:');
     expect(mockRunProgrammaticVerification).toHaveBeenCalledTimes(2);
+  });
+
+  it('reminds the model of skipped skills and session skills in the verification fix-pass prompt', async () => {
+    jest.spyOn(skillContent, 'buildSkillPromptFragment').mockResolvedValue('\n\n## Skill: coding-style\nStyle');
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    mockRunProgrammaticVerification
+      .mockResolvedValueOnce([{ id: 'lint', command: 'yarn lint', policy: 'enforced', status: 'failed', output: 'e' }] as never)
+      .mockResolvedValueOnce([{ id: 'lint', command: 'yarn lint', policy: 'enforced', status: 'passed' }] as never);
+    let streamCount = 0;
+    mockSpawnCodex.mockImplementation(() => {
+      const filename = `file-${streamCount++}.ts`;
+      return (async function* () {
+        yield { type: 'thread.started', thread_id: 'thread-1', files: [{ filename }] };
+        yield { type: 'result', result: 'done', session_id: 's', num_turns: 1, total_cost_usd: 0 };
+      })();
+    });
+
+    await new CodexCliAdapter(createMockConfigService() as ConfigService).generateAndVerify({
+      ...createBaseParams(),
+      skillNames: ['coding-style'],
+      allSkillNames: ['test-driven-development', 'coding-style'],
+      options: { ...createBaseParams().options, resumeProviderSessionId: 'plan-session', loadedSkills: ['writing-plans'] },
+      verificationScripts: [{ id: 'lint', name: 'lint', command: 'yarn lint', policy: 'enforced', aliases: [] }],
+    });
+
+    const prompts = mockBuildCodexCliArgs.mock.calls.map(([args]) => args.prompt);
+    const fixPrompt = prompts.find(prompt => prompt.includes('enforced verification commands failed'));
+    expect(prompts[0]).not.toContain('## Skill: test-driven-development');
+    expect(fixPrompt).toContain('Follow the loaded skills: `test-driven-development`, `coding-style` and `writing-plans`.');
+    expect(fixPrompt).not.toContain('## Skill:');
   });
 });

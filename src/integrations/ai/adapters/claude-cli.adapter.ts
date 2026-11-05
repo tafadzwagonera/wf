@@ -29,7 +29,9 @@ import {
   isGlobPattern,
   loadClaudeContext,
   discoverChangedFiles,
-  buildTaskBrief,
+  buildContinuationSkillFragment,
+  buildContinuationTaskBrief,
+  resolveLoadedSkillNames,
   resolveInitialUserPrompt,
   continuationTail,
   parseNoChangeDeclarations,
@@ -86,6 +88,7 @@ type GenerateAndVerifyParams = {
   trackedFilePaths: string[];
   conventionsSection?: string;
   skillNames?: string[];
+  allSkillNames?: string[];
   tddConfigured?: boolean;
   figmaContextSection?: string;
   uiDesignScreenshotPaths?: string[];
@@ -239,7 +242,7 @@ const buildContinuationPrompt = (p: CliContinuationPromptParams): string => {
   const unvisitedLines = p.currentUnvisited.map(f => `- ${f}`).join('\n');
   return [
     `Progress: ${completed}/${p.totalPlanned} files modified (pass ${p.passNumber})`,
-    buildTaskBrief(p.taskBriefParams),
+    buildContinuationTaskBrief(p.taskBriefParams),
     `\nContinue implementing the remaining plan steps. The following planned files are still unmodified:\n\n${unvisitedLines}`,
     ...(p.hasScreenshots ? [SCREENSHOT_REMINDER] : []),
     continuationTail,
@@ -450,33 +453,41 @@ const resolveAdditionalRepoDirs = (params: GenerateAndVerifyParams): string[] =>
   params.options.additionalRepoDirs ?? [];
 
 const buildCliTaskBriefParams = (
-  params: GenerateAndVerifyParams, repoDir: string, skillFragment: string,
+  params: GenerateAndVerifyParams, repoDir: string, skillFragment: string, continuationSkillFragment: string,
 ): BuildPlanContextParams => ({
   ticketKey: params.ticket.ticketKey, repoDir, repoName: params.repoName,
   repoFiles: params.repoFiles, trackedFilePaths: params.trackedFilePaths,
   verificationScripts: params.verificationScripts, planSteps: planStepDescriptions(params.planArtifact.plan.steps),
   planSummary: params.planArtifact.plan.summary, planAction: params.planArtifact.plan.action,
   planRisks: formatPlanRisks(params.planArtifact.plan.risks), contextFiles: params.contextFiles,
-  skillFragment: skillFragment.length > 0 ? skillFragment : undefined, tddConfigured: params.tddConfigured,
+  skillFragment: skillFragment.length > 0 ? skillFragment : undefined,
+  continuationSkillFragment: continuationSkillFragment.length > 0 ? continuationSkillFragment : undefined,
+  reminderSkillNames: resolveLoadedSkillNames(params, params.options),
+  tddConfigured: params.tddConfigured,
   figmaContextSection: params.figmaContextSection,
   phases: params.planArtifact.plan.phases ?? undefined,
 });
 
+const buildInitialSkillFragment = async (params: GenerateAndVerifyParams): Promise<string> =>
+  params.skillNames?.length ? await buildSkillPromptFragment(params.skillNames, CLI_ADAPTER_LABEL, chalk.gray) : '';
+
 const createCliSessionParams = async (
   params: GenerateAndVerifyParams, repoDir: string, model: string, appendSystemPrompt: string,
 ): Promise<Omit<CliSessionParams, 'planStepCount'>> => {
-  const skillFragment = params.skillNames?.length
-    ? await buildSkillPromptFragment(params.skillNames, CLI_ADAPTER_LABEL, chalk.gray)
-    : '';
+  const skillFragment = await buildInitialSkillFragment(params);
+  const continuationSkillFragment = await buildContinuationSkillFragment(params.allSkillNames, skillFragment);
   return {
     options: params.options, repoFiles: params.repoFiles, repoName: params.repoName,
     repoDir, appendSystemPrompt, model,
     additionalRepoDirs: resolveAdditionalRepoDirs(params),
     verificationScripts: params.verificationScripts,
-    taskBriefParams: buildCliTaskBriefParams(params, repoDir, skillFragment),
+    taskBriefParams: buildCliTaskBriefParams(params, repoDir, skillFragment, continuationSkillFragment),
     uiDesignScreenshotPaths: params.uiDesignScreenshotPaths,
   };
 };
+
+const buildCliFixPrompt = (p: ContinuationLoopParams, codeFailures: VerificationOutcome[]): string =>
+  buildVerificationFixPrompt(codeFailures, p.repoFiles, p.taskBriefParams.reminderSkillNames);
 
 const buildPassCliArgs = (p: SinglePassParams, continuationPrompt: string) =>
   buildCliArgs({
@@ -636,7 +647,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
   ): Promise<{ sessionId: string | undefined; wrote: boolean }> {
     const result = await this.runSinglePass({
       passNumber: 100 + passNumber, sessionId, currentUnvisited: [],
-      promptOverride: buildVerificationFixPrompt(codeFailures, p.repoFiles, p.taskBriefParams.skillFragment),
+      promptOverride: buildCliFixPrompt(p, codeFailures),
       appendSystemPrompt: undefined, model: p.model,
       repoDir: p.repoDir, additionalRepoDirs: p.additionalRepoDirs,
       touchedFiles: p.touchedFiles, activityState: p.activityState,

@@ -167,6 +167,8 @@ export const buildTaskBriefParamsSchema = z.object({
   planRisks: z.array(z.string()).optional(),
   planAction: resolutionActionSchema.optional(),
   skillFragment: z.string().optional(),
+  continuationSkillFragment: z.string().optional(),
+  reminderSkillNames: z.array(z.string()).optional(),
   tddConfigured: z.boolean().optional(),
   figmaContextSection: z.string().optional(),
   phases: z.array(planPhaseSchema).optional(),

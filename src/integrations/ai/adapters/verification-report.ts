@@ -1,6 +1,7 @@
 import { execSync, spawn } from 'node:child_process';
 import chalk from 'chalk';
 import { needleSearchReminder } from '../prompt-fragments';
+import { buildSkillReminder } from '../../../skills/skill-content';
 import { executeWithCatch } from '../../../common/utils/execute-with-catch';
 import { signalProcessTree } from '../../../common/utils/signal-process-tree';
 import type { VerificationOutcome, VerificationScript } from '../../../common/types/agent.schema';
@@ -294,17 +295,16 @@ const buildScopeNote = (scopedFiles: string[]): string =>
   + `outside this list to work around it.\n\n`;
 
 export function buildVerificationFixPrompt(
-  failures: VerificationOutcome[], scopedFiles?: string[], skillFragment?: string,
+  failures: VerificationOutcome[], scopedFiles?: string[], skillNames?: string[],
 ): string {
   if (failures.length === 0) return '';
   const sections = failures.map(buildFailureSection).join('\n\n');
   const scopeNote = scopedFiles?.length ? buildScopeNote(scopedFiles) : '';
-  const fragment = skillFragment ?? '';
   return `The following enforced verification commands failed:\n\n${sections}\n\n`
     + `Read the error output above, identify the root cause of each failure, `
     + `and fix the code so all listed commands pass. ${needleSearchReminder} ${scopeNote}`
     + `Do not re-run the verification commands yourself — they will be re-run automatically after your changes. `
-    + `Do not output any text or plan before making your first tool call.${fragment}`;
+    + `Do not output any text or plan before making your first tool call.${buildSkillReminder(skillNames)}`;
 }
 
 /**

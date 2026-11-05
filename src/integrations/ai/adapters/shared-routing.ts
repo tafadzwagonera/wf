@@ -4,7 +4,9 @@ import { exec } from 'node:child_process';
 import { appendToLogFile } from '../../../common/logger/log-file-writer';
 import { ConfigurationError } from '../../../common/utils/errors';
 import { planStepDescriptions } from '../../../common/utils/plan-steps';
-import { fragmentIncludesSkill, TDD_SKILL_ID } from '../../../skills/skill-content';
+import {
+  buildSkillPromptFragmentQuietly, buildSkillReminder, fragmentIncludesSkill, TDD_SKILL_ID,
+} from '../../../skills/skill-content';
 import { generatedNamingGuidance, headlessPipelineInstruction, implementerDeleteOrphanRule, implementerSearchRule } from '../prompt-fragments';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
@@ -530,8 +532,28 @@ const usesTddTail = (params: BuildTaskBriefParams): boolean =>
 export const buildInitialUserPrompt = (params: BuildTaskBriefParams): string =>
   [buildTaskBrief(params), usesTddTail(params) ? tddImplementTail : implementTail].join('\n\n');
 
+export const buildContinuationSkillFragment = async (
+  allSkillNames: string[] | undefined, initialFragment: string,
+): Promise<string> => (allSkillNames?.length ? buildSkillPromptFragmentQuietly(allSkillNames) : initialFragment);
+
+export const resolveContinuationSkillFragment = (params: BuildTaskBriefParams): string | undefined =>
+  params.continuationSkillFragment ?? params.skillFragment;
+
+export const buildContinuationTaskBrief = (params: BuildTaskBriefParams): string =>
+  buildTaskBrief({ ...params, skillFragment: resolveContinuationSkillFragment(params) });
+
 export const resolveInitialUserPrompt = (override: string | undefined, params: BuildTaskBriefParams): string =>
-  override == null ? buildInitialUserPrompt(params) : `${override}${params.skillFragment ?? ''}`;
+  override == null ? buildInitialUserPrompt(params) : `${override}${buildSkillReminder(params.reminderSkillNames)}`;
+
+export const resolveLoadedSkillNames = (
+  skills: { allSkillNames?: string[]; skillNames?: string[] },
+  options: { resumeProviderSessionId?: string; loadedSkills?: string[] },
+): string[] => [
+  ...new Set([
+    ...(skills.allSkillNames ?? skills.skillNames ?? []),
+    ...(options.resumeProviderSessionId ? options.loadedSkills ?? [] : []),
+  ]),
+];
 
 const readOptionalFile = async (filePath: string): Promise<string | null> => {
   try {

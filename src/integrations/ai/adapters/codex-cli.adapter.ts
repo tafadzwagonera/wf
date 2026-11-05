@@ -13,7 +13,7 @@ import type {
   VerificationScript,
   VerificationOutcome,
 } from '../../../agents/interfaces';
-import { DEFAULT_OPENAI_MODEL, DEFAULT_OPENAI_MECHANICAL_MODEL, resolveModelRouting, resolveProviderModel, discoverChangedFiles, redGreenWorkflowInstruction, collectPlanProblems, planProblemInstruction, buildTaskBrief } from './shared-routing';
+import { DEFAULT_OPENAI_MODEL, DEFAULT_OPENAI_MECHANICAL_MODEL, resolveModelRouting, resolveProviderModel, discoverChangedFiles, redGreenWorkflowInstruction, collectPlanProblems, planProblemInstruction, buildTaskBrief, resolveLoadedSkillNames } from './shared-routing';
 import { buildSystemPrompt } from './anthropic-agent.adapter';
 import { formatUiDesignScreenshotPathsPromptSection } from '../prompt-fragments';
 import { buildSkillPromptFragment, fragmentIncludesSkill, TDD_SKILL_ID } from '../../../skills/skill-content';
@@ -38,6 +38,7 @@ type GenerateAndVerifyParams = {
   trackedFilePaths: string[];
   conventionsSection?: string;
   skillNames?: string[];
+  allSkillNames?: string[];
   tddConfigured?: boolean;
   figmaContextSection?: string;
   uiDesignScreenshotPaths?: string[];
@@ -67,7 +68,7 @@ type CodexVerificationLoopParams = {
   sessionId: string | undefined;
   model: string;
   repoDir: string;
-  skillFragment?: string;
+  skillNames?: string[];
 };
 
 type StreamContext = {
@@ -396,9 +397,9 @@ export class CodexCliAdapter implements ImplementerBackend {
   ): Promise<Omit<CodexSessionResult, 'modelsUsed'>> {
     this.logSessionSummary(touchedFiles, sessionId);
     const repoDir = params.options.repoDir ?? process.cwd();
-    const skillFragment = await buildCodexSkillFragment(params) || undefined;
+    const skillNames = resolveLoadedSkillNames(params, params.options);
     const { outcomes, verificationPassCount } = await this.runProgrammaticVerificationLoop({
-      params, activityState, touchedFiles, sessionId, model, repoDir, skillFragment,
+      params, activityState, touchedFiles, sessionId, model, repoDir, skillNames,
     });
     printVerificationReport(outcomes);
     const { planProblems } = activityState;
@@ -414,10 +415,10 @@ export class CodexCliAdapter implements ImplementerBackend {
 
   private async runCodexFixPass(p: {
     ctx: StreamContext; sessionId: string; model: string;
-    codeFailures: VerificationOutcome[]; passNumber: number; repoFiles: string[]; skillFragment?: string;
+    codeFailures: VerificationOutcome[]; passNumber: number; repoFiles: string[]; skillNames?: string[];
   }): Promise<{ sessionId: string | undefined; wrote: boolean }> {
     this.logFixPassStart(p.passNumber, p.codeFailures.length);
-    const fixPrompt = buildVerificationFixPrompt(p.codeFailures, p.repoFiles, p.skillFragment);
+    const fixPrompt = buildVerificationFixPrompt(p.codeFailures, p.repoFiles, p.skillNames);
     const fixArgs = buildCodexCliArgs(
       { prompt: fixPrompt, model: p.model, cwd: p.ctx.repoDir, permissionMode: 'full-auto', sessionId: p.sessionId },
     );
@@ -457,7 +458,7 @@ export class CodexCliAdapter implements ImplementerBackend {
   ): Promise<{ sessionId: string | undefined; wrote: boolean }> {
     const fix = await this.runCodexFixPass({
       ctx, sessionId, model: p.model, codeFailures, passNumber, repoFiles: p.params.repoFiles,
-      skillFragment: p.skillFragment,
+      skillNames: p.skillNames,
     });
     if (!fix.wrote) console.log(chalk.gray(`  [${CODEX_ADAPTER_LABEL}] No files written during fix pass — skipping re-verification`));
     return fix;

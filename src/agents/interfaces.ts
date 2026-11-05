@@ -95,6 +95,7 @@ export interface ImplementerBackend {
     trackedFilePaths: string[];
     conventionsSection?: string;
     skillNames?: string[];
+    allSkillNames?: string[];
     tddConfigured?: boolean;
     figmaContextSection?: string;
     uiDesignScreenshotPaths?: string[];

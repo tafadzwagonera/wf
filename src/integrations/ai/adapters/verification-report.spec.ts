@@ -223,15 +223,21 @@ describe('buildVerificationFixPrompt', () => {
     expect(result).not.toContain('Only modify files within this task');
   });
 
-  it('appends a provided skill fragment after the instruction body', () => {
-    const fragment = '\n\n## Skill: test-driven-development\nContent';
-    const result = buildVerificationFixPrompt([createMockOutcome({ status: 'failed' })], undefined, fragment);
-    expect(result.endsWith(fragment)).toBe(true);
-    expect(result.indexOf('Do not output any text')).toBeLessThan(result.indexOf('## Skill:'));
+  it('ends with a one-line reminder to follow the loaded skills', () => {
+    const result = buildVerificationFixPrompt(
+      [createMockOutcome({ status: 'failed' })], undefined, ['coding-style', 'test-driven-development'],
+    );
+    expect(result.endsWith('\n\nFollow the loaded skills: `coding-style` and `test-driven-development`.')).toBe(true);
+    expect(result).not.toContain('## Skill:');
   });
 
-  it('returns empty string for no failures even with a fragment', () => {
-    expect(buildVerificationFixPrompt([], undefined, '\n\n## Skill: x\n')).toBe('');
+  it('adds no reminder when there are no skills', () => {
+    const failed = [createMockOutcome({ status: 'failed' })];
+    expect(buildVerificationFixPrompt(failed, undefined, [])).toBe(buildVerificationFixPrompt(failed));
+  });
+
+  it('returns empty string for no failures even with skills', () => {
+    expect(buildVerificationFixPrompt([], undefined, ['coding-style'])).toBe('');
   });
 });
 

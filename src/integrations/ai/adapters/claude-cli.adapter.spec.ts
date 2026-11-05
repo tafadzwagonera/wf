@@ -455,6 +455,85 @@ describe('ClaudeCliAdapter', () => {
     expect(continuationPrompt).not.toContain('Repository conventions (repo):');
   });
 
+  describe('skills skipped on a resumed session', () => {
+    const initialFragment = '\n\n## Skill: coding-style\nStyle';
+    const fullFragment = '\n\n## Skill: test-driven-development\nTDD\n\n## Skill: coding-style\nStyle';
+    const buildParams = (verificationScripts: unknown[] = []) => ({
+      ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
+      planArtifact: {
+        plan: {
+          action: 'feature', summary: 'test', steps: [{ description: 'step 1' }], estimatedComplexity: 'low',
+          affectedFiles: [], affectedRepositories: [], risks: [],
+        },
+        action: 'feature',
+        path: '/tmp/p.json',
+      },
+      options: { trackerName: 'jira', repoDir: '/repo' },
+      verificationScripts,
+      repoFiles: ['repo/src/app.ts'],
+      repoName: 'repo',
+      trackedFilePaths: ['repo/src/app.ts'],
+      conventionsSection: 'conventions',
+      skillNames: ['coding-style'],
+      allSkillNames: ['test-driven-development', 'coding-style'],
+      tddConfigured: true,
+    });
+
+    beforeEach(() => {
+      jest.spyOn(console, 'log').mockImplementation(() => undefined);
+      jest.spyOn(skillContent, 'buildSkillPromptFragment').mockResolvedValue(initialFragment);
+      jest.spyOn(skillContent, 'buildSkillPromptFragmentQuietly').mockResolvedValue(fullFragment);
+    });
+
+    it('re-injects them in continuation prompts but not in the initial prompt', async () => {
+      const mockStream = (sid?: string) =>
+        (async function* () {
+          yield { type: 'result', result: 'done', session_id: sid, num_turns: 1, total_cost_usd: 0.01 };
+        })();
+      mockSpawnCli
+        .mockReturnValueOnce(mockStream('s1'))
+        .mockReturnValueOnce(mockStream('s1'))
+        .mockImplementation(() => mockStream(undefined));
+
+      await new ClaudeCliAdapter(createMockConfigService() as any).generateAndVerify(buildParams() as never);
+
+      expect(mockBuildCliArgs.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(mockBuildCliArgs.mock.calls[0][0].prompt).not.toContain('## Skill: test-driven-development');
+      expect(mockBuildCliArgs.mock.calls[0][0].prompt).toContain('## Skill: coding-style');
+      expect(mockBuildCliArgs.mock.calls[1][0].prompt).toContain('## Skill: test-driven-development');
+      expect(mockBuildCliArgs.mock.calls[1][0].prompt).toContain('## Skill: coding-style');
+    });
+
+    it('reminds the model of them, and of session skills, in the verification fix-pass prompt', async () => {
+      mockRunProgrammaticVerification
+        .mockResolvedValueOnce([{ id: 'lint', command: 'yarn lint', policy: 'enforced', status: 'failed', output: 'e' }] as never)
+        .mockResolvedValueOnce([{ id: 'lint', command: 'yarn lint', policy: 'enforced', status: 'passed' }] as never);
+      let streamCount = 0;
+      mockSpawnCli.mockImplementation(() => {
+        const filename = `file-${streamCount++}.ts`;
+        return (async function* () {
+          yield {
+            type: 'assistant',
+            message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: `/repo/${filename}` } }] },
+          } as never;
+          yield { type: 'result', result: 'done', session_id: 's1', num_turns: 1 } as never;
+        })();
+      });
+
+      await new ClaudeCliAdapter(createMockConfigService() as any)
+        .generateAndVerify({
+          ...buildParams([{ id: 'lint', command: 'yarn lint', policy: 'enforced' }]),
+          options: { trackerName: 'jira', repoDir: '/repo', resumeProviderSessionId: 'plan-session', loadedSkills: ['writing-plans'] },
+        } as never);
+
+      const prompts = mockBuildCliArgs.mock.calls.map(([args]) => args.prompt);
+      const fixPrompt = prompts.find(prompt => prompt?.includes('enforced verification commands failed'));
+      expect(fixPrompt).toContain('Follow the loaded skills: `test-driven-development`, `coding-style` and `writing-plans`.');
+      expect(fixPrompt).not.toContain('## Skill:');
+      expect(mockRunProgrammaticVerification).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('includes progress, goal, plan steps, and verification in continuation prompts', async () => {
     const mockStream = (sid?: string) =>
       (async function* () {
@@ -953,7 +1032,7 @@ describe('ClaudeCliAdapter', () => {
     expect(mockBuildCliArgs.mock.calls[0][0].prompt).toBe('custom override');
   });
 
-  it('keeps the skill fragment on the initialPromptOverride turn', async () => {
+  it('adds a one-line skill reminder on the initialPromptOverride turn', async () => {
     const fragment = '\n\n## Skill: test-driven-development\nContent';
     jest.spyOn(skillContent, 'buildSkillPromptFragment').mockResolvedValue(fragment);
     mockSpawnCli.mockReturnValue(
@@ -982,7 +1061,8 @@ describe('ClaudeCliAdapter', () => {
       skillNames: ['test-driven-development'],
     } as never);
 
-    expect(mockBuildCliArgs.mock.calls[0][0].prompt).toBe(`custom override${fragment}`);
+    expect(mockBuildCliArgs.mock.calls[0][0].prompt)
+      .toBe('custom override\n\nFollow the loaded skill: `test-driven-development`.');
   });
 
   it('keeps the red-green tail when TDD is configured but no skill fragment is injected', async () => {
@@ -1019,7 +1099,7 @@ describe('ClaudeCliAdapter', () => {
     expect(prompt).not.toContain('After ALL edits are complete');
   });
 
-  it('includes the skill fragment in the verification fix-pass prompt', async () => {
+  it('ends the verification fix-pass prompt with a skill reminder', async () => {
     const fragment = '\n\n## Skill: test-driven-development\nContent';
     jest.spyOn(skillContent, 'buildSkillPromptFragment').mockResolvedValue(fragment);
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -1060,7 +1140,8 @@ describe('ClaudeCliAdapter', () => {
 
     const prompts = mockBuildCliArgs.mock.calls.map(([args]) => args.prompt);
     const fixPrompt = prompts.find(prompt => prompt?.includes('enforced verification commands failed'));
-    expect(fixPrompt).toContain('## Skill: test-driven-development');
+    expect(fixPrompt).toContain('Follow the loaded skill: `test-driven-development`.');
+    expect(fixPrompt).not.toContain('## Skill: test-driven-development');
     expect(mockRunProgrammaticVerification).toHaveBeenCalledTimes(2);
   });
 

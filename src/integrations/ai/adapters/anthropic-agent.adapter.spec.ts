@@ -1248,7 +1248,7 @@ describe('AnthropicAgentAdapter', () => {
     expect(queryArgs.prompt).toBe('custom override');
   });
 
-  it('keeps the skill fragment on the initialPromptOverride turn', async () => {
+  it('adds a one-line skill reminder on the initialPromptOverride turn', async () => {
     const fragment = '\n\n## Skill: test-driven-development\nContent';
     jest.spyOn(skillContent, 'buildSkillPromptFragment').mockResolvedValue(fragment);
     const mockQuery = jest.fn().mockImplementation(() => makeSdkSession([makeResultSuccess()]));
@@ -1269,7 +1269,28 @@ describe('AnthropicAgentAdapter', () => {
     await adapter.generateAndVerify(params);
 
     const queryArgs = mockQuery.mock.calls[0][0] as { prompt: string };
-    expect(queryArgs.prompt).toBe(`custom override${fragment}`);
+    expect(queryArgs.prompt).toBe('custom override\n\nFollow the loaded skill: `test-driven-development`.');
+  });
+
+  it('re-injects skills skipped on a resumed session in continuation prompts only', async () => {
+    const initialFragment = '\n\n## Skill: coding-style\nStyle';
+    const fullFragment = '\n\n## Skill: test-driven-development\nTDD\n\n## Skill: coding-style\nStyle';
+    jest.spyOn(skillContent, 'buildSkillPromptFragment').mockResolvedValue(initialFragment);
+    jest.spyOn(skillContent, 'buildSkillPromptFragmentQuietly').mockResolvedValue(fullFragment);
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    const mockQuery = jest.fn().mockImplementation(() => makeSdkSession([makeResultSuccess({ session_id: 'session-loop' })]));
+    mockSdkModule({ query: mockQuery } as never);
+    const params = {
+      ...makeParams(), skillNames: ['coding-style'], allSkillNames: ['test-driven-development', 'coding-style'],
+    };
+    params.repoFiles = ['primary/src/foo.ts'];
+
+    await new AnthropicAgentAdapter(makeConfigService()).generateAndVerify(params);
+
+    expect(mockQuery.mock.calls.length).toBeGreaterThanOrEqual(2);
+    const prompts = mockQuery.mock.calls.map(call => (call[0] as { prompt: string }).prompt);
+    expect(prompts[0]).not.toContain('## Skill: test-driven-development');
+    expect(prompts[1]).toContain('## Skill: test-driven-development');
   });
 
   describe('plan problem reports', () => {

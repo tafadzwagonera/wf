@@ -996,7 +996,8 @@ export class ImplementerAgent {
   private async resolveSkillParams(
     ticket: TicketArtifact, options: ImplementerOptions, planArtifactPath: string
   ): Promise<{
-    skillNames?: string[]; tddConfigured?: boolean; figmaContextSection?: string; uiDesignScreenshotPaths?: string[];
+    skillNames?: string[]; allSkillNames?: string[]; tddConfigured?: boolean;
+    figmaContextSection?: string; uiDesignScreenshotPaths?: string[];
   }> {
     const [skillIds, figmaResult, uiResult] = await Promise.all([
       this.resolveImplementSkillIds(),
@@ -1008,9 +1009,18 @@ export class ImplementerAgent {
     const uiDesignScreenshotPaths = uiResult?.paths?.length ? uiResult.paths : undefined;
     this.latestUiDesignScreenshotPaths = uiDesignScreenshotPaths;
     const figmaContextSection = buildFigmaContextSection(figmaResult?.frames ?? []);
+    return { ...this.buildSkillNameParams(skillIds, options), figmaContextSection, uiDesignScreenshotPaths };
+  }
+
+  private buildSkillNameParams(
+    skillIds: string[], options: ImplementerOptions
+  ): { skillNames?: string[]; allSkillNames?: string[]; tddConfigured: boolean } {
     this.latestResolvedSkills = skillIds.length ? skillIds : undefined;
-    const skillNames = this.skipLoadedSkills(skillIds, options);
-    return { skillNames, tddConfigured: skillIds.includes(TDD_SKILL_ID), figmaContextSection, uiDesignScreenshotPaths };
+    return {
+      skillNames: this.skipLoadedSkills(skillIds, options),
+      allSkillNames: this.latestResolvedSkills,
+      tddConfigured: skillIds.includes(TDD_SKILL_ID),
+    };
   }
 
   private async executeBackendAdapter(

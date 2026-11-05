@@ -14,7 +14,7 @@ export const distMainPath = path.join(projectRoot, 'dist', 'main.js');
 export type FakeClaudeMode
   = | 'noop' | 'declare' | 'declareFormatted' | 'declareAndEdit' | 'writeEachPass' | 'deleteOrphan'
     | 'assessorProbe' | 'assessorRenumber' | 'assessorOmitOne' | 'assessorPullOutOfScope' | 'intentFidelity'
-    | 'planProblem' | 'planProblemMalformed' | 'untrackedFidelity' | 'interleavedToolResults';
+    | 'planProblem' | 'planProblemMalformed' | 'untrackedFidelity' | 'interleavedToolResults' | 'fixOnFailure';
 
 export type PlanOverrides = {
   steps?: string[];
@@ -23,6 +23,7 @@ export type PlanOverrides = {
   extraFiles?: Record<string, string>;
   stepVerification?: Record<string, unknown>;
   estimatedComplexity?: string;
+  skills?: string[];
 };
 
 export type ImplementHarness = {
@@ -137,6 +138,10 @@ if (mode === 'writeEachPass' && n > 1) {
   fs.writeFileSync('extra-' + n + '.ts', 'export {};\\n');
   toolUse('Write', 'extra-' + n + '.ts');
 }
+if (mode === 'fixOnFailure' && fullPrompt.includes('enforced verification commands failed')) {
+  fs.writeFileSync('fixed.marker', 'fixed\\n');
+  toolUse('Write', 'fixed.marker');
+}
 if (mode === 'deleteOrphan' && n === 1) {
   fs.rmSync('src/orphan.ts', { force: true });
 }
@@ -160,13 +165,21 @@ else if ((mode.startsWith('assessor') || usesFidelityStub) && isAssessorPrompt) 
 else respondAsImplementer();
 `;
 
-const buildWfConfig = (stepVerification?: Record<string, unknown>): string => [
+const buildImplementStageConfig = (stepVerification?: Record<string, unknown>, skills?: string[]): string => {
+  const extras = [
+    ...(stepVerification ? [`planStepVerification: ${JSON.stringify(stepVerification)}`] : []),
+    ...(skills ? [`skills: ${JSON.stringify(skills)}`] : []),
+  ];
+  return `    implement: { provider: 'anthropic', backend: 'cli'${extras.map(extra => `, ${extra}`).join('')} },`;
+};
+
+const buildWfConfig = (stepVerification?: Record<string, unknown>, skills?: string[]): string => [
   'module.exports = {',
   '  ai: [',
   "    { provider: 'anthropic', model: 'claude-sonnet-4-6', default: true, apiKey: 'test-key' },",
   '  ],',
   '  stages: {',
-  `    implement: { provider: 'anthropic', backend: 'cli'${stepVerification ? `, planStepVerification: ${JSON.stringify(stepVerification)}` : ''} },`,
+  buildImplementStageConfig(stepVerification, skills),
   '  },',
   '};',
   '',
@@ -178,12 +191,12 @@ const git = (cwd: string, args: string[]): void => {
 
 const initRepo = (
   repoDir: string, plannedFiles: string[], extraFiles: Record<string, string> = {},
-  stepVerification?: Record<string, unknown>,
+  stepVerification?: Record<string, unknown>, skills?: string[],
 ): void => {
   git(repoDir, ['init']);
   git(repoDir, ['config', 'user.email', 'test@test.com']);
   git(repoDir, ['config', 'user.name', 'Test']);
-  fs.writeFileSync(path.join(repoDir, 'wf.config.js'), buildWfConfig(stepVerification), 'utf-8');
+  fs.writeFileSync(path.join(repoDir, 'wf.config.js'), buildWfConfig(stepVerification, skills), 'utf-8');
   fs.writeFileSync(path.join(repoDir, 'README.md'), '# Smoke\n', 'utf-8');
   fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
   for (const file of plannedFiles) fs.writeFileSync(path.join(repoDir, file), 'export {};\n', 'utf-8');
@@ -263,7 +276,7 @@ export const setupImplementHarness = (
 ): ImplementHarness => {
   const layout = createLayout(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   installFakeClaude(layout, mode);
-  initRepo(layout.repoDir, plannedFiles, overrides.extraFiles, overrides.stepVerification);
+  initRepo(layout.repoDir, plannedFiles, overrides.extraFiles, overrides.stepVerification, overrides.skills);
   const planPath = writePlanArtifact(layout.homeDir, path.basename(layout.repoDir), plannedFiles, overrides);
   return { ...layout, planPath };
 };

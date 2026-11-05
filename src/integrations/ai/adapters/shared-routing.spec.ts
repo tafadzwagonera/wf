@@ -1,4 +1,4 @@
-import { buildPlanContext, buildImplementerRulesSection, resolveModelRouting, resolveProviderModel, buildTaskBrief, buildBehavioralContext, detectMechanicalTask, buildInitialUserPrompt, resolveInitialUserPrompt, parseNoChangeDeclarations, acceptNoChangeDeclarations, noChangeInstruction, continuationTail, stripRepoPrefix, isGlobPattern, parsePlanProblems, collectPlanProblems, planProblemInstruction, headlessOperationInstruction } from './shared-routing';
+import { buildPlanContext, buildImplementerRulesSection, resolveModelRouting, resolveProviderModel, buildTaskBrief, buildBehavioralContext, detectMechanicalTask, buildInitialUserPrompt, buildContinuationTaskBrief, resolveContinuationSkillFragment, resolveInitialUserPrompt, resolveLoadedSkillNames, parseNoChangeDeclarations, acceptNoChangeDeclarations, noChangeInstruction, continuationTail, stripRepoPrefix, isGlobPattern, parsePlanProblems, collectPlanProblems, planProblemInstruction, headlessOperationInstruction } from './shared-routing';
 import * as logFileWriter from '../../../common/logger/log-file-writer';
 import type { PlanProblem } from '../../../common/types/agent.schema';
 import { implementerDeleteOrphanRule, implementerSearchRule } from '../prompt-fragments';
@@ -564,11 +564,13 @@ describe('resolveInitialUserPrompt', () => {
     expect(resolveInitialUserPrompt(undefined, baseParams)).toBe(buildInitialUserPrompt(baseParams));
   });
 
-  it('appends the skill fragment to an override', () => {
-    const fragment = '\n\n## Skill: coding-style\nContent';
-    const result = resolveInitialUserPrompt('custom override', { ...baseParams, skillFragment: fragment });
-    expect(result.startsWith('custom override')).toBe(true);
-    expect(result).toContain('## Skill:');
+  it('appends a one-line skill reminder, not the skill text, to an override', () => {
+    const result = resolveInitialUserPrompt('custom override', {
+      ...baseParams,
+      skillFragment: '\n\n## Skill: coding-style\nStyle',
+      reminderSkillNames: ['test-driven-development', 'coding-style'],
+    });
+    expect(result).toBe('custom override\n\nFollow the loaded skills: `test-driven-development` and `coding-style`.');
   });
 
   it('returns the override exactly when there is no fragment', () => {
@@ -870,5 +872,48 @@ describe('isGlobPattern', () => {
 
   it.each(['src/main.ts', 'src/app.module.ts'])('treats %s as a concrete path', filePath => {
     expect(isGlobPattern(filePath)).toBe(false);
+  });
+});
+
+describe('continuation skill fragment', () => {
+  const baseParams = {
+    ticketKey: 'WBP-42',
+    repoName: 'repo-b',
+    repoFiles: ['repo-b/src/widget.ts'],
+    trackedFilePaths: ['repo-b/src/widget.ts'],
+    verificationScripts: [{ id: 'test', command: 'yarn test', policy: 'enforced' }] as VerificationScript[],
+    planSteps: ['Apply fix'],
+    skillFragment: '\n\n## Skill: coding-style\nStyle',
+    continuationSkillFragment: '\n\n## Skill: test-driven-development\nTDD\n\n## Skill: coding-style\nStyle',
+  };
+
+  it('prefers the continuation fragment and falls back to the initial fragment', () => {
+    expect(resolveContinuationSkillFragment(baseParams)).toBe(baseParams.continuationSkillFragment);
+    expect(resolveContinuationSkillFragment({ ...baseParams, continuationSkillFragment: undefined }))
+      .toBe(baseParams.skillFragment);
+  });
+
+  it('puts the skipped skill into the continuation brief but not the initial prompt', () => {
+    expect(buildContinuationTaskBrief(baseParams)).toContain('## Skill: test-driven-development');
+    expect(buildInitialUserPrompt(baseParams)).not.toContain('## Skill: test-driven-development');
+  });
+});
+
+describe('resolveLoadedSkillNames', () => {
+  it('unions the configured implement skills with the skills the resumed session holds', () => {
+    const names = resolveLoadedSkillNames(
+      { allSkillNames: ['coding-style', 'test-driven-development'] },
+      { resumeProviderSessionId: 'plan-session', loadedSkills: ['test-driven-development', 'writing-plans'] },
+    );
+    expect(names).toEqual(['coding-style', 'test-driven-development', 'writing-plans']);
+  });
+
+  it('ignores session skills when no session is resumed', () => {
+    expect(resolveLoadedSkillNames({ allSkillNames: ['coding-style'] }, { loadedSkills: ['writing-plans'] }))
+      .toEqual(['coding-style']);
+  });
+
+  it('falls back to skillNames when allSkillNames is absent', () => {
+    expect(resolveLoadedSkillNames({ skillNames: ['coding-style'] }, {})).toEqual(['coding-style']);
   });
 });

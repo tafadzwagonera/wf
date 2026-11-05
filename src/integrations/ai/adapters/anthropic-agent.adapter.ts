@@ -42,8 +42,10 @@ import {
   loadClaudeContext,
   discoverChangedFiles,
   buildBehavioralContext,
-  buildTaskBrief,
   resolveInitialUserPrompt,
+  buildContinuationSkillFragment,
+  buildContinuationTaskBrief,
+  resolveLoadedSkillNames,
   buildImplementerRulesSection,
   continuationTail,
   parseNoChangeDeclarations,
@@ -539,7 +541,7 @@ const buildContinuationPrompt = (p: ContinuationPromptParams): string => {
   const unvisitedLines = p.currentUnvisited.map(f => `- ${f}`).join('\n');
   return [
     `Progress: ${completed}/${p.totalPlanned} files modified (pass ${p.passNumber})`,
-    buildTaskBrief(p.taskBriefParams),
+    buildContinuationTaskBrief(p.taskBriefParams),
     p.conventionsSection ? `\n${p.conventionsSection}` : '',
     `\nContinue implementing the remaining plan steps. The following planned files are still unmodified (listed in recommended implementation order):\n\n${unvisitedLines}`,
     continuationTail,
@@ -747,6 +749,7 @@ type GenerateAndVerifyParams = {
   trackedFilePaths: string[];
   conventionsSection?: string;
   skillNames?: string[];
+  allSkillNames?: string[];
   tddConfigured?: boolean;
   figmaContextSection?: string;
   uiDesignScreenshotPaths?: string[];
@@ -858,13 +861,18 @@ const joinContextSections = (...sections: Array<string | undefined>): string | u
   return joined.length > 0 ? joined : undefined;
 };
 
-const buildAgentSessionTaskBriefParams = (s: AgentSessionParams, skillFragment: string): BuildTaskBriefParams => ({
+const orUndefined = (fragment: string): string | undefined => (fragment.length > 0 ? fragment : undefined);
+
+const buildAgentSessionTaskBriefParams = (
+  s: AgentSessionParams, skillFragment: string, continuationSkillFragment: string,
+): BuildTaskBriefParams => ({
   ticketKey: s.params.ticket.ticketKey, repoName: s.params.repoName,
   repoFiles: s.params.repoFiles, contextFiles: s.params.contextFiles,
   trackedFilePaths: s.params.trackedFilePaths, verificationScripts: s.params.verificationScripts,
   planSteps: planStepDescriptions(s.params.planArtifact.plan.steps), planSummary: s.params.planArtifact.plan.summary,
   planRisks: formatPlanRisks(s.params.planArtifact.plan.risks), planAction: s.params.planArtifact.plan.action,
-  skillFragment: skillFragment.length > 0 ? skillFragment : undefined, tddConfigured: s.params.tddConfigured,
+  skillFragment: orUndefined(skillFragment), continuationSkillFragment: orUndefined(continuationSkillFragment),
+  reminderSkillNames: resolveLoadedSkillNames(s.params, s.params.options), tddConfigured: s.params.tddConfigured,
   figmaContextSection: joinContextSections(
     s.params.figmaContextSection, formatUiDesignScreenshotPathsPromptSection(s.params.uiDesignScreenshotPaths ?? []),
   ),
@@ -885,7 +893,8 @@ const executeAgentSession = async (s: AgentSessionParams): Promise<string> => {
   const skillFragment = s.params.skillNames?.length
     ? await buildSkillPromptFragment(s.params.skillNames, ANTHROPIC_AGENT_LABEL, chalk.cyan)
     : '';
-  const taskBriefParams = buildAgentSessionTaskBriefParams(s, skillFragment);
+  const continuationSkillFragment = await buildContinuationSkillFragment(s.params.allSkillNames, skillFragment);
+  const taskBriefParams = buildAgentSessionTaskBriefParams(s, skillFragment, continuationSkillFragment);
   const finalResult = await runInitialSdkSession({
     query: s.query, sdkOptions: s.sdkOptions, resumeSessionId: s.params.options.resumeProviderSessionId,
     repoDir: s.repoDir, touchedFiles: s.touchedFiles, activityState: s.activityState, taskBriefParams,

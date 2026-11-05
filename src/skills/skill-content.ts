@@ -19,16 +19,21 @@ export const readSkillContent = async (skillId: string): Promise<string | null> 
   }
 };
 
-const loadOneSkill = async (skillId: string, backend: string, color: (text: string) => string): Promise<string> => {
+const loadSkillSection = async (skillId: string): Promise<string> => {
   const content = await readSkillContent(skillId);
   if (content === null) {
     throw new ConfigurationError(
       `SKILL.md not found for skill "${skillId}". Searched: ${path.join(__dirname, 'content', skillId, 'SKILL.md')}`
     );
   }
+  return `## Skill: ${skillId}\n${content.trimEnd()}`;
+};
+
+const loadOneSkill = async (skillId: string, backend: string, color: (text: string) => string): Promise<string> => {
+  const section = await loadSkillSection(skillId);
   console.log(color(`  [${backend}] Skill('${skillId}') loaded`));
   appendToLogFile('INFO', `Skill('${skillId}') loaded`, backend);
-  return `## Skill: ${skillId}\n${content.trimEnd()}`;
+  return section;
 };
 
 export const splitSkillsByLoaded = (
@@ -52,4 +57,17 @@ export const buildSkillPromptFragment = async (
   if (!skillIds.length) return '';
   const sections = await Promise.all(skillIds.map(id => loadOneSkill(id, backend, color)));
   return `\n\n${sections.join('\n\n')}`;
+};
+
+export const buildSkillPromptFragmentQuietly = async (skillIds: string[]): Promise<string> => {
+  if (!skillIds.length) return '';
+  const sections = await Promise.all(skillIds.map(loadSkillSection));
+  return `\n\n${sections.join('\n\n')}`;
+};
+
+export const buildSkillReminder = (skillNames: string[] | undefined): string => {
+  if (!skillNames?.length) return '';
+  const quoted = skillNames.map(name => `\`${name}\``);
+  const list = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(', ')} and ${quoted.at(-1)}`;
+  return `\n\nFollow the loaded ${quoted.length === 1 ? 'skill' : 'skills'}: ${list}.`;
 };

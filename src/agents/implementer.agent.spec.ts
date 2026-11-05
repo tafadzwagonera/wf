@@ -2091,6 +2091,7 @@ describe('ImplementerAgent', () => {
 
       expect(adapterSpy).toHaveBeenCalledTimes(1);
       expect(adapterSpy.mock.calls[0][0].skillNames).toEqual(['coding-style']);
+      expect(adapterSpy.mock.calls[0][0].allSkillNames).toEqual(['test-driven-development', 'coding-style']);
       expect(adapterSpy.mock.calls[0][0].tddConfigured).toBe(true);
       expect(appendToLogFile).toHaveBeenCalledWith(
         'INFO', "Skill('test-driven-development') already loaded in session, skipping", expect.any(String)
@@ -2114,6 +2115,7 @@ describe('ImplementerAgent', () => {
       });
 
       expect(adapterSpy.mock.calls[0][0].skillNames).toEqual(['test-driven-development']);
+      expect(adapterSpy.mock.calls[0][0].allSkillNames).toEqual(['test-driven-development']);
     });
 
     it('passes undefined skillNames when no skills are configured', async () => {
