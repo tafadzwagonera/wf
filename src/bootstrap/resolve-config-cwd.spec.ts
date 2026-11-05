@@ -12,7 +12,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { ConfigurationError } from '../common/errors/app.error';
 import { restoreEnv, withEnv } from '../common/testing/env';
-import { resolveConfigCwd } from './resolve-config-cwd';
+import { findRepoFlag, findRepoFlagIndex, resolveConfigCwd, resolveOrThrow } from './resolve-config-cwd';
 
 describe('resolveConfigCwd', () => {
   let cwdSpy: jest.SpyInstance;
@@ -70,6 +70,31 @@ describe('resolveConfigCwd', () => {
 
   it('falls back to process.cwd when no repo override is present', () => {
     expect(resolveConfigCwd(['issue', 'WBP-3054'])).toBe('/current/wf');
+  });
+
+  describe('exported helpers', () => {
+    it('findRepoFlag returns the first repo token from -r, --repos and --repos=', () => {
+      expect(findRepoFlag(['issue', '-r', 'a', 'b'])).toBe('a');
+      expect(findRepoFlag(['issue', '--repos=c'])).toBe('c');
+      expect(findRepoFlag(['issue'])).toBeNull();
+    });
+
+    it.each([
+      [['issue', '-r', 'a'], 1],
+      [['issue', '--repos=c'], 1],
+      [['issue', '-r', '--other', '--repos', 'b'], 3],
+      [['issue', '--repos='], -1],
+      [['issue'], -1],
+    ])('findRepoFlagIndex locates the flag carrying the first repo in %j', (argv, expected) => {
+      expect(findRepoFlagIndex(argv)).toBe(expected);
+    });
+
+    it('resolveOrThrow returns the resolved directory or throws ConfigurationError', () => {
+      mockExistsSync.mockImplementation((candidate: fs.PathLike) => candidate === '/current/service-tourv3');
+
+      expect(resolveOrThrow('service-tourv3', '/current/wf')).toBe('/current/service-tourv3');
+      expect(() => resolveOrThrow('missing', '/current/wf')).toThrow(ConfigurationError);
+    });
   });
 
   describe('when the repo lives under a repos directory', () => {

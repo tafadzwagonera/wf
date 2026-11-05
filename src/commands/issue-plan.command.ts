@@ -264,7 +264,7 @@ export class IssuePlanCommand extends CommandRunner {
 
   @Option({
     flags: '-r, --repos <repos...>',
-    description: 'Space-separated list of repositories affected by this ticket (workspace/repo or repo-name). With --custom-plan only the first repository is used; the rest are ignored with a warning',
+    description: 'Space-separated list of repositories affected by this ticket (workspace/repo or repo-name). With --custom-plan only the first repository is used; the rest are ignored with a warning. Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed.',
     required: false,
   })
   parseRepos(val: string | string[], previous: string[] = []): string[] {

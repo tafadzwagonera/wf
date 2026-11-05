@@ -933,6 +933,9 @@ wf issue:plan -k WBP-2971 --action fix
 # Plan against a repo so prior plan artifacts feed plan correlation
 wf issue:plan -k WBP-2971 --action fix --repos repo-a
 
+# From a repo inside a repos dir the current directory is the anchor; --repos adds secondary repos
+cd ~/Projects/repo-a && wf issue:plan -k WBP-2971 --action fix --repos repo-b
+
 # Force re-fetch before planning
 wf issue:plan -k WBP-2971 --action fix --force --tracker jira
 
@@ -956,7 +959,7 @@ wf issue:plan -k WBP-2971 --action fix --ui-design-screenshots hero.png card.web
 | `--figma` | Enable Figma link extraction; inline Figma links in the ticket are stored in the plan manifest for use by `issue:implement --figma` and `issue:review --figma`. Overrides `stages.plan.figma` config. |
 | `--force` | Force fetch and recreate ticket artifact before planning |
 | `-f, --format <format>` | Output format for plan (json\|md\|yaml\|yml) - default: json |
-| `-r, --repos <repos...>` | Space-separated list of repositories affected by this ticket (workspace/repo or repo-name). With --custom-plan only the first repository is used; the rest are ignored with a warning |
+| `-r, --repos <repos...>` | Space-separated list of repositories affected by this ticket (workspace/repo or repo-name). With --custom-plan only the first repository is used; the rest are ignored with a warning. Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. |
 | `--session-id <id>` | Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, or Codex CLI session ID) |
 | `-s, --silent` | Suppress decorative output and interactive prompts. Emits only the plan path for piping |
 | `-k, --ticket-key <key>` | Ticket key to fetch and plan (e.g. WBP-2971) |
@@ -1349,7 +1352,7 @@ wf issue -k WBP-2971 --from fetch --action fix --figma
 | `--dry-run`                 | Preview every stage without making changes, including branch and file work                                                                         | —                  |
 | `--sonar`                   | Enable the SonarQube CLI scan during the REVIEW stage, overriding `stages.review.sonar` config                                                    | —                  |
 | `--figma`                   | Enable Figma link extraction during PLAN and design-conformance checks during IMPLEMENT and REVIEW, overriding `stages.plan.figma`, `stages.implement.figma`, and `stages.review.figma` config. Requires `figma.token` in `wf.config`. | —                  |
-| `-r, --repos <repos...>`    | First repo anchors artifact storage; when multiple repos are given, the implement stage runs once per repo in sequence. With `--custom-plan` the source is read from the first repo only and a warning names the others | current repo       |
+| `-r, --repos <repos...>`    | First repo anchors artifact storage; when multiple repos are given, the implement stage runs once per repo in sequence. With `--custom-plan` the source is read from the first repo only and a warning names the others. Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. | current repo       |
 | `-k, --ticket-key <key>`    | Ticket key to run the full workflow for (e.g. WBP-2971)                                                                                            | —                  |
 
 **Stage order and artifacts:**
@@ -1412,7 +1415,7 @@ wf issue:implement -k PROJ-123 --model-routing mechanical
 | `--figma` | Force the Figma implementation pass on, fetching design context via the Figma REST API when Figma links are present in the plan manifest. Requires `figma.token` in `wf.config`. |
 | `--model-routing <mode>` | Model selection strategy: auto (complexity, targeted-write, step-count, and pattern routing), default (force default model), mechanical (force cheaper model). Defaults to auto. |
 | `--no-branch` | Suppress branch creation; work directly on the current branch |
-| `-r, --repos <repos...>` | Space-separated repositories; the first repository reference anchors artifact lookup and is an execution context. The remaining repository references are execution contexts for a multi-repository issue. Implementation runs per-repo with cross-repo read context from all other repos. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects) |
+| `-r, --repos <repos...>` | Space-separated repositories; the first repository reference anchors artifact lookup and is an execution context. The remaining repository references are execution contexts for a multi-repository issue. Implementation runs per-repo with cross-repo read context from all other repos. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. |
 | `--session-id <id>` | Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, or Codex CLI session ID) |
 | `-s, --silent` | Auto-stash without prompting; branch selection and naming still prompt when a TTY is available |
 | `--skip-install` | Skip automatic dependency install after branch pull |
@@ -1606,6 +1609,16 @@ When running multi-stage workflows (`wf issue --from plan --to review`), a sessi
 - **Interrupted-review recovery**: on Anthropic backends (`anthropic/cli` and `anthropic/agent`), the review stage persists its provider session ID to the session file as soon as the backend's stream first reports it — not when the review completes — so a review interrupted by Ctrl-C, a crash, or a stalled retry loop can be resumed by the next `wf issue --session-id <uuid>` run instead of starting fresh. Codex (`openai/cli`) reviews still record their session ID only on completion
 
 ## Key Design Decisions
+
+### Anchor Repository Resolution
+
+`issue`, `issue:implement` and `issue:plan` treat the first `-r` repository as the anchor (artifact storage and config). Where you run the command decides how the anchor is chosen:
+
+- **Inside a repos directory** (cwd is a direct child of a `$WF_REPOS_DIR` entry, for example `~/Projects/wf`): cwd is the anchor and `-r` is optional. Any `-r` repositories become secondary. With `--custom-plan` the injected cwd is the anchor, so extra `-r` repositories trigger the existing "others ignored" warning.
+- **Outside**: with `-r`, wf asks "Is `<first -r repo>` the anchor repository?". Answering no aborts; put the anchor first in `-r`. With no TTY or with `-s`/`--silent`, wf prints a warning, appends it to `agent-<date>.log`, and continues with the first `-r` repo. Without `-r`, config falls back to cwd.
+- **Nested** (deeper than a direct child, for example `~/Projects/wf/src`): every wf command, not only the multi-repo ones, fails with a `ConfigurationError` asking you to run from the repo root (or pass `-r` when none was given), and logs it at `ERROR` level in `agent-<date>.log`. `-r` does not bypass this.
+
+Outside the nested case, commands other than these three, and `--detect` invocations, are never changed. The prompt and warning run before config is loaded, so they are written to the default `~/.wf/logs` and not to a configured `log.directory`.
 
 ### Artifact Resolution Rules
 

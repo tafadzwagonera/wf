@@ -16,3 +16,4 @@
   - Relative value: ignored with a one-time warning; the defaults apply.
   - No tilde expansion: the shell expands `~` before wf sees the value.
   - On macOS's case-insensitive APFS the lowercase defaults alias the capitalised ones; they only matter on Linux.
+  - Also decides the anchor repo for `issue`, `issue:implement` and `issue:plan`: cwd as a direct child of a base is the anchor (`-r` optional); deeper than that throws `ConfigurationError` for every command, with or without `-r`; outside, the first `-r` repo is confirmed. Prompt and warning run before config init, so they log to the default `~/.wf/logs`.

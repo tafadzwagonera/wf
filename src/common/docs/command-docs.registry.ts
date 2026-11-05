@@ -57,6 +57,10 @@ export const COMMAND_DOCS = {
         command: 'wf issue:plan -k WBP-2971 --action fix --repos repo-a',
       },
       {
+        comment: 'From a repo inside a repos dir the current directory is the anchor; --repos adds secondary repos',
+        command: 'cd ~/Projects/repo-a && wf issue:plan -k WBP-2971 --action fix --repos repo-b',
+      },
+      {
         comment: 'Force re-fetch before planning',
         command: 'wf issue:plan -k WBP-2971 --action fix --force --tracker jira',
       },

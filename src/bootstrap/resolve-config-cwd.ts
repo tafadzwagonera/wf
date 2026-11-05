@@ -3,7 +3,7 @@ import { repoDirCandidates, resolveExistingRepoDir } from '../common/utils/repo-
 
 const repoFlags = new Set(['-r', '--repos']);
 
-const resolveOrThrow = (repo: string, currentCwd: string): string => {
+export const resolveOrThrow = (repo: string, currentCwd: string): string => {
   const resolved = resolveExistingRepoDir(repo, currentCwd);
   if (resolved) return resolved;
 
@@ -15,20 +15,26 @@ const resolveOrThrow = (repo: string, currentCwd: string): string => {
   );
 };
 
-const findRepoFlag = (argv: string[]): string | null => {
+export const INLINE_REPOS_PREFIX = '--repos=';
+
+export const findRepoFlagIndex = (argv: string[]): number => {
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (repoFlags.has(arg)) {
       const repo = argv[index + 1];
-      if (repo && !repo.startsWith('-')) return repo;
+      if (repo && !repo.startsWith('-')) return index;
       continue;
     }
-    if (arg.startsWith('--repos=')) {
-      const repo = arg.slice('--repos='.length);
-      if (repo) return repo;
-    }
+    if (arg.startsWith(INLINE_REPOS_PREFIX) && arg.length > INLINE_REPOS_PREFIX.length) return index;
   }
-  return null;
+  return -1;
+};
+
+export const findRepoFlag = (argv: string[]): string | null => {
+  const index = findRepoFlagIndex(argv);
+  if (index < 0) return null;
+  const arg = argv[index];
+  return arg.startsWith(INLINE_REPOS_PREFIX) ? arg.slice(INLINE_REPOS_PREFIX.length) : argv[index + 1];
 };
 
 /**
