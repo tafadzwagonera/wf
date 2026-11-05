@@ -2098,6 +2098,35 @@ describe('ImplementerAgent', () => {
       );
     });
 
+    it('treats the skills the implement session already holds as loaded in a verification fix round', async () => {
+      registerSkill({ id: 'test-driven-development', stages: ['plan', 'implement'] });
+      registerSkill({ id: 'coding-style', stages: ['plan', 'implement'] });
+      const configGet = configService.get as jest.Mock;
+      configGet.mockImplementation((key: string, fallback?: unknown) => {
+        if (key === 'stages.implement.skills') return ['test-driven-development', 'coding-style'];
+        if (key === 'stages.implement.provider') return 'anthropic';
+        if (key === 'stages.implement.verificationConditions') return undefined;
+        if (key === 'git.branchPrefixMapping') return { feature: 'feature', fix: 'bugfix', investigate: 'chore' };
+        return fallback;
+      });
+      const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify');
+      const options = { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true };
+      await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), options);
+      const resolved = { repoName: 'repo-a', repoDir: '/tmp/repo-a', repoFiles: ['repo-a/src/example.ts'], contextFiles: [] };
+
+      await (agent as any).runVerificationFixRound(
+        ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), options, resolved, 'fix prompt', 'impl-session',
+      );
+
+      expect(adapterSpy).toHaveBeenCalledTimes(2);
+      const fixCall = adapterSpy.mock.calls[1][0];
+      expect(adapterSpy.mock.calls[0][0].skillNames).toEqual(['test-driven-development', 'coding-style']);
+      expect(fixCall.skillNames).toBeUndefined();
+      expect(fixCall.allSkillNames).toEqual(['test-driven-development', 'coding-style']);
+      expect(fixCall.options.initialPromptOverride).toBe('fix prompt');
+      expect(fixCall.options.loadedSkills).toEqual(['test-driven-development', 'coding-style']);
+    });
+
     it('keeps every skill when there is no resume source', async () => {
       registerSkill({ id: 'test-driven-development', stages: ['plan', 'implement'] });
       const configGet = configService.get as jest.Mock;

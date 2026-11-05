@@ -817,6 +817,11 @@ export class ImplementerAgent {
     };
   }
 
+  private buildFixRoundOptions(options: ImplementerOptions, sessionId: string, prompt: string): ImplementerOptions {
+    const loadedSkills = [...new Set([...options.loadedSkills ?? [], ...this.latestResolvedSkills ?? []])];
+    return { ...options, resumeProviderSessionId: sessionId, initialPromptOverride: prompt, loadedSkills };
+  }
+
   private async runVerificationFixRound(
     ticket: TicketArtifact, scopedPlan: PlanArtifact, options: ImplementerOptions,
     resolved: FileResolution, prompt: string, sessionId: string,
@@ -826,7 +831,7 @@ export class ImplementerAgent {
       const baseline = await this.captureCommitBaseline(options.repoDir);
       const res = await this.executeBackendAdapter(
         ticket, scopedPlan,
-        { ...options, resumeProviderSessionId: sessionId, initialPromptOverride: prompt },
+        this.buildFixRoundOptions(options, sessionId, prompt),
         resolved,
       );
       await this.enforceCommitPolicy(policy, baseline, options.repoDir);
