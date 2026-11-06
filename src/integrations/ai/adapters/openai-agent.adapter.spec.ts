@@ -960,6 +960,124 @@ describe('OpenAIAgentAdapter', () => {
       expect(logCalls.some(message => message.includes('updated: src/foo.ts'))).toBe(true);
     });
 
+    describe('prints diff lines under the file line', () => {
+      const runToolCalls = async (
+        repoDir: string,
+        calls: Array<{ tool: string; input: Record<string, unknown>; status: string }>
+      ): Promise<string[]> => {
+        const mockRunResult = makeStreamedRun([], 'Done.');
+        mockRunner.mockImplementation((config: Record<string, unknown>) => ({
+          run: jest.fn(async (agent: Record<string, unknown>) => {
+            for (const call of calls) {
+              const result = await getTool(agent, call.tool).execute(call.input, {
+                context: { repoDir, readRoots: [{ name: path.basename(repoDir), root: repoDir }] },
+              });
+              expect(JSON.parse(result)).toEqual({ path: call.input['path'], status: call.status });
+            }
+            return mockRunResult;
+          }),
+          config,
+        }));
+        const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+        await new OpenAIAgentAdapter(makeConfigService()).generateAndVerify(makeParams(repoDir, []));
+        expect(consoleSpy).toHaveBeenCalled();
+        return consoleSpy.mock.calls.map(call => String(call[0]));
+      };
+
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it('shows removed and added lines for edit_file', async () => {
+        const repoDir = createManagedTempDir('openai-agent-diff-edit');
+        fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+        fs.writeFileSync(path.join(repoDir, 'src', 'foo.ts'), 'first\nsecond\nconst a = 1;\n');
+
+        const logCalls = await runToolCalls(repoDir, [
+          {
+            tool: 'edit_file',
+            input: { path: 'src/foo.ts', old_string: 'a = 1', new_string: 'a = 2' },
+            status: 'updated',
+          },
+        ]);
+
+        const index = logCalls.findIndex(message => message.includes('File updated: src/foo.ts'));
+        expect(index).toBeGreaterThanOrEqual(0);
+        expect(logCalls[index + 1]).toContain('3 - a = 1');
+        expect(logCalls[index + 2]).toContain('3 + a = 2');
+      });
+
+      it('shows old lines as removed and new lines as added for write_file over an existing file', async () => {
+        const repoDir = createManagedTempDir('openai-agent-diff-write');
+        fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+        fs.writeFileSync(path.join(repoDir, 'src', 'foo.ts'), 'old\n');
+
+        const logCalls = await runToolCalls(repoDir, [
+          { tool: 'write_file', input: { path: 'src/foo.ts', content: 'new\n' }, status: 'updated' },
+        ]);
+
+        const index = logCalls.findIndex(message => message.includes('File updated: src/foo.ts'));
+        expect(index).toBeGreaterThanOrEqual(0);
+        expect(logCalls[index + 1]).toContain('1 - old');
+        expect(logCalls[index + 2]).toContain('1 + new');
+      });
+
+      it('shows every old line as removed for delete_file', async () => {
+        const repoDir = createManagedTempDir('openai-agent-diff-delete');
+        fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+        fs.writeFileSync(path.join(repoDir, 'src', 'foo.ts'), 'one\ntwo\n');
+
+        const logCalls = await runToolCalls(repoDir, [
+          { tool: 'delete_file', input: { path: 'src/foo.ts' }, status: 'deleted' },
+        ]);
+
+        const index = logCalls.findIndex(message => message.includes('File deleted: src/foo.ts'));
+        expect(index).toBeGreaterThanOrEqual(0);
+        expect(logCalls[index + 1]).toContain('1 - one');
+        expect(logCalls[index + 2]).toContain('2 - two');
+      });
+
+      it('shows only added lines and reads no old content for write_file on a new file', async () => {
+        const repoDir = createManagedTempDir('openai-agent-diff-create');
+        fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+        const readFileSpy = jest.spyOn(fs.promises, 'readFile');
+
+        const logCalls = await runToolCalls(repoDir, [
+          { tool: 'write_file', input: { path: 'src/new.ts', content: 'a\nb\n' }, status: 'created' },
+        ]);
+
+        const index = logCalls.findIndex(message => message.includes('File created: src/new.ts'));
+        expect(index).toBeGreaterThanOrEqual(0);
+        expect(logCalls[index + 1]).toContain('1 + a');
+        expect(logCalls[index + 2]).toContain('2 + b');
+        expect(readFileSpy).not.toHaveBeenCalledWith(path.join(repoDir, 'src', 'new.ts'), 'utf-8');
+      });
+
+      it.each([
+        ['delete_file', { path: 'src/foo.ts' }, 'deleted', 'File deleted: src/foo.ts', []],
+        ['write_file', { path: 'src/foo.ts', content: 'new\n' }, 'updated', 'File updated: src/foo.ts', ['1 + new']],
+      ])(
+        'still runs %s and logs the file line when its old content cannot be read',
+        async (tool, input, status, fileLine, expectedDiffLines) => {
+          const repoDir = createManagedTempDir(`openai-agent-diff-unreadable-${tool}`);
+          fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+          fs.writeFileSync(path.join(repoDir, 'src', 'foo.ts'), 'secret\n');
+          const readFileSpy = jest.spyOn(fs.promises, 'readFile').mockRejectedValue(new Error('EACCES'));
+
+          const logCalls = await runToolCalls(repoDir, [{ tool, input, status }]);
+
+          expect(readFileSpy).toHaveBeenCalledWith(path.join(repoDir, 'src', 'foo.ts'), 'utf-8');
+          const index = logCalls.findIndex(message => message.includes(fileLine));
+          expect(index).toBeGreaterThanOrEqual(0);
+          const diffLines = logCalls
+            .slice(index + 1)
+            .filter(message => /^\d+ [+-] /.test(message));
+          expect(diffLines).toEqual(expectedDiffLines);
+          expect(logCalls.some(message => message.includes('secret'))).toBe(false);
+        }
+      );
+    });
+
     it('rejects a verification command that is not on the whitelist before execution', async () => {
       const repoDir = createManagedTempDir('openai-agent-denied');
       fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });

@@ -14,7 +14,8 @@ export const distMainPath = path.join(projectRoot, 'dist', 'main.js');
 export type FakeClaudeMode
   = | 'noop' | 'declare' | 'declareFormatted' | 'declareAndEdit' | 'writeEachPass' | 'deleteOrphan'
     | 'assessorProbe' | 'assessorRenumber' | 'assessorOmitOne' | 'assessorPullOutOfScope' | 'intentFidelity'
-    | 'planProblem' | 'planProblemMalformed' | 'untrackedFidelity' | 'interleavedToolResults' | 'fixOnFailure';
+    | 'planProblem' | 'planProblemMalformed' | 'untrackedFidelity' | 'interleavedToolResults' | 'fixOnFailure'
+    | 'editWithDiff';
 
 export type PlanOverrides = {
   steps?: string[];
@@ -133,6 +134,19 @@ if (mode === 'interleavedToolResults' && n === 1) {
   bash('b2', 'git status');
   toolResult('b1', 'syntax error near unexpected token', true);
   toolResult('b2', 'exit code 0', false);
+}
+if (mode === 'editWithDiff' && n === 1) {
+  const diffToolUse = (name, file, input) => emit({
+    type: 'assistant',
+    message: { content: [{ type: 'tool_use', name, input: { file_path: path.resolve(file), ...input } }] },
+  });
+  fs.appendFileSync('src/a.ts', '// alpha\\n');
+  diffToolUse('Edit', 'src/a.ts', { old_string: 'alpha', new_string: 'beta' });
+  fs.writeFileSync('src/diff-new.ts', 'x\\ny\\n');
+  diffToolUse('Write', 'src/diff-new.ts', { content: 'x\\ny\\n' });
+  const longContent = Array.from({ length: 25 }, (_, index) => 'row' + index).join('\\n');
+  fs.writeFileSync('src/diff-long.ts', longContent);
+  diffToolUse('Write', 'src/diff-long.ts', { content: longContent });
 }
 if (mode === 'writeEachPass' && n > 1) {
   fs.writeFileSync('extra-' + n + '.ts', 'export {};\\n');
@@ -285,12 +299,17 @@ export const rewritePlan = (harness: ImplementHarness, plannedFiles: string[], o
   fs.writeFileSync(harness.planPath, buildPlanJson(path.basename(harness.repoDir), plannedFiles, overrides), 'utf-8');
 };
 
-export const runImplement = (harness: ImplementHarness, timeoutMs = 60_000): RunResult => {
-  const env = {
-    ...process.env,
-    HOME: harness.homeDir,
-    PATH: `${harness.binDir}${path.delimiter}${process.env['PATH'] ?? ''}`,
-  };
+const buildImplementEnv = (harness: ImplementHarness, extraEnv: Record<string, string>): NodeJS.ProcessEnv => ({
+  ...process.env,
+  ...extraEnv,
+  HOME: harness.homeDir,
+  PATH: `${harness.binDir}${path.delimiter}${process.env['PATH'] ?? ''}`,
+});
+
+export const runImplement = (
+  harness: ImplementHarness, timeoutMs = 60_000, extraEnv: Record<string, string> = {},
+): RunResult => {
+  const env = buildImplementEnv(harness, extraEnv);
   const result = spawnSync(
     'node',
     [distMainPath, 'issue:implement', harness.planPath, '--silent', '--no-branch', '--skip-install'],

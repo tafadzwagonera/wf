@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { AiProviderError, ConfigurationError, ExecutionError, ValidationError } from '../../../common/utils/errors';
 import { isWithinRoot, resolveWritablePath as resolveWritableAbsolutePath } from '../../../common/utils/path-within-root';
+import { DIFF_LINE_CAP, findLineNumber, formatEditDiffLines, type EditDiffText } from '../../../common/utils/edit-diff-lines';
 import { formatPlanRisks } from '../../../common/utils/plan-risk';
 import { planStepDescriptions } from '../../../common/utils/plan-steps';
 import {
@@ -602,30 +603,36 @@ const executeReadFile = async (
 const fileExists = (filePath: string): Promise<boolean> =>
   fs.access(filePath).then(() => true).catch(() => false);
 
+const readTextOrEmpty = (abs: string): Promise<string> =>
+  fs.readFile(abs, 'utf-8').catch(() => '');
+
 const recordFileChange = (
-  rel: string,
-  status: 'created' | 'updated' | 'deleted',
-  mutable: ToolMutableState
+  { rel, status, mutable, diff }: {
+    rel: string;
+    status: 'created' | 'updated' | 'deleted';
+    mutable: ToolMutableState;
+    diff?: EditDiffText;
+  }
 ): void => {
   mutable.fileChangeStatus.set(rel, status);
   mutable.changedFilesSinceLastVerification.add(rel);
   mutable.fileChangeEvents++;
   console.log(chalk.gray(`  [openai-agent] File ${status}: ${rel}`));
+  if (diff) for (const line of formatEditDiffLines({ ...diff, maxLines: DIFF_LINE_CAP })) console.log(line);
 };
 
 const executeWriteFile = async (
-  input: { path: string; content: string },
-  runContext: RunContext<unknown> | undefined,
-  mutable: ToolMutableState
+  input: { path: string; content: string }, runContext: RunContext<unknown> | undefined, mutable: ToolMutableState
 ): Promise<string> => {
   const ctx = getToolContext(runContext);
   const abs = resolveWritablePath(input.path, ctx);
   await fs.mkdir(path.dirname(abs), { recursive: true });
   const existed = await fileExists(abs);
+  const status = existed ? 'updated' : 'created';
+  const oldText = existed ? await readTextOrEmpty(abs) : '';
   await fs.writeFile(abs, input.content, 'utf-8');
   const rel = path.relative(ctx.repoDir, abs);
-  const status = existed ? 'updated' : 'created';
-  recordFileChange(rel, status, mutable);
+  recordFileChange({ rel, status, mutable, diff: { oldText, newText: input.content, startLine: 1 } });
   return JSON.stringify({ path: rel, status });
 };
 
@@ -638,9 +645,10 @@ const executeDeleteFile = async (
   const ctx = getToolContext(runContext);
   const abs = resolveWritablePath(input.path, ctx);
   if (!(await fileExists(abs))) return buildMissingFileResult(ctx.repoDir, abs);
+  const oldText = await readTextOrEmpty(abs);
   await fs.unlink(abs);
   const rel = path.relative(ctx.repoDir, abs);
-  recordFileChange(rel, 'deleted', mutable);
+  recordFileChange({ rel, status: 'deleted', mutable, diff: { oldText, newText: '', startLine: 1 } });
   return JSON.stringify({ path: rel, status: 'deleted' });
 };
 
@@ -832,15 +840,27 @@ const checkEditPreconditions = (content: string, oldString: string): string | nu
 };
 
 const applyValidEdit = async (
-  abs: string, updated: string, rel: string, mutable: ToolMutableState
+  { abs, updated, rel, mutable, diff }: {
+    abs: string;
+    updated: string;
+    rel: string;
+    mutable: ToolMutableState;
+    diff: EditDiffText;
+  }
 ): Promise<string> => {
   await fs.writeFile(abs, updated, 'utf-8');
-  recordFileChange(rel, 'updated', mutable);
+  recordFileChange({ rel, status: 'updated', mutable, diff });
   clearStaleFailures(mutable.validationFailures, rel);
   return JSON.stringify({ path: rel, status: 'updated' });
 };
 
 type EditFileInput = { path: string; old_string: string; new_string: string };
+
+const buildEditDiff = (content: string, input: EditFileInput): EditDiffText => ({
+  oldText: input.old_string,
+  newText: input.new_string,
+  startLine: findLineNumber(content, input.old_string),
+});
 
 const executeEditFile = async (
   input: EditFileInput, runContext: RunContext<unknown> | undefined, mutable: ToolMutableState
@@ -854,7 +874,8 @@ const executeEditFile = async (
   const rel = path.relative(ctx.repoDir, abs);
   const valErr = validateTypeScriptEdit(abs, updated);
   if (valErr) return handleEditValidationError(content, input.old_string, rel, valErr, mutable.validationFailures);
-  return applyValidEdit(abs, updated, rel, mutable);
+  const diff = buildEditDiff(content, input);
+  return applyValidEdit({ abs, updated, rel, mutable, diff });
 };
 
 const createReadFileTool = () => tool({

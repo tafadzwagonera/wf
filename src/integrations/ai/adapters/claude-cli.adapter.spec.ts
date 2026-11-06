@@ -1,3 +1,6 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { ClaudeCliAdapter } from './claude-cli.adapter';
 import * as cliRunner from './claude-cli-runner';
 import * as skillContent from '../../../skills/skill-content';
@@ -656,6 +659,122 @@ describe('ClaudeCliAdapter', () => {
     expect(logCalls.some(l => /File updated.*src\/app\.ts/.test(l))).toBe(true);
     expect(logCalls.some(l => /Verification running.*npm test/.test(l))).toBe(true);
     // npm test does not match any configured verificationScript, so no pass/fail is logged
+
+    consoleSpy.mockRestore();
+  });
+
+  it('prints diff lines under the file line for Edit and Write tool calls', async () => {
+    const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    mockSpawnCli.mockReturnValue(
+      (async function* () {
+        yield {
+          type: 'assistant',
+          message: {
+            content: [
+              { type: 'tool_use', name: 'Edit', input: { file_path: '/repo/src/app.ts', old_string: 'a', new_string: 'b' } },
+              { type: 'tool_use', name: 'Write', input: { file_path: '/repo/src/new.ts', content: 'x\ny' } },
+            ],
+          },
+        };
+        yield { type: 'result', result: 'done', session_id: 's1', num_turns: 1, total_cost_usd: 0.01 };
+      })()
+    );
+
+    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    await adapter.generateAndVerify({
+      ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
+      planArtifact: {
+        plan: {
+          action: 'feature',
+          summary: 'test',
+          steps: [{ description: 'step 1' }],
+          estimatedComplexity: 'low',
+          affectedFiles: [],
+          affectedRepositories: [],
+          risks: [],
+        },
+        action: 'feature',
+        path: '/tmp/p.json',
+      },
+      options: { trackerName: 'jira', repoDir: '/repo' },
+      verificationScripts: [],
+      repoFiles: [],
+      repoName: 'repo',
+      trackedFilePaths: [],
+    });
+
+    expect(consoleSpy).toHaveBeenCalled();
+    const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
+    const updatedIndex = logCalls.findIndex(l => /File updated.*src\/app\.ts/.test(l));
+    expect(updatedIndex).toBeGreaterThanOrEqual(0);
+    expect(logCalls[updatedIndex + 1]).toContain('- a');
+    expect(logCalls[updatedIndex + 2]).toContain('+ b');
+    const createdIndex = logCalls.findIndex(l => /File created.*src\/new\.ts/.test(l));
+    expect(createdIndex).toBeGreaterThanOrEqual(0);
+    expect(logCalls[createdIndex + 1]).toContain('+ x');
+    expect(logCalls[createdIndex + 2]).toContain('+ y');
+
+    consoleSpy.mockRestore();
+  });
+
+  it('numbers the Edit diff lines from the line of old_string in the file on disk', async () => {
+    const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-cli-diff-'));
+    fs.writeFileSync(path.join(repoDir, 'app.ts'), 'one\ntwo\nalpha\n');
+
+    mockSpawnCli.mockReturnValue(
+      (async function* () {
+        yield {
+          type: 'assistant',
+          message: {
+            content: [
+              { type: 'tool_use', name: 'Edit', input: { file_path: path.join(repoDir, 'app.ts'), old_string: 'alpha', new_string: 'beta' } },
+              { type: 'tool_use', name: 'Write', input: { file_path: path.join(repoDir, 'new.ts'), content: 'x\ny' } },
+            ],
+          },
+        };
+        yield { type: 'result', result: 'done', session_id: 's1', num_turns: 1, total_cost_usd: 0.01 };
+      })()
+    );
+
+    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    try {
+      await adapter.generateAndVerify({
+        ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
+        planArtifact: {
+          plan: {
+            action: 'feature',
+            summary: 'test',
+            steps: [{ description: 'step 1' }],
+            estimatedComplexity: 'low',
+            affectedFiles: [],
+            affectedRepositories: [],
+            risks: [],
+          },
+          action: 'feature',
+          path: '/tmp/p.json',
+        },
+        options: { trackerName: 'jira', repoDir },
+        verificationScripts: [],
+        repoFiles: [],
+        repoName: 'repo',
+        trackedFilePaths: [],
+      });
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+    }
+
+    expect(consoleSpy).toHaveBeenCalled();
+    const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
+    const updatedIndex = logCalls.findIndex(l => /File updated.*app\.ts/.test(l));
+    expect(updatedIndex).toBeGreaterThanOrEqual(0);
+    expect(logCalls[updatedIndex + 1]).toContain('3 - alpha');
+    expect(logCalls[updatedIndex + 2]).toContain('3 + beta');
+    const createdIndex = logCalls.findIndex(l => /File created.*new\.ts/.test(l));
+    expect(createdIndex).toBeGreaterThanOrEqual(0);
+    expect(logCalls[createdIndex + 1]).toContain('1 + x');
+    expect(logCalls[createdIndex + 2]).toContain('2 + y');
 
     consoleSpy.mockRestore();
   });

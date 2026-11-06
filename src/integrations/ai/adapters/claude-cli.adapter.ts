@@ -1,9 +1,11 @@
 import { ConfigService } from '@nestjs/config';
 import chalk from 'chalk';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { PlanProblem } from '../../../common/types/agent.schema';
 import type { UiDesignScreenshot } from '../../../common/types/ui-design-screenshot';
 import { AiProviderError, ExecutionError } from '../../../common/utils/errors';
+import { DIFF_LINE_CAP, findLineNumber, formatEditDiffLines } from '../../../common/utils/edit-diff-lines';
 import { formatPlanRisks } from '../../../common/utils/plan-risk';
 import { planStepDescriptions } from '../../../common/utils/plan-steps';
 import type {
@@ -336,6 +338,25 @@ const logCliProgressEvent = (message: ClaudeCliMessage, repoDir: string, activit
   return activityLines.length > 0;
 };
 
+const stringInput = (input: Record<string, unknown>, key: string): string =>
+  typeof input[key] === 'string' ? input[key] : '';
+
+const findEditStartLine = (absolutePath: string, oldString: string): number | undefined => {
+  try {
+    return findLineNumber(fs.readFileSync(absolutePath, 'utf-8'), oldString);
+  } catch {
+    return undefined;
+  }
+};
+
+const buildWriteEditDiffLines = (toolName: string, input: Record<string, unknown>, absolutePath: string): string[] =>
+  formatEditDiffLines({
+    oldText: toolName === 'Write' ? '' : stringInput(input, 'old_string'),
+    newText: stringInput(input, toolName === 'Write' ? 'content' : 'new_string'),
+    startLine: toolName === 'Write' ? 1 : findEditStartLine(absolutePath, stringInput(input, 'old_string')),
+    maxLines: DIFF_LINE_CAP,
+  });
+
 const logWriteEditEvent = (
   toolName: string,
   input: Record<string, unknown>,
@@ -347,6 +368,7 @@ const logWriteEditEvent = (
   const relativePath = path.isAbsolute(filePath) ? path.relative(repoDir, filePath) : filePath;
   const action = toolName === 'Write' ? 'created' : 'updated';
   console.log(chalk.gray(`  [${CLI_ADAPTER_LABEL}] File ${action}: ${relativePath}`));
+  for (const line of buildWriteEditDiffLines(toolName, input, path.resolve(repoDir, filePath))) console.log(line);
   touchedFiles?.add(relativePath);
   return true;
 };
