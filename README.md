@@ -52,6 +52,7 @@ A **NestJS-based CLI** that orchestrates the `issue:*` pipeline — fetch, plan,
   - [Prior Plan Artifact Correlation](#prior-plan-artifact-correlation)
   - [Session Forking Workflow](#session-forking-workflow)
   - [Skill Loading](#skill-loading)
+  - [Skill Loading Once per Session](#skill-loading-once-per-session)
 - [Development](#development)
 - [Testing](#testing)
 - [Known Issues](#known-issues)
@@ -60,6 +61,7 @@ A **NestJS-based CLI** that orchestrates the `issue:*` pipeline — fetch, plan,
   - [`@octokit/rest` pinned to v18 (3 moderate ReDoS advisories)](#octokitrest-pinned-to-v18-3-moderate-redos-advisories)
   - [skill-gate frontend gate covers `.vue`, `.jsx`, and `.tsx`](#skill-gate-frontend-gate-covers-vue-jsx-and-tsx)
   - [Skills re-injected on resumed provider sessions](#skills-re-injected-on-resumed-provider-sessions)
+  - [Limits of skill reminders in verification fix rounds](#limits-of-skill-reminders-in-verification-fix-rounds)
   - [`.wf/` directory artifacts in target repos](#wf-directory-artifacts-in-target-repos)
 
 ## Prerequisites
@@ -2750,6 +2752,78 @@ Line references were verified against the source at the time of writing (commit 
 
 Two stage-specific behaviours key off the loaded skills: the plan stage runs each skill's quality rules against the generated plan (for example `writing-plans`' `no-placeholders` rule), and the implement stage switches its closing instruction to a red-green loop on every backend when the inlined fragment contains `test-driven-development` (`fragmentIncludesSkill` in `src/skills/skill-content.ts`).
 
+### Skill Loading Once per Session
+
+Skill text is pasted into the prompt, so a skill the provider session already holds is not pasted again. Three rules decide what a prompt carries:
+
+- **First prompt**: skips skills in the resumed session's `loadedSkills`, but only when a resume ID is set. A new session, or a repo that does not resume, gets every skill in full.
+- **Continuation passes**: re-send the full text, so a compacted session gets the skills back.
+- **Fix rounds**: send a one-line reminder, ``Follow the loaded skills: `a`, `b` and `c`.``, not the text.
+
+Only the primary repo resumes the plan session in a multi-repo run. Every other repo starts its own session, so `scopeSessionContextToRepo` clears both the resume ID and `loadedSkills` for it. Without clearing `loadedSkills`, a non-primary repo's plan-step or design-conformance fix round would name plan-only skills that its session never received.
+
+#### Call Stacks
+
+Scoping a non-primary repo (repo B) and running its first implement pass:
+
+```
+## Call Stack: runImplementLoop(repoB)
+runImplementLoop                                          // issue.command.ts:1612
+  ├── scopeSessionContextToRepo(ctx, repoB, primary)      // issue.command.ts:1638, defined 1917
+  │     ├── no resume ID → return ctx unchanged           // issue.command.ts:1922
+  │     ├── repo is primary → return ctx unchanged        // issue.command.ts:1924
+  │     └── { ...ctx, resumeProviderSessionId: undefined, loadedSkills: [] }   // issue.command.ts:1930
+  └── executeRepoImplementation → buildImplementerOptions // spreads sessionContext, issue.command.ts:1607
+        └── ImplementerAgent.execute                      // implementer.agent.ts:299
+              └── buildSkillNameParams                    // implementer.agent.ts:1020
+                    └── skipLoadedSkills                  // implementer.agent.ts:551
+                          └── resume ID unset → loaded = []  → every skill pasted in full
+```
+
+A plan-step or design-conformance fix round for the same repo:
+
+```
+## Call Stack: runVerificationFixRound(repoB)
+runVerificationFixRound                                   // implementer.agent.ts:825
+  └── buildFixRoundOptions                                // implementer.agent.ts:820
+        ├── loadedSkills = options.loadedSkills ∪ latestResolvedSkills   // implementer.agent.ts:821
+        └── resumeProviderSessionId = repo B's own session
+  └── executeBackendAdapter → claude-cli adapter
+        └── resolveLoadedSkillNames                       // shared-routing.ts:548
+              └── buildSkillReminder                      // skill-content.ts:68
+```
+
+#### State Transitions
+
+Scenario: plan skills `["writing-plans", "test-driven-development"]`, implement skills `["coding-style", "test-driven-development"]`, repo B is not primary.
+
+```json
+// 1. scopeSessionContextToRepo(ctx, repoB, primary) — issue.command.ts:1930
+{
+  "before": { "resumeProviderSessionId": "plan-session", "loadedSkills": ["writing-plans", "test-driven-development"] },
+  "after":  { "resumeProviderSessionId": null,           "loadedSkills": [] }
+}
+
+// 2. first pass: skipLoadedSkills — implement skills pasted in full
+{ "skillNames": ["coding-style", "test-driven-development"], "args": "no --resume" }
+
+// 3. fix round: buildFixRoundOptions — implementer.agent.ts:821
+{
+  "before_change": { "loadedSkills": ["writing-plans", "test-driven-development", "coding-style"] },
+  "after_change":  { "loadedSkills": ["coding-style", "test-driven-development"] }
+}
+
+// 4. fix round: reminder appended to the fix prompt
+{
+  "before_change": "Follow the loaded skills: `coding-style`, `test-driven-development` and `writing-plans`.",
+  "after_change":  "Follow the loaded skills: `coding-style` and `test-driven-development`."
+}
+```
+
+The primary repo is unchanged: it keeps its `loadedSkills`, so its fix-round reminder still names the plan-loaded skill. Line references were verified against the source when written; treat them as orientation, not as a contract.
+
+The adapters' own programmatic fix passes (`runVerificationFixPass`) set no resume ID for a non-primary repo, so the leak could only occur in the agent-level rounds above. `scopeSessionContextToRepo` is covered by `issue.command.spec.ts`, and the per-repo prompt behaviour by `implement-multi-repo-fix-round-skill-reminder.smoke` and `implement-multi-repo-primary-session-skills.smoke` in `test/manual`.
+
 ## Development
 
 ### Project Setup
@@ -3002,13 +3076,28 @@ The `@anthropic-ai/sdk` client constructor expects a `fetch` implementation. On 
 
 `wf` pastes skill text (for example `test-driven-development` and `coding-style`) into the stage prompt itself. When the implement stage resumes the plan stage's provider session, the session already holds that text, but `wf` pastes it again and logs `Skill('<name>') loaded` a second time. This wastes tokens and repeats instructions. Stage records now store `loadedSkills`, and the implement stage skips those skills when it resumes the session that holds them (logging `Skill('<name>') already loaded in session, skipping`). Skipped skills are still re-sent in full on continuation passes, so a compacted session gets them back. Verification fix rounds, including plan-step verification rounds, send only a one-line reminder to follow the loaded skills (the implement skills plus any the resumed session holds) and do not reload them. Changing the model between stages does not start a fresh session, so skipping applies then too. The plan stage has no earlier session to resume from, so it still injects its skills in full, and a plan-quality retry resumes the supplied session, not its first attempt, so it also gets them in full.
 
-In a multi-repo implement run, each repo gets its own provider session, but only the primary repo's session ID is saved on the stage record. Loaded-skill tracking therefore covers the primary repo only; the other repos keep receiving the full skills. If the provider drops a stale resume ID and starts a fresh session, the skipped skills are not re-injected.
+In a multi-repo implement run, each repo gets its own provider session, but only the primary repo's session ID is saved on the stage record. Loaded-skill tracking therefore covers the primary repo only; the other repos keep receiving the full skills. A stale resume ID is rejected by the provider; the implement stage does not retry with a fresh session (see the limits below).
 
 `Skill: <name>` log lines are separate. They are the model's own Skill tool calls, not `wf` injections.
 
 **Workaround**: None needed for the implement stage.
 
 **Files**: `src/skills/skill-content.ts`, `src/common/session/session.service.ts`, `src/commands/issue.command.ts`
+
+### Limits of skill reminders in verification fix rounds
+
+**Status**: Open — accepted trade-off for skipping skill reloads
+
+Verification fix rounds (programmatic checks, plan-step fidelity and design conformance) resume the implement session and send a one-line reminder such as ``Follow the loaded skills: `coding-style` and `test-driven-development`.`` instead of the skill text. This relies on the session still holding that text.
+
+- **Compaction after the last full send**: continuation passes re-send the full skill text, but fix rounds do not. If the provider compacts the session after the last continuation pass (or after the first prompt when no continuation ran), later fix rounds, including repeated plan-step rounds, send the reminder only.
+- **Stale session in implement**: if the recorded session no longer exists, the provider rejects the resume ID (`No conversation found with session ID`). Other stages retry without it, but the implement stage has no such fallback, so the run fails instead of starting a fresh session with the full skills.
+- **Multi-repo runs**: only the primary repo resumes the plan session. Other repos start their own sessions, get the full skills in their first prompt, and their fix rounds are reminded of the implement skills only.
+- **Reminder only**: the reminder names skills but cannot check that the model followed them.
+
+**Workaround**: Keep a skill's key rules in the repo's `CLAUDE.md` or `AGENTS.md` so they survive compaction or a fresh session.
+
+**Files**: `src/agents/implementer.agent.ts`, `src/integrations/ai/adapters/shared-routing.ts`, `src/skills/skill-content.ts`
 
 ### `.wf/` directory artifacts in target repos
 

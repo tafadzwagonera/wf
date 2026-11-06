@@ -11,6 +11,7 @@ export type PlanImplementHarness = {
   tempRoot: string;
   workspaceDir: string;
   repoDir: string;
+  repoDirs: string[];
   binDir: string;
   homeDir: string;
   promptDir: string;
@@ -22,7 +23,10 @@ export type PlanImplementOptions = {
   plan: Record<string, unknown>;
   planSkills: string[];
   implementSkills: string[];
+  repos?: string[];
 };
+
+export type PromptRun = { prompt: string; cwd: string; args: string[] };
 
 export type RunResult = { exitCode: number | null; output: string };
 
@@ -42,6 +46,7 @@ process.stdin.on('data', chunk => { input += chunk; });
 process.stdin.on('end', () => {
   const fullPrompt = process.argv.slice(2).join('\\n') + '\\n' + input;
   fs.writeFileSync(path.join(promptDir, n + '.txt'), fullPrompt);
+  fs.writeFileSync(path.join(promptDir, n + '.meta.json'), JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }));
   const isImplementer = /Implement the changes described above|Progress:|enforced verification commands failed/.test(fullPrompt);
   if (isImplementer && fullPrompt.includes('enforced verification commands failed')) {
     fs.writeFileSync('fixed.marker', 'fixed\\n');
@@ -51,7 +56,7 @@ process.stdin.on('end', () => {
     });
   }
   const result = isImplementer ? 'done' : JSON.stringify(plan);
-  emit({ type: 'result', subtype: 'success', is_error: false, result, session_id: sessionId, num_turns: 1 });
+  emit({ type: 'result', subtype: 'success', is_error: false, result, session_id: sessionId + '-' + path.basename(process.cwd()), num_turns: 1 });
 });
 `;
 
@@ -72,10 +77,13 @@ const git = (cwd: string, args: string[]): void => {
   spawnSync('git', args, { cwd, stdio: 'pipe' });
 };
 
-const createLayout = (tempRoot: string): PlanImplementHarness => ({
+const DEFAULT_REPOS = ['repo'];
+
+const createLayout = (tempRoot: string, repos: string[]): PlanImplementHarness => ({
   tempRoot,
   workspaceDir: path.join(tempRoot, 'workspace'),
-  repoDir: path.join(tempRoot, 'workspace', 'repo'),
+  repoDir: path.join(tempRoot, 'workspace', repos[0]),
+  repoDirs: repos.map(repo => path.join(tempRoot, 'workspace', repo)),
   binDir: path.join(tempRoot, 'bin'),
   homeDir: path.join(tempRoot, 'home'),
   promptDir: path.join(tempRoot, 'prompts'),
@@ -86,8 +94,9 @@ const createLayout = (tempRoot: string): PlanImplementHarness => ({
 const makeDirectories = (harness: PlanImplementHarness): void => {
   const wfHome = path.join(harness.homeDir, '.wf');
   const dirs = [
-    harness.repoDir, harness.binDir, harness.promptDir,
-    path.join(wfHome, 'repo'), path.join(wfHome, 'logs'), path.join(wfHome, 'state'),
+    ...harness.repoDirs, harness.binDir, harness.promptDir,
+    ...harness.repoDirs.map(repoDir => path.join(wfHome, path.basename(repoDir))),
+    path.join(wfHome, 'logs'), path.join(wfHome, 'state'),
   ];
   for (const dir of dirs) fs.mkdirSync(dir, { recursive: true });
 };
@@ -102,22 +111,26 @@ const installFakeClaude = (harness: PlanImplementHarness, plan: Record<string, u
   fs.writeFileSync(path.join(harness.binDir, 'claude'), fakeClaudeSource, { mode: 0o755 });
 };
 
-const initRepo = (harness: PlanImplementHarness, options: PlanImplementOptions): void => {
-  git(harness.repoDir, ['init']);
-  git(harness.repoDir, ['config', 'user.email', 'test@test.com']);
-  git(harness.repoDir, ['config', 'user.name', 'Test']);
-  fs.writeFileSync(path.join(harness.repoDir, 'wf.config.js'), buildConfig(options), 'utf-8');
-  fs.writeFileSync(path.join(harness.repoDir, 'README.md'), '# Smoke\n', 'utf-8');
-  git(harness.repoDir, ['add', '.']);
-  git(harness.repoDir, ['commit', '-m', 'init']);
+const initRepo = (repoDir: string, options: PlanImplementOptions): void => {
+  git(repoDir, ['init']);
+  git(repoDir, ['config', 'user.email', 'test@test.com']);
+  git(repoDir, ['config', 'user.name', 'Test']);
+  fs.writeFileSync(path.join(repoDir, 'wf.config.js'), buildConfig(options), 'utf-8');
+  fs.writeFileSync(path.join(repoDir, 'README.md'), '# Smoke\n', 'utf-8');
+  git(repoDir, ['add', '.']);
+  git(repoDir, ['commit', '-m', 'init']);
+};
+
+const writeSpec = (harness: PlanImplementHarness): void => {
   fs.writeFileSync(harness.specPath, '# Add a marker file\n\nCreate fixed.marker in the repository root.\n', 'utf-8');
 };
 
 export const setupPlanImplementHarness = (prefix: string, options: PlanImplementOptions): PlanImplementHarness => {
-  const harness = createLayout(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  const harness = createLayout(fs.mkdtempSync(path.join(os.tmpdir(), prefix)), options.repos ?? DEFAULT_REPOS);
   makeDirectories(harness);
   installFakeClaude(harness, options.plan);
-  initRepo(harness, options);
+  for (const repoDir of harness.repoDirs) initRepo(repoDir, options);
+  writeSpec(harness);
   return harness;
 };
 
@@ -131,7 +144,8 @@ const buildCliEnv = (harness: PlanImplementHarness): NodeJS.ProcessEnv => ({
 export const runPlanThroughImplement = (harness: PlanImplementHarness, timeoutMs = 180_000): RunResult => {
   const args = [
     distMainPath, 'issue', '--custom-plan', harness.specPath, '--action', 'fix',
-    '--from', 'plan', '--to', 'implement', '--no-branch', '-r', 'repo',
+    '--from', 'plan', '--to', 'implement', '--no-branch',
+    '-r', ...harness.repoDirs.map(repoDir => path.basename(repoDir)),
   ];
   const result = spawnSync('node', args, {
     cwd: harness.workspaceDir, env: buildCliEnv(harness), encoding: 'utf-8',
@@ -147,6 +161,13 @@ export const readPrompts = (harness: PlanImplementHarness): string[] => {
     return fs.existsSync(promptPath) ? fs.readFileSync(promptPath, 'utf-8') : '';
   });
 };
+
+export const readPromptRuns = (harness: PlanImplementHarness): PromptRun[] =>
+  readPrompts(harness).map((prompt, index) => {
+    const metaPath = path.join(harness.promptDir, `${index + 1}.meta.json`);
+    const meta = fs.existsSync(metaPath) ? JSON.parse(fs.readFileSync(metaPath, 'utf-8')) : { cwd: '', args: [] };
+    return { prompt, cwd: fs.realpathSync(meta.cwd || '.'), args: meta.args };
+  });
 
 export const cleanupPlanImplementHarness = (harness: PlanImplementHarness): void => {
   fs.rmSync(harness.tempRoot, { recursive: true, force: true });

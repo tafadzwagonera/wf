@@ -1914,7 +1914,7 @@ export class IssueCommand extends CommandRunner {
     if (!options?.silent) console.log(chalk.yellow(`⚠ ${message}`));
   }
 
-  private scopeSessionContextToRepo<T extends { resumeProviderSessionId?: string }>(
+  private scopeSessionContextToRepo<T extends { resumeProviderSessionId?: string; loadedSkills?: string[] }>(
     sessionContext: T,
     repo: string | undefined,
     primaryRepo: string | undefined
@@ -1927,7 +1927,7 @@ export class IssueCommand extends CommandRunner {
       `issue.session.scope-skip repo=${repo ?? path.basename(process.cwd())} dropped-session=${sessionContext.resumeProviderSessionId}`,
       'session'
     );
-    return { ...sessionContext, resumeProviderSessionId: undefined } as T;
+    return { ...sessionContext, resumeProviderSessionId: undefined, loadedSkills: [] } as T;
   }
 
   private async runReviewForRepo(

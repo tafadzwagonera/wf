@@ -3256,6 +3256,20 @@ describe('IssueCommand', () => {
       expect(result).not.toBe(ctx);
     });
 
+    it('clears loadedSkills when repo differs from primaryRepo', async () => {
+      const command = await buildCommand();
+      const ctx = { resumeProviderSessionId: 'sid-123', loadedSkills: ['writing-plans'] };
+      const result = (command as any).scopeSessionContextToRepo(ctx, 'repoB', 'repoA');
+      expect(result.loadedSkills).toEqual([]);
+    });
+
+    it('keeps loadedSkills when repo matches primaryRepo', async () => {
+      const command = await buildCommand();
+      const ctx = { resumeProviderSessionId: 'sid-123', loadedSkills: ['writing-plans'] };
+      const result = (command as any).scopeSessionContextToRepo(ctx, 'repoA', 'repoA');
+      expect(result.loadedSkills).toEqual(['writing-plans']);
+    });
+
     it('logs the dropped session id when the repo differs from primaryRepo', async () => {
       const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       const command = await buildCommand();
