@@ -13,8 +13,8 @@
  *   6. one sentinel in the transcript still blocks; both sentinels unlock
  *   7. a missing or absent transcript_path passes silently
  *   9. Dockerfile and nest .ts patches (relative paths resolved against cwd) need the ecs and nestjs sentinels
- *   8. a .vue apply_patch header also requires the frontend-design-nuxt sentinel and a .tsx/.jsx header requires
- *      frontend-design-react; .ts and prose do not
+ *   8. a .vue apply_patch header also requires the nuxt sentinel and a .tsx/.jsx header requires
+ *      react; .ts and prose do not
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -101,8 +101,9 @@ const gateSkills = [
   'coding-style',
   'test-driven-development',
   'typescript',
-  'frontend-design-nuxt',
-  'frontend-design-react',
+  'nuxt',
+  'react',
+  'ux',
   'nestjs',
   'express',
   'typeorm',
@@ -152,13 +153,13 @@ const checkFrontendHeaderNeedsSentinel = (
   workDir: string,
   label: string,
   patchTranscriptLine: string,
-  skill = 'frontend-design-nuxt',
+  skills = ['nuxt', 'ux'],
 ): void => {
   const transcript = path.join(workDir, `frontend-${label.replaceAll(/\W/g, '_')}.jsonl`);
   writeTranscript(transcript, [patchTranscriptLine, ...typescriptSentinels]);
   const blocked = runGate('check-stop', { input: stopInput(transcript) });
   assert(`${label} blocks without frontend sentinel`, blockReason(blocked.stdout) !== undefined, blocked.stdout);
-  appendLine(transcript, sentinelLine(skill));
+  for (const skill of skills) appendLine(transcript, sentinelLine(skill));
   const unlocked = runGate('check-stop', { input: stopInput(transcript) });
   assert(`${label} passes with frontend sentinel`, isSilentPass(unlocked), unlocked.stdout + unlocked.stderr);
 };
@@ -169,11 +170,12 @@ const checkMixedPatchNeedsBothSentinels = (workDir: string): void => {
     patchLine(patchFor('src/a.vue')),
     patchLine(patchFor('src/a.tsx')),
     ...typescriptSentinels,
-    sentinelLine('frontend-design-nuxt'),
+    sentinelLine('nuxt'),
   ]);
   const blocked = runGate('check-stop', { input: stopInput(transcript) });
   assert('.vue and .tsx patches block with only the nuxt sentinel', blockReason(blocked.stdout) !== undefined, blocked.stdout);
-  appendLine(transcript, sentinelLine('frontend-design-react'));
+  appendLine(transcript, sentinelLine('react'));
+  appendLine(transcript, sentinelLine('ux'));
   const unlocked = runGate('check-stop', { input: stopInput(transcript) });
   assert('.vue and .tsx patches pass with both sentinels', isSilentPass(unlocked), unlocked.stdout + unlocked.stderr);
 };
@@ -201,7 +203,7 @@ const checkFrontendPatchNeedsFrontendSentinel = (workDir: string): void => {
   }
   checkFrontendHeaderNeedsSentinel(workDir, 'function_call src/c.vue', functionCallPatchLine(patchFor('src/c.vue')));
   for (const file of ['src/a.tsx', 'src/a.jsx']) {
-    checkFrontendHeaderNeedsSentinel(workDir, `Update ${file}`, patchLine(patchFor(file)), 'frontend-design-react');
+    checkFrontendHeaderNeedsSentinel(workDir, `Update ${file}`, patchLine(patchFor(file)), ['react', 'ux']);
   }
   checkMixedPatchNeedsBothSentinels(workDir);
   checkNonFrontendPatchesPass(workDir);

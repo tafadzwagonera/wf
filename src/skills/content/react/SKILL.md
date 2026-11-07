@@ -1,6 +1,9 @@
 ---
-name: frontend-design-react
-description: Frontend design conventions for React/TypeScript/RTK Query/SCSS stacks.
+name: react
+description: >-
+  Frontend design conventions for React/TypeScript/RTK Query/SCSS stacks. Use before writing or
+  editing any .jsx or .tsx file in an interactive session — always before the first Edit/Write of this
+  session, not only when a React question comes up.
 ---
 
 **Category:** Stack skill.

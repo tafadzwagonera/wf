@@ -1,6 +1,9 @@
 ---
 name: ecs
-description: ECS and container conventions for images, task definitions, deployment, IAM, and networking.
+description: >-
+  ECS and container conventions for images, task definitions, deployment, IAM, and networking. Use
+  before writing or editing any Dockerfile or task-definition*.json in an interactive session — always
+  before the first Edit/Write of this session, not only when a container question comes up.
 ---
 
 **Category:** Stack skill.

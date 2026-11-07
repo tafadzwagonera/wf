@@ -11,7 +11,7 @@
  *   5. buildSkillPromptFragment fed the ConfigService-sourced ids prints one
  *      "[claude-cli] Skill('<id>') loaded" line per skill to stdout
  *   6. The on-disk agent log gains one INFO entry per skill after the call
- *   7. The fragment includes the frontend-design-react SKILL.md text when that skill is configured
+ *   7. The fragment includes the react SKILL.md text when that skill is configured
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -32,7 +32,7 @@ const assert = (label: string, condition: boolean, detail?: string): void => {
 };
 
 const planSkills = [
-  'frontend-design-react',
+  'react',
   'test-driven-development',
   'writing-plans',
   'nestjs',
@@ -41,7 +41,7 @@ const planSkills = [
 ];
 const implementSkills = [
   'coding-style',
-  'frontend-design-react',
+  'react',
   'test-driven-development',
   'typescript',
   'express',
@@ -105,7 +105,7 @@ async function assertLiveObservability(implementIds: string[]): Promise<void> {
   restore();
   const newLogEntries = readAgentLogFile().slice(logBefore.length);
   assert('fragment contains one section per configured skill', implementIds.every(id => fragment.includes(`## Skill: ${id}`)));
-  assert('fragment contains the frontend-design-react SKILL.md text', fragment.includes('WCAG 2.1 Level AA'));
+  assert('fragment contains the react SKILL.md text', fragment.includes('WCAG 2.1 Level AA'));
   for (const id of implementIds) {
     assert(`stdout contains [${backendLabel}] Skill('${id}') loaded`, captured.some(l => l.includes(`[${backendLabel}] Skill('${id}') loaded`)));
     assert(`agent log gained INFO entry for ${id}`, newLogEntries.includes(`Skill('${id}') loaded`));

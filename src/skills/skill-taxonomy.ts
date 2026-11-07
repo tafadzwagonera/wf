@@ -10,8 +10,8 @@ export const skillTaxonomy: Record<string, SkillAudience> = {
   'figma-design-check': { interactive: ['claude'], headless: false },
   'test-driven-development': { interactive: ['claude', 'codex'], headless: true },
   'writing-plans': { interactive: ['claude', 'codex'], headless: true },
-  'frontend-design-nuxt': { interactive: ['claude', 'codex'], headless: true },
-  'frontend-design-react': { interactive: ['claude', 'codex'], headless: true },
+  nuxt: { interactive: ['claude', 'codex'], headless: true },
+  react: { interactive: ['claude', 'codex'], headless: true },
   'draft-manual-tests': { interactive: ['claude', 'codex'], headless: false },
   'run-manual-tests': { interactive: ['claude', 'codex'], headless: false },
   'run-and-prune-manual-tests': { interactive: ['claude', 'codex'], headless: false },
@@ -23,4 +23,5 @@ export const skillTaxonomy: Record<string, SkillAudience> = {
   serverless: { interactive: ['claude', 'codex'], headless: true },
   typeorm: { interactive: ['claude', 'codex'], headless: true },
   typescript: { interactive: ['claude', 'codex'], headless: true },
+  ux: { interactive: ['claude', 'codex'], headless: true },
 };

@@ -1,6 +1,10 @@
 ---
 name: nestjs
-description: NestJS conventions for modules, controllers, validation, errors, configuration, and testing.
+description: >-
+  NestJS conventions for modules, controllers, validation, errors, configuration, and testing. Use
+  before writing or editing any .ts file in a package that depends on @nestjs/core in an interactive
+  session — always before the first Edit/Write of this session, not only when a NestJS question comes
+  up.
 ---
 
 **Category:** Stack skill.

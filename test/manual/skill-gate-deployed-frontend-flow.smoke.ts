@@ -1,16 +1,16 @@
 /**
  * Manual smoke test: the hook commands deployed by sync:hooks deny a .vue edit until
- * frontend-design-nuxt is marked and a .tsx edit until frontend-design-react is marked
+ * nuxt is marked and a .tsx edit until react is marked
  *
  * Run: nr test:manual skill-gate-deployed-frontend-flow.smoke
  *
  * Verifies:
  *   1. sync:hooks exits 0 against a seeded fake HOME
  *   2. with coding-style and test-driven-development marked, the deployed PreToolUse command denies a .vue
- *      edit naming only frontend-design-nuxt
+ *      edit naming only nuxt
  *   3. the deployed PreToolUse command passes a .ts edit silently
- *   4. after the deployed PostToolUse command marks frontend-design-nuxt, the .vue edit passes silently
- *   5. three marker files exist under the fake HOME
+ *   4. after the deployed PostToolUse command marks nuxt, the .vue edit passes silently
+ *   5. five marker files exist under the fake HOME
  */
 import * as path from 'node:path';
 import chalk from 'chalk';
@@ -24,8 +24,9 @@ const assert = (label: string, condition: boolean, detail?: string): void =>
   condition ? pass(label) : fail(label, detail);
 
 const SESSION_ID = 'smoke-deployed-session';
-const FRONTEND_SKILL = 'frontend-design-nuxt';
-const REACT_SKILL = 'frontend-design-react';
+const FRONTEND_SKILL = 'nuxt';
+const REACT_SKILL = 'react';
+const UX_SKILL = 'ux';
 const UNIVERSAL_SKILLS = ['coding-style', 'test-driven-development'];
 const TYPESCRIPT_SKILL = 'typescript';
 
@@ -52,10 +53,10 @@ const mark = (home: string, skill: string): void => {
 };
 
 const checkDeniedUntilMarked = (home: string): void => {
-  console.log(chalk.bold('\nTest 2: deployed check denies .vue until frontend-design-nuxt is marked'));
+  console.log(chalk.bold('\nTest 2: deployed check denies .vue until nuxt is marked'));
   for (const skill of UNIVERSAL_SKILLS) mark(home, skill);
   const reason = denyReasonOf(edit(home, '/x/src/a.vue').stdout);
-  assert('.vue deny names frontend-design-nuxt', reason.includes(FRONTEND_SKILL), reason);
+  assert('.vue deny names nuxt', reason.includes(FRONTEND_SKILL), reason);
   assert('.vue deny omits universal skills', UNIVERSAL_SKILLS.every(skill => !reason.includes(skill)), reason);
   mark(home, TYPESCRIPT_SKILL);
   const ts = edit(home, '/x/src/a.ts');
@@ -65,17 +66,18 @@ const checkDeniedUntilMarked = (home: string): void => {
 const checkUnlockedAfterMark = (home: string): void => {
   console.log(chalk.bold('\nTest 3: deployed mark unlocks .vue'));
   mark(home, FRONTEND_SKILL);
+  mark(home, UX_SKILL);
   const vue = edit(home, '/x/src/a.vue');
   assert('.vue edit passes silently', isSilentPass(vue), vue.stdout + vue.stderr);
   const markers = listEntries(path.join(home, '.claude', 'skill-gate-markers'));
-  assert('four markers exist', markers.length === 4, markers.join(', '));
+  assert('five markers exist', markers.length === 5, markers.join(', '));
 };
 
 const checkReactDeniedUntilMarked = (home: string): void => {
-  console.log(chalk.bold('\nTest 4: deployed check denies .tsx until frontend-design-react is marked'));
+  console.log(chalk.bold('\nTest 4: deployed check denies .tsx until react is marked'));
   const reason = denyReasonOf(edit(home, '/x/src/a.tsx').stdout);
-  assert('.tsx deny names frontend-design-react', reason.includes(REACT_SKILL), reason);
-  assert('.tsx deny omits frontend-design-nuxt', !reason.includes(FRONTEND_SKILL), reason);
+  assert('.tsx deny names react', reason.includes(REACT_SKILL), reason);
+  assert('.tsx deny omits nuxt', !reason.includes(FRONTEND_SKILL), reason);
   assert('.tsx deny omits universal skills', UNIVERSAL_SKILLS.every(skill => !reason.includes(skill)), reason);
   mark(home, REACT_SKILL);
   const tsx = edit(home, '/x/src/a.tsx');

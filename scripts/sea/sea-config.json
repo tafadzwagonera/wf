@@ -17,8 +17,8 @@
     "skills/express/SKILL.md": "src/skills/content/express/SKILL.md",
     "skills/figma-design-check/SKILL.md": "src/skills/content/figma-design-check/SKILL.md",
     "skills/figma-implement/SKILL.md": "src/skills/content/figma-implement/SKILL.md",
-    "skills/frontend-design-nuxt/SKILL.md": "src/skills/content/frontend-design-nuxt/SKILL.md",
-    "skills/frontend-design-react/SKILL.md": "src/skills/content/frontend-design-react/SKILL.md",
+    "skills/nuxt/SKILL.md": "src/skills/content/nuxt/SKILL.md",
+    "skills/react/SKILL.md": "src/skills/content/react/SKILL.md",
     "skills/lint/SKILL.md": "src/skills/content/lint/SKILL.md",
     "skills/nestjs/SKILL.md": "src/skills/content/nestjs/SKILL.md",
     "skills/plan/SKILL.md": "src/skills/content/plan/SKILL.md",
@@ -28,6 +28,7 @@
     "skills/test-driven-development/SKILL.md": "src/skills/content/test-driven-development/SKILL.md",
     "skills/typeorm/SKILL.md": "src/skills/content/typeorm/SKILL.md",
     "skills/typescript/SKILL.md": "src/skills/content/typescript/SKILL.md",
+    "skills/ux/SKILL.md": "src/skills/content/ux/SKILL.md",
     "skills/verify/SKILL.md": "src/skills/content/verify/SKILL.md",
     "skills/writing-plans/SKILL.md": "src/skills/content/writing-plans/SKILL.md"
   }

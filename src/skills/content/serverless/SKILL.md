@@ -1,6 +1,10 @@
 ---
 name: serverless
-description: Serverless and Lambda deployment conventions for IaC, stages, permissions, and reliability.
+description: >-
+  Serverless and Lambda deployment conventions for IaC, stages, permissions, and reliability. Use
+  before writing or editing serverless.yml, serverless.yaml, serverless.ts, or template.yaml in an
+  interactive session — always before the first Edit/Write of this session, not only when a deployment
+  question comes up.
 ---
 
 **Category:** Stack skill.

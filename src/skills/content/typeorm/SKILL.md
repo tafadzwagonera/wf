@@ -1,6 +1,10 @@
 ---
 name: typeorm
-description: TypeORM conventions for entities, migrations, queries, and transactions.
+description: >-
+  TypeORM conventions for entities, migrations, queries, and transactions. Use before writing or
+  editing any *.entity.ts, migrations/*.ts, or *data-source*.ts file, or any .ts file in a package
+  that depends on typeorm, in an interactive session — always before the first Edit/Write of this
+  session, not only when a database question comes up.
 ---
 
 **Category:** Stack skill.

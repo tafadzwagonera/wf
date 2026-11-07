@@ -1,6 +1,10 @@
 ---
 name: express
-description: Express service conventions for handlers, validation, error handling, and hardening.
+description: >-
+  Express service conventions for handlers, validation, error handling, and hardening. Use before
+  writing or editing any .ts file in a package that depends on express, or any .js or .ts file when
+  the changes include both, in an interactive session — always before the first Edit/Write of this
+  session, not only when an Express question comes up.
 ---
 
 **Category:** Stack skill.

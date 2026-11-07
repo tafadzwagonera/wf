@@ -1,6 +1,9 @@
 ---
 name: typescript
-description: TypeScript type-safety conventions for .ts and .tsx edits.
+description: >-
+  TypeScript type-safety conventions. Use before writing or editing any .ts or .tsx file in an
+  interactive session — always before the first Edit/Write of this session, not only when a typing
+  question comes up.
 ---
 
 **Category:** Stack skill.

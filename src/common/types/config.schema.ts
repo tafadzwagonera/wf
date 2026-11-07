@@ -23,13 +23,14 @@ export const wfBackendModeSchema = z.enum(['agent', 'cli', 'standard']);
 export const wfPlanSkillNameSchema = z.enum([
   'ecs',
   'express',
-  'frontend-design-nuxt',
-  'frontend-design-react',
   'nestjs',
+  'nuxt',
+  'react',
   'serverless',
   'test-driven-development',
   'typeorm',
   'typescript',
+  'ux',
   'writing-plans',
 ]);
 
@@ -37,13 +38,14 @@ export const wfImplementSkillNameSchema = z.enum([
   'coding-style',
   'ecs',
   'express',
-  'frontend-design-nuxt',
-  'frontend-design-react',
   'nestjs',
+  'nuxt',
+  'react',
   'serverless',
   'test-driven-development',
   'typeorm',
   'typescript',
+  'ux',
 ]);
 
 export const wfAiProviderConfigSchema = z.object({

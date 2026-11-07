@@ -5,8 +5,9 @@ scriptDir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 skillContentDir="$scriptDir/../skills/content"
 markerDir="$HOME/.claude/skill-gate-markers"
 requiredSkills=("coding-style" "test-driven-development")
-frontendRequiredSkills=("frontend-design-nuxt")
-reactRequiredSkills=("frontend-design-react")
+frontendRequiredSkills=("nuxt")
+reactRequiredSkills=("react")
+uxRequiredSkills=("ux")
 typescriptRequiredSkills=("typescript")
 nestRequiredSkills=("nestjs")
 expressRequiredSkills=("express")
@@ -14,7 +15,7 @@ typeormRequiredSkills=("typeorm")
 serverlessRequiredSkills=("serverless")
 ecsRequiredSkills=("ecs")
 allGateSkills=("${requiredSkills[@]}" "${frontendRequiredSkills[@]}" "${reactRequiredSkills[@]}"
-  "${typescriptRequiredSkills[@]}" "${nestRequiredSkills[@]}" "${expressRequiredSkills[@]}"
+  "${uxRequiredSkills[@]}" "${typescriptRequiredSkills[@]}" "${nestRequiredSkills[@]}" "${expressRequiredSkills[@]}"
   "${typeormRequiredSkills[@]}" "${serverlessRequiredSkills[@]}" "${ecsRequiredSkills[@]}")
 loadedSentinel="WF_SKILL_LOADED:"
 blockInstructions="Skill gate: this session edited code without loading the required team skills. Run: ~/Projects/wf/src/hooks/skill-gate.sh load — read the printed skills, re-check the edits you made against them (fix violations, add missing test coverage), then finish."
@@ -62,6 +63,17 @@ isReactFile() {
   esac
 }
 
+isUxFile() {
+  case "$1" in
+    /tmp/*|/private/tmp/*) return 1 ;;
+    *) ;;
+  esac
+  case "$1" in
+    *.css|*.html|*.htm|*.vue|*.jsx|*.tsx) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 isTypescriptFile() {
   case "$1" in
     /tmp/*|/private/tmp/*) return 1 ;;
@@ -92,6 +104,24 @@ isNestFile() {
 
 isExpressFile() {
   isTypescriptFile "$1" && hasDependency "$2" "express"
+}
+
+changedPaths() {
+  local dir
+  dir="$(dirname "$1")"
+  while [ ! -d "$dir" ] && [ "$dir" != "/" ]; do dir="$(dirname "$dir")"; done
+  git -C "$dir" status --porcelain --untracked-files=all 2>/dev/null | cut -c4- || true
+}
+
+isMixedJsTsChangeFile() {
+  case "$1" in
+    /tmp/*|/private/tmp/*) return 1 ;;
+    *.js|*.ts) ;;
+    *) return 1 ;;
+  esac
+  local changed
+  changed="$(changedPaths "$1")"$'\n'"$1"
+  grep -qE '\.js($| )' <<<"$changed" && grep -qE '\.ts($| )' <<<"$changed"
 }
 
 isTypeormFile() {
@@ -130,9 +160,10 @@ stackSkillsFor() {
   if isTypescriptFile "$1"; then dependencies="$(manifestDependencies "$1")"; fi
   if isFrontendFile "$1"; then printf '%s\n' "${frontendRequiredSkills[@]}"; fi
   if isReactFile "$1"; then printf '%s\n' "${reactRequiredSkills[@]}"; fi
+  if isUxFile "$1"; then printf '%s\n' "${uxRequiredSkills[@]}"; fi
   if isTypescriptFile "$1"; then printf '%s\n' "${typescriptRequiredSkills[@]}"; fi
   if isNestFile "$1" "$dependencies"; then printf '%s\n' "${nestRequiredSkills[@]}"; fi
-  if isExpressFile "$1" "$dependencies"; then printf '%s\n' "${expressRequiredSkills[@]}"; fi
+  if isExpressFile "$1" "$dependencies" || isMixedJsTsChangeFile "$1"; then printf '%s\n' "${expressRequiredSkills[@]}"; fi
   if isTypeormFile "$1" "$dependencies"; then printf '%s\n' "${typeormRequiredSkills[@]}"; fi
   if isServerlessFile "$1"; then printf '%s\n' "${serverlessRequiredSkills[@]}"; fi
   if isEcsFile "$1"; then printf '%s\n' "${ecsRequiredSkills[@]}"; fi

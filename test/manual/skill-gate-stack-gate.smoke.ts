@@ -8,11 +8,13 @@
  *   2. the manifest lookup stops at the nearest package.json (a nested package without the dependency is not gated)
  *   3. *.entity.ts, migrations/*.ts, serverless.yml, template.yaml, Dockerfile and task-definition.json are gated
  *   4. a repo without the stack dependencies is not gated, and an unreadable package.json fails open
- *   5. /private/tmp paths and WF_MANAGED_SESSION=1 bypass the stack gates
+ *   5. a change set containing both .js and .ts files is denied naming express until it is marked
+ *   6. /private/tmp paths and WF_MANAGED_SESSION=1 bypass the stack gates
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import chalk from 'chalk';
 import { createReporter, summarise } from './support/reporter';
 import { createFakeHome, removeFakeHome } from './support/skills-sync-harness';
@@ -111,13 +113,29 @@ const checkUnrelatedAndFailOpen = (gateEnv: NodeJS.ProcessEnv, root: string): vo
 };
 
 const checkExemptions = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
-  console.log(chalk.bold('\nTest 5: exemptions'));
+  console.log(chalk.bold('\nTest 7: exemptions'));
   assertPasses('/private/tmp Dockerfile passes silently', gateEnv, '/private/tmp/x/Dockerfile');
   const managed = runGate('check', {
     input: editCheckInput('other-session', path.join(root, 'plain', 'Dockerfile')),
     env: { ...gateEnv, WF_MANAGED_SESSION: '1' },
   });
   assert('WF_MANAGED_SESSION=1 passes silently', isSilentPass(managed), managed.stdout + managed.stderr);
+};
+
+const checkMixedJsTsChanges = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
+  console.log(chalk.bold('\nTest 6: a change set with both .js and .ts files needs express'));
+  const repo = path.join(root, 'mixed');
+  writeManifest(repo, {});
+  spawnSync('git', ['init', '-q'], { cwd: repo });
+  assertPasses('a lone .ts change is not gated by express', gateEnv, path.join(repo, 'src', 'a.ts'));
+  writeFile(path.join(repo, 'src', 'a.ts'));
+  assertPasses('.ts and no .js in the changes is not gated', gateEnv, path.join(repo, 'src', 'a.ts'));
+  writeFile(path.join(repo, 'src', 'b.js'));
+  assertDeniedNaming(gateEnv, path.join(repo, 'src', 'a.ts'), 'express');
+  assertDeniedNaming(gateEnv, path.join(repo, 'src', 'b.js'), 'express');
+  markSkill(gateEnv, 'express');
+  assertPasses('.ts edit passes once express is marked', gateEnv, path.join(repo, 'src', 'a.ts'));
+  assertPasses('.js edit passes once express is marked', gateEnv, path.join(repo, 'src', 'b.js'));
 };
 
 const runChecks = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
@@ -128,6 +146,7 @@ const runChecks = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
   checkNearestManifest(gateEnv, root);
   checkFileKinds(gateEnv, root);
   checkUnrelatedAndFailOpen(gateEnv, root);
+  checkMixedJsTsChanges(gateEnv, root);
   checkExemptions(gateEnv, root);
 };
 

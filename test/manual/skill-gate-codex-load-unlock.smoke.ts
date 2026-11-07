@@ -59,7 +59,7 @@ const checkVueUnlocksViaLoad = (home: string, workDir: string): void => {
   assert('block reason cites skill-gate.sh load', reason.includes('skill-gate.sh load'), reason);
   const load = runGate('load');
   assert('load exits 0', load.status === 0, load.stderr);
-  const skills = ['coding-style', 'test-driven-development', 'frontend-design-nuxt'];
+  const skills = ['coding-style', 'test-driven-development', 'nuxt'];
   assert('load prints all three sentinels', skills.every(s => load.stdout.includes(`WF_SKILL_LOADED: ${s}`)));
   fs.appendFileSync(transcript, outputTranscriptLine(load.stdout));
   const unlocked = stopCheck(home, transcript);

@@ -1,6 +1,9 @@
 ---
-name: frontend-design-nuxt
-description: Frontend design conventions for Nuxt/Vue/Pinia/Tailwind stacks.
+name: nuxt
+description: >-
+  Frontend design conventions for Nuxt/Vue/Pinia/Tailwind stacks. Use before writing or editing any
+  .vue file in an interactive session — always before the first Edit/Write of this session, not only
+  when a Nuxt question comes up.
 ---
 
 **Category:** Stack skill.
@@ -93,6 +96,24 @@ Mobile-first styling matches how most users arrive and produces simpler CSS. Reu
 <!-- prefer: semantic tokens that track the theme and dark mode -->
 <div class="border border-default text-muted">…</div>
 ```
+
+## Components & Project Structure
+
+> How Nuxt's file-based conventions shape naming and cleanup.
+
+Nuxt turns file locations into names and routes, so where a file lives is part of its public surface.
+
+- Nuxt names a component after its folder path (`components/Common/Image.vue` becomes `<CommonImage>`). Choose the folder for the component's real reuse scope, and rename it when it becomes shared, so the name keeps matching where it is used.
+- Delete unused files in the same change. Every file in `pages/` is a live route and every export in `composables/` and `components/` is auto-imported, so a leftover file keeps shipping a route or symbol nobody meant to expose.
+
+## Data Fetching & Warnings
+
+> How fetch state and runtime warnings are handled.
+
+`useFetch` and `useAsyncData` already track request state, and Vue and Nuxt report real bugs in the console, so both are cheaper to use than to rebuild or ignore.
+
+- Show a loading state for every data change, including filter, sort, and page changes. Bind the loading UI to the `pending` ref from `useFetch` or `useAsyncData`, so a refetch triggered by a changed query shows progress without extra state.
+- Investigate Vue and Nuxt console warnings instead of dismissing them. A `[Vue warn]` message usually marks a real bug, and a hydration mismatch means the server and client rendered different markup, which users see as flicker or broken interactions.
 
 ## Auto-Imports
 

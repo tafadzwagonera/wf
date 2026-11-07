@@ -1,14 +1,14 @@
 /**
- * Manual smoke test: wf.config accepts frontend-design-react on the plan and implement stages and rejects a typo
+ * Manual smoke test: wf.config accepts ux on the plan and implement stages and rejects a typo
  *
- * Run: nr test:manual frontend-design-react-config-acceptance.smoke
+ * Run: nr test:manual ux-config-acceptance.smoke
  *
  * Prerequisites: yarn build  (the CLI runs from dist/)
  *
  * Verifies:
- *   1. issue:cowsay exits 0 from a repo whose wf.config lists frontend-design-react on plan and implement
+ *   1. issue:cowsay exits 0 from a repo whose wf.config lists ux on plan and implement
  *   2. that run prints no "Invalid wf config" error
- *   3. issue:cowsay exits 1 when the config lists the typo frontend-design-reactjs
+ *   3. issue:cowsay exits 1 when the config lists the typo uxx
  *   4. the typo run names stages.plan.skills and stages.implement.skills as the invalid fields
  */
 import { spawnSync } from 'node:child_process';
@@ -30,7 +30,7 @@ interface CliResult {
 }
 
 const writeRepoWithSkill = (skillId: string): string => {
-  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-react-skill-config-'));
+  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-ux-skill-config-'));
   spawnSync('git', ['init', '-q'], { cwd: repoDir });
   const configLines = [
     'export default {',
@@ -51,14 +51,14 @@ const runCowsay = (cwd: string): CliResult => {
 };
 
 const checkValidSkillAccepted = (repoDir: string): void => {
-  console.log(chalk.bold('Test 1: frontend-design-react is accepted'));
+  console.log(chalk.bold('Test 1: ux is accepted'));
   const result = runCowsay(repoDir);
   assert('issue:cowsay exits 0', result.exitCode === 0, result.output);
   assert('no "Invalid wf config" in output', !result.output.includes('Invalid wf config'), result.output);
 };
 
 const checkTypoRejected = (repoDir: string): void => {
-  console.log(chalk.bold('\nTest 2: frontend-design-reactjs is rejected'));
+  console.log(chalk.bold('\nTest 2: uxx is rejected'));
   const result = runCowsay(repoDir);
   assert('issue:cowsay exits 1', result.exitCode === 1, `exit ${result.exitCode}`);
   assert('output names stages.plan.skills', result.output.includes('stages.plan.skills'), result.output);
@@ -66,9 +66,9 @@ const checkTypoRejected = (repoDir: string): void => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  frontend-design-react config acceptance smoke test\n'));
-  const validRepo = writeRepoWithSkill('frontend-design-react');
-  const typoRepo = writeRepoWithSkill('frontend-design-reactjs');
+  console.log(chalk.bold.cyan('\n  ux config acceptance smoke test\n'));
+  const validRepo = writeRepoWithSkill('ux');
+  const typoRepo = writeRepoWithSkill('uxx');
   try {
     checkValidSkillAccepted(validRepo);
     checkTypoRejected(typoRepo);

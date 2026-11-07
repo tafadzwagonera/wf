@@ -1555,7 +1555,7 @@ describe('PlanStageService', () => {
     });
 
     it('throws ConfigurationError when a plan skill does not support the plan stage', async () => {
-      registerSkill({ id: 'frontend-design-nuxt', stages: ['implement'] });
+      registerSkill({ id: 'nuxt', stages: ['implement'] });
       const module = await Test.createTestingModule({
         providers: [
           PlanStageService,
@@ -1571,7 +1571,7 @@ describe('PlanStageService', () => {
             provide: ConfigService,
             useValue: {
               get: jest.fn((key: string) => {
-                if (key === 'stages.plan.skills') return ['frontend-design-nuxt'];
+                if (key === 'stages.plan.skills') return ['nuxt'];
                 return undefined;
               }),
             },

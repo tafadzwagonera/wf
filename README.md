@@ -414,7 +414,7 @@ When multiple files exist, `wf` uses this precedence order from top to bottom. W
 - `ai[].default` is optional when only one provider is configured, and required when two or more providers are configured.
 - `ai[].maxTokens` is only applied to Gemini provider entries using Gemini models; other providers ignore it.
 - `stages.generate`, `stages.plan`, `stages.review`, and `stages.implement` accept `{ provider, model, backend? }`.
-- `stages.plan` and `stages.implement` accept a typed `skills` array to opt in to registered skills for the stage. Valid skill names are enforced per stage: plan accepts `ecs`, `express`, `frontend-design-nuxt`, `frontend-design-react`, `nestjs`, `serverless`, `test-driven-development`, `typeorm`, `typescript`, and `writing-plans`; implement accepts `coding-style`, `ecs`, `express`, `frontend-design-nuxt`, `frontend-design-react`, `nestjs`, `serverless`, `test-driven-development`, `typeorm`, and `typescript`. Each skill ID must be registered in the skill registry and must support the target stage; a mismatch throws a `ConfigurationError`. In interactive sessions, unknown skill IDs prompt for correction; in non-interactive mode they throw immediately. For both the plan and implement stages, all backends (Anthropic Agent SDK, OpenAI Agents SDK, Claude CLI, and Codex CLI) inline the full SKILL.md content directly into the prompt — no native Skill tool resolution, ~/.claude/skills/, or ~/.codex/skills/ path is consulted at runtime. When `test-driven-development` is configured on the implement stage, the closing instruction switches from "run the verification commands after all edits" to a red-green loop (write the failing test, confirm it fails, implement, re-run) on every backend. The skill fragment is also appended to verification fix-pass prompts and to `initialPromptOverride` turns on the Claude CLI and Anthropic backends. On the plan stage the same skill orders each failing-spec step immediately before its implementation step.
+- `stages.plan` and `stages.implement` accept a typed `skills` array to opt in to registered skills for the stage. Valid skill names are enforced per stage: plan accepts `ecs`, `express`, `nestjs`, `nuxt`, `react`, `serverless`, `test-driven-development`, `typeorm`, `typescript`, `ux`, and `writing-plans`; implement accepts `coding-style`, `ecs`, `express`, `nestjs`, `nuxt`, `react`, `serverless`, `test-driven-development`, `typeorm`, `typescript`, and `ux`. Each skill ID must be registered in the skill registry and must support the target stage; a mismatch throws a `ConfigurationError`. In interactive sessions, unknown skill IDs prompt for correction; in non-interactive mode they throw immediately. For both the plan and implement stages, all backends (Anthropic Agent SDK, OpenAI Agents SDK, Claude CLI, and Codex CLI) inline the full SKILL.md content directly into the prompt — no native Skill tool resolution, ~/.claude/skills/, or ~/.codex/skills/ path is consulted at runtime. When `test-driven-development` is configured on the implement stage, the closing instruction switches from "run the verification commands after all edits" to a red-green loop (write the failing test, confirm it fails, implement, re-run) on every backend. The skill fragment is also appended to verification fix-pass prompts and to `initialPromptOverride` turns on the Claude CLI and Anthropic backends. On the plan stage the same skill orders each failing-spec step immediately before its implementation step.
 - Skills are centralized in `src/skills/content/`, and each skill's audience (interactive CLIs and/or headless) is declared in `src/skills/skill-taxonomy.ts`. Run `yarn sync:skills` to symlink interactive skills into `~/.claude/skills` and `~/.codex/skills`; the wf runtime still inlines SKILL.md and never reads those directories.
 - `stages.plan`, `stages.implement`, and `stages.review` accept `maxTokens?: number` to set the output token ceiling for the stage (default: 16384). Increase this if the model truncates verbose JSON responses. This setting applies to provider-backed stages only; Claude Code CLI and Codex CLI do not expose a wf-controlled output-token limit, so the CLI backend detects truncation (`stop_reason: 'max_tokens'`) automatically instead of applying this knob.
 - `stages.plan`, `stages.review`, `stages.generate`, and `stages.implement` accept `timeoutMs?: number` to set the wall-clock timeout for CLI backend invocations (default: 15 minutes). They also accept `inactivityTimeoutMs?: number` to set the per-message inactivity timeout (default: 2 minutes). The two timeouts serve different purposes:
@@ -2393,13 +2393,14 @@ wf/
 │   │       ├── coding-style/
 │   │       ├── ecs/
 │   │       ├── express/
-│   │       ├── frontend-design-nuxt/
-│   │       ├── frontend-design-react/
 │   │       ├── nestjs/
+│   │       ├── nuxt/
+│   │       ├── react/
 │   │       ├── serverless/
 │   │       ├── test-driven-development/
 │   │       ├── typeorm/
 │   │       ├── typescript/
+│   │       ├── ux/
 │   │       └── writing-plans/
 │   ├── review/                    # Review output formatting and trace rendering
 │   ├── workflows/                 # Workflow definitions and runner
@@ -2658,14 +2659,15 @@ src/skills/index.ts
   │           └── knownSkills.set('coding-style', skill)                         // skill-registry.ts:11
   ├── import './ecs.skill'                                                       // index.ts:2
   ├── import './express.skill'                                                   // index.ts:3
-  ├── import './frontend-design-nuxt.skill'                                      // index.ts:4
-  ├── import './frontend-design-react.skill'                                     // index.ts:5
-  ├── import './nestjs.skill'                                                    // index.ts:6
+  ├── import './nestjs.skill'                                                    // index.ts:4
+  ├── import './nuxt.skill'                                                      // index.ts:5
+  ├── import './react.skill'                                                     // index.ts:6
   ├── import './serverless.skill'                                                // index.ts:7
   ├── import './test-driven-development.skill'                                   // index.ts:8
   ├── import './typeorm.skill'                                                   // index.ts:9
   ├── import './typescript.skill'                                                // index.ts:10
-  └── import './writing-plans.skill'                                             // index.ts:11
+  ├── import './ux.skill'                                                        // index.ts:11
+  └── import './writing-plans.skill'                                             // index.ts:12
         └── registerSkill({ id: 'writing-plans', stages: ['plan'], getQualityRules })  // writing-plans.skill.ts:5
               └── duplicate-id guard throws ValidationError                      // skill-registry.ts:8-9
 ```
@@ -3066,7 +3068,7 @@ The `@anthropic-ai/sdk` client constructor expects a `fetch` implementation. On 
 
 **Status**: By design — each frontend stack has its own skill
 
-`src/hooks/skill-gate.sh` requires `frontend-design-nuxt` for `.vue` edits and `frontend-design-react` for `.jsx` and `.tsx` edits (and the matching Codex `apply_patch` headers). A session that edits both kinds needs both skills. `.ts` and `.tsx` edits also need `typescript`. Stack gates add `nestjs` (`.ts` in a package depending on `@nestjs/core`), `express` (`express`), `typeorm` (`*.entity.ts`, `migrations/*.ts`, `*data-source*.ts`, or a `typeorm` dependency), `serverless` (`serverless.yml|yaml|ts`, `template.yaml`), and `ecs` (`Dockerfile*`, `task-definition*.json`). Dependency checks read only the nearest `package.json` and fail open when it is missing or unreadable. Commit `6a5dd00e` originally gated `.vue`, `.jsx`, and `.tsx` behind a single skill.
+`src/hooks/skill-gate.sh` requires `nuxt` for `.vue` edits and `react` for `.jsx` and `.tsx` edits (and the matching Codex `apply_patch` headers). A session that edits both kinds needs both skills. `.css`, `.html`, `.htm`, `.vue`, `.jsx`, and `.tsx` edits also need `ux`. `.ts` and `.tsx` edits also need `typescript`. Stack gates add `nestjs` (`.ts` in a package depending on `@nestjs/core`), `express` (`express`, or a `.js` or `.ts` edit when `git status` shows both `.js` and `.ts` files changed), `typeorm` (`*.entity.ts`, `migrations/*.ts`, `*data-source*.ts`, or a `typeorm` dependency), `serverless` (`serverless.yml|yaml|ts`, `template.yaml`), and `ecs` (`Dockerfile*`, `task-definition*.json`). Dependency checks read only the nearest `package.json` and fail open when it is missing or unreadable. Commit `6a5dd00e` originally gated `.vue`, `.jsx`, and `.tsx` behind a single skill.
 
 **Files**: `src/hooks/skill-gate.sh`
 
