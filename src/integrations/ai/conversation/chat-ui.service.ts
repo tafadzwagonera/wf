@@ -1,13 +1,57 @@
 import { Injectable } from '@nestjs/common';
-import { createInterface } from 'node:readline/promises';
+import { clearLine, createInterface, cursorTo, type Interface, type Key } from 'node:readline';
 import chalk from 'chalk';
 import { ConversationMessage, ConversationContext, WorkflowStage } from './interfaces';
 import { AiService, REVIEW_VERDICT_APPROVED, REVIEW_VERDICT_CHANGES_REQUESTED } from '../ai.service';
 
 const CLOSED_INPUT_ANSWER = 'exit';
 
-const openTerminalInterface = () =>
-  createInterface({ input: process.stdin, output: process.stdout, terminal: Boolean(process.stdin.isTTY) });
+type CursorPosition = ReturnType<Interface['getCursorPos']>;
+
+interface TtyWritableInterface extends Omit<Interface, 'line' | 'cursor'> {
+  line: string;
+  cursor: number;
+  _ttyWrite(s: string, key: Key): void;
+  _refreshLine(): void;
+}
+
+const isEndOfLineBackspace = (rl: TtyWritableInterface, key: Key): boolean =>
+  key?.name === 'backspace' && !key.ctrl && !key.meta && rl.line.length > 0 && rl.cursor === rl.line.length;
+
+const staysOnSameRowInsideLine = (before: CursorPosition, after: CursorPosition): boolean =>
+  before.rows === after.rows && before.cols > 0 && after.cols > 0;
+
+const eraseLastCodePoint = (rl: TtyWritableInterface, output: NodeJS.WritableStream): void => {
+  const before = rl.getCursorPos();
+  rl.line = Array.from(rl.line).slice(0, -1).join('');
+  rl.cursor = rl.line.length;
+  const after = rl.getCursorPos();
+  if (staysOnSameRowInsideLine(before, after)) {
+    cursorTo(output, after.cols);
+    clearLine(output, 1);
+    return;
+  }
+  rl._refreshLine();
+};
+
+const supportsFlickerFreeBackspace = (rl: TtyWritableInterface): boolean =>
+  typeof rl._ttyWrite === 'function' && typeof rl.getCursorPos === 'function' && process.env['TERM'] !== 'dumb';
+
+const installFlickerFreeBackspace = (rl: TtyWritableInterface, output: NodeJS.WritableStream): void => {
+  if (!supportsFlickerFreeBackspace(rl)) return;
+  const boundTtyWrite = rl._ttyWrite.bind(rl);
+  rl._ttyWrite = (s: string, key: Key) =>
+    isEndOfLineBackspace(rl, key) ? eraseLastCodePoint(rl, output) : boundTtyWrite(s, key);
+};
+
+const openTerminalInterface = (): Interface => {
+  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: Boolean(process.stdin.isTTY) });
+  if (process.stdin.isTTY) installFlickerFreeBackspace(rl as unknown as TtyWritableInterface, process.stdout);
+  return rl;
+};
+
+const askQuestion = (rl: Interface, prompt: string): Promise<string> =>
+  new Promise<string>(resolve => rl.question(prompt, resolve));
 
 /**
  * Format the header line for a chat intro given a stage and provider name.
@@ -83,7 +127,7 @@ export class ChatUIService {
       process.kill(process.pid, 'SIGINT');
     });
     try {
-      return await Promise.race([rl.question(prompt), closedBeforeAnswer]);
+      return await Promise.race([askQuestion(rl, prompt), closedBeforeAnswer]);
     } finally {
       rl.close();
     }

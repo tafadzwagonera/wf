@@ -1,11 +1,11 @@
 import { EventEmitter } from 'node:events';
-import { createInterface } from 'node:readline/promises';
+import { clearLine, createInterface, cursorTo } from 'node:readline';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ChatUIService } from './chat-ui.service';
 import { ConversationMessage } from './interfaces';
 import { AiService, REVIEW_VERDICT_APPROVED } from '../ai.service';
 
-jest.mock('node:readline/promises', () => ({ createInterface: jest.fn() }));
+jest.mock('node:readline', () => ({ createInterface: jest.fn(), cursorTo: jest.fn(), clearLine: jest.fn() }));
 
 // Mock chalk before any imports
 jest.mock('chalk', () => {
@@ -178,26 +178,47 @@ describe('ChatUIService', () => {
   describe('readLine', () => {
     const mockCreateInterface = createInterface as unknown as jest.Mock;
 
-    const createMockReadline = (question: () => Promise<string>) => {
+    const answerWith = (answer: string) => (_prompt: string, callback: (answer: string) => void) => callback(answer);
+    const neverAnswer = () => undefined;
+
+    type CursorPos = { rows: number; cols: number };
+
+    const createMockReadline = (
+      question: (prompt: string, callback: (answer: string) => void) => void,
+      cursorPositions: CursorPos[] = []
+    ) => {
       const mockReadline: any = new EventEmitter();
       mockReadline.question = jest.fn(question);
       mockReadline.close = jest.fn(() => mockReadline.emit('close'));
+      mockReadline._ttyWrite = jest.fn();
+      mockReadline._refreshLine = jest.fn();
+      mockReadline.line = '';
+      mockReadline.cursor = 0;
+      mockReadline.getCursorPos = jest.fn();
+      for (const position of cursorPositions) mockReadline.getCursorPos.mockReturnValueOnce(position);
       mockCreateInterface.mockReturnValue(mockReadline);
       return mockReadline;
     };
 
+    const setStdinIsTTY = (isTTY: boolean | undefined) => {
+      const originalIsTTY = process.stdin.isTTY;
+      Object.defineProperty(process.stdin, 'isTTY', { value: isTTY, configurable: true });
+      return () => Object.defineProperty(process.stdin, 'isTTY', { value: originalIsTTY, configurable: true });
+    };
+
     it('should return the typed answer and close the interface', async () => {
-      const mockReadline = createMockReadline(async () => 'typed answer');
+      const mockReadline = createMockReadline(answerWith('typed answer'));
 
       const answer = await (service as any).readLine('prompt> ');
 
       expect(answer).toBe('typed answer');
-      expect(mockReadline.question).toHaveBeenCalledWith('prompt> ');
+      expect(mockReadline.question).toHaveBeenCalledTimes(1);
+      expect(mockReadline.question.mock.calls[0][0]).toBe('prompt> ');
       expect(mockReadline.close).toHaveBeenCalledTimes(1);
     });
 
     it('should resolve to exit when stdin closes before an answer', async () => {
-      const mockReadline = createMockReadline(() => new Promise<string>(() => undefined));
+      const mockReadline = createMockReadline(neverAnswer);
 
       const pending = (service as any).readLine('prompt> ');
       mockReadline.emit('close');
@@ -206,7 +227,7 @@ describe('ChatUIService', () => {
     });
 
     it('should close the interface and re-raise SIGINT on Ctrl+C', async () => {
-      const mockReadline = createMockReadline(() => new Promise<string>(() => undefined));
+      const mockReadline = createMockReadline(neverAnswer);
       const mockKill = jest.spyOn(process, 'kill').mockImplementation(() => true);
 
       const pending = (service as any).readLine('prompt> ');
@@ -218,14 +239,131 @@ describe('ChatUIService', () => {
     });
 
     it.each([true, undefined])('should set terminal mode from stdin.isTTY=%s', async isTTY => {
-      createMockReadline(async () => 'x');
-      const originalIsTTY = process.stdin.isTTY;
-      Object.defineProperty(process.stdin, 'isTTY', { value: isTTY, configurable: true });
+      createMockReadline(answerWith('x'));
+      const restoreIsTTY = setStdinIsTTY(isTTY);
 
       await (service as any).readLine('prompt> ');
-      Object.defineProperty(process.stdin, 'isTTY', { value: originalIsTTY, configurable: true });
+      restoreIsTTY();
 
       expect(mockCreateInterface).toHaveBeenCalledWith(expect.objectContaining({ terminal: Boolean(isTTY) }));
+    });
+
+    describe('flicker-free backspace', () => {
+      const pressBackspace = async (
+        setup: { line: string; cursor?: number; before?: CursorPos; after?: CursorPos; key?: object; isTTY?: boolean }
+      ) => {
+        const { line, cursor = line.length, before, after, key = { name: 'backspace' }, isTTY = true } = setup;
+        const mockReadline = createMockReadline(neverAnswer, before && after ? [before, after] : []);
+        const originalTtyWrite = mockReadline._ttyWrite;
+        mockReadline.line = line;
+        mockReadline.cursor = cursor;
+        const restoreIsTTY = setStdinIsTTY(isTTY);
+
+        const pending = (service as any).readLine('prompt> ');
+        const installedTtyWrite = mockReadline._ttyWrite;
+        restoreIsTTY();
+        installedTtyWrite('\x7f', key);
+        mockReadline.emit('close');
+        await pending;
+
+        return { mockReadline, originalTtyWrite, installedTtyWrite };
+      };
+
+      it('should clear to end of line without a refresh when backspacing at end of line on one row', async () => {
+        const { mockReadline, originalTtyWrite } = await pressBackspace({
+          line: 'abc',
+          before: { rows: 0, cols: 10 },
+          after: { rows: 0, cols: 9 },
+        });
+
+        expect(mockReadline.line).toBe('ab');
+        expect(mockReadline.cursor).toBe(2);
+        expect(mockReadline.getCursorPos).toHaveBeenCalledTimes(2);
+        expect(cursorTo).toHaveBeenCalledTimes(1);
+        expect((cursorTo as jest.Mock).mock.calls[0]).toEqual([process.stdout, 9]);
+        expect(clearLine).toHaveBeenCalledTimes(1);
+        expect((clearLine as jest.Mock).mock.calls[0]).toEqual([process.stdout, 1]);
+        expect(mockReadline._refreshLine).not.toHaveBeenCalled();
+        expect(originalTtyWrite).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['crossing a row', { rows: 1, cols: 0 }, { rows: 0, cols: 39 }],
+        ['starting at column 0', { rows: 0, cols: 0 }, { rows: 0, cols: 0 }],
+        ['landing on column 0', { rows: 0, cols: 1 }, { rows: 0, cols: 0 }],
+      ])('should fall back to a refresh when %s', async (_label, before, after) => {
+        const { mockReadline, originalTtyWrite } = await pressBackspace({ line: 'abc', before, after });
+
+        expect(mockReadline.getCursorPos).toHaveBeenCalledTimes(2);
+        expect(mockReadline._refreshLine).toHaveBeenCalledTimes(1);
+        expect(cursorTo).not.toHaveBeenCalled();
+        expect(clearLine).not.toHaveBeenCalled();
+        expect(originalTtyWrite).not.toHaveBeenCalled();
+      });
+
+      it('should remove a whole emoji code point', async () => {
+        const { mockReadline } = await pressBackspace({
+          line: 'ab👍',
+          before: { rows: 0, cols: 10 },
+          after: { rows: 0, cols: 9 },
+        });
+
+        expect(mockReadline.line).toBe('ab');
+        expect(mockReadline.cursor).toBe(mockReadline.line.length);
+        expect(mockReadline.getCursorPos).toHaveBeenCalledTimes(2);
+      });
+
+      it.each([
+        ['an empty line', '', undefined, { name: 'backspace' }],
+        ['a mid-line cursor', 'abc', 1, { name: 'backspace' }],
+        ['a non-backspace key', 'abc', undefined, { name: 'a' }],
+        ['ctrl+backspace', 'abc', undefined, { name: 'backspace', ctrl: true }],
+        ['meta+backspace', 'abc', undefined, { name: 'backspace', meta: true }],
+      ])('should delegate to the original handler for %s', async (_label, line, cursor, key) => {
+        const { mockReadline, originalTtyWrite } = await pressBackspace({ line, cursor, key });
+
+        expect(originalTtyWrite).toHaveBeenCalledTimes(1);
+        expect(originalTtyWrite.mock.calls[0]).toEqual(['\x7f', key]);
+        expect(mockReadline.getCursorPos).not.toHaveBeenCalled();
+        expect(mockReadline._refreshLine).not.toHaveBeenCalled();
+        expect(cursorTo).not.toHaveBeenCalled();
+        expect(clearLine).not.toHaveBeenCalled();
+      });
+
+      it('should leave the readline handler untouched when it has no _ttyWrite', async () => {
+        const mockReadline = createMockReadline(neverAnswer);
+        delete mockReadline._ttyWrite;
+        const restoreIsTTY = setStdinIsTTY(true);
+
+        const pending = (service as any).readLine('prompt> ');
+        restoreIsTTY();
+        mockReadline.emit('close');
+        await pending;
+
+        expect(mockReadline._ttyWrite).toBeUndefined();
+      });
+
+      it('should not install a wrapper when TERM is dumb', async () => {
+        const originalTerm = process.env['TERM'];
+        process.env['TERM'] = 'dumb';
+
+        const { mockReadline, originalTtyWrite } = await pressBackspace({ line: 'abc', key: { name: 'a' } });
+        process.env['TERM'] = originalTerm;
+
+        expect(mockReadline._ttyWrite).toBe(originalTtyWrite);
+        expect(originalTtyWrite).toHaveBeenCalledTimes(1);
+      });
+
+      it('should not install a wrapper when stdin is not a TTY', async () => {
+        const { mockReadline, originalTtyWrite } = await pressBackspace({
+          line: 'abc',
+          key: { name: 'a' },
+          isTTY: false,
+        });
+
+        expect(mockReadline._ttyWrite).toBe(originalTtyWrite);
+        expect(originalTtyWrite).toHaveBeenCalledTimes(1);
+      });
     });
   });
 
