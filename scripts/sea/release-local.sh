@@ -8,6 +8,7 @@ cd "$ROOT_DIR"
 yarn build:sea
 
 mkdir -p "$INSTALL_DIR"
+rm -f "$INSTALL_DIR/wf"
 cp dist-bundle/wf "$INSTALL_DIR/wf"
 "$INSTALL_DIR/wf" issue:cowsay
 
