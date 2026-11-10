@@ -6,6 +6,7 @@ import type { PlanProblem } from '../../../common/types/agent.schema';
 import type { UiDesignScreenshot } from '../../../common/types/ui-design-screenshot';
 import { AiProviderError, ExecutionError } from '../../../common/utils/errors';
 import { DIFF_LINE_CAP, findLineNumber, formatEditDiffLines } from '../../../common/utils/edit-diff-lines';
+import { diffSnapshots, readHeadContent, snapshotChangedFiles, type FileChange, type FileSnapshot } from './bash-file-changes';
 import { formatPlanRisks } from '../../../common/utils/plan-risk';
 import { planStepDescriptions } from '../../../common/utils/plan-steps';
 import type {
@@ -63,6 +64,9 @@ type ActivityState = {
   verificationCommandsByToolUseId?: Map<string, string>;
   verificationOutcomes: VerificationOutcome[];
   planProblems: PlanProblem[];
+  bashToolUseIds?: Set<string>;
+  fileToolUseIds?: Set<string>;
+  changeBaseline?: FileSnapshot | null;
 };
 
 type ToolBlock = {
@@ -371,6 +375,47 @@ const logWriteEditEvent = (
   for (const line of buildWriteEditDiffLines(toolName, input, path.resolve(repoDir, filePath))) console.log(line);
   touchedFiles?.add(relativePath);
   return true;
+};
+
+const trySnapshotChangedFiles = (repoDir: string): FileSnapshot | null => {
+  try {
+    return snapshotChangedFiles(repoDir);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.split('\n')[0] : 'unknown error';
+    console.log(chalk.gray(`  [${CLI_ADAPTER_LABEL}] Diff for shell edits unavailable: ${reason}`));
+    return null;
+  }
+};
+
+const trackToolUse = (ids: 'bashToolUseIds' | 'fileToolUseIds', block: ToolBlock, activityState: ActivityState): void => {
+  if (!block.id) return;
+  activityState[ids] ??= new Set();
+  activityState[ids].add(block.id);
+};
+
+const captureChangeBaseline = (repoDir: string, activityState: ActivityState): void => {
+  if (activityState.changeBaseline !== undefined) return;
+  activityState.changeBaseline = trySnapshotChangedFiles(repoDir);
+};
+
+const refreshChangeBaseline = (repoDir: string, activityState: ActivityState): void => {
+  activityState.changeBaseline &&= trySnapshotChangedFiles(repoDir);
+};
+
+const logFileChange = ({ relativePath, action, oldText, newText }: FileChange): void => {
+  console.log(chalk.gray(`  [${CLI_ADAPTER_LABEL}] File ${action}: ${relativePath}`));
+  const diff = { oldText, newText, startLine: 1, maxLines: DIFF_LINE_CAP };
+  for (const line of formatEditDiffLines(diff)) console.log(line);
+};
+
+const logBashFileChanges = (repoDir: string, activityState: ActivityState): void => {
+  const before = activityState.changeBaseline;
+  if (!before) return;
+  const after = trySnapshotChangedFiles(repoDir);
+  activityState.changeBaseline = after;
+  if (!after) return;
+  const readHead = (relativePath: string): string | null => readHeadContent(repoDir, relativePath);
+  for (const change of diffSnapshots({ before, after, readHead })) logFileChange(change);
 };
 
 const logBashEvent = (block: ToolBlock, activityState: ActivityState): void => {
@@ -833,9 +878,10 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     activityState: ActivityState,
     touchedFiles?: Set<string>,
   ): boolean {
+    captureChangeBaseline(repoDir, activityState);
     if (logCliProgressEvent(message, repoDir, activityState)) return false;
     if (message.type === 'assistant') return this.logCliAssistantMessage(message, repoDir, activityState, touchedFiles);
-    if (message.type === 'user') this.logCliToolResult(message, activityState);
+    if (message.type === 'user') this.logCliToolResult(message, repoDir, activityState);
     return false;
   }
 
@@ -858,12 +904,19 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     const { block, repoDir, activityState, touchedFiles } = p;
     if (block.type !== 'tool_use' || !block.name) return false;
     const input = block.input ?? {};
-    if (block.name === 'Write' || block.name === 'Edit')
+    if (block.name === 'Write' || block.name === 'Edit') {
+      trackToolUse('fileToolUseIds', block, activityState);
       return logWriteEditEvent(block.name, input, repoDir, touchedFiles);
-    if (block.name === 'Bash') logBashEvent(block, activityState);
+    }
+    if (block.name === 'Bash') this.logBashStart(block, activityState);
     if (block.name === 'Read' || block.name === 'Glob' || block.name === 'Grep') logReadEvent(block.name, input);
     if (block.name === 'Skill') this.logSkillBlock(input);
     return false;
+  }
+
+  private logBashStart(block: ToolBlock, activityState: ActivityState): void {
+    logBashEvent(block, activityState);
+    trackToolUse('bashToolUseIds', block, activityState);
   }
 
   private logSkillBlock(input: Record<string, unknown>): void {
@@ -873,12 +926,21 @@ export class ClaudeCliAdapter implements ImplementerBackend {
 
   private logCliToolResult(
     message: ClaudeCliMessage,
+    repoDir: string,
     activityState: ActivityState,
   ): void {
     const contentBlocks = (message.message as { content?: ResultBlock[] } | undefined)?.content;
     if (!Array.isArray(contentBlocks)) return;
     for (const block of contentBlocks) {
-      if (block.type === 'tool_result') logToolResultVerification(block, activityState);
+      if (block.type !== 'tool_result') continue;
+      this.reportFileChangesFor(block, repoDir, activityState);
+      logToolResultVerification(block, activityState);
     }
+  }
+
+  private reportFileChangesFor(block: ResultBlock, repoDir: string, activityState: ActivityState): void {
+    if (!block.tool_use_id) return;
+    if (activityState.bashToolUseIds?.delete(block.tool_use_id)) logBashFileChanges(repoDir, activityState);
+    else if (activityState.fileToolUseIds?.delete(block.tool_use_id)) refreshChangeBaseline(repoDir, activityState);
   }
 }

@@ -15,7 +15,7 @@ export type FakeClaudeMode
   = | 'noop' | 'declare' | 'declareFormatted' | 'declareAndEdit' | 'writeEachPass' | 'deleteOrphan'
     | 'assessorProbe' | 'assessorRenumber' | 'assessorOmitOne' | 'assessorPullOutOfScope' | 'intentFidelity'
     | 'planProblem' | 'planProblemMalformed' | 'untrackedFidelity' | 'interleavedToolResults' | 'fixOnFailure'
-    | 'editWithDiff';
+    | 'editWithDiff' | 'bashEditWithDiff';
 
 export type PlanOverrides = {
   steps?: string[];
@@ -147,6 +147,20 @@ if (mode === 'editWithDiff' && n === 1) {
   const longContent = Array.from({ length: 25 }, (_, index) => 'row' + index).join('\\n');
   fs.writeFileSync('src/diff-long.ts', longContent);
   diffToolUse('Write', 'src/diff-long.ts', { content: longContent });
+}
+if (mode === 'bashEditWithDiff' && n === 1) {
+  emit({ type: 'system', subtype: 'init', session_id: 's1' });
+  emit({
+    type: 'assistant',
+    message: { content: [{ type: 'tool_use', id: 'sh1', name: 'Bash', input: { command: "python3 -c 'edit src/a.ts'" } }] },
+  });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  fs.appendFileSync('src/a.ts', 'export const added = 1;\\n');
+  fs.writeFileSync('src/shell-new.ts', 'made\\n');
+  emit({
+    type: 'user',
+    message: { content: [{ type: 'tool_result', tool_use_id: 'sh1', content: 'ok', is_error: false }] },
+  });
 }
 if (mode === 'writeEachPass' && n > 1) {
   fs.writeFileSync('extra-' + n + '.ts', 'export {};\\n');

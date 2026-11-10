@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -777,6 +778,138 @@ describe('ClaudeCliAdapter', () => {
     expect(logCalls[createdIndex + 2]).toContain('2 + y');
 
     consoleSpy.mockRestore();
+  });
+
+  describe('diff lines for file changes made through Bash', () => {
+    const createGitRepo = (files: Record<string, string>): string => {
+      const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-cli-bash-diff-'));
+      const git = (args: string[]): void => {
+        execFileSync('git', args, { cwd: repoDir, stdio: 'pipe' });
+      };
+      git(['init']);
+      git(['config', 'user.email', 'test@test.com']);
+      git(['config', 'user.name', 'Test']);
+      for (const [file, content] of Object.entries(files)) fs.writeFileSync(path.join(repoDir, file), content);
+      git(['add', '.']);
+      git(['commit', '-m', 'init']);
+      return repoDir;
+    };
+
+    const runWithStream = async (repoDir: string): Promise<string[]> => {
+      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+      const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+      await adapter.generateAndVerify({
+        ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
+        planArtifact: {
+          plan: {
+            action: 'feature',
+            summary: 'test',
+            steps: [{ description: 'step 1' }],
+            estimatedComplexity: 'low',
+            affectedFiles: [],
+            affectedRepositories: [],
+            risks: [],
+          },
+          action: 'feature',
+          path: '/tmp/p.json',
+        },
+        options: { trackerName: 'jira', repoDir },
+        verificationScripts: [],
+        repoFiles: [],
+        repoName: 'repo',
+        trackedFilePaths: [],
+      });
+      expect(consoleSpy).toHaveBeenCalled();
+      return consoleSpy.mock.calls.map(c => String(c[0]));
+    };
+
+    const bashStart = (id: string, command: string) => ({
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] },
+    });
+
+    const toolResult = (id: string) => ({
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok', is_error: false }] },
+    });
+
+    const finalResult = { type: 'result', result: 'done', session_id: 's1', num_turns: 1, total_cost_usd: 0.01 };
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('prints numbered diff lines for files a Bash command updated and created', async () => {
+      const repoDir = createGitRepo({ 'app.ts': 'one\ntwo\nthree\n' });
+      mockSpawnCli.mockReturnValue(
+        (async function* () {
+          yield bashStart('b1', "python3 -c 'edit files'");
+          fs.writeFileSync(path.join(repoDir, 'app.ts'), 'one\nTWO\nthree\n');
+          fs.writeFileSync(path.join(repoDir, 'new.ts'), 'n\n');
+          yield toolResult('b1');
+          yield finalResult;
+        })()
+      );
+
+      const logCalls = await runWithStream(repoDir);
+      fs.rmSync(repoDir, { recursive: true, force: true });
+
+      const updatedIndex = logCalls.findIndex(l => /File updated.*app\.ts/.test(l));
+      expect(updatedIndex).toBeGreaterThanOrEqual(0);
+      expect(logCalls[updatedIndex + 1]).toContain('2 - two');
+      expect(logCalls[updatedIndex + 2]).toContain('2 + TWO');
+      const createdIndex = logCalls.findIndex(l => /File created.*new\.ts/.test(l));
+      expect(createdIndex).toBeGreaterThanOrEqual(0);
+      expect(logCalls[createdIndex + 1]).toContain('1 + n');
+    });
+
+    it('does not repeat a change already made by the Edit tool when a later Bash command changes nothing', async () => {
+      const repoDir = createGitRepo({ 'app.ts': 'one\ntwo\n' });
+      mockSpawnCli.mockReturnValue(
+        (async function* () {
+          yield bashStart('b0', 'ls');
+          yield toolResult('b0');
+          yield {
+            type: 'assistant',
+            message: {
+              content: [{
+                type: 'tool_use', id: 'e1', name: 'Edit',
+                input: { file_path: path.join(repoDir, 'app.ts'), old_string: 'two', new_string: 'TWO' },
+              }],
+            },
+          };
+          fs.writeFileSync(path.join(repoDir, 'app.ts'), 'one\nTWO\n');
+          yield toolResult('e1');
+          yield bashStart('b1', 'ls');
+          yield toolResult('b1');
+          yield finalResult;
+        })()
+      );
+
+      const logCalls = await runWithStream(repoDir);
+      fs.rmSync(repoDir, { recursive: true, force: true });
+
+      expect(logCalls.filter(l => /File updated.*app\.ts/.test(l))).toHaveLength(1);
+      expect(logCalls.filter(l => l.includes('2 + TWO'))).toHaveLength(1);
+    });
+
+    it('reports once that shell-edit diffs are unavailable outside a git repository', async () => {
+      const notARepo = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-cli-no-git-'));
+      mockSpawnCli.mockReturnValue(
+        (async function* () {
+          yield bashStart('b1', 'ls');
+          yield toolResult('b1');
+          yield bashStart('b2', 'ls');
+          yield toolResult('b2');
+          yield finalResult;
+        })()
+      );
+
+      const logCalls = await runWithStream(notARepo);
+      fs.rmSync(notARepo, { recursive: true, force: true });
+
+      expect(logCalls.filter(l => l.includes('Diff for shell edits unavailable'))).toHaveLength(1);
+    });
   });
 
   it('attributes verification outcomes to the command that produced them, not the latest Bash command', async () => {

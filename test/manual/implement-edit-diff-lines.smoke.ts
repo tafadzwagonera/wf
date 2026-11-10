@@ -17,6 +17,8 @@
  *   3. After `File created: src/diff-long.ts` exactly 20 numbered `+ ` lines follow (` 1` to `20`),
  *      then `… 5 more lines`.
  *   4. Raw added lines carry dim + green escapes and raw removed lines carry dim + red escapes.
+ *   5. A file edited through a Bash command (no Edit/Write tool) still gets a `File updated` line followed by
+ *      `2 + export const added = 1;`, and a file it creates gets `File created` with `1 + made`.
  *
  * Wire up: support/implement-cli-harness.ts (temp git repo, fake `claude` on PATH, isolated HOME); needs `yarn build`.
  * Teardown: the temp root (repo, bin, home, prompts) is removed.
@@ -72,7 +74,20 @@ function verifyColours(rawLines: string[]): void {
   assert('removed line is dim red', removed.includes(DIM) && removed.includes(RED), JSON.stringify(removed));
 }
 
-function verifyDiffOutput(): void {
+function verifyBashEditDiff(): void {
+  const harness = setupImplementHarness('wf-bash-edit-diff-', 'bashEditWithDiff', ['src/a.ts']);
+  try {
+    const lines = runImplement(harness).output.split('\n').map(line => stripAnsi(line).trimEnd());
+    const updated = linesAfter(lines, 'File updated: src/a.ts', 1);
+    assert('Bash edit shows "2 + export const added = 1;"', updated[0] === '2 + export const added = 1;', updated.join(' | '));
+    const created = linesAfter(lines, 'File created: src/shell-new.ts', 1);
+    assert('Bash-created file shows "1 + made"', created[0] === '1 + made', created.join(' | '));
+  } finally {
+    cleanupHarness(harness);
+  }
+}
+
+function verifyToolDiffOutput(): void {
   const harness = setupImplementHarness('wf-edit-diff-lines-', 'editWithDiff', plannedFiles);
   try {
     const { output } = runImplement(harness, 60_000, { FORCE_COLOR: '1' });
@@ -85,6 +100,11 @@ function verifyDiffOutput(): void {
   } finally {
     cleanupHarness(harness);
   }
+}
+
+function verifyDiffOutput(): void {
+  verifyToolDiffOutput();
+  verifyBashEditDiff();
   summarise(counts);
 }
 
