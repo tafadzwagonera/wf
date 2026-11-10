@@ -76,7 +76,6 @@ describe('installDependencies', () => {
   it.each([
     ['bun' as const, 'bun install'],
     ['pnpm' as const, 'pnpm install --frozen-lockfile'],
-    ['yarn' as const, 'yarn install --frozen-lockfile'],
     ['npm' as const, 'npm ci'],
   ])('runs %s via "%s"', async (packageManager, expectedCommand) => {
     mockDetectPackageManager.mockReturnValue(packageManager);
@@ -85,6 +84,35 @@ describe('installDependencies', () => {
     await installDependencies(REPO_DIR);
 
     expect(mockExecSync).toHaveBeenNthCalledWith(2, expectedCommand, expect.objectContaining({ cwd: REPO_DIR }));
+  });
+
+  it.each([
+    ['1.22.22', 'yarn install --frozen-lockfile'],
+    ['4.5.0', 'yarn install --immutable'],
+  ])('runs yarn %s via "%s"', async (yarnVersion, expectedCommand) => {
+    mockDetectPackageManager.mockReturnValue('yarn');
+    mockExecSync
+      .mockReturnValueOnce(Buffer.from(''))
+      .mockReturnValueOnce(`${yarnVersion}\n`)
+      .mockReturnValueOnce(Buffer.from(''));
+
+    await installDependencies(REPO_DIR);
+
+    expect(mockExecSync).toHaveBeenNthCalledWith(3, expectedCommand, expect.objectContaining({ cwd: REPO_DIR }));
+  });
+
+  it('falls back to --frozen-lockfile when the yarn version cannot be read', async () => {
+    mockDetectPackageManager.mockReturnValue('yarn');
+    mockExecSync
+      .mockReturnValueOnce(Buffer.from(''))
+      .mockImplementationOnce(() => {
+        throw new Error('boom');
+      })
+      .mockReturnValueOnce(Buffer.from(''));
+
+    await installDependencies(REPO_DIR);
+
+    expect(mockExecSync).toHaveBeenNthCalledWith(3, 'yarn install --frozen-lockfile', expect.any(Object));
   });
 
   it('passes no timeout to the install execSync call', async () => {
@@ -128,9 +156,20 @@ describe('runDependencyInstallForVerification', () => {
 
     const result = runDependencyInstallForVerification(REPO_DIR, options);
 
-    expect(result).toMatchObject({ packageManager: 'yarn', result: { status: 'passed' } });
+    expect(result).toMatchObject({ packageManager: 'yarn', result: { status: 'passed', command: 'yarn install --frozen-lockfile' } });
     expect(mockSpawnSync).toHaveBeenNthCalledWith(1, 'yarn', ['--version'], expect.objectContaining({ cwd: REPO_DIR, timeout: 1234, maxBuffer: 8 }));
     expect(mockSpawnSync).toHaveBeenNthCalledWith(2, 'yarn', ['install', '--frozen-lockfile'], expect.objectContaining({ cwd: REPO_DIR }));
+  });
+
+  it('uses --immutable for yarn 2 and newer', () => {
+    mockSpawnSync
+      .mockReturnValueOnce({ status: 0, signal: null, stdout: '4.5.0\n', stderr: '' } as ReturnType<typeof spawnSync>)
+      .mockReturnValueOnce({ status: 0, signal: null, stdout: '', stderr: '' } as ReturnType<typeof spawnSync>);
+
+    const result = runDependencyInstallForVerification(REPO_DIR, options);
+
+    expect(result.result.command).toBe('yarn install --immutable');
+    expect(mockSpawnSync).toHaveBeenNthCalledWith(2, 'yarn', ['install', '--immutable'], expect.any(Object));
   });
 
   it.each([
