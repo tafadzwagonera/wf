@@ -5,6 +5,10 @@ import { AnthropicAdapter } from './adapters/anthropic.adapter';
 import { OpenAIAdapter } from './adapters/openai.adapter';
 import { GeminiAdapter } from './adapters/gemini.adapter';
 import { DeepSeekAdapter } from './adapters/deepseek.adapter';
+import { ClaudeCliAdapter } from './adapters/claude-cli.adapter';
+import { CodexCliAdapter } from './adapters/codex-cli.adapter';
+import { AnthropicAgentAdapter } from './adapters/anthropic-agent.adapter';
+import { OpenAIAgentAdapter } from './adapters/openai-agent.adapter';
 import { StageAgentService } from './stage-agent.service';
 import { ConversationService } from './conversation/conversation.service';
 import { ChatUIService } from './conversation/chat-ui.service';
@@ -16,6 +20,10 @@ import { UiDesignScreenshotsStageService } from '../../review/ui-design-screensh
     OpenAIAdapter,
     GeminiAdapter,
     DeepSeekAdapter,
+    ClaudeCliAdapter,
+    CodexCliAdapter,
+    AnthropicAgentAdapter,
+    OpenAIAgentAdapter,
     LlmAdapterFactory,
     AiService,
     StageAgentService,

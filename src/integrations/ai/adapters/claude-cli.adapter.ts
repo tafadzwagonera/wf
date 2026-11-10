@@ -1,3 +1,4 @@
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import chalk from 'chalk';
 import * as fs from 'node:fs';
@@ -585,6 +586,7 @@ interface VerificationFixState {
  * Spawns the Claude CLI as a subprocess with `--permission-mode acceptEdits`
  * and streams NDJSON progress messages.
  */
+@Injectable()
 export class ClaudeCliAdapter implements ImplementerBackend {
   constructor(private readonly configService: ConfigService) {}
 

@@ -1,4 +1,5 @@
 // src/integrations/ai/adapters/anthropic-agent.adapter.spec.ts
+import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { type SDKMessage, type SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import * as fs from 'fs';
@@ -63,6 +64,13 @@ const makeConfigService = (overrides: Record<string, unknown> = {}): ConfigServi
   return {
     get: jest.fn((key: string, fallback?: unknown) => (key in values ? values[key] : fallback)),
   } as unknown as ConfigService;
+};
+
+const createAdapter = async (overrides: Record<string, unknown> = {}): Promise<AnthropicAgentAdapter> => {
+  const module = await Test.createTestingModule({
+    providers: [AnthropicAgentAdapter, { provide: ConfigService, useValue: makeConfigService(overrides) }],
+  }).compile();
+  return module.get(AnthropicAgentAdapter);
 };
 
 const makeResultSuccess = (overrides: Partial<SDKResultMessage> = {}): SDKResultMessage =>
@@ -440,7 +448,7 @@ describe('AnthropicAgentAdapter', () => {
       } as never);
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = {
         ...makeParams(),
         options: {
@@ -463,7 +471,7 @@ describe('AnthropicAgentAdapter', () => {
       } as never);
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = {
         ...makeParams(),
         options: {
@@ -497,7 +505,7 @@ describe('AnthropicAgentAdapter', () => {
       } as never);
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       await adapter.generateAndVerify(makeParams());
 
       const logCalls = consoleSpy.mock.calls.map(call => String(call[0]));
@@ -517,11 +525,9 @@ describe('AnthropicAgentAdapter', () => {
       } as never);
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new AnthropicAgentAdapter(
-        makeConfigService({
-          'stages.implement.models': { mechanical: 'claude-haiku-custom' },
-        })
-      );
+      const adapter = await createAdapter({
+        'stages.implement.models': { mechanical: 'claude-haiku-custom' },
+      });
       const params = {
         ...makeParams(),
         options: {
@@ -543,12 +549,10 @@ describe('AnthropicAgentAdapter', () => {
         query: mockQuery,
       } as never);
 
-      const adapter = new AnthropicAgentAdapter(
-        makeConfigService({
-          'stages.implement.model': 'claude-sonnet-4-6',
-          'stages.implement.models': { mechanical: 'claude-haiku-custom' },
-        })
-      );
+      const adapter = await createAdapter({
+        'stages.implement.model': 'claude-sonnet-4-6',
+        'stages.implement.models': { mechanical: 'claude-haiku-custom' },
+      });
 
       await expect(adapter.generateAndVerify(makeParams())).rejects.toThrow(
         'stages.implement.model and stages.implement.models are mutually exclusive.'
@@ -562,7 +566,7 @@ describe('AnthropicAgentAdapter', () => {
       mockSdkModule({ query: mockQuery } as never);
       const params = makeParams();
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       await adapter.generateAndVerify({
         ...params,
         planArtifact: {
@@ -581,7 +585,7 @@ describe('AnthropicAgentAdapter', () => {
         query: mockQuery,
       } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       await adapter.generateAndVerify({
         ...makeParams('/repo/primary', [
           {
@@ -689,7 +693,7 @@ describe('AnthropicAgentAdapter', () => {
       } as never);
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       await adapter.generateAndVerify(makeParams());
 
       const queryArgs = mockQuery.mock.calls[0][0];
@@ -716,7 +720,7 @@ describe('AnthropicAgentAdapter', () => {
       const mockLog = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       try {
-        const adapter = new AnthropicAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         await adapter.generateAndVerify(makeParams());
 
         expect(
@@ -751,7 +755,7 @@ describe('AnthropicAgentAdapter', () => {
       const mockLog = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       try {
-        const adapter = new AnthropicAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         await adapter.generateAndVerify(makeParams());
 
         expect(
@@ -777,7 +781,7 @@ describe('AnthropicAgentAdapter', () => {
         query: mockQuery,
       } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
 
       await expect(adapter.generateAndVerify(makeParams())).rejects.toThrow('verification failed');
 
@@ -791,7 +795,7 @@ describe('AnthropicAgentAdapter', () => {
         query: mockQuery,
       } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService({ 'ai.anthropicApiKey': '' }));
+      const adapter = await createAdapter({ 'ai.anthropicApiKey': '' });
 
       await expect(adapter.generateAndVerify(makeParams())).rejects.toThrow(/requires `ai\.anthropicApiKey`/);
       expect(mockQuery).not.toHaveBeenCalled();
@@ -814,7 +818,7 @@ describe('AnthropicAgentAdapter', () => {
       } as never);
 
       try {
-        const adapter = new AnthropicAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         await adapter.generateAndVerify({
           ...makeParams(repoDir),
           conventionsSection: 'Repository conventions (primary):\n- Formatter: prettier (semi: false)',
@@ -846,7 +850,7 @@ describe('AnthropicAgentAdapter', () => {
       } as never);
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       await adapter.generateAndVerify({
         ...makeParams(repoDir),
         repoFiles: ['primary/src/foo.ts'],
@@ -872,7 +876,7 @@ describe('AnthropicAgentAdapter', () => {
       } as never);
 
       try {
-        const adapter = new AnthropicAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         await adapter.generateAndVerify(makeParams(repoDir));
 
         expect(mockLog).toHaveBeenCalledWith(expect.stringContaining('⚠ Missing CLAUDE.md file at'));
@@ -888,7 +892,7 @@ describe('AnthropicAgentAdapter', () => {
       mockSdkModule({ query: mockQuery } as never);
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const result = await adapter.generateAndVerify(makeParams());
 
       expect(result.modelsUsed).toEqual([expect.any(String)]);
@@ -925,7 +929,7 @@ describe('AnthropicAgentAdapter', () => {
         query: mockQuery,
       } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = makeParams();
       params.repoFiles = ['primary/src/foo.ts', 'primary/src/bar.ts'];
 
@@ -950,7 +954,7 @@ describe('AnthropicAgentAdapter', () => {
         query: mockQuery,
       } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = makeParams();
       params.repoFiles = ['primary/src/foo.ts', 'primary/src/bar.ts'];
 
@@ -972,7 +976,7 @@ describe('AnthropicAgentAdapter', () => {
         query: mockQuery,
       } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = makeParams();
       params.repoFiles = ['primary/src/foo.ts'];
 
@@ -992,7 +996,7 @@ describe('AnthropicAgentAdapter', () => {
       }
       mockSdkModule({ query: mockQuery } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = makeParams();
       params.repoFiles = repoFiles;
 
@@ -1013,7 +1017,7 @@ describe('AnthropicAgentAdapter', () => {
         );
       mockSdkModule({ query: mockQuery } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = makeParams();
       params.repoFiles = ['primary/src/foo.ts'];
 
@@ -1040,7 +1044,7 @@ describe('AnthropicAgentAdapter', () => {
         .mockReturnValueOnce(makeWritingSession(3));
       mockSdkModule({ query: mockQuery } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = makeParams();
       params.repoFiles = ['primary/src/foo.ts'];
 
@@ -1066,7 +1070,7 @@ describe('AnthropicAgentAdapter', () => {
         .mockReturnValueOnce(idle3);
       mockSdkModule({ query: mockQuery } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = makeParams();
       params.repoFiles = ['primary/src/foo.ts'];
 
@@ -1092,7 +1096,7 @@ describe('AnthropicAgentAdapter', () => {
         .mockReturnValueOnce(pass3Session);
       mockSdkModule({ query: mockQuery } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = makeParams();
       params.repoFiles = ['primary/src/foo.ts'];
 
@@ -1115,7 +1119,7 @@ describe('AnthropicAgentAdapter', () => {
       for (const session of sessions) mockQuery.mockReturnValueOnce(session);
       mockSdkModule({ query: mockQuery } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = makeParams();
       params.repoFiles = repoFiles;
 
@@ -1139,7 +1143,7 @@ describe('AnthropicAgentAdapter', () => {
         .mockReturnValueOnce(pass2Session);
       mockSdkModule({ query: mockQuery } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = makeParams();
       params.repoFiles = ['primary/src/foo.ts'];
 
@@ -1162,7 +1166,7 @@ describe('AnthropicAgentAdapter', () => {
         .mockReturnValueOnce(pass2Session);
       mockSdkModule({ query: mockQuery } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = makeParams();
       params.repoFiles = ['primary/src/foo.ts'];
 
@@ -1185,7 +1189,7 @@ describe('AnthropicAgentAdapter', () => {
         .mockReturnValueOnce(pass2Session);
       mockSdkModule({ query: mockQuery } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = makeParams('/repo/primary', [
         { id: 'build', name: 'Build', command: 'yarn build', policy: 'enforced' as const, aliases: [] },
       ]);
@@ -1217,7 +1221,7 @@ describe('AnthropicAgentAdapter', () => {
         query: mockQuery,
       } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const params = makeParams();
       params.repoFiles = ['primary/src/a.ts', 'primary/src/b.ts'];
 
@@ -1234,7 +1238,7 @@ describe('AnthropicAgentAdapter', () => {
     } as never);
     jest.spyOn(console, 'log').mockImplementation(() => {});
 
-    const adapter = new AnthropicAgentAdapter(makeConfigService());
+    const adapter = await createAdapter();
     const params = {
       ...makeParams(),
       options: {
@@ -1257,7 +1261,7 @@ describe('AnthropicAgentAdapter', () => {
     } as never);
     jest.spyOn(console, 'log').mockImplementation(() => {});
 
-    const adapter = new AnthropicAgentAdapter(makeConfigService());
+    const adapter = await createAdapter();
     const params = {
       ...makeParams(),
       skillNames: ['test-driven-development'],
@@ -1285,7 +1289,7 @@ describe('AnthropicAgentAdapter', () => {
     };
     params.repoFiles = ['primary/src/foo.ts'];
 
-    await new AnthropicAgentAdapter(makeConfigService()).generateAndVerify(params);
+    await (await createAdapter()).generateAndVerify(params);
 
     expect(mockQuery.mock.calls.length).toBeGreaterThanOrEqual(2);
     const prompts = mockQuery.mock.calls.map(call => (call[0] as { prompt: string }).prompt);
@@ -1304,7 +1308,7 @@ describe('AnthropicAgentAdapter', () => {
       const params = makeParams();
       params.planArtifact.plan.steps = [{ description: 'step 1' }, { description: 'step 2' }];
       params.repoFiles = repoFiles;
-      return new AnthropicAgentAdapter(makeConfigService()).generateAndVerify(params);
+      return (await createAdapter()).generateAndVerify(params);
     };
 
     beforeEach(() => {
@@ -1406,7 +1410,7 @@ describe('AnthropicAgentAdapter', () => {
       const mockQuery = jest.fn().mockImplementation(() => makeSdkSession([makeResultSuccess()]));
       mockSdkModule({ query: mockQuery } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       await adapter.generateAndVerify({
         ...makeParams(),
         uiDesignScreenshotPaths: ['/tmp/design.png'],
@@ -1422,7 +1426,7 @@ describe('AnthropicAgentAdapter', () => {
       const mockQuery = jest.fn().mockImplementation(() => makeSdkSession([makeResultSuccess()]));
       mockSdkModule({ query: mockQuery } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       await adapter.generateAndVerify(makeParams());
 
       const queryArgs = mockQuery.mock.calls[0][0];
@@ -1441,7 +1445,7 @@ describe('AnthropicAgentAdapter', () => {
       mockSdkModule({ query: mockQuery } as never);
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       await adapter.generateAndVerify({
         ...makeParams(),
         uiDesignScreenshotPaths: ['/designs/a.png', '/designs/b.png', '/other/c.png'],
@@ -1461,7 +1465,7 @@ describe('AnthropicAgentAdapter', () => {
       const mockQuery = jest.fn().mockImplementation(() => makeSdkSession([makeResultSuccess()]));
       mockSdkModule({ query: mockQuery } as never);
 
-      const adapter = new AnthropicAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       await adapter.generateAndVerify(makeParams());
 
       expect(mockQuery.mock.calls.length).toBeGreaterThanOrEqual(1);

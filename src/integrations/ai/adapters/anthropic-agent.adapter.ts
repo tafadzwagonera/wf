@@ -1,3 +1,4 @@
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AiProviderError, ConfigurationError } from '../../../common/utils/errors';
 import { AppError, ERROR_CODE } from '../../../common/errors/app.error';
@@ -911,6 +912,7 @@ const executeAgentSession = async (s: AgentSessionParams): Promise<string> => {
  * tools while this adapter constrains the working directory, filesystem access,
  * and Bash verification commands.
  */
+@Injectable()
 export class AnthropicAgentAdapter implements ImplementerBackend {
   constructor(private readonly configService: ConfigService) {}
 

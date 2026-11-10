@@ -1,3 +1,4 @@
+import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { CodexCliAdapter } from './codex-cli.adapter';
 import { STALL_THRESHOLD, runProgrammaticVerification } from './verification-report';
@@ -32,6 +33,13 @@ const createMockConfigService = (overrides: Record<string, unknown> = {}): Pick<
   get: jest.fn((key: string, fallback?: unknown) => (key in overrides ? overrides[key] : fallback)),
 });
 
+const createAdapter = async (overrides: Record<string, unknown> = {}): Promise<CodexCliAdapter> => {
+  const module = await Test.createTestingModule({
+    providers: [CodexCliAdapter, { provide: ConfigService, useValue: createMockConfigService(overrides) }],
+  }).compile();
+  return module.get(CodexCliAdapter);
+};
+
 describe('CodexCliAdapter', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -59,7 +67,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -95,7 +103,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -149,7 +157,7 @@ describe('CodexCliAdapter', () => {
     mockSpawnCodex.mockReturnValue(yieldCodexResult());
     const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     const result = await adapter.generateAndVerify({ ...createBaseParams(), verificationPassOffset: 2 });
 
     const logged = logSpy.mock.calls.map(call => String(call[0])).join('\n');
@@ -161,7 +169,7 @@ describe('CodexCliAdapter', () => {
     mockSpawnCodex.mockReturnValue(yieldCodexResult());
     const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     const result = await adapter.generateAndVerify(createBaseParams());
 
     const logged = logSpy.mock.calls.map(call => String(call[0])).join('\n');
@@ -177,7 +185,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     const result = await adapter.generateAndVerify(createBaseParams());
     expect(result.sessionId).toBe('thread-abc');
   });
@@ -193,7 +201,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await expect(adapter.generateAndVerify(createBaseParams())).rejects.toMatchObject({
       message: expect.stringContaining('aborted as stalled'),
     });
@@ -209,7 +217,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify(createBaseParams());
 
     const logged = consoleSpy.mock.calls.map(c => c[0]);
@@ -233,7 +241,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify(createBaseParams());
 
     const consoleSpy = jest.spyOn(console, 'log');
@@ -251,7 +259,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify(createBaseParams());
 
     expect(discoverChangedFiles).toHaveBeenCalled();
@@ -268,7 +276,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify(createBaseParams());
 
     const logged = consoleSpy.mock.calls.map(c => c[0]);
@@ -279,7 +287,7 @@ describe('CodexCliAdapter', () => {
     mockSpawnCodex.mockReturnValue(yieldCodexResult());
     const baseParams = createBaseParams();
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ...baseParams,
       planArtifact: {
@@ -308,7 +316,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify(createBaseParams());
 
     expect(mockBuildCodexCliArgs).toHaveBeenCalledTimes(1);
@@ -323,7 +331,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ...createBaseParams(),
       options: { trackerName: 'jira', repoDir: '/repo', initialPromptOverride: 'custom override' },
@@ -339,7 +347,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     const result = await adapter.generateAndVerify(createBaseParams());
 
     expect(result.modelsUsed).toEqual([expect.any(String)]);
@@ -355,7 +363,7 @@ describe('CodexCliAdapter', () => {
         })()
       );
       jest.spyOn(console, 'log').mockImplementation(() => {});
-      return new CodexCliAdapter(createMockConfigService() as ConfigService).generateAndVerify({
+      return (await createAdapter()).generateAndVerify({
         ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
         planArtifact: {
           plan: {
@@ -417,22 +425,18 @@ describe('CodexCliAdapter', () => {
       prevFails: Infinity, stalled: 0, readOnly, passNumber: 1, exhausted: false,
     });
 
-    it('resolves stages.implement.stallThresholdForVerificationFix from config', () => {
-      const adapter = new CodexCliAdapter(
-        createMockConfigService({ 'stages.implement.stallThresholdForVerificationFix': 5 }) as ConfigService
-      );
+    it('resolves stages.implement.stallThresholdForVerificationFix from config', async () => {
+      const adapter = await createAdapter({ 'stages.implement.stallThresholdForVerificationFix': 5 });
       expect((adapter as any).resolveStallThreshold()).toBe(5);
     });
 
-    it('falls back to STALL_THRESHOLD when stallThresholdForVerificationFix is unset', () => {
-      const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    it('falls back to STALL_THRESHOLD when stallThresholdForVerificationFix is unset', async () => {
+      const adapter = await createAdapter();
       expect((adapter as any).resolveStallThreshold()).toBe(STALL_THRESHOLD);
     });
 
-    it('gates fix iterations on the configured cap instead of the hardcoded default', () => {
-      const adapter = new CodexCliAdapter(
-        createMockConfigService({ 'stages.implement.stallThresholdForVerificationFix': 4 }) as ConfigService
-      );
+    it('gates fix iterations on the configured cap instead of the hardcoded default', async () => {
+      const adapter = await createAdapter({ 'stages.implement.stallThresholdForVerificationFix': 4 });
       expect((adapter as any).shouldRunFixIteration(makeState(3))).toBe(true);
       expect((adapter as any).shouldRunFixIteration(makeState(4))).toBe(false);
     });
@@ -446,7 +450,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify(createBaseParams());
 
     const lines = logSpy.mock.calls.map(([message]) => String(message));
@@ -462,7 +466,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({ ...createBaseParams(), skillNames: ['coding-style'] });
 
     const builtArgs = mockBuildCodexCliArgs.mock.calls[0][0];
@@ -478,7 +482,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({ ...createBaseParams(), skillNames: ['test-driven-development'] });
 
     const builtArgs = mockBuildCodexCliArgs.mock.calls[0][0];
@@ -493,7 +497,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({ ...createBaseParams(), tddConfigured: true });
 
     const builtArgs = mockBuildCodexCliArgs.mock.calls[0][0];
@@ -508,7 +512,7 @@ describe('CodexCliAdapter', () => {
       })()
     );
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify(createBaseParams());
 
     expect(mockBuildCodexCliArgs.mock.calls[0][0].prompt).toContain('After ALL edits are complete');
@@ -530,7 +534,7 @@ describe('CodexCliAdapter', () => {
       })();
     });
 
-    const adapter = new CodexCliAdapter(createMockConfigService() as ConfigService);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ...createBaseParams(),
       skillNames: ['test-driven-development'],
@@ -559,7 +563,7 @@ describe('CodexCliAdapter', () => {
       })();
     });
 
-    await new CodexCliAdapter(createMockConfigService() as ConfigService).generateAndVerify({
+    await (await createAdapter()).generateAndVerify({
       ...createBaseParams(),
       skillNames: ['coding-style'],
       allSkillNames: ['test-driven-development', 'coding-style'],

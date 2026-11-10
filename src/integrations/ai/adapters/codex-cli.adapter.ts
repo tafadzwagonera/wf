@@ -1,3 +1,4 @@
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import chalk from 'chalk';
 import * as path from 'node:path';
@@ -348,6 +349,7 @@ interface VerificationFixState {
   exhausted: boolean;
 }
 
+@Injectable()
 export class CodexCliAdapter implements ImplementerBackend {
   constructor(private readonly configService: ConfigService) {}
 

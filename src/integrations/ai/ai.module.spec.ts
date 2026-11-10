@@ -5,6 +5,10 @@ import { AnthropicAdapter } from './adapters/anthropic.adapter';
 import { OpenAIAdapter } from './adapters/openai.adapter';
 import { GeminiAdapter } from './adapters/gemini.adapter';
 import { DeepSeekAdapter } from './adapters/deepseek.adapter';
+import { ClaudeCliAdapter } from './adapters/claude-cli.adapter';
+import { CodexCliAdapter } from './adapters/codex-cli.adapter';
+import { AnthropicAgentAdapter } from './adapters/anthropic-agent.adapter';
+import { OpenAIAgentAdapter } from './adapters/openai-agent.adapter';
 import { LoggerModule } from '../../common/logger/logger.module';
 
 jest.mock('./adapters/load-ai-context-config', () => ({
@@ -43,4 +47,23 @@ describe('AIModule', () => {
 
     await module.close();
   });
+
+  it.each([ClaudeCliAdapter, CodexCliAdapter, AnthropicAgentAdapter, OpenAIAgentAdapter])(
+    'provides %p as a singleton implementer backend',
+    async adapterClass => {
+      const module = await Test.createTestingModule({
+        imports: [
+          ConfigModule.forRoot({ isGlobal: true, load: [() => ({ ai: { providers: [] } })] }),
+          LoggerModule,
+          AIModule,
+        ],
+      }).compile();
+
+      const adapter = module.get(adapterClass);
+
+      expect(adapter).toBeInstanceOf(adapterClass);
+      expect(module.get(adapterClass)).toBe(adapter);
+      await module.close();
+    },
+  );
 });

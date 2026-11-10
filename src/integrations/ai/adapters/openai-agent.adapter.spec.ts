@@ -1,3 +1,4 @@
+import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -138,6 +139,13 @@ const makeConfigService = (overrides: Record<string, unknown> = {}): ConfigServi
   return {
     get: jest.fn((key: string, fallback?: unknown) => (key in values ? values[key] : fallback)),
   } as unknown as ConfigService;
+};
+
+const createAdapter = async (overrides: Record<string, unknown> = {}): Promise<OpenAIAgentAdapter> => {
+  const module = await Test.createTestingModule({
+    providers: [OpenAIAgentAdapter, { provide: ConfigService, useValue: makeConfigService(overrides) }],
+  }).compile();
+  return module.get(OpenAIAgentAdapter);
 };
 
 const makeStreamedRun = (
@@ -646,7 +654,7 @@ describe('OpenAIAgentAdapter', () => {
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const params = makeParams(repoDir);
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       await adapter.generateAndVerify({
         ...params,
         planArtifact: {
@@ -670,12 +678,10 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(
-        makeConfigService({
-          'stages.implement.model': undefined,
-          'stages.implement.models': { mechanical: 'gpt-5.1-codex-mini' },
-        })
-      );
+      const adapter = await createAdapter({
+        'stages.implement.model': undefined,
+        'stages.implement.models': { mechanical: 'gpt-5.1-codex-mini' },
+      });
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const params = {
@@ -710,7 +716,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const params = {
@@ -737,12 +743,10 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(
-        makeConfigService({
-          'stages.implement.model': undefined,
-          'stages.implement.models': { mechanical: 'gpt-5.1-codex-mini' },
-        })
-      );
+      const adapter = await createAdapter({
+        'stages.implement.model': undefined,
+        'stages.implement.models': { mechanical: 'gpt-5.1-codex-mini' },
+      });
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const params = {
@@ -786,12 +790,10 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(
-        makeConfigService({
-          'stages.implement.model': undefined,
-          'stages.implement.models': { mechanical: 'gpt-4.1-nano' },
-        })
-      );
+      const adapter = await createAdapter({
+        'stages.implement.model': undefined,
+        'stages.implement.models': { mechanical: 'gpt-4.1-nano' },
+      });
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const params = {
@@ -812,12 +814,10 @@ describe('OpenAIAgentAdapter', () => {
       fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
       fs.writeFileSync(path.join(repoDir, 'src', 'foo.ts'), 'original\n');
 
-      const adapter = new OpenAIAgentAdapter(
-        makeConfigService({
-          'stages.implement.model': 'gpt-5.4-mini',
-          'stages.implement.models': { mechanical: 'gpt-4.1-nano' },
-        })
-      );
+      const adapter = await createAdapter({
+        'stages.implement.model': 'gpt-5.4-mini',
+        'stages.implement.models': { mechanical: 'gpt-4.1-nano' },
+      });
 
       await expect(adapter.generateAndVerify(makeParams(repoDir))).rejects.toThrow(
         'stages.implement.model and stages.implement.models are mutually exclusive.'
@@ -887,7 +887,7 @@ describe('OpenAIAgentAdapter', () => {
         config,
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await adapter.generateAndVerify(
@@ -979,7 +979,7 @@ describe('OpenAIAgentAdapter', () => {
           config,
         }));
         const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-        await new OpenAIAgentAdapter(makeConfigService()).generateAndVerify(makeParams(repoDir, []));
+        await (await createAdapter()).generateAndVerify(makeParams(repoDir, []));
         expect(consoleSpy).toHaveBeenCalled();
         return consoleSpy.mock.calls.map(call => String(call[0]));
       };
@@ -1104,7 +1104,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await adapter.generateAndVerify(
@@ -1165,7 +1165,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await adapter.generateAndVerify(
@@ -1214,7 +1214,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
       await adapter.generateAndVerify(makeParams(repoDir));
 
@@ -1251,7 +1251,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
       await adapter.generateAndVerify(makeParams(repoDir));
     });
@@ -1285,7 +1285,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
       await adapter.generateAndVerify(makeParams(repoDir));
     });
@@ -1337,7 +1337,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
       await adapter.generateAndVerify(makeParams(repoDir));
     });
@@ -1365,7 +1365,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
       await adapter.generateAndVerify(makeParams(repoDir));
     });
@@ -1395,7 +1395,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
       await adapter.generateAndVerify(makeParams(repoDir));
     });
@@ -1428,7 +1428,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await adapter.generateAndVerify(makeParams(repoDir));
@@ -1449,7 +1449,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await adapter.generateAndVerify(makeParams(repoDir));
@@ -1481,7 +1481,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
       await adapter.generateAndVerify(makeParams(repoDir));
 
@@ -1534,7 +1534,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await adapter.generateAndVerify(makeParams(repoDir));
@@ -1577,7 +1577,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await adapter.generateAndVerify(makeParams(repoDir));
@@ -1597,7 +1597,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const largeParams = {
@@ -1630,7 +1630,7 @@ describe('OpenAIAgentAdapter', () => {
       const runMock = jest.fn(async () => mockRunResult);
       mockRunner.mockImplementation(() => ({ run: runMock, config: {} }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const params = {
@@ -1671,7 +1671,7 @@ describe('OpenAIAgentAdapter', () => {
       const runMock = jest.fn(async () => mockRunResult);
       mockRunner.mockImplementation(() => ({ run: runMock, config: {} }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await adapter.generateAndVerify({
@@ -1696,7 +1696,7 @@ describe('OpenAIAgentAdapter', () => {
       const runMock = jest.fn(async () => mockRunResult);
       mockRunner.mockImplementation(() => ({ run: runMock, config: {} }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const mockLog = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await adapter.generateAndVerify({ ...makeParams(repoDir), uiDesignScreenshotPaths });
@@ -1719,7 +1719,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await adapter.generateAndVerify({
@@ -1771,7 +1771,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
       await adapter.generateAndVerify(makeParams(repoDir));
 
@@ -1802,7 +1802,7 @@ describe('OpenAIAgentAdapter', () => {
         config: {},
       }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await expect(adapter.generateAndVerify(makeParams(repoDir))).rejects.toThrow('Max turns exceeded');
@@ -1848,7 +1848,7 @@ describe('OpenAIAgentAdapter', () => {
       });
       mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       // Should NOT throw — 6 total rate limits but never >5 consecutive
@@ -1875,7 +1875,7 @@ describe('OpenAIAgentAdapter', () => {
       }));
       mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await expect(adapter.generateAndVerify(makeParams(repoDir))).rejects.toThrow('Rate limited');
@@ -1895,7 +1895,7 @@ describe('OpenAIAgentAdapter', () => {
           config: {},
         }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = {
@@ -1944,7 +1944,7 @@ describe('OpenAIAgentAdapter', () => {
           config: {},
         }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = {
@@ -2014,7 +2014,7 @@ describe('OpenAIAgentAdapter', () => {
           config: {},
         }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = {
@@ -2043,7 +2043,7 @@ describe('OpenAIAgentAdapter', () => {
           config: {},
         }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = {
@@ -2090,7 +2090,7 @@ describe('OpenAIAgentAdapter', () => {
           config: {},
         }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = {
@@ -2163,7 +2163,7 @@ describe('OpenAIAgentAdapter', () => {
           config: {},
         }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = {
@@ -2232,7 +2232,7 @@ describe('OpenAIAgentAdapter', () => {
           config: {},
         }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = {
@@ -2262,7 +2262,7 @@ describe('OpenAIAgentAdapter', () => {
 
         mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = { ...makeParams(repoDir), repoFiles: ['primary/src/foo.ts'] };
@@ -2282,7 +2282,7 @@ describe('OpenAIAgentAdapter', () => {
         const mockRun = jest.fn(async () => makeStreamedRun([], 'Done.'));
         mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
         await adapter.generateAndVerify({ ...makeParams(repoDir), repoFiles });
@@ -2303,7 +2303,7 @@ describe('OpenAIAgentAdapter', () => {
         });
         mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
         await adapter.generateAndVerify({ ...makeParams(repoDir), repoFiles: ['primary/src/foo.ts'] });
@@ -2326,7 +2326,7 @@ describe('OpenAIAgentAdapter', () => {
         });
         mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         jest.spyOn(console, 'log').mockImplementation(() => {});
 
         await adapter.generateAndVerify({
@@ -2351,7 +2351,7 @@ describe('OpenAIAgentAdapter', () => {
 
         mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = { ...makeParams(repoDir), repoFiles: ['primary/src/foo.ts'] };
@@ -2377,7 +2377,7 @@ describe('OpenAIAgentAdapter', () => {
 
         mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = { ...makeParams(repoDir), repoFiles: ['primary/src/foo.ts'] };
@@ -2404,7 +2404,7 @@ describe('OpenAIAgentAdapter', () => {
         });
         mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = { ...makeParams(repoDir), repoFiles };
@@ -2424,7 +2424,7 @@ describe('OpenAIAgentAdapter', () => {
         const mockRun = jest.fn(async () => makeStreamedRun([], 'Done.'));
         mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = { ...makeParams(repoDir), repoFiles: ['primary/src/foo.ts'] };
@@ -2443,7 +2443,7 @@ describe('OpenAIAgentAdapter', () => {
         const mockRun = jest.fn(async () => makeStreamedRun([], 'Done.'));
         mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         jest.spyOn(console, 'log').mockImplementation(() => {});
 
         await adapter.generateAndVerify({ ...makeParams(repoDir), repoFiles: ['primary/src/foo.ts'] });
@@ -2465,7 +2465,7 @@ describe('OpenAIAgentAdapter', () => {
           jest.spyOn(console, 'log').mockImplementation(() => {});
           const params = { ...makeParams(repoDir), repoFiles };
           params.planArtifact.plan.steps = [{ description: 'step 1' }, { description: 'step 2' }];
-          const result = await new OpenAIAgentAdapter(makeConfigService()).generateAndVerify(params);
+          const result = await (await createAdapter()).generateAndVerify(params);
           return { result, mockRun };
         };
 
@@ -2518,7 +2518,7 @@ describe('OpenAIAgentAdapter', () => {
         const mockRun = jest.fn(async () => makeStreamedRun([], 'Done.'));
         mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = { ...makeParams(repoDir), repoFiles: ['primary/src/foo.ts'] };
@@ -2536,7 +2536,7 @@ describe('OpenAIAgentAdapter', () => {
         const mockRun = jest.fn(async () => makeStreamedRun([], 'Done.'));
         mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
 
-        const adapter = new OpenAIAgentAdapter(makeConfigService());
+        const adapter = await createAdapter();
         jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const params = {
@@ -2565,7 +2565,7 @@ describe('OpenAIAgentAdapter', () => {
 
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       await adapter.generateAndVerify({
         ...makeParams(repoDir),
         options: { ...makeParams(repoDir).options, initialPromptOverride: 'custom override' },
@@ -2585,7 +2585,7 @@ describe('OpenAIAgentAdapter', () => {
       mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       await adapter.generateAndVerify({ ...makeParams(repoDir), skillNames: [skillName] });
 
       const prompt = (mockRun.mock.calls[0] as unknown[])[1] as string;
@@ -2607,7 +2607,7 @@ describe('OpenAIAgentAdapter', () => {
 
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new OpenAIAgentAdapter(makeConfigService());
+      const adapter = await createAdapter();
       const result = await adapter.generateAndVerify(makeParams(repoDir));
 
       expect(result.modelsUsed).toEqual([expect.any(String)]);

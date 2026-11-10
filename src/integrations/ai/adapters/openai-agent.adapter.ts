@@ -1,3 +1,4 @@
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AiProviderError, ConfigurationError, ExecutionError, ValidationError } from '../../../common/utils/errors';
 import { isWithinRoot, resolveWritablePath as resolveWritableAbsolutePath } from '../../../common/utils/path-within-root';
@@ -1385,6 +1386,7 @@ type OpenAiRunResult = {
   sessionId?: string; verificationOutcomes: VerificationOutcome[]; modelsUsed?: string[]; planProblems?: PlanProblem[];
 };
 
+@Injectable()
 export class OpenAIAgentAdapter implements ImplementerBackend {
   constructor(private readonly configService: ConfigService) {}
 

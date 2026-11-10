@@ -1,3 +1,5 @@
+import { Test } from '@nestjs/testing';
+import { ConfigService } from '@nestjs/config';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -31,6 +33,13 @@ const createMockConfigService = (overrides: Record<string, unknown> = {}) => ({
   }),
 });
 
+const createAdapter = async (overrides: Record<string, unknown> = {}): Promise<ClaudeCliAdapter> => {
+  const module = await Test.createTestingModule({
+    providers: [ClaudeCliAdapter, { provide: ConfigService, useValue: createMockConfigService(overrides) }],
+  }).compile();
+  return module.get(ClaudeCliAdapter);
+};
+
 describe('ClaudeCliAdapter', () => {
   beforeEach(() => {
     jest.resetAllMocks();
@@ -57,7 +66,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -93,7 +102,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -128,7 +137,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -163,7 +172,7 @@ describe('ClaudeCliAdapter', () => {
       mockSpawnCli.mockReturnValue((async function* () {
         yield resultMessage as never;
       })());
-      const adapter = new ClaudeCliAdapter(createMockConfigService(configOverrides) as any);
+      const adapter = await createAdapter(configOverrides);
       return adapter.generateAndVerify({
         ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
         planArtifact: {
@@ -218,7 +227,7 @@ describe('ClaudeCliAdapter', () => {
 
     const generate = async (configOverrides: Record<string, unknown>) => {
       mockSpawnCli.mockImplementation(() => yieldOk());
-      const adapter = new ClaudeCliAdapter(createMockConfigService(configOverrides) as any);
+      const adapter = await createAdapter(configOverrides);
       await adapter.generateAndVerify({
         ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
         planArtifact: {
@@ -257,18 +266,18 @@ describe('ClaudeCliAdapter', () => {
       prevFails: Infinity, stalled: 0, readOnly, passNumber: 1, exhausted: false,
     });
 
-    it('resolves stages.implement.stallThresholdForVerificationFix from config', () => {
-      const adapter = new ClaudeCliAdapter(createMockConfigService({ 'stages.implement.stallThresholdForVerificationFix': 5 }) as any);
+    it('resolves stages.implement.stallThresholdForVerificationFix from config', async () => {
+      const adapter = await createAdapter({ 'stages.implement.stallThresholdForVerificationFix': 5 });
       expect((adapter as any).resolveStallThreshold()).toBe(5);
     });
 
-    it('falls back to STALL_THRESHOLD when stallThresholdForVerificationFix is unset', () => {
-      const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    it('falls back to STALL_THRESHOLD when stallThresholdForVerificationFix is unset', async () => {
+      const adapter = await createAdapter();
       expect((adapter as any).resolveStallThreshold()).toBe(STALL_THRESHOLD);
     });
 
-    it('gates fix iterations on the configured cap instead of the hardcoded default', () => {
-      const adapter = new ClaudeCliAdapter(createMockConfigService({ 'stages.implement.stallThresholdForVerificationFix': 4 }) as any);
+    it('gates fix iterations on the configured cap instead of the hardcoded default', async () => {
+      const adapter = await createAdapter({ 'stages.implement.stallThresholdForVerificationFix': 4 });
       expect((adapter as any).shouldRunFixIteration(makeState(3))).toBe(true);
       expect((adapter as any).shouldRunFixIteration(makeState(4))).toBe(false);
     });
@@ -285,7 +294,7 @@ describe('ClaudeCliAdapter', () => {
       mockSpawnCli.mockImplementation(() => mockStream());
 
       const repoFiles = Array.from({ length: 20 }, (_, i) => `repo/src/file-${i}.ts`);
-      const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+      const adapter = await createAdapter();
       await adapter.generateAndVerify({
         ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
         planArtifact: {
@@ -327,7 +336,7 @@ describe('ClaudeCliAdapter', () => {
 
     const run = async (fileCount: number) => {
       const repoFiles = Array.from({ length: fileCount }, (_, i) => i === 0 ? 'repo/src/app.ts' : `repo/src/file-${i}.ts`);
-      const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+      const adapter = await createAdapter();
       await adapter.generateAndVerify({
         ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
         planArtifact: {
@@ -429,7 +438,7 @@ describe('ClaudeCliAdapter', () => {
       .mockReturnValueOnce(mockStream('s1'))
       .mockImplementation(() => mockStream(undefined));
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -499,7 +508,7 @@ describe('ClaudeCliAdapter', () => {
         .mockReturnValueOnce(mockStream('s1'))
         .mockImplementation(() => mockStream(undefined));
 
-      await new ClaudeCliAdapter(createMockConfigService() as any).generateAndVerify(buildParams() as never);
+      await (await createAdapter()).generateAndVerify(buildParams() as never);
 
       expect(mockBuildCliArgs.mock.calls.length).toBeGreaterThanOrEqual(2);
       expect(mockBuildCliArgs.mock.calls[0][0].prompt).not.toContain('## Skill: test-driven-development');
@@ -524,7 +533,7 @@ describe('ClaudeCliAdapter', () => {
         })();
       });
 
-      await new ClaudeCliAdapter(createMockConfigService() as any)
+      await (await createAdapter())
         .generateAndVerify({
           ...buildParams([{ id: 'lint', command: 'yarn lint', policy: 'enforced' }]),
           options: { trackerName: 'jira', repoDir: '/repo', resumeProviderSessionId: 'plan-session', loadedSkills: ['writing-plans'] },
@@ -549,7 +558,7 @@ describe('ClaudeCliAdapter', () => {
       .mockReturnValueOnce(mockStream('s1'))
       .mockImplementation(() => mockStream(undefined));
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -633,7 +642,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -682,7 +691,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -739,7 +748,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     try {
       await adapter.generateAndVerify({
         ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
@@ -797,7 +806,7 @@ describe('ClaudeCliAdapter', () => {
 
     const runWithStream = async (repoDir: string): Promise<string[]> => {
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
-      const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+      const adapter = await createAdapter();
       await adapter.generateAndVerify({
         ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
         planArtifact: {
@@ -937,7 +946,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -983,7 +992,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -1026,7 +1035,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -1066,7 +1075,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await expect(
       adapter.generateAndVerify({
         ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
@@ -1114,7 +1123,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -1170,7 +1179,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -1226,7 +1235,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -1262,7 +1271,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -1293,7 +1302,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -1325,7 +1334,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -1370,7 +1379,7 @@ describe('ClaudeCliAdapter', () => {
       })();
     });
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -1419,7 +1428,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     await adapter.generateAndVerify({
       ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
       planArtifact: {
@@ -1455,7 +1464,7 @@ describe('ClaudeCliAdapter', () => {
       })()
     );
 
-    const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+    const adapter = await createAdapter();
     jest.spyOn(console, 'log').mockImplementation(() => {});
 
     await adapter.generateAndVerify({
@@ -1495,7 +1504,7 @@ describe('ClaudeCliAdapter', () => {
         .mockImplementation(() => mockStream(undefined));
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+      const adapter = await createAdapter();
       await adapter.generateAndVerify({
         ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
         planArtifact: {
@@ -1553,7 +1562,7 @@ describe('ClaudeCliAdapter', () => {
         })()
       );
 
-      const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+      const adapter = await createAdapter();
       const result = await adapter.generateAndVerify({
         ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
         planArtifact: {
@@ -1580,7 +1589,7 @@ describe('ClaudeCliAdapter', () => {
     })();
 
     const run = async (repoFiles: string[] = []) => {
-      const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+      const adapter = await createAdapter();
       return adapter.generateAndVerify({
         ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
         planArtifact: {
@@ -1694,7 +1703,7 @@ describe('ClaudeCliAdapter', () => {
       mockSpawnCli.mockReturnValue(yieldCliResult());
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+      const adapter = await createAdapter();
       const result = await adapter.generateAndVerify({ ...createNumberingParams(), verificationPassOffset: 2 });
 
       const logged = logSpy.mock.calls.map(call => String(call[0])).join('\n');
@@ -1707,7 +1716,7 @@ describe('ClaudeCliAdapter', () => {
       mockSpawnCli.mockReturnValue(yieldCliResult());
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const adapter = new ClaudeCliAdapter(createMockConfigService() as any);
+      const adapter = await createAdapter();
       const result = await adapter.generateAndVerify(createNumberingParams());
 
       const logged = logSpy.mock.calls.map(call => String(call[0])).join('\n');
