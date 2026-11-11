@@ -253,6 +253,10 @@ export class PlanStageService {
     return { plan, sessionId, modelUsed, figmaLinks };
   }
 
+  async validateCachedPlan(planPath: string, repoDir?: string): Promise<void> {
+    await this.validateLoadedPlan(this.readPlan(planPath), repoDir);
+  }
+
   async loadPlanArtifact(ticketPath: string, action?: ResolutionAction, repoDir?: string): Promise<PlanArtifact> {
     const artifactDir = path.dirname(ticketPath);
     const sourceName = path.basename(ticketPath, '.md');

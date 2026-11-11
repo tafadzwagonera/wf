@@ -384,7 +384,9 @@ export class IssuePlanCommand extends CommandRunner {
     if (!options?.silent) this.logger.info('Planning custom source ' + ctx.stem + ' (action: ' + options.action + ')...');
     if (!fs.existsSync(ctx.artifactDir)) fs.mkdirSync(ctx.artifactDir, { recursive: true });
 
-    if (!this.returnCachedPlanIfExists(ctx.planPath, options)) await this.generateAndSaveCustomPlan(ctx, options);
+    if (!await this.returnCachedPlanIfExists(ctx.planPath, ctx.baseDir, options)) {
+      await this.generateAndSaveCustomPlan(ctx, options);
+    }
   }
 
   private isFigmaEnabled(options: IssuePlanOptions): boolean {
@@ -420,12 +422,15 @@ export class IssuePlanCommand extends CommandRunner {
     return { baseDir, format, stem, hash, artifactDir, planFilename, planPath, sourcePath };
   }
 
-  private returnCachedPlanIfExists(planPath: string, options: IssuePlanOptions): boolean {
+  private async returnCachedPlanIfExists(
+    planPath: string, baseDir: string, options: IssuePlanOptions
+  ): Promise<boolean> {
     if (!fs.existsSync(planPath) || options?.force) {
       if (!options?.silent && options?.force && fs.existsSync(planPath)) this.logger.info('Forcing recreation of plan artifact...');
       if (!options?.silent) this.logger.info('Generating implementation plan...');
       return false;
     }
+    await this.planStageService.validateCachedPlan(planPath, baseDir);
     if (options?.silent) {
       console.log(planPath);
       return true;
@@ -449,7 +454,7 @@ export class IssuePlanCommand extends CommandRunner {
       ticketKey, ctx.trackerName, ctx.baseDir, ctx.needsFetch, options
     );
 
-    if (!this.returnCachedPlanIfExists(ctx.planPath, options)) {
+    if (!await this.returnCachedPlanIfExists(ctx.planPath, ctx.baseDir, options)) {
       await this.generateAndSaveTicketPlan(ticketKey, ticketContent, ctx, options);
     }
   }

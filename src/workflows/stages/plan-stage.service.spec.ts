@@ -1496,6 +1496,34 @@ describe('PlanStageService', () => {
       await expect(service.loadPlanArtifact(ticketPath, undefined, bogusDir))
         .rejects.toThrow(/not a valid directory/);
     });
+
+    it('validateCachedPlan reports violations found in a plan file read straight from disk', async () => {
+      const { service } = await buildService();
+      const tempDir = createTempDir();
+      const planPath = path.join(tempDir, 'cached-plan.json');
+      const invalidPlan = {
+        ...mockPlan,
+        action: 'fix',
+        steps: [{ description: 'Rename AuthService in src/auth.ts' }],
+        affectedRepositories: ['repo-a'],
+      };
+      fs.writeFileSync(planPath, JSON.stringify(invalidPlan, null, 2));
+      const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
+
+      await service.validateCachedPlan(planPath, tempDir);
+
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('rename-target-required'));
+    });
+
+    it('validateCachedPlan rejects a repo directory that does not exist', async () => {
+      const { service } = await buildService();
+      const tempDir = createTempDir();
+      const planPath = path.join(tempDir, 'cached-plan.json');
+      fs.writeFileSync(planPath, JSON.stringify({ ...mockPlan, action: 'fix' }, null, 2));
+
+      await expect(service.validateCachedPlan(planPath, path.join(tempDir, 'missing')))
+        .rejects.toThrow(/not a valid directory/);
+    });
   });
 
   describe('skill integration', () => {

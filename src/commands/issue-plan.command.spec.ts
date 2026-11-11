@@ -116,6 +116,7 @@ async function buildCommand(): Promise<{
         useValue: {
           generatePlan: jest.fn(),
           enrichPlanWithDirectoryConfigs: jest.fn(),
+          validateCachedPlan: jest.fn(),
         },
       },
       {
@@ -629,6 +630,23 @@ describe('IssuePlanCommand', () => {
         priorPlans: mockPriorPlans,
       }),
     );
+  });
+
+  it('validates an existing plan instead of regenerating it', async () => {
+    const { command, fetchStageService, planStageService } = await buildCommand();
+    jest.spyOn(require('fs'), 'existsSync').mockReturnValue(true);
+    fetchStageService.loadArtifact.mockReturnValue({
+      ticketKey: 'WBP-1',
+      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+    });
+
+    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+
+    expect(planStageService.validateCachedPlan).toHaveBeenCalledWith(
+      expect.stringContaining('.json'), '/tmp/consumer-app/repo-a',
+    );
+    expect(planStageService.generatePlan).not.toHaveBeenCalled();
   });
 
   it('passes plan correlation and raw prior plans in custom-source mode', async () => {
