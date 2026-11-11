@@ -37,13 +37,13 @@ const verifyFixRounds = ({ check, scenario }: SmokeContext): void => {
     'fix round prompt names round 1 and stall window 2', implementCalls[1]?.stdin.slice(0, 400),
   );
   const checks = conformanceInvocations(scenario, 'claude').length;
-  check(checks === 4, 'two screenshots checked in each of two rounds', `got ${checks}`);
+  check(checks === 4, 'round 2 skips the passed screenshot, then one final recheck covers it', `got ${checks}`);
 };
 
 const verifyReport = ({ check, scenario }: SmokeContext, output: string): void => {
-  const reported = countOccurrences(output, heroFinding.deviation);
+  const reported = countOccurrences(output.slice(output.indexOf('Design conformance (advisory)')), heroFinding.deviation);
   check(output.includes('Design conformance (advisory)'), 'output has the advisory section', output.slice(-800));
-  check(reported === 1, 'hero deviation is listed once', `got ${reported}`);
+  check(reported === 1, 'hero deviation is listed once in the advisory section', `got ${reported}`);
   const findings = readNewestRunFile(scenario)?.run?.designConformance;
   check(Array.isArray(findings) && findings.length === 1, 'run file carries one remaining finding', JSON.stringify(findings));
 };

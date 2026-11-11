@@ -2962,7 +2962,7 @@ describe('ImplementerAgent', () => {
           if (key === 'git.branchPrefixMapping') return { feature: 'feature', fix: 'bugfix', investigate: 'chore' };
           return fallback;
         });
-        const mockCheck = jest.fn().mockResolvedValue([]);
+        const mockCheck = jest.fn().mockResolvedValue({ findings: [], passedPaths: [] });
         const internals = agent as unknown as Record<string, unknown>;
         internals.designConformanceService = { check: mockCheck };
         internals.uiDesignScreenshotsStageService = {
@@ -2988,6 +2988,7 @@ describe('ImplementerAgent', () => {
         expect(mockCheck).toHaveBeenCalledTimes(1);
         expect(mockCheck).toHaveBeenCalledWith({
           paths: ['/designs/a.png'],
+          passedPaths: [],
           diff: expect.stringContaining('+change'),
           changedFiles: ['src/example.ts'],
           repoDir: '/tmp/repo-a',
@@ -3067,7 +3068,8 @@ describe('ImplementerAgent', () => {
       afterEach(() => jest.restoreAllMocks());
 
       const expectedCheckArgs = {
-        paths: ['/designs/a.png'], repoDir: '/tmp/repo-a', diff: diffText, changedFiles: ['src/example.ts'],
+        paths: ['/designs/a.png'], passedPaths: [], repoDir: '/tmp/repo-a', diff: diffText,
+        changedFiles: ['src/example.ts'],
       };
 
       type LoopSetup = {
@@ -3076,6 +3078,7 @@ describe('ImplementerAgent', () => {
         adapterSessionId?: string;
         verifiedSessionId?: string;
         failDiffOnRound?: number;
+        passedPathsByRound?: string[][];
       };
 
       const runLoop = async (setup: LoopSetup) => {
@@ -3089,11 +3092,13 @@ describe('ImplementerAgent', () => {
           return fallback;
         });
         const mockCheck = jest.fn();
-        for (const round of setup.rounds) {
+        for (const [index, round] of setup.rounds.entries()) {
           if (round instanceof Error) mockCheck.mockRejectedValueOnce(round);
-          else mockCheck.mockResolvedValueOnce(round);
+          else {
+            mockCheck.mockResolvedValueOnce({ findings: round, passedPaths: setup.passedPathsByRound?.[index] ?? [] });
+          }
         }
-        mockCheck.mockResolvedValue([]);
+        mockCheck.mockResolvedValue({ findings: [], passedPaths: [] });
         const internals = agent as unknown as Record<string, unknown>;
         internals.designConformanceService = { check: mockCheck };
         internals.uiDesignScreenshotsStageService = {
@@ -3157,6 +3162,36 @@ describe('ImplementerAgent', () => {
         expect(mocks.mockFixRound).toHaveBeenCalledTimes(1);
         expect(expectFixRoundSession(mocks, 0, 'sess-1')).toContain('Label is lowercase');
         expect(mocks.mockPersist).not.toHaveBeenCalled();
+      });
+
+      it('passes screenshots that already passed to the next round so they are not rechecked', async () => {
+        const mocks = await runLoop({
+          rounds: [[heroFinding], []], adapterSessionId: 'sess-1', verifiedSessionId: 'sess-1',
+          passedPathsByRound: [['/designs/b.png'], []],
+        });
+
+        expect(mocks.mockCheck).toHaveBeenNthCalledWith(1, expect.objectContaining({ passedPaths: [] }));
+        expect(mocks.mockCheck).toHaveBeenNthCalledWith(2, expect.objectContaining({ passedPaths: ['/designs/b.png'] }));
+      });
+
+      it('rechecks screenshots skipped in the last round once after the loop and reports regressions', async () => {
+        const mocks = await runLoop({
+          rounds: [[heroFinding], [], [navFinding]], adapterSessionId: 'sess-1', verifiedSessionId: 'sess-1',
+          passedPathsByRound: [['/designs/b.png'], []],
+        });
+
+        expect(mocks.mockCheck).toHaveBeenCalledTimes(3);
+        expect(mocks.mockCheck).toHaveBeenNthCalledWith(
+          3, expect.objectContaining({ paths: ['/designs/b.png'], passedPaths: [] }),
+        );
+        expect(mocks.mockFixRound).toHaveBeenCalledTimes(1);
+        expect(mocks.mockPersist).toHaveBeenCalledWith(expect.any(String), [navFinding]);
+      });
+
+      it('does not recheck when no screenshot was skipped', async () => {
+        const mocks = await runLoop({ rounds: [[heroFinding], []], adapterSessionId: 'sess-1', verifiedSessionId: 'sess-1' });
+
+        expectChecks(mocks, 2);
       });
 
       it('stops after stallWindow rounds without progress and reports only the final findings', async () => {

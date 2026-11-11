@@ -30,6 +30,7 @@ export type Invocation = { cli: 'claude' | 'codex'; argv: string[]; stdin: strin
 export const heroBytes = Buffer.from('hero-image-bytes');
 export const cardBytes = Buffer.from('card-image-bytes');
 export const heroFinding = { area: 'header', deviation: 'button label casing differs' };
+export const navFinding = { area: 'nav', deviation: 'search icon missing' };
 
 export const assertDistExists = (): void => {
   if (fs.existsSync(distMainPath)) return;
@@ -92,7 +93,7 @@ const fakeClaudeSource = `#!/usr/bin/env node
 const fs = require('node:fs');
 const path = require('node:path');
 if (process.argv[2] === '--version') { console.log('2.1.316 (Claude Code)'); process.exit(0); }
-const { invocationLog, implementCountFile, conformanceCountFile, resolveHeroOnCall, heroFinding } = JSON.parse(fs.readFileSync(path.join(__dirname, 'scenario.json'), 'utf8'));
+const { invocationLog, implementCountFile, conformanceCountFile, resolveHeroOnCall, heroFinding, navFinding, cardFindingOnCall, invalidReplyScreenshot } = JSON.parse(fs.readFileSync(path.join(__dirname, 'scenario.json'), 'utf8'));
 const stdin = fs.readFileSync(0, 'utf8');
 const fullPrompt = process.argv.slice(2).join('\\n') + '\\n' + stdin;
 fs.appendFileSync(invocationLog, JSON.stringify({ cli: 'claude', argv: process.argv.slice(2), stdin }) + '\\n');
@@ -110,11 +111,20 @@ if (schemaArg.includes('"steps"') && !schemaArg.includes('"approved"')) {
   emit({ type: 'result', subtype: 'success', is_error: false, result: '', structured_output: review, session_id: 'review', num_turns: 1 });
 } else if (fullPrompt.includes('You are given one design screenshot')) {
   const isHero = fullPrompt.includes('hero.png');
+  const isCard = fullPrompt.includes('card.png');
+  const cardCountFile = path.join(path.dirname(conformanceCountFile), 'card-count.txt');
   if (isHero) fs.appendFileSync(conformanceCountFile, 'x');
+  if (isCard) fs.appendFileSync(cardCountFile, 'x');
   const heroCalls = isHero ? fs.readFileSync(conformanceCountFile, 'utf8').length : 0;
+  const cardCalls = isCard ? fs.readFileSync(cardCountFile, 'utf8').length : 0;
   const resolved = resolveHeroOnCall !== undefined && heroCalls >= resolveHeroOnCall;
-  const findings = isHero && !resolved ? [heroFinding] : [];
-  emit({ type: 'result', subtype: 'success', is_error: false, result: '', structured_output: { findings }, session_id: 'dc', num_turns: 1 });
+  const cardRegressed = cardFindingOnCall !== undefined && cardCalls >= cardFindingOnCall;
+  const findings = [...(isHero && !resolved ? [heroFinding] : []), ...(isCard && cardRegressed ? [navFinding] : [])];
+  if (invalidReplyScreenshot && fullPrompt.includes(invalidReplyScreenshot)) {
+    emit({ type: 'result', subtype: 'success', is_error: false, result: "I've already reviewed this screenshot.", session_id: 'dc', num_turns: 1 });
+  } else {
+    emit({ type: 'result', subtype: 'success', is_error: false, result: '', structured_output: { findings }, session_id: 'dc', num_turns: 1 });
+  }
 } else {
   fs.appendFileSync(implementCountFile, 'x');
   if (fs.readFileSync(implementCountFile, 'utf8').length === 1) {
@@ -175,7 +185,7 @@ const installFakeClis = (harness: ImplementHarness, resolveHeroOnCall?: number):
   const invocationLog = path.join(harness.tempRoot, 'invocations.log');
   fs.writeFileSync(invocationLog, '');
   fs.writeFileSync(path.join(harness.binDir, 'scenario.json'), JSON.stringify({
-    invocationLog, heroFinding, implementCountFile: path.join(harness.tempRoot, 'implement-count.txt'),
+    invocationLog, heroFinding, navFinding, implementCountFile: path.join(harness.tempRoot, 'implement-count.txt'),
     conformanceCountFile: path.join(harness.tempRoot, 'conformance-count.txt'), resolveHeroOnCall,
   }));
   for (const [name, source] of [['claude', fakeClaudeSource], ['codex', fakeCodexSource]] as const) {
@@ -197,6 +207,18 @@ export const createScenario = (
   return scenario;
 };
 
+export const patchScenarioConfig = (scenario: Scenario, patch: Record<string, unknown>): void => {
+  const configPath = path.join(scenario.harness.binDir, 'scenario.json');
+  fs.writeFileSync(configPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(configPath, 'utf-8')), ...patch }));
+};
+
+export const readAgentLog = (scenario: Scenario): string => {
+  const logDir = path.join(scenario.harness.homeDir, '.wf', 'logs');
+  if (!fs.existsSync(logDir)) return '';
+  return fs.readdirSync(logDir).filter(name => /^agent-.*\.log$/.test(name))
+    .map(name => fs.readFileSync(path.join(logDir, name), 'utf-8')).join('');
+};
+
 export const setPlanScreenshots = (scenario: Scenario, paths: string[] | undefined): void => {
   const { planPath } = scenario.harness;
   const { uiDesignScreenshots: _removed, ...plan } = JSON.parse(fs.readFileSync(planPath, 'utf-8'));
@@ -210,6 +232,7 @@ export const resetRepoForRerun = (scenario: Scenario): void => {
   fs.writeFileSync(path.join(harness.repoDir, 'src', 'a.ts'), 'export {};\n');
   fs.rmSync(path.join(harness.tempRoot, 'implement-count.txt'), { force: true });
   fs.rmSync(path.join(harness.tempRoot, 'conformance-count.txt'), { force: true });
+  fs.rmSync(path.join(harness.tempRoot, 'card-count.txt'), { force: true });
   fs.writeFileSync(scenario.invocationLog, '');
 };
 

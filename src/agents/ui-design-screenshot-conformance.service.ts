@@ -40,7 +40,15 @@ type DesignConformanceConfig = NonNullable<WfImplementStageConfig['designConform
 
 type ConformanceTarget = { provider?: WfAiProviderName; model?: string; backend?: WfBackendMode };
 
-type CheckParams = { paths: string[]; diff: string; changedFiles: string[]; repoDir?: string; requested?: boolean };
+type CheckParams = {
+  paths: string[]; diff: string; changedFiles: string[]; repoDir?: string; requested?: boolean; passedPaths?: string[];
+};
+
+export type ConformanceCheckResult = { findings: DesignConformanceFinding[]; passedPaths: string[] };
+
+type ScreenshotVerdict = { findings: DesignConformanceFinding[]; passed: boolean };
+
+const emptyResult: ConformanceCheckResult = { findings: [], passedPaths: [] };
 
 export const mergeDesignConformanceConfig = (
   cfg: DesignConformanceConfig | undefined, requested?: boolean,
@@ -121,17 +129,17 @@ export class UiDesignScreenshotConformanceService {
     @Optional() @Inject(StageAgentService) private readonly stageAgentService?: StageAgentService,
   ) {}
 
-  async check(params: CheckParams): Promise<DesignConformanceFinding[]> {
-    const { paths, diff, changedFiles, repoDir, requested } = params;
+  async check(params: CheckParams): Promise<ConformanceCheckResult> {
+    const { paths, diff, changedFiles, repoDir, requested, passedPaths = [] } = params;
     const cfg = this.loadConfig(requested);
-    if (!cfg?.enabled || paths.length === 0) return [];
+    if (!cfg?.enabled || paths.length === 0) return emptyResult;
     const target = this.resolveTarget(cfg);
     const skipReason = this.resolveSkipReason(diff, target);
     if (skipReason) {
       this.warn(`design conformance check skipped: ${skipReason}`);
-      return [];
+      return emptyResult;
     }
-    const screenshots = this.selectScreenshots(paths, cfg.maxScreenshots);
+    const screenshots = this.selectScreenshots(paths, { maxScreenshots: cfg.maxScreenshots, passedPaths });
     const prompt = buildPrompt(sliceHeadTail(diff, MAX_DIFF_CHARS), changedFiles);
     return this.checkSequentially(screenshots, { prompt, target, repoDir });
   }
@@ -170,22 +178,31 @@ export class UiDesignScreenshotConformanceService {
     return diff.trim() ? undefined : 'the diff is empty.';
   }
 
-  private selectScreenshots(paths: string[], maxScreenshots: number | undefined): UiDesignScreenshot[] {
-    const limit = maxScreenshots ?? paths.length;
+  private selectScreenshots(
+    paths: string[], options: { maxScreenshots: number | undefined; passedPaths: string[] },
+  ): UiDesignScreenshot[] {
+    const limit = options.maxScreenshots ?? paths.length;
     const skipped = Math.max(0, paths.length - limit);
     if (skipped > 0) this.info(`maxScreenshots=${limit}: skipped ${skipped} of ${paths.length} screenshot(s).`);
-    return this.screenshotsStage.encodeFromPaths(paths.slice(0, limit)).screenshots;
+    const selected = paths.slice(0, limit);
+    const eligible = selected.filter(screenshotPath => !options.passedPaths.includes(screenshotPath));
+    const alreadyPassed = selected.length - eligible.length;
+    if (alreadyPassed > 0) this.info(`skipped ${alreadyPassed} of ${selected.length} screenshot(s) that already passed.`);
+    return this.screenshotsStage.encodeFromPaths(eligible).screenshots;
   }
 
   private async checkSequentially(
     screenshots: UiDesignScreenshot[], run: CheckRun,
-  ): Promise<DesignConformanceFinding[]> {
+  ): Promise<ConformanceCheckResult> {
     const findings: DesignConformanceFinding[] = [];
+    const passedPaths: string[] = [];
     for (const [index, screenshot] of screenshots.entries()) {
       console.log(chalk.gray(`  [design-check] ${index + 1}/${screenshots.length} ${path.basename(screenshot.path)}`));
-      findings.push(...await this.checkOne(screenshot, run));
+      const verdict = await this.checkOne(screenshot, run);
+      findings.push(...verdict.findings);
+      if (verdict.passed) passedPaths.push(screenshot.path);
     }
-    return findings;
+    return { findings, passedPaths };
   }
 
   private requestReply(screenshot: UiDesignScreenshot, run: CheckRun): Promise<{ content: string }> {
@@ -202,14 +219,31 @@ export class UiDesignScreenshotConformanceService {
     });
   }
 
-  private async checkOne(screenshot: UiDesignScreenshot, run: CheckRun): Promise<DesignConformanceFinding[]> {
+  private async checkOne(screenshot: UiDesignScreenshot, run: CheckRun): Promise<ScreenshotVerdict> {
     try {
       const response = await withTimeout(this.requestReply(screenshot, run), CALL_TIMEOUT_IN_MS);
       const { findings } = designConformanceResponseSchema.parse(parseJsonResponse(response.content));
-      return findings.map(finding => ({ screenshot: screenshot.path, ...finding }));
+      const tagged = findings.map(finding => ({ screenshot: screenshot.path, ...finding }));
+      this.reportVerdict(screenshot.path, tagged);
+      return { findings: tagged, passed: tagged.length === 0 };
     } catch (error) {
       this.warn(`check failed for ${screenshot.path}: ${toMessage(error)}`);
-      return [];
+      return { findings: [], passed: false };
+    }
+  }
+
+  private reportVerdict(screenshotPath: string, findings: DesignConformanceFinding[]): void {
+    const name = path.basename(screenshotPath);
+    if (findings.length === 0) {
+      console.log(chalk.green(`  [design-check] ✔ passed ${name}`));
+      appendToLogFile('INFO', `verdict=passed screenshot=${name}`, LOG_CONTEXT);
+      return;
+    }
+    console.log(chalk.yellow(`  [design-check] ✖ failed ${name} (${findings.length} deviation(s))`));
+    appendToLogFile('INFO', `verdict=failed screenshot=${name} deviations=${findings.length}`, LOG_CONTEXT);
+    for (const finding of findings) {
+      console.log(chalk.yellow(`    - ${finding.area}: ${finding.deviation}`));
+      appendToLogFile('INFO', `deviation screenshot=${name} area=${finding.area} detail=${finding.deviation}`, LOG_CONTEXT);
     }
   }
 

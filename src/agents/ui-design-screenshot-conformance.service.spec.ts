@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import * as logFileWriter from '../common/logger/log-file-writer';
 import { AiService } from '../integrations/ai/ai.service';
 import type { StageAgentService } from '../integrations/ai/stage-agent.service';
 import { UiDesignScreenshotsStageService } from '../review/ui-design-screenshots-stage.service';
@@ -113,7 +114,7 @@ describe('UiDesignScreenshotConformanceService', () => {
   it('makes no calls and warns when the resolved provider cannot read screenshots', async () => {
     const { service, aiService } = createService({ target: { provider: 'google', model: 'g' } });
 
-    const findings = await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
+    const { findings } = await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
 
     expect(findings).toEqual([]);
     expect(aiService.execute).not.toHaveBeenCalled();
@@ -140,6 +141,52 @@ describe('UiDesignScreenshotConformanceService', () => {
     expect(order).toEqual(['/d/a.png', '/d/b.png', '/d/c.png']);
   });
 
+  it('prints and logs a passed or failed verdict per screenshot', async () => {
+    const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+    const { service, aiService } = createService();
+    aiService.execute
+      .mockResolvedValueOnce({ content: JSON.stringify({ findings: [] }) })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ findings: [{ area: 'header', deviation: 'padding differs' }] }),
+      });
+
+    await service.check({ paths: ['/d/a.png', '/d/b.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
+
+    const lines = (console.log as jest.Mock).mock.calls.map(call => String(call[0]));
+    expect(lines.some(line => line.includes('passed a.png'))).toBe(true);
+    expect(lines.some(line => line.includes('failed b.png'))).toBe(true);
+    expect(lines.some(line => line.includes('header: padding differs'))).toBe(true);
+    const logged = appendSpy.mock.calls.map(call => call[1]);
+    expect(logged).toContain('verdict=passed screenshot=a.png');
+    expect(logged).toContain('verdict=failed screenshot=b.png deviations=1');
+    expect(logged).toContain('deviation screenshot=b.png area=header detail=padding differs');
+  });
+
+  it('returns the passed paths and leaves out failed and errored screenshots', async () => {
+    const { service, aiService } = createService();
+    aiService.execute
+      .mockResolvedValueOnce({ content: JSON.stringify({ findings: [] }) })
+      .mockResolvedValueOnce({ content: JSON.stringify({ findings: [{ area: 'nav', deviation: 'missing' }] }) })
+      .mockResolvedValueOnce({ content: 'not json' });
+
+    const { passedPaths } = await service.check({
+      paths: ['/d/a.png', '/d/b.png', '/d/c.png'], diff: sampleDiff, changedFiles: ['src/a.vue'],
+    });
+
+    expect(passedPaths).toEqual(['/d/a.png']);
+  });
+
+  it('does not check screenshots that already passed', async () => {
+    const { service, aiService } = createService();
+
+    await service.check({
+      paths: ['/d/a.png', '/d/b.png'], passedPaths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'],
+    });
+
+    expect(aiService.execute).toHaveBeenCalledTimes(1);
+    expect(aiService.execute.mock.calls[0][0].context.screenshots[0].path).toBe('/d/b.png');
+  });
+
   it('prints a progress line per screenshot', async () => {
     const { service } = createService();
 
@@ -156,7 +203,7 @@ describe('UiDesignScreenshotConformanceService', () => {
       content: JSON.stringify({ findings: [{ area: 'header', deviation: 'padding differs' }] }),
     });
 
-    const findings = await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
+    const { findings } = await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
 
     expect(findings).toEqual([{ screenshot: '/d/a.png', area: 'header', deviation: 'padding differs' }]);
   });
@@ -169,7 +216,7 @@ describe('UiDesignScreenshotConformanceService', () => {
         content: JSON.stringify({ findings: [{ area: 'footer', deviation: 'wrong colour' }] }),
       });
 
-    const findings = await service.check({ paths: ['/d/a.png', '/d/b.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
+    const { findings } = await service.check({ paths: ['/d/a.png', '/d/b.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
 
     expect(aiService.execute).toHaveBeenCalledTimes(2);
     expect(findings).toEqual([{ screenshot: '/d/b.png', area: 'footer', deviation: 'wrong colour' }]);
@@ -181,7 +228,7 @@ describe('UiDesignScreenshotConformanceService', () => {
     const { service, aiService } = createService();
     aiService.execute.mockResolvedValueOnce({ content: 'not json' });
 
-    const findings = await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
+    const { findings } = await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
 
     expect(findings).toEqual([]);
   });
@@ -202,7 +249,7 @@ describe('UiDesignScreenshotConformanceService', () => {
   ])('makes no calls when %s', async (_name, cfg) => {
     const { service, aiService } = createService(cfg);
 
-    const findings = await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
+    const { findings } = await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
 
     expect(findings).toEqual([]);
     expect(aiService.execute).not.toHaveBeenCalled();
@@ -211,7 +258,7 @@ describe('UiDesignScreenshotConformanceService', () => {
   it('makes no calls when there are no screenshots', async () => {
     const { service, aiService } = createService();
 
-    const findings = await service.check({ paths: [], diff: sampleDiff, changedFiles: ['src/a.vue'] });
+    const { findings } = await service.check({ paths: [], diff: sampleDiff, changedFiles: ['src/a.vue'] });
 
     expect(findings).toEqual([]);
     expect(aiService.execute).not.toHaveBeenCalled();
@@ -321,7 +368,7 @@ describe('UiDesignScreenshotConformanceService', () => {
         omitConfig: true, implementBackend: 'agent', implementProvider: 'openai',
       });
 
-      const findings = await run(service, true);
+      const { findings } = await run(service, true);
 
       expect(findings).toEqual([]);
       expect(aiService.execute).not.toHaveBeenCalled();
@@ -397,7 +444,7 @@ describe('UiDesignScreenshotConformanceService', () => {
         target: { backend: 'agent', provider: 'openai', model: 'gpt-5.6-luna' },
       });
 
-      const findings = await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
+      const { findings } = await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
 
       expect(findings).toEqual([]);
       expect(aiService.execute).not.toHaveBeenCalled();
@@ -409,7 +456,7 @@ describe('UiDesignScreenshotConformanceService', () => {
     it('skips a stage backend when no stage agent is available', async () => {
       const { service, aiService } = createService({ target: { backend: 'cli' }, withStageAgent: false });
 
-      const findings = await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
+      const { findings } = await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
 
       expect(findings).toEqual([]);
       expect(aiService.execute).not.toHaveBeenCalled();
@@ -423,7 +470,7 @@ describe('UiDesignScreenshotConformanceService', () => {
         .mockRejectedValueOnce(new Error('cli exploded'))
         .mockResolvedValueOnce({ content: JSON.stringify({ findings: [{ area: 'nav', deviation: 'missing' }] }) });
 
-      const findings = await service.check({
+      const { findings } = await service.check({
         paths: ['/d/a.png', '/d/b.png'], diff: sampleDiff, changedFiles: ['src/a.vue'], repoDir: '/repo',
       });
 
@@ -434,7 +481,7 @@ describe('UiDesignScreenshotConformanceService', () => {
   it('makes no calls for an empty diff', async () => {
     const { service, aiService } = createService();
 
-    const findings = await service.check({ paths: ['/d/a.png'], diff: '   \n', changedFiles: [] });
+    const { findings } = await service.check({ paths: ['/d/a.png'], diff: '   \n', changedFiles: [] });
 
     expect(findings).toEqual([]);
     expect(aiService.execute).not.toHaveBeenCalled();

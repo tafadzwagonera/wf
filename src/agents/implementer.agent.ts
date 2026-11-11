@@ -36,6 +36,7 @@ import { splitDiffIntoFileSections } from '../common/utils/commit-diff-stat';
 import type { DesignConformanceFinding } from '../common/types/design-conformance.schema';
 import {
   UiDesignScreenshotConformanceService,
+  type ConformanceCheckResult,
   buildDesignConformanceFixPrompt,
   diffPendingFindings,
   mergeDesignConformanceConfig,
@@ -93,6 +94,8 @@ type CheckoutFeatureBranchParams = {
 };
 
 const DEFAULT_STALL_WINDOW = 3;
+
+type ConformanceLoopState = { passedPaths: Set<string>; skippedInLastRound: string[] };
 
 const defaultPrefixMapping: Record<ResolutionAction, string> = {
   feature: 'feature',
@@ -335,8 +338,10 @@ export class ImplementerAgent {
     if (!paths?.length) return this.logDesignConformanceSkipped('the plan artifact lists no uiDesignScreenshots');
     if (args.result.type !== 'implementation') return;
     try {
-      const findings = await this.runDesignConformanceLoop(args, cfg);
-      this.reportDesignConformance(findings);
+      const state: ConformanceLoopState = { passedPaths: new Set(), skippedInLastRound: [] };
+      const findings = await this.runDesignConformanceLoop(args, cfg, state);
+      const regressions = await this.recheckSkippedScreenshots(args, state.skippedInLastRound);
+      this.reportDesignConformance([...findings, ...regressions]);
     } catch (error) {
       const cause = error instanceof Error ? error.message : String(error);
       console.log(chalk.yellow(`  [design-check] check failed: ${cause}`));
@@ -346,13 +351,14 @@ export class ImplementerAgent {
 
   private async runDesignConformanceLoop(
     args: Omit<PlanStepVerificationArgs, 'ledger'>, cfg: NonNullable<WfImplementStageConfig['designConformance']>,
+    state: ConformanceLoopState,
   ): Promise<DesignConformanceFinding[]> {
     const stallWindow = cfg.stallWindow ?? DEFAULT_STALL_WINDOW;
     const pendingHistory: number[] = [];
     let sessionId = this.implementationSessionId(args.result);
     let previous: DesignConformanceFinding[] | undefined;
     for (let round = 1; ; round++) {
-      const findings = await this.checkConformanceRound(args, round);
+      const findings = await this.checkConformanceRound(args, { round, state });
       if (!findings) return previous ?? [];
       const pending = previous ? diffPendingFindings(previous, findings) : findings;
       previous = findings;
@@ -384,23 +390,58 @@ export class ImplementerAgent {
   }
 
   private async checkConformanceRound(
-    args: Omit<PlanStepVerificationArgs, 'ledger'>, round: number,
+    args: Omit<PlanStepVerificationArgs, 'ledger'>, roundState: { round: number; state: ConformanceLoopState },
   ): Promise<DesignConformanceFinding[] | undefined> {
-    const paths = this.latestUiDesignScreenshotPaths ?? [];
+    const { round, state } = roundState;
     const service = this.designConformanceService;
     if (!service) return [];
     appendToLogFile('INFO', `design-check.round.start round=${round}`, 'design-check');
     try {
-      return await service.check({
-        paths, requested: args.options.designConformanceRequested, repoDir: args.options.repoDir,
-        ...await this.collectConformanceDiff(args, paths.length),
+      state.skippedInLastRound = [...state.passedPaths];
+      const { findings, passedPaths } = await this.requestConformanceCheck(service, args, {
+        paths: this.latestUiDesignScreenshotPaths ?? [], passedPaths: state.skippedInLastRound,
       });
+      for (const passedPath of passedPaths) state.passedPaths.add(passedPath);
+      return findings;
     } catch (error) {
-      const cause = error instanceof Error ? error.message : String(error);
-      console.log(chalk.yellow(`  [design-check] round ${round} failed: ${cause}`));
-      appendToLogFile('WARN', `design-check.round.failed round=${round} cause=${cause}`, 'design-check');
+      this.logConformanceRoundFailure(round, error);
       return undefined;
     }
+  }
+
+  private logConformanceRoundFailure(round: number, error: unknown): void {
+    const cause = error instanceof Error ? error.message : String(error);
+    console.log(chalk.yellow(`  [design-check] round ${round} failed: ${cause}`));
+    appendToLogFile('WARN', `design-check.round.failed round=${round} cause=${cause}`, 'design-check');
+  }
+
+  private async recheckSkippedScreenshots(
+    args: Omit<PlanStepVerificationArgs, 'ledger'>, skipped: string[],
+  ): Promise<DesignConformanceFinding[]> {
+    const service = this.designConformanceService;
+    if (!service || skipped.length === 0) return [];
+    const message = `final recheck of ${skipped.length} screenshot(s) that passed in an earlier round`;
+    console.log(chalk.gray(`  [design-check] ${message}`));
+    appendToLogFile('INFO', `design-check.final-recheck count=${skipped.length}`, 'design-check');
+    try {
+      return (await this.requestConformanceCheck(service, args, { paths: skipped, passedPaths: [] })).findings;
+    } catch (error) {
+      const cause = error instanceof Error ? error.message : String(error);
+      console.log(chalk.yellow(`  [design-check] final recheck failed: ${cause}`));
+      appendToLogFile('WARN', `design-check.final-recheck.failed cause=${cause}`, 'design-check');
+      return [];
+    }
+  }
+
+  private async requestConformanceCheck(
+    service: UiDesignScreenshotConformanceService, args: Omit<PlanStepVerificationArgs, 'ledger'>,
+    request: { paths: string[]; passedPaths: string[] },
+  ): Promise<ConformanceCheckResult> {
+    const { paths, passedPaths } = request;
+    const diff = await this.collectConformanceDiff(args, paths.length);
+    return service.check({
+      paths, passedPaths, requested: args.options.designConformanceRequested, repoDir: args.options.repoDir, ...diff,
+    });
   }
 
   private isDesignConformanceStalled(history: number[], pendingCount: number, window: number): boolean {

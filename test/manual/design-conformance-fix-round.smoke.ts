@@ -38,7 +38,7 @@ const verifyFixRound = ({ check, scenario }: SmokeContext): void => {
 
 const verifyOutcome = ({ check, scenario }: SmokeContext): void => {
   const checks = conformanceInvocations(scenario, 'claude').length;
-  check(checks === 4, 'two screenshots checked in each of two rounds', `got ${checks}`);
+  check(checks === 4, 'round 2 skips the passed screenshot, then one final recheck covers it', `got ${checks}`);
   const findings = readNewestRunFile(scenario)?.run?.designConformance;
   check(
     findings === undefined || (Array.isArray(findings) && findings.length === 0),
