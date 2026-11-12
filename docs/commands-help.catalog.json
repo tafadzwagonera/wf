@@ -709,7 +709,7 @@
       },
       {
         "flags": "--to <stage>",
-        "description": "Stop at stage (fetch|plan|implement|review|commit) - defaults to commit"
+        "description": "Stop at stage (fetch|plan|implement|review|commit) - defaults to commit. A run that ends before commit still commits for low/medium complexity plans"
       },
       {
         "flags": "-t, --tracker <tracker>",

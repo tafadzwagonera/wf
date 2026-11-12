@@ -9,6 +9,7 @@ import { DryRunPreviewService } from '../common/preview/dry-run-preview.service'
 import { buildTicketMarkdownPreview } from '../common/preview/preview.helpers';
 import { ValidationError } from '../common/utils/errors';
 import { assertUsableBranchNamePattern } from '../integrations/git/branch-name';
+import { resolveCommitPolicy } from '../common/utils/implement-commit-policy';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { isRepoResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, scaffoldNewRepo, toRepoKeys } from '../agents/utils';
 import {
@@ -402,7 +403,8 @@ export class IssueCommand extends CommandRunner {
 
   @Option({
     flags: '--to <stage>',
-    description: 'Stop at stage (fetch|plan|implement|review|commit) - defaults to commit',
+    description: 'Stop at stage (fetch|plan|implement|review|commit) - defaults to commit. '
+      + 'A run that ends before commit still commits for low/medium complexity plans',
   })
   parseTo(val: string): string {
     return val;
@@ -829,7 +831,50 @@ export class IssueCommand extends CommandRunner {
       );
     }
 
+    await this.enforceCommitPolicyAfterLastStage(ctx, planArtifact, implementerResult);
+
     return { sessionState, earlyReturn: false };
+  }
+
+  private async enforceCommitPolicyAfterLastStage(
+    ctx: ResolvedWorkflowContext,
+    planArtifact: PlanArtifact | undefined,
+    implementerResult: ImplementerResult | undefined
+  ): Promise<void> {
+    if (!this.shouldCommitAfterLastStage(ctx, planArtifact, implementerResult)) return;
+
+    const dirtyRepos = await this.filterReposWithUncommittedChanges(ctx.repos);
+    if (dirtyRepos.length === 0) return;
+
+    if (!ctx.options?.silent) {
+      console.log(chalk.gray(
+        `Commit policy allowed and stage range ends at ${ctx.toStage}: committing remaining changes`
+      ));
+    }
+    await this.executeCommitStage(
+      ctx.ticketKey, planArtifact, dirtyRepos, ctx.options, ctx.trackerName, this.isCustomSourceRun(ctx)
+    );
+  }
+
+  private shouldCommitAfterLastStage(
+    ctx: ResolvedWorkflowContext,
+    planArtifact: PlanArtifact | undefined,
+    implementerResult: ImplementerResult | undefined
+  ): boolean {
+    if (!planArtifact || planArtifact.action === 'investigate') return false;
+    if (ctx.stagesToRun.includes(WorkflowStage.COMMIT)) return false;
+    if (!ctx.stagesToRun.includes(WorkflowStage.IMPLEMENT)) return false;
+    if (implementerResult?.type === 'implementation' && !implementerResult.hasChanges) return false;
+    return resolveCommitPolicy(planArtifact.plan?.estimatedComplexity).allowsCommit;
+  }
+
+  private async filterReposWithUncommittedChanges(repos: (string | undefined)[]): Promise<(string | undefined)[]> {
+    const dirtyRepos: (string | undefined)[] = [];
+    for (const repo of repos) {
+      const status = await this.gitService.getStatus(resolveRepoBasePath(repo));
+      if (status.files.length > 0) dirtyRepos.push(repo);
+    }
+    return dirtyRepos;
   }
 
   private printWorkflowComplete(ctx: ResolvedWorkflowContext): void {

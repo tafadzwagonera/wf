@@ -106,6 +106,7 @@ import { toRepoKeys } from '../agents/utils';
 
 const mockGitService = {
   getDiff: jest.fn().mockResolvedValue(''),
+  getStatus: jest.fn().mockResolvedValue({ files: [], staged: [] }),
 };
 
 const mockSessionService = {
@@ -3189,6 +3190,171 @@ describe('IssueCommand', () => {
 
       expect(commitSpy).toHaveBeenCalledWith(
         expect.anything(), expect.anything(), ['repoA', 'newRepo'], expect.anything(), expect.anything(), expect.any(Boolean)
+      );
+    });
+  });
+
+  describe('enforceCommitPolicyAfterLastStage', () => {
+    const dirtyStatus = { files: ['a.ts'], staged: ['a.ts'] };
+    const cleanStatus = { files: [], staged: [] };
+
+    const createMockPlanArtifact = (complexity: string, action = 'fix'): any => ({
+      action,
+      plan: { action, summary: '', steps: [], estimatedComplexity: complexity, affectedFiles: [], affectedRepositories: [] },
+    });
+
+    const runStages = async (
+      stagesToRun: string[],
+      planArtifact: any,
+      options: { repos?: string[]; silent?: boolean; toStage?: string; hasChanges?: boolean } = {}
+    ) => {
+      const command = await buildCommand();
+      const implementSpy = jest.spyOn(command as any, 'executeImplementStage').mockResolvedValue({
+        implementerResult: {
+          type: 'implementation', hasChanges: options.hasChanges ?? true, branchName: null,
+          sessionId: undefined, verificationOutcomes: [],
+        },
+        sessionState: undefined,
+        earlyReturn: false,
+        expandedRepos: options.repos ?? ['repoA'],
+      });
+      const reviewSpy = jest.spyOn(command as any, 'executeReviewStage').mockResolvedValue({ sessionState: undefined });
+      const commitSpy = jest.spyOn(command as any, 'executeCommitStage').mockResolvedValue(undefined);
+      const ctx: any = {
+        stagesToRun,
+        options: { silent: options.silent ?? true },
+        repos: options.repos ?? ['repoA'],
+        ticketKey: 'WBP-POLICY',
+        trackerName: 'jira',
+        toStage: options.toStage ?? stagesToRun.at(-1),
+      };
+      await (command as any).runWorkflowStages(ctx, { ticketArtifact: {} as any, planArtifact }, undefined);
+      return { commitSpy, implementSpy, reviewSpy };
+    };
+
+    const expectImplementAndReviewRan = (
+      { implementSpy, reviewSpy }: Awaited<ReturnType<typeof runStages>>,
+      planArtifact: any,
+      repos: string[] = ['repoA']
+    ) => {
+      expect(implementSpy).toHaveBeenCalledTimes(1);
+      expect(implementSpy.mock.calls[0][1]).toBe(planArtifact);
+      expect(implementSpy.mock.calls[0][2]).toEqual(repos);
+      expect(reviewSpy).toHaveBeenCalledTimes(1);
+      expect(reviewSpy.mock.calls[0][2]).toEqual(repos);
+    };
+
+    beforeEach(() => {
+      mockGitService.getStatus.mockClear();
+      mockGitService.getStatus.mockResolvedValue(dirtyStatus);
+    });
+
+    afterEach(() => {
+      mockGitService.getStatus.mockResolvedValue(cleanStatus);
+      jest.restoreAllMocks();
+    });
+
+    it.each(['low', 'medium'])('commits leftover changes when --to review runs a %s plan', async complexity => {
+      const planArtifact = createMockPlanArtifact(complexity);
+      const spies = await runStages(['implement', 'review'], planArtifact);
+      const { commitSpy } = spies;
+
+      expectImplementAndReviewRan(spies, planArtifact);
+      expect(commitSpy).toHaveBeenCalledTimes(1);
+      expect(commitSpy.mock.calls[0][0]).toBe('WBP-POLICY');
+      expect(commitSpy.mock.calls[0][2]).toEqual(['repoA']);
+    });
+
+    it.each(['high', 'unknown'])('does not commit a %s plan', async complexity => {
+      const planArtifact = createMockPlanArtifact(complexity);
+      const spies = await runStages(['implement', 'review'], planArtifact);
+
+      expectImplementAndReviewRan(spies, planArtifact);
+      expect(spies.commitSpy).not.toHaveBeenCalled();
+    });
+
+    it('commits exactly once when the commit stage is in range', async () => {
+      const planArtifact = createMockPlanArtifact('medium');
+      const spies = await runStages(['implement', 'review', 'commit'], planArtifact);
+      const { commitSpy } = spies;
+
+      expectImplementAndReviewRan(spies, planArtifact);
+      expect(commitSpy).toHaveBeenCalledTimes(1);
+      expect(commitSpy.mock.calls[0][0]).toBe('WBP-POLICY');
+      expect(commitSpy.mock.calls[0][2]).toEqual(['repoA']);
+    });
+
+    it('does not commit for an investigate plan', async () => {
+      const planArtifact = createMockPlanArtifact('medium', 'investigate');
+      const spies = await runStages(['implement', 'review'], planArtifact);
+
+      expect(spies.implementSpy).toHaveBeenCalledTimes(1);
+      expect(spies.implementSpy.mock.calls[0][1]).toBe(planArtifact);
+      expect(spies.reviewSpy).not.toHaveBeenCalled();
+      expect(spies.commitSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not commit when the working tree is clean', async () => {
+      mockGitService.getStatus.mockClear();
+      mockGitService.getStatus.mockResolvedValue(cleanStatus);
+
+      const planArtifact = createMockPlanArtifact('medium');
+      const spies = await runStages(['implement', 'review'], planArtifact);
+
+      expectImplementAndReviewRan(spies, planArtifact);
+      expect(mockGitService.getStatus).toHaveBeenCalledTimes(1);
+      expect(spies.commitSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not commit a pre-existing dirty tree when implement made no changes', async () => {
+      const spies = await runStages(['implement', 'review'], createMockPlanArtifact('medium'), { hasChanges: false });
+
+      expect(spies.implementSpy).toHaveBeenCalledTimes(1);
+      expect(spies.reviewSpy).not.toHaveBeenCalled();
+      expect(mockGitService.getStatus).not.toHaveBeenCalled();
+      expect(spies.commitSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not commit when implement did not run in this invocation', async () => {
+      const spies = await runStages(['review'], createMockPlanArtifact('medium'));
+
+      expect(spies.implementSpy).not.toHaveBeenCalled();
+      expect(spies.reviewSpy).toHaveBeenCalledTimes(1);
+      expect(spies.commitSpy).not.toHaveBeenCalled();
+    });
+
+    it('commits only the repos with uncommitted changes', async () => {
+      mockGitService.getStatus.mockImplementation(async (repoDir?: string) =>
+        repoDir?.endsWith('repoB') ? dirtyStatus : cleanStatus
+      );
+
+      const planArtifact = createMockPlanArtifact('medium');
+      const spies = await runStages(['implement', 'review'], planArtifact, { repos: ['repoA', 'repoB'] });
+      const { commitSpy } = spies;
+
+      expectImplementAndReviewRan(spies, planArtifact, ['repoA', 'repoB']);
+      expect(commitSpy).toHaveBeenCalledTimes(1);
+      expect(commitSpy.mock.calls[0][2]).toEqual(['repoB']);
+    });
+
+    it('stays quiet in silent mode but logs the reason otherwise', async () => {
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+      const planArtifact = createMockPlanArtifact('medium');
+      const silentSpies = await runStages(['implement', 'review'], planArtifact, { silent: true });
+      const silentCommitSpy = silentSpies.commitSpy;
+      const silentLines = logSpy.mock.calls.map(call => String(call[0])).filter(line => line.includes('Commit policy allowed'));
+      logSpy.mockClear();
+      await runStages(['implement', 'review'], planArtifact, { silent: false });
+      const loudLines = logSpy.mock.calls.map(call => String(call[0])).filter(line => line.includes('Commit policy allowed'));
+
+      expectImplementAndReviewRan(silentSpies, planArtifact);
+      expect(silentCommitSpy).toHaveBeenCalledTimes(1);
+      expect(silentCommitSpy.mock.calls[0][2]).toEqual(['repoA']);
+      expect(silentLines).toHaveLength(0);
+      expect(loudLines).toHaveLength(1);
+      expect(loudLines[0].trim()).toBe(
+        'Commit policy allowed and stage range ends at review: committing remaining changes'
       );
     });
   });
