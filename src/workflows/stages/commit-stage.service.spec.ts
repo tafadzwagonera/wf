@@ -174,4 +174,41 @@ describe('CommitStageService', () => {
       }),
     } satisfies Partial<AiProviderError>);
   });
+
+  describe('requested commit format without a ticket key', () => {
+    it.each(['conventional', 'freeform', 'auto'] as const)(
+      'asks the provider for the %s format and keeps the message unprefixed',
+      async format => {
+        const { service, aiService } = await buildService();
+        (aiService.generateCommitMessage as jest.Mock).mockResolvedValue('fix(checkout): Validate country code');
+
+        const message = await service.generateCommitMessage({
+          diff: 'diff --git a/file b/file',
+          commitHistory: ['init'],
+          ticketContext: 'Fix country code',
+          format,
+        });
+
+        expect(aiService.generateCommitMessage).toHaveBeenCalledTimes(1);
+        expect(aiService.generateCommitMessage).toHaveBeenCalledWith(
+          'diff --git a/file b/file', ['init'], format, 'Fix country code'
+        );
+        expect(message).toBe('fix(checkout): Validate country code');
+      }
+    );
+
+    it('still strips a conventional prefix and adds the ticket key when no format is requested', async () => {
+      const { service, aiService } = await buildService();
+      (aiService.generateCommitMessage as jest.Mock).mockResolvedValue('fix(checkout): Validate country code');
+
+      const message = await service.generateCommitMessage({
+        diff: 'diff --git a/file b/file',
+        ticketKey: 'WBP-4220',
+        commitHistory: [],
+      });
+
+      expect(aiService.generateCommitMessage).toHaveBeenCalledWith('diff --git a/file b/file', [], 'auto', undefined);
+      expect(message).toBe('WBP-4220: Validate country code');
+    });
+  });
 });

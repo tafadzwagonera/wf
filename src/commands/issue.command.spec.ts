@@ -3206,17 +3206,29 @@ describe('IssueCommand', () => {
     const runStages = async (
       stagesToRun: string[],
       planArtifact: any,
-      options: { repos?: string[]; silent?: boolean; toStage?: string; hasChanges?: boolean } = {}
+      options: {
+        repos?: string[]; silent?: boolean; toStage?: string; hasChanges?: boolean;
+        dirtyBefore?: (repoDir: string) => boolean; dirtyAfter?: (repoDir: string) => boolean;
+      } = {}
     ) => {
       const command = await buildCommand();
-      const implementSpy = jest.spyOn(command as any, 'executeImplementStage').mockResolvedValue({
-        implementerResult: {
-          type: 'implementation', hasChanges: options.hasChanges ?? true, branchName: null,
-          sessionId: undefined, verificationOutcomes: [],
-        },
-        sessionState: undefined,
-        earlyReturn: false,
-        expandedRepos: options.repos ?? ['repoA'],
+      let implemented = false;
+      const isDirty = (repoDir: string): boolean =>
+        implemented ? (options.dirtyAfter ?? (() => true))(repoDir) : (options.dirtyBefore ?? (() => false))(repoDir);
+      mockGitService.getStatus.mockImplementation(async (repoDir: string) =>
+        isDirty(repoDir) ? dirtyStatus : cleanStatus
+      );
+      const implementSpy = jest.spyOn(command as any, 'executeImplementStage').mockImplementation(async () => {
+        implemented = true;
+        return {
+          implementerResult: {
+            type: 'implementation', hasChanges: options.hasChanges ?? true, branchName: null,
+            sessionId: undefined, verificationOutcomes: [],
+          },
+          sessionState: undefined,
+          earlyReturn: false,
+          expandedRepos: options.repos ?? ['repoA'],
+        };
       });
       const reviewSpy = jest.spyOn(command as any, 'executeReviewStage').mockResolvedValue({ sessionState: undefined });
       const commitSpy = jest.spyOn(command as any, 'executeCommitStage').mockResolvedValue(undefined);
@@ -3245,8 +3257,7 @@ describe('IssueCommand', () => {
     };
 
     beforeEach(() => {
-      mockGitService.getStatus.mockClear();
-      mockGitService.getStatus.mockResolvedValue(dirtyStatus);
+      mockGitService.getStatus.mockReset();
     });
 
     afterEach(() => {
@@ -3295,14 +3306,11 @@ describe('IssueCommand', () => {
     });
 
     it('does not commit when the working tree is clean', async () => {
-      mockGitService.getStatus.mockClear();
-      mockGitService.getStatus.mockResolvedValue(cleanStatus);
-
       const planArtifact = createMockPlanArtifact('medium');
-      const spies = await runStages(['implement', 'review'], planArtifact);
+      const spies = await runStages(['implement', 'review'], planArtifact, { dirtyAfter: () => false });
 
       expectImplementAndReviewRan(spies, planArtifact);
-      expect(mockGitService.getStatus).toHaveBeenCalledTimes(1);
+      expect(mockGitService.getStatus).toHaveBeenCalledTimes(2);
       expect(spies.commitSpy).not.toHaveBeenCalled();
     });
 
@@ -3311,8 +3319,40 @@ describe('IssueCommand', () => {
 
       expect(spies.implementSpy).toHaveBeenCalledTimes(1);
       expect(spies.reviewSpy).not.toHaveBeenCalled();
-      expect(mockGitService.getStatus).not.toHaveBeenCalled();
+      expect(mockGitService.getStatus).toHaveBeenCalledTimes(1);
       expect(spies.commitSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not commit a repo that already had uncommitted changes before implement started', async () => {
+      const planArtifact = createMockPlanArtifact('medium');
+      const spies = await runStages(['implement', 'review'], planArtifact, { dirtyBefore: () => true });
+
+      expectImplementAndReviewRan(spies, planArtifact);
+      expect(spies.commitSpy).not.toHaveBeenCalled();
+    });
+
+    it('commits only the repos that were clean before implement started', async () => {
+      const planArtifact = createMockPlanArtifact('medium');
+      const spies = await runStages(['implement', 'review'], planArtifact, {
+        repos: ['repoA', 'repoB'], dirtyBefore: repoDir => repoDir.endsWith('repoA'),
+      });
+
+      expectImplementAndReviewRan(spies, planArtifact, ['repoA', 'repoB']);
+      expect(spies.commitSpy).toHaveBeenCalledTimes(1);
+      expect(spies.commitSpy.mock.calls[0][2]).toEqual(['repoB']);
+    });
+
+    it('explains why it did not commit a repo that was already dirty, unless silent', async () => {
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+      await runStages(['implement', 'review'], createMockPlanArtifact('medium'), { dirtyBefore: () => true, silent: true });
+      const silentLines = logSpy.mock.calls.map(call => String(call[0])).filter(line => line.includes('already had uncommitted'));
+      logSpy.mockClear();
+      await runStages(['implement', 'review'], createMockPlanArtifact('medium'), { dirtyBefore: () => true, silent: false });
+      const loudLines = logSpy.mock.calls.map(call => String(call[0])).filter(line => line.includes('already had uncommitted'));
+
+      expect(silentLines).toHaveLength(0);
+      expect(loudLines).toHaveLength(1);
     });
 
     it('does not commit when implement did not run in this invocation', async () => {
@@ -3324,12 +3364,10 @@ describe('IssueCommand', () => {
     });
 
     it('commits only the repos with uncommitted changes', async () => {
-      mockGitService.getStatus.mockImplementation(async (repoDir?: string) =>
-        repoDir?.endsWith('repoB') ? dirtyStatus : cleanStatus
-      );
-
       const planArtifact = createMockPlanArtifact('medium');
-      const spies = await runStages(['implement', 'review'], planArtifact, { repos: ['repoA', 'repoB'] });
+      const spies = await runStages(['implement', 'review'], planArtifact, {
+        repos: ['repoA', 'repoB'], dirtyAfter: repoDir => repoDir.endsWith('repoB'),
+      });
       const { commitSpy } = spies;
 
       expectImplementAndReviewRan(spies, planArtifact, ['repoA', 'repoB']);
@@ -3356,6 +3394,62 @@ describe('IssueCommand', () => {
       expect(loudLines[0].trim()).toBe(
         'Commit policy allowed and stage range ends at review: committing remaining changes'
       );
+    });
+  });
+
+  describe('commit identity for custom plans', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    const runCommitForRepo = async (
+      ticketKey: string,
+      isCustomSource: boolean,
+      configuredFormat?: string
+    ) => {
+      const command = await buildCommand();
+      const executeSpy = jest.fn().mockResolvedValue(undefined);
+      (command as any).agents = { committer: { execute: executeSpy } };
+      (command as any).configService.get.mockImplementation((key: string, defaultValue?: string) =>
+        key === 'git.commitFormat' ? configuredFormat : defaultValue
+      );
+      await (command as any).commitForRepo(
+        '/tmp/consumer-app/repo-a', ticketKey, undefined, { silent: true }, 'jira', false, isCustomSource
+      );
+      return executeSpy;
+    };
+
+    it('commits under the ticket key embedded in a custom plan name without forcing a format', async () => {
+      const executeSpy = await runCommitForRepo('2026-11-12-wbp-4220-checkout-country', true, 'freeform');
+
+      expect(executeSpy).toHaveBeenCalledTimes(1);
+      expect(executeSpy.mock.calls[0][0].ticketKey).toBe('WBP-4220');
+      expect(executeSpy.mock.calls[0][0].commitFormat).toBeUndefined();
+    });
+
+    it.each(['conventional', 'freeform', 'auto'])(
+      'never prefixes the plan name and uses the configured %s format when the plan name embeds no key',
+      async configuredFormat => {
+        const executeSpy = await runCommitForRepo('2026-11-12-checkout-country', true, configuredFormat);
+
+        expect(executeSpy).toHaveBeenCalledTimes(1);
+        expect(executeSpy.mock.calls[0][0].ticketKey).toBeUndefined();
+        expect(executeSpy.mock.calls[0][0].commitFormat).toBe(configuredFormat);
+      }
+    );
+
+    it('falls back to the conventional format when no git.commitFormat is available', async () => {
+      const executeSpy = await runCommitForRepo('2026-11-12-checkout-country', true);
+
+      expect(executeSpy.mock.calls[0][0].ticketKey).toBeUndefined();
+      expect(executeSpy.mock.calls[0][0].commitFormat).toBe('conventional');
+    });
+
+    it('leaves a tracker ticket key and the format untouched', async () => {
+      const executeSpy = await runCommitForRepo('WBP-4220', false, 'freeform');
+
+      expect(executeSpy.mock.calls[0][0].ticketKey).toBe('WBP-4220');
+      expect(executeSpy.mock.calls[0][0].commitFormat).toBeUndefined();
     });
   });
 

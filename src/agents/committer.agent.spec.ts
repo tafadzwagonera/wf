@@ -3,8 +3,16 @@ import { CommitterAgent } from './committer.agent';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { GitService } from '../integrations/git/git.service';
 import { CommitStageService } from '../workflows/stages/commit-stage.service';
+import { reviewCommitMessage } from '../common/utils/commit-message-prompt';
+
+jest.mock('../common/utils/commit-message-prompt');
 
 describe('CommitterAgent', () => {
+  beforeEach(() => {
+    (reviewCommitMessage as jest.MockedFunction<typeof reviewCommitMessage>)
+      .mockImplementation(async ({ message }) => message);
+  });
+
   afterEach(() => jest.restoreAllMocks());
 
   it('delegates commit message generation to CommitStageService', async () => {
@@ -45,7 +53,7 @@ describe('CommitterAgent', () => {
     const commitStageService = module.get(CommitStageService);
     const gitService = module.get(GitService);
 
-    await agent.execute('WBP-123', '/tmp/repo', 'Fix login callback');
+    await agent.execute({ repoDir: '/tmp/repo', ticketContext: 'Fix login callback', ticketKey: 'WBP-123' });
 
     expect(commitStageService.generateCommitMessage).toHaveBeenCalledWith({
       diff: 'diff --git a/file b/file',
@@ -93,8 +101,114 @@ describe('CommitterAgent', () => {
     const agent = module.get(CommitterAgent);
     const gitService = module.get(GitService);
 
-    await agent.execute('WBP-123', '/tmp/repo');
+    await agent.execute({ repoDir: '/tmp/repo', ticketKey: 'WBP-123' });
 
     expect(gitService.stageAll).not.toHaveBeenCalled();
+  });
+
+  describe('commit message review', () => {
+    const reviewMock = reviewCommitMessage as jest.MockedFunction<typeof reviewCommitMessage>;
+    const originalStdinTty = process.stdin.isTTY;
+    const originalStdoutTty = process.stdout.isTTY;
+
+    const createAgent = async () => {
+      const commitStageService = {
+        generateCommitMessage: jest.fn().mockResolvedValue('WBP-4220: generated subject'),
+      };
+      const gitService = {
+        getStatus: jest.fn().mockResolvedValue({ files: ['src/auth.ts'], staged: ['src/auth.ts'] }),
+        stageAll: jest.fn().mockResolvedValue(undefined),
+        getDiff: jest.fn().mockResolvedValue('diff --git a/file b/file'),
+        getRecentCommits: jest.fn().mockResolvedValue([]),
+        commit: jest.fn().mockResolvedValue('abc123'),
+      };
+      const module = await Test.createTestingModule({
+        providers: [
+          CommitterAgent,
+          {
+            provide: CliPresenter,
+            useValue: {
+              stageHeader: jest.fn(),
+              separator: jest.fn(),
+              progress: jest.fn(),
+              outcome: jest.fn(),
+              detail: jest.fn(),
+              summaryBlock: jest.fn(),
+            },
+          },
+          { provide: GitService, useValue: gitService },
+          { provide: CommitStageService, useValue: commitStageService },
+        ],
+      }).compile();
+      return { agent: module.get(CommitterAgent), gitService, commitStageService };
+    };
+
+    const setTty = (isTty: boolean): void => {
+      Object.defineProperty(process.stdin, 'isTTY', { value: isTty, configurable: true });
+      Object.defineProperty(process.stdout, 'isTTY', { value: isTty, configurable: true });
+    };
+
+    beforeEach(() => {
+      reviewMock.mockReset();
+    });
+
+    afterEach(() => {
+      Object.defineProperty(process.stdin, 'isTTY', { value: originalStdinTty, configurable: true });
+      Object.defineProperty(process.stdout, 'isTTY', { value: originalStdoutTty, configurable: true });
+    });
+
+    it('commits with the message the user edited in the review prompt', async () => {
+      setTty(true);
+      reviewMock.mockResolvedValue('WBP-4220: edited subject\n\nedited body');
+      const { agent, gitService } = await createAgent();
+
+      await agent.execute({ repoDir: '/tmp/repo', ticketKey: 'WBP-4220' });
+
+      expect(reviewMock).toHaveBeenCalledWith({ message: 'WBP-4220: generated subject', interactive: true });
+      expect(gitService.commit).toHaveBeenCalledWith({
+        message: 'WBP-4220: edited subject\n\nedited body', cwd: '/tmp/repo',
+      });
+    });
+
+    it('generates the message without a ticket key under the requested commit format', async () => {
+      setTty(false);
+      reviewMock.mockImplementation(async ({ message }) => message);
+      const { agent, commitStageService } = await createAgent();
+
+      await agent.execute({
+        commitFormat: 'conventional', repoDir: '/tmp/repo', silent: true, suppressHeader: false,
+        ticketContext: 'Fix country code',
+      });
+
+      expect(commitStageService.generateCommitMessage).toHaveBeenCalledTimes(1);
+      expect(commitStageService.generateCommitMessage).toHaveBeenCalledWith({
+        diff: 'diff --git a/file b/file',
+        ticketKey: undefined,
+        commitHistory: [],
+        ticketContext: 'Fix country code',
+        format: 'conventional',
+      });
+    });
+
+    it('marks the review non-interactive when the session has no TTY', async () => {
+      setTty(false);
+      reviewMock.mockImplementation(async ({ message }) => message);
+      const { agent, gitService } = await createAgent();
+
+      await agent.execute({ repoDir: '/tmp/repo', ticketKey: 'WBP-4220' });
+
+      expect(reviewMock).toHaveBeenCalledWith({ message: 'WBP-4220: generated subject', interactive: false });
+      expect(gitService.commit).toHaveBeenCalledWith({ message: 'WBP-4220: generated subject', cwd: '/tmp/repo' });
+    });
+
+    it('marks the review non-interactive in silent mode even on a TTY', async () => {
+      setTty(true);
+      reviewMock.mockImplementation(async ({ message }) => message);
+      const { agent } = await createAgent();
+
+      await agent.execute({ repoDir: '/tmp/repo', silent: true, suppressHeader: false, ticketKey: 'WBP-4220' });
+
+      expect(reviewMock).toHaveBeenCalledWith({ message: 'WBP-4220: generated subject', interactive: false });
+    });
   });
 });

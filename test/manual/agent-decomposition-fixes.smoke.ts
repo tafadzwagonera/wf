@@ -103,7 +103,9 @@ function assertGetDiffStaged(state: any): void {
 async function executeCommitterTest(committer: any): Promise<void> {
   console.log = () => {};
   try {
-    await committer.execute('WBP-1', '/tmp/repo', 'context', false, false);
+    await committer.execute({
+      repoDir: '/tmp/repo', silent: false, suppressHeader: false, ticketContext: 'context', ticketKey: 'WBP-1',
+    });
   } finally {
     console.log = origLog;
   }

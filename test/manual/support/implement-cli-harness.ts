@@ -25,6 +25,7 @@ export type PlanOverrides = {
   stepVerification?: Record<string, unknown>;
   estimatedComplexity?: string;
   skills?: string[];
+  sourceName?: string;
 };
 
 export type ImplementHarness = {
@@ -256,7 +257,7 @@ const buildPlanJson = (
 const writePlanArtifact = (
   homeDir: string, repoName: string, plannedFiles: string[], overrides: PlanOverrides = {},
 ): string => {
-  const sourceStem = 'source';
+  const sourceStem = overrides.sourceName ?? 'source';
   const hash = hashPlanArtifactSources([sourceStem]);
   const planPath = path.join(homeDir, '.wf', repoName, buildPlanArtifactFilename({ hash, action: 'fix', format: 'json' }));
   fs.mkdirSync(path.dirname(planPath), { recursive: true });

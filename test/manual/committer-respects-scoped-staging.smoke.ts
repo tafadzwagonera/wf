@@ -73,7 +73,7 @@ async function main(): Promise<void> {
   const committer = app.get(CommitterAgent);
   const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'committer-scoped-staging-'));
   setupTestRepo(repoDir);
-  await committer.execute('WBP-1', repoDir, undefined, true, true);
+  await committer.execute({ repoDir, silent: true, suppressHeader: true, ticketKey: 'WBP-1' });
   const headCommit = git(repoDir, ['rev-parse', 'HEAD']);
   const filesInCommit = git(repoDir, ['show', '--name-only', '--format=', headCommit]).split('\n').filter(Boolean);
   const statusAfter = git(repoDir, ['status', '--porcelain']);

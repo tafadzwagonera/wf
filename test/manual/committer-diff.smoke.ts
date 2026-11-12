@@ -92,7 +92,7 @@ async function captureCommitterOutput(
 ): Promise<string> {
   const { getOutput, restore } = interceptStdout();
   try {
-    await committer.execute(ticketKey, dir, context);
+    await committer.execute({ repoDir: dir, ticketContext: context, ticketKey });
   } finally {
     restore();
   }

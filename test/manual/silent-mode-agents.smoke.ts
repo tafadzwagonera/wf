@@ -164,7 +164,7 @@ async function checkCommitterExecuteSilent(app: any, tmpDir: string): Promise<vo
   (GitService.prototype as any).getStatus = async () => ({ files: [] });
   const cap = captureConsole();
   try {
-    await committer.execute('WBP-TEST', tmpDir, undefined, false, true);
+    await committer.execute({ repoDir: tmpDir, silent: true, suppressHeader: false, ticketKey: 'WBP-TEST' });
   } finally {
     cap.restore();
   }

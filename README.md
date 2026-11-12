@@ -1489,6 +1489,10 @@ wf issue -k WBP-2971 --from implement --sonar
 wf issue -k WBP-2971 --from fetch --action fix --figma
 ```
 
+When the range includes `implement` but ends before `commit` (for example `--to review`), wf commits any leftover changes at the end if the plan is low or medium complexity and implement changed files. A repo that already had uncommitted changes before implement started is not committed automatically, so your own unrelated work is never swept into the commit; commit it with `wf issue:commit`. A range that starts after `implement` (for example `--from review`) does not commit.
+
+In an interactive terminal the commit stage shows the generated commit message and asks whether to use it or edit it. Editing opens the whole message, subject and body, in your editor. A plan name is never used as a commit prefix. For a custom plan (`-c`) whose name embeds a ticket key (for example `2026-11-12-wbp-4220-checkout-country`), the message is prefixed with that key (`WBP-4220`). When the name embeds no key, the message has no prefix and follows `git.commitFormat` (`conventional`, `freeform` or `auto`), or the Conventional Commit format when no `git.commitFormat` is available.
+
 **Options:**
 
 | Flag                        | Description                                                                                                                                        | Default            |

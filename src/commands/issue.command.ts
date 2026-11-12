@@ -10,6 +10,8 @@ import { buildTicketMarkdownPreview } from '../common/preview/preview.helpers';
 import { ValidationError } from '../common/utils/errors';
 import { assertUsableBranchNamePattern } from '../integrations/git/branch-name';
 import { resolveCommitPolicy } from '../common/utils/implement-commit-policy';
+import { extractTicketKeyFromSourceName } from '../common/utils/commit-ticket-key';
+import type { CommitFormat } from '../workflows/stages/commit-stage.service';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { isRepoResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, scaffoldNewRepo, toRepoKeys } from '../agents/utils';
 import {
@@ -133,6 +135,12 @@ interface IssueOptions {
   to?: string;
   tracker?: string;
 }
+
+type ClosingCommitContext = {
+  implementerResult: ImplementerResult | undefined;
+  planArtifact: PlanArtifact | undefined;
+  reposDirtyBeforeImplement: (string | undefined)[];
+};
 
 interface ResolvedWorkflowContext {
   action: ResolutionAction | undefined;
@@ -798,6 +806,7 @@ export class IssueCommand extends CommandRunner {
     const { ticketArtifact, planArtifact } = artifacts;
 
     const primaryRepo = ctx.repos[0];
+    const reposDirtyBeforeImplement = await this.findReposDirtyBeforeImplement(ctx, planArtifact);
     let implementerResult: ImplementerResult | undefined;
     if (stagesToRun.includes(WorkflowStage.IMPLEMENT) && planArtifact) {
       const result = await this.executeImplementStage(
@@ -831,19 +840,28 @@ export class IssueCommand extends CommandRunner {
       );
     }
 
-    await this.enforceCommitPolicyAfterLastStage(ctx, planArtifact, implementerResult);
+    await this.enforceCommitPolicyAfterLastStage(ctx, { implementerResult, planArtifact, reposDirtyBeforeImplement });
 
     return { sessionState, earlyReturn: false };
   }
 
+  private async findReposDirtyBeforeImplement(
+    ctx: ResolvedWorkflowContext, planArtifact: PlanArtifact | undefined
+  ): Promise<(string | undefined)[]> {
+    if (!this.isClosingCommitApplicable(ctx, planArtifact)) return [];
+    return this.filterReposWithUncommittedChanges(ctx.repos);
+  }
+
   private async enforceCommitPolicyAfterLastStage(
     ctx: ResolvedWorkflowContext,
-    planArtifact: PlanArtifact | undefined,
-    implementerResult: ImplementerResult | undefined
+    { implementerResult, planArtifact, reposDirtyBeforeImplement }: ClosingCommitContext
   ): Promise<void> {
-    if (!this.shouldCommitAfterLastStage(ctx, planArtifact, implementerResult)) return;
+    if (!this.isClosingCommitApplicable(ctx, planArtifact)) return;
+    if (implementerResult?.type === 'implementation' && !implementerResult.hasChanges) return;
 
-    const dirtyRepos = await this.filterReposWithUncommittedChanges(ctx.repos);
+    this.reportReposSkippedForPriorChanges(ctx, reposDirtyBeforeImplement);
+    const cleanBefore = ctx.repos.filter(repo => !reposDirtyBeforeImplement.includes(repo));
+    const dirtyRepos = await this.filterReposWithUncommittedChanges(cleanBefore);
     if (dirtyRepos.length === 0) return;
 
     if (!ctx.options?.silent) {
@@ -856,16 +874,20 @@ export class IssueCommand extends CommandRunner {
     );
   }
 
-  private shouldCommitAfterLastStage(
-    ctx: ResolvedWorkflowContext,
-    planArtifact: PlanArtifact | undefined,
-    implementerResult: ImplementerResult | undefined
-  ): boolean {
+  private isClosingCommitApplicable(ctx: ResolvedWorkflowContext, planArtifact: PlanArtifact | undefined): boolean {
     if (!planArtifact || planArtifact.action === 'investigate') return false;
     if (ctx.stagesToRun.includes(WorkflowStage.COMMIT)) return false;
     if (!ctx.stagesToRun.includes(WorkflowStage.IMPLEMENT)) return false;
-    if (implementerResult?.type === 'implementation' && !implementerResult.hasChanges) return false;
     return resolveCommitPolicy(planArtifact.plan?.estimatedComplexity).allowsCommit;
+  }
+
+  private reportReposSkippedForPriorChanges(ctx: ResolvedWorkflowContext, repos: (string | undefined)[]): void {
+    if (ctx.options?.silent) return;
+    for (const repo of repos) {
+      console.log(chalk.gray(
+        `Not committing ${repo ?? 'the current directory'}: it already had uncommitted changes before implement started`
+      ));
+    }
   }
 
   private async filterReposWithUncommittedChanges(repos: (string | undefined)[]): Promise<(string | undefined)[]> {
@@ -2086,6 +2108,27 @@ export class IssueCommand extends CommandRunner {
     await initializeWfConfig(resolveRepoBasePath(repo));
     this.printRepoHeader(isMultiRepo, repo, options);
     const repoDir = resolveRepoBasePath(repo);
+    const scopeSummary = await this.findCommitScopeSummary(repoDir, {
+      isCustomSource, options, planArtifact, ticketKey, trackerName,
+    });
+    const { commitTicketKey, commitFormat } = this.resolveCommitIdentity(ticketKey, isCustomSource);
+    await this.agents.committer.execute({
+      commitFormat,
+      repoDir,
+      silent: options?.silent,
+      suppressHeader: isMultiRepo,
+      ticketContext: scopeSummary,
+      ticketKey: commitTicketKey,
+    });
+  }
+
+  private async findCommitScopeSummary(
+    repoDir: string,
+    { isCustomSource, options, planArtifact, ticketKey, trackerName }: {
+      isCustomSource: boolean; options: IssueOptions; planArtifact: PlanArtifact | undefined;
+      ticketKey: string; trackerName: string;
+    }
+  ): Promise<string | undefined> {
     const stagedDiff = await this.gitService.getDiff(true, repoDir);
     const scopeSummary = resolveCommitScopeSummary({
       repoBaseDir: repoDir, trackerName, ticketKey, knownPlanSummary: planArtifact?.plan?.summary, stagedDiff,
@@ -2094,7 +2137,16 @@ export class IssueCommand extends CommandRunner {
     if (scopeSummary && scopeSummary !== planArtifact?.plan?.summary && !options?.silent) {
       console.log(chalk.gray('  Using scope summary from prior review/plan'));
     }
-    await this.agents.committer.execute(ticketKey, repoDir, scopeSummary, isMultiRepo, options?.silent);
+    return scopeSummary;
+  }
+
+  private resolveCommitIdentity(
+    ticketKey: string, isCustomSource: boolean
+  ): { commitTicketKey?: string; commitFormat?: CommitFormat } {
+    if (!isCustomSource) return { commitTicketKey: ticketKey };
+    const embeddedTicketKey = extractTicketKeyFromSourceName(ticketKey);
+    if (embeddedTicketKey) return { commitTicketKey: embeddedTicketKey };
+    return { commitFormat: this.configService.get<CommitFormat>('git.commitFormat') ?? 'conventional' };
   }
 
   private async executeCommitStage(

@@ -13,6 +13,8 @@ import {
 
 const STANDALONE_DIFF_EXCERPT_MAX_CHARS = 3000;
 
+export type CommitFormat = 'conventional' | 'freeform' | 'auto';
+
 interface GenerateCommitMessageOptions {
   diff: string;
   ticketKey?: string;
@@ -21,6 +23,7 @@ interface GenerateCommitMessageOptions {
   ticketContext?: string;
   scopeSummary?: string; // Consumed only by standalone prompt path; enriched path uses ticketContext
   recentCommitMessages?: string[]; // Consumed only by standalone prompt path, to surface known scopes
+  format?: CommitFormat; // Consumed only by the enriched path; keeps the message's own prefix instead of a ticket key
 }
 
 @Injectable()
@@ -32,10 +35,10 @@ export class CommitStageService {
       const rawMessage = await this.aiService.generateCommitMessage(
         options.diff,
         options.commitHistory ?? [],
-        'auto',
+        options.format ?? 'auto',
         options.ticketContext
       );
-      return this.normalizeCommitMessage(rawMessage, options.ticketKey);
+      return this.normalizeCommitMessage(rawMessage, options.ticketKey, !options.format);
     }
     const message = await this.generateStandaloneMessage(options);
     return this.normalizeCommitMessage(message, options.ticketKey, false);
