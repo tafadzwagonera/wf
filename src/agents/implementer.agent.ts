@@ -216,6 +216,11 @@ type VerificationRunParamsArgs = {
 const annotateStepTexts = (steps: AssessableStep[], reports: Map<number, PlanProblem>): Map<number, string> =>
   new Map(steps.map(step => [step.index, annotateWithPlanProblem(step.text, reports.get(step.index))]));
 
+type RunStart = {
+  baseline: { sha: string; branch: string } | null;
+  changeSignature: string;
+};
+
 type PlanStepVerificationArgs = {
   ticket: TicketArtifact;
   scopedPlan: PlanArtifact;
@@ -317,8 +322,7 @@ export class ImplementerAgent {
     const filteredSteps = this.filterStepsForRepo(toPlannedSteps(planArtifact), resolved.repoFiles, resolved.repoName);
     this.logPlanSteps(filteredSteps.map(step => step.text));
     const scopedPlan = scopePlanToSteps(planArtifact, filteredSteps);
-    const baseline = await this.captureCommitBaseline(options.repoDir);
-    const result = await this.runBackend(ticket, scopedPlan, options, branchName, resolved, baseline);
+    const { result, baseline } = await this.runBackend(ticket, scopedPlan, options, branchName, resolved);
     return this.verifyAndFinalize({ ticket, scopedPlan, options, resolved, filteredSteps, result, baseline });
   }
 
@@ -609,25 +613,31 @@ export class ImplementerAgent {
     });
   }
 
+  private async captureRunStart(repoDir?: string): Promise<RunStart> {
+    const baseline = await this.captureCommitBaseline(repoDir);
+    const changeSignature = await this.gitService.getChangeSignature(repoDir);
+    return { baseline, changeSignature };
+  }
+
   private async runBackend(
     ticket: TicketArtifact, planArtifact: PlanArtifact,
     options: ImplementerOptions,
     branchName: string | null,
     resolved: FileResolution,
-    baseline: { sha: string; branch: string } | null,
-  ): Promise<ImplementerResult> {
+  ): Promise<{ result: ImplementerResult; baseline: RunStart['baseline'] }> {
+    const start = await this.captureRunStart(options.repoDir);
     const policy = resolveCommitPolicy(planArtifact.plan.estimatedComplexity);
     const { adapterResult, error } = await this.runAdapterCaptureError(ticket, planArtifact, options, resolved);
-    await this.enforceCommitPolicy(policy, baseline, options.repoDir);
+    await this.enforceCommitPolicy(policy, start.baseline, options.repoDir);
     if (error !== undefined) throw error instanceof Error ? error : new ExecutionError('adapter failed with non-Error value');
     if (adapterResult === undefined) throw new ExecutionError('adapter returned no result');
-    const hasChanges = (await this.gitService.getStatus(options.repoDir)).files.length > 0;
-    const { sessionId, verificationOutcomes, passCount, modelsUsed } = adapterResult;
-    const planProblems = adapterResult.planProblems ?? [];
-    return {
+    const hasChanges = (await this.gitService.getChangeSignature(options.repoDir)) !== start.changeSignature;
+    const { sessionId, verificationOutcomes, passCount, modelsUsed, planProblems = [] } = adapterResult;
+    const result: ImplementerResult = {
       type: 'implementation', hasChanges, branchName, sessionId, verificationOutcomes, passCount, modelsUsed,
       planProblems, resolvedSkills: this.latestResolvedSkills,
     };
+    return { result, baseline: start.baseline };
   }
 
   private async applyPlanStepVerification(args: PlanStepVerificationArgs): Promise<ImplementerResult> {

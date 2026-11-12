@@ -2,7 +2,7 @@
  * Manual smoke test: a run that stops before the commit stage still commits for low/medium plans
  *
  * Drives the real IssueCommand.runWorkflowStages with a stage range of implement..review against a
- * temp git repo holding an uncommitted change. Implement and review are stubbed; the commit step
+ * clean temp git repo. The stubbed implement stage creates an uncommitted change; review is stubbed; the commit step
  * records a real `git commit` so the outcome is read from git history. The real committer agent and
  * the compiled CLI are not exercised, because they need a live AI provider.
  *
@@ -24,7 +24,7 @@ const { counts, pass, fail } = createReporter();
 const git = (repoDir: string, ...args: string[]): string =>
   execFileSync('git', args, { cwd: repoDir, encoding: 'utf8' }).trim();
 
-const createDirtyRepo = (): string => {
+const createCleanRepo = (): string => {
   const repoDir = mkdtempSync(join(tmpdir(), 'wf-commit-policy-'));
   git(repoDir, 'init', '-q');
   git(repoDir, 'config', 'user.email', 'smoke@example.com');
@@ -32,20 +32,24 @@ const createDirtyRepo = (): string => {
   writeFileSync(join(repoDir, 'a.txt'), 'one\n');
   git(repoDir, 'add', '-A');
   git(repoDir, 'commit', '-q', '-m', 'initial');
-  writeFileSync(join(repoDir, 'a.txt'), 'two\n');
-  git(repoDir, 'add', '-A');
   return repoDir;
 };
 
 type Internals = Record<string, (...args: unknown[]) => unknown>;
 
-const stubStages = (internals: Internals, repoDir: string): void => {
-  internals['executeImplementStage'] = async () => ({
+const stubImplementStage = (repoDir: string) => async () => {
+  writeFileSync(join(repoDir, 'a.txt'), 'two\n');
+  git(repoDir, 'add', '-A');
+  return {
     implementerResult: { type: 'implementation', hasChanges: true, verificationOutcomes: [] },
     sessionState: undefined,
     earlyReturn: false,
     expandedRepos: [repoDir],
-  });
+  };
+};
+
+const stubStages = (internals: Internals, repoDir: string): void => {
+  internals['executeImplementStage'] = stubImplementStage(repoDir);
   internals['executeReviewStage'] = async () => ({ sessionState: undefined });
   internals['executeCommitStage'] = async (_ticketKey: unknown, _plan: unknown, repos: unknown) => {
     for (const repo of repos as string[]) git(repo, 'commit', '-q', '-m', 'WBP-SMOKE: enforced commit');
@@ -79,7 +83,7 @@ const readOutcome = (repoDir: string) => ({
 });
 
 const checkComplexity = async (command: IssueCommand, complexity: CommitComplexity, expectCommit: boolean) => {
-  const repoDir = createDirtyRepo();
+  const repoDir = createCleanRepo();
   try {
     await runRange(command, repoDir, complexity);
     const { commitCount, treeIsClean } = readOutcome(repoDir);

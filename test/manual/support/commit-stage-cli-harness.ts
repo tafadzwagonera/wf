@@ -27,7 +27,7 @@ const FAKE_CLAUDE_SOURCE = `#!/usr/bin/env node
 const fs = require('node:fs');
 const path = require('node:path');
 if (process.argv[2] === '--version') { console.log('2.1.316 (Claude Code)'); process.exit(0); }
-const { edits } = JSON.parse(fs.readFileSync(path.join(__dirname, 'commit-agent.json'), 'utf8'));
+const { commits, edits } = JSON.parse(fs.readFileSync(path.join(__dirname, 'commit-agent.json'), 'utf8'));
 fs.readFileSync(0, 'utf8');
 const emit = message => console.log(JSON.stringify(message));
 const structured = output => emit({
@@ -50,6 +50,7 @@ if (schemaArg.includes('"steps"') && !schemaArg.includes('"approved"')) {
   if (edits && isImplementCall) {
     fs.appendFileSync('src/a.ts', '// implemented\\n');
     emit({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: path.resolve('src/a.ts') } }] } });
+    if (commits) require('node:child_process').execSync('git add -A && git commit -q -m "WBP-4220: Agent commit"');
   }
   emit({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 's1', num_turns: 1 });
 }
@@ -142,9 +143,15 @@ const commitBaseline = (repoDir: string, message: string): void => {
   execFileSync('git', ['commit', '--no-verify', '-q', '-m', message], { cwd: repoDir });
 };
 
-export const setAgentEdits = (scenario: CommitScenario, edits: boolean): void => {
-  fs.writeFileSync(path.join(scenario.harness.binDir, 'commit-agent.json'), JSON.stringify({ edits }));
+const writeAgentBehavior = (scenario: CommitScenario, behavior: { commits: boolean; edits: boolean }): void => {
+  fs.writeFileSync(path.join(scenario.harness.binDir, 'commit-agent.json'), JSON.stringify(behavior));
 };
+
+export const setAgentEdits = (scenario: CommitScenario, edits: boolean): void =>
+  writeAgentBehavior(scenario, { commits: false, edits });
+
+export const setAgentCommits = (scenario: CommitScenario): void =>
+  writeAgentBehavior(scenario, { commits: true, edits: true });
 
 export const createCommitScenario = (
   prefix: string, sourceName: string, overrides: PlanOverrides = {},

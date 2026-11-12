@@ -699,4 +699,98 @@ describe('GitService', () => {
       expect(envArg).not.toHaveProperty('LEFTHOOK');
     });
   });
+
+  describe('getChangeSignature()', () => {
+    const mockRepoState = (state: { head?: string; files: Array<Record<string, string>>; hashes?: string }): void => {
+      mockCwdGitInstance.status.mockResolvedValue({ files: state.files });
+      mockCwdGitInstance.raw.mockImplementation(async (args: string[]) => {
+        if (args[0] === 'rev-parse') return `${state.head ?? 'head-1'}\n`;
+        if (args[0] === 'hash-object') return state.hashes ?? '';
+        return '';
+      });
+    };
+
+    beforeEach(() => {
+      mockCwdGitInstance.status.mockReset();
+      mockCwdGitInstance.raw.mockReset();
+    });
+
+    it('returns the same signature for an unchanged repo state', async () => {
+      const files = [{ path: 'notes.txt', index: '?', working_dir: '?' }];
+      mockRepoState({ files, hashes: 'hash-a\n' });
+      const first = await service.getChangeSignature('/repo');
+      mockRepoState({ files, hashes: 'hash-a\n' });
+
+      const second = await service.getChangeSignature('/repo');
+
+      expect(second).toBe(first);
+    });
+
+    it('changes when an already-dirty file is edited further', async () => {
+      const files = [{ path: 'src/a.ts', index: ' ', working_dir: 'M' }];
+      mockRepoState({ files, hashes: 'hash-a\n' });
+      const before = await service.getChangeSignature('/repo');
+      mockRepoState({ files, hashes: 'hash-b\n' });
+
+      const after = await service.getChangeSignature('/repo');
+
+      expect(after).not.toBe(before);
+    });
+
+    it('changes when a new file appears', async () => {
+      mockRepoState({ files: [] });
+      const before = await service.getChangeSignature('/repo');
+      mockRepoState({ files: [{ path: 'src/new.ts', index: '?', working_dir: '?' }], hashes: 'hash-n\n' });
+
+      const after = await service.getChangeSignature('/repo');
+
+      expect(after).not.toBe(before);
+    });
+
+    it('changes when HEAD moves even though the working tree is clean both times', async () => {
+      mockRepoState({ head: 'sha-1', files: [] });
+      const before = await service.getChangeSignature('/repo');
+      mockRepoState({ head: 'sha-2', files: [] });
+
+      const after = await service.getChangeSignature('/repo');
+
+      expect(after).not.toBe(before);
+    });
+
+    it('does not hash files that were deleted', async () => {
+      mockRepoState({ files: [{ path: 'gone.ts', index: ' ', working_dir: 'D' }] });
+
+      await service.getChangeSignature('/repo');
+
+      const hashCalls = mockCwdGitInstance.raw.mock.calls.filter(([args]: [string[]]) => args[0] === 'hash-object');
+      expect(hashCalls).toHaveLength(0);
+    });
+
+    it('hashes present files in a single call with a path separator', async () => {
+      mockRepoState({
+        files: [
+          { path: 'src/a.ts', index: ' ', working_dir: 'M' },
+          { path: 'gone.ts', index: ' ', working_dir: 'D' },
+        ],
+        hashes: 'hash-a\n',
+      });
+
+      await service.getChangeSignature('/repo');
+
+      expect(mockCwdGitInstance.raw).toHaveBeenCalledWith(['hash-object', '--', 'src/a.ts']);
+    });
+
+    it('treats a repository without commits as an unborn HEAD instead of failing', async () => {
+      mockCwdGitInstance.status.mockResolvedValue({ files: [] });
+      mockCwdGitInstance.raw.mockRejectedValue(new Error("fatal: ambiguous argument 'HEAD': unknown revision"));
+
+      await expect(service.getChangeSignature('/repo')).resolves.toEqual(expect.any(String));
+    });
+
+    it('wraps unexpected git failures in a GitError', async () => {
+      mockCwdGitInstance.status.mockRejectedValue(new Error('boom'));
+
+      await expect(service.getChangeSignature('/repo')).rejects.toThrow(GitError);
+    });
+  });
 });

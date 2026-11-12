@@ -21,6 +21,11 @@ import * as detectRepoConventionsModule from '../common/utils/detect-repo-conven
 import * as implementVerification from '../common/utils/implement-verification';
 import { updatePlanArtifactManifestSourceBranch } from '../common/utils/plan-artifact';
 
+const createMockChangeSignature = () => {
+  let calls = 0;
+  return jest.fn(async () => `signature-${calls++}`);
+};
+
 jest.mock('inquirer');
 
 jest.mock('../common/logger/log-file-writer');
@@ -148,6 +153,7 @@ describe('ImplementerAgent', () => {
             ]),
             resetSoftToCommit: jest.fn().mockResolvedValue(undefined),
             listCommitsInRange: jest.fn().mockResolvedValue([]),
+            getChangeSignature: createMockChangeSignature(),
           },
         },
         {
@@ -563,6 +569,7 @@ describe('ImplementerAgent', () => {
               ]),
               resetSoftToCommit: jest.fn().mockResolvedValue(undefined),
               listCommitsInRange: jest.fn().mockResolvedValue([]),
+              getChangeSignature: createMockChangeSignature(),
             },
           },
           {
@@ -666,6 +673,7 @@ describe('ImplementerAgent', () => {
               ]),
               resetSoftToCommit: jest.fn().mockResolvedValue(undefined),
               listCommitsInRange: jest.fn().mockResolvedValue([]),
+              getChangeSignature: createMockChangeSignature(),
             },
           },
           {
@@ -727,68 +735,51 @@ describe('ImplementerAgent', () => {
   });
 
   describe('hasChanges derivation', () => {
+    const buildStatus = (files: Array<Record<string, string>>) => ({
+      isClean: () => files.length === 0,
+      modified: [], staged: [], deleted: [], renamed: [], conflicted: [], not_added: [], created: [],
+      files, current: 'main', ahead: 0, behind: 0, tracking: 'origin/main',
+    }) as any;
+
+    const runImplement = async () => agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
+      trackerName: 'jira',
+      repoDir: '/tmp/repo-a',
+      silent: true,
+    });
+
     beforeEach(() => {
       jest.spyOn(console, 'log').mockImplementation(() => {});
+      jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockResolvedValue({ sessionId: 'test', verificationOutcomes: [] });
     });
 
-    it('runBackend returns hasChanges: true when git status reports files', async () => {
-      gitService.getStatus.mockResolvedValue({
-        isClean: () => false,
-        modified: ['src/a.ts'],
-        staged: [],
-        deleted: [],
-        renamed: [],
-        conflicted: [],
-        not_added: [],
-        created: [],
-        files: [{ path: 'src/a.ts', index: 'M', working_dir: ' ' }],
-        current: 'main',
-        ahead: 0,
-        behind: 0,
-        tracking: 'origin/main',
-      } as any);
-      jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({ sessionId: 'test', verificationOutcomes: [] });
+    it('reports hasChanges: true when the repo state differs from before the agent ran', async () => {
+      gitService.getChangeSignature.mockResolvedValueOnce('before').mockResolvedValueOnce('after');
 
-      const result = await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
-        trackerName: 'jira',
-        repoDir: '/tmp/repo-a',
-        silent: true,
-      });
+      const result = await runImplement();
 
-      expect(result.type).toBe('implementation');
-      if (result.type === 'implementation') {
-        expect(result.hasChanges).toBe(true);
-      }
+      expect(gitService.getChangeSignature).toHaveBeenCalledTimes(2);
+      expect(gitService.getChangeSignature).toHaveBeenCalledWith('/tmp/repo-a');
+      expect(result.type === 'implementation' && result.hasChanges).toBe(true);
     });
 
-    it('runBackend returns hasChanges: false when git status reports empty', async () => {
-      gitService.getStatus.mockResolvedValue({
-        isClean: () => true,
-        modified: [],
-        staged: [],
-        deleted: [],
-        renamed: [],
-        conflicted: [],
-        not_added: [],
-        created: [],
-        files: [],
-        current: 'main',
-        ahead: 0,
-        behind: 0,
-        tracking: 'origin/main',
-      } as any);
-      jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({ sessionId: 'test', verificationOutcomes: [] });
+    it('reports hasChanges: false when the agent changed nothing, even if the tree was already dirty', async () => {
+      gitService.getStatus.mockResolvedValue(buildStatus([{ path: 'notes.txt', index: '?', working_dir: '?' }]));
+      gitService.getChangeSignature.mockResolvedValue('unchanged');
 
-      const result = await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
-        trackerName: 'jira',
-        repoDir: '/tmp/repo-a',
-        silent: true,
-      });
+      const result = await runImplement();
 
-      expect(result.type).toBe('implementation');
-      if (result.type === 'implementation') {
-        expect(result.hasChanges).toBe(false);
-      }
+      expect(gitService.getChangeSignature).toHaveBeenCalledTimes(2);
+      expect(result.type === 'implementation' && result.hasChanges).toBe(false);
+    });
+
+    it('reports hasChanges: true when the agent committed its work and left the tree clean', async () => {
+      gitService.getStatus.mockResolvedValue(buildStatus([]));
+      gitService.getChangeSignature.mockResolvedValueOnce('head-1').mockResolvedValueOnce('head-2');
+
+      const result = await runImplement();
+
+      expect(result.type === 'implementation' && result.hasChanges).toBe(true);
     });
   });
 
@@ -1000,6 +991,7 @@ describe('ImplementerAgent', () => {
         not_added: [],
         files: [{ path: 'src/a.ts', index: 'M', working_dir: ' ' }],
       } as any);
+      gitService.getChangeSignature.mockResolvedValueOnce('before-run').mockResolvedValueOnce('after-rewind');
       jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
         .mockResolvedValue({ sessionId: undefined, verificationOutcomes: [] });
 
@@ -1366,6 +1358,7 @@ describe('ImplementerAgent', () => {
     });
 
     it('does not create branch when --no-branch is set', async () => {
+      gitService.getChangeSignature.mockResolvedValue('unchanged');
       const result = await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
         trackerName: 'jira',
         repoDir: '/tmp/repo-a',
@@ -1383,6 +1376,7 @@ describe('ImplementerAgent', () => {
     });
 
     it('stays on current branch when user selects stay interactively', async () => {
+      gitService.getChangeSignature.mockResolvedValue('unchanged');
       jest.spyOn(agent as any, 'isInteractiveSession').mockReturnValue(true);
       const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
       mockPrompt
@@ -1432,6 +1426,7 @@ describe('ImplementerAgent', () => {
     });
 
     it('warns and continues when current-branch pull fails in --no-branch mode', async () => {
+      gitService.getChangeSignature.mockResolvedValue('unchanged');
       gitService.pull.mockRejectedValue(new Error('no upstream'));
 
       const result = await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
@@ -1721,6 +1716,7 @@ describe('ImplementerAgent', () => {
     });
 
     it('skips branch workflow when isNewRepo is true', async () => {
+      gitService.getChangeSignature.mockResolvedValue('unchanged');
       const result = await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
         trackerName: 'jira',
         repoDir: '/tmp/repo-a',
@@ -3627,6 +3623,7 @@ describe('ImplementerAgent', () => {
     });
 
     it('logs skip reason "no-changes" when result has no changes', async () => {
+      gitService.getChangeSignature.mockResolvedValue('unchanged');
       jest.spyOn(console, 'log').mockImplementation(() => {});
       (gitService.getStatus as jest.Mock).mockResolvedValue({
         isClean: () => true,
@@ -4163,6 +4160,7 @@ describe('ImplementerAgent', () => {
               ]),
               resetSoftToCommit: jest.fn().mockResolvedValue(undefined),
               listCommitsInRange: jest.fn().mockResolvedValue([]),
+              getChangeSignature: createMockChangeSignature(),
             },
           },
           { provide: AiService, useValue: { generateFindings: jest.fn() } },

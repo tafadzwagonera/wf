@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { simpleGit, BranchSummary, SimpleGit, StatusResult } from 'simple-git';
@@ -20,6 +21,10 @@ const createGit = (cwd?: string): SimpleGit =>
   simpleGit({ baseDir: cwd });
 
 const COMMIT_HOOK_BLOCK_TIMEOUT_MS = 90_000;
+
+const UNBORN_HEAD = 'unborn';
+
+const UNKNOWN_HEAD_PATTERN = /unknown revision|bad revision|ambiguous argument/i;
 
 const guardedAmbientGitEnvKeys = new Set([
   'editor', 'git_askpass', 'git_config_global', 'git_config_system', 'git_config_count',
@@ -624,6 +629,37 @@ export class GitService {
       return await git.status();
     } catch (error) {
       throw new GitError('Failed to get git status', error);
+    }
+  }
+
+  /**
+   * Summarises the repository state that an implementation run can change: HEAD plus every dirty file's
+   * status and content. Two calls return the same value only when nothing changed in between, even if the
+   * working tree was already dirty before the first call.
+   *
+   * @param cwd - Optional repository working directory
+   * @returns A hex digest of HEAD and the dirty files
+   * @throws GitError when git cannot be read
+   */
+  async getChangeSignature(cwd?: string): Promise<string> {
+    try {
+      const git = cwd ? createGit(cwd) : this.git;
+      const [head, status] = await Promise.all([this.readHeadSha(git), git.status()]);
+      const presentPaths = status.files.filter(file => file.index !== 'D' && file.working_dir !== 'D').map(file => file.path);
+      const contentHashes = presentPaths.length > 0 ? await git.raw(['hash-object', '--', ...presentPaths]) : '';
+      const entries = status.files.map(file => `${file.index}${file.working_dir} ${file.path}`);
+      return createHash('sha1').update(JSON.stringify({ head, entries, contentHashes })).digest('hex');
+    } catch (error) {
+      throw new GitError('Failed to compute the working tree change signature', error);
+    }
+  }
+
+  private async readHeadSha(git: SimpleGit): Promise<string> {
+    try {
+      return (await git.raw(['rev-parse', 'HEAD'])).trim();
+    } catch (error) {
+      if (UNKNOWN_HEAD_PATTERN.test(String(error))) return UNBORN_HEAD;
+      throw error;
     }
   }
 
