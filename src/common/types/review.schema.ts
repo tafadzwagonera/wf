@@ -102,7 +102,8 @@ export const codeIssueSchema = z.object({
   file: nullableOptional(z.string()),
   line: nullableOptional(z.number()),
   endLine: nullableOptional(z.number()),
-  origin: nullableOptional(z.enum(['comment-policy', 'documentation'])),
+  origin: nullableOptional(z.enum(['comment-policy', 'documentation']))
+    .describe('comment, JSDoc, README and Markdown findings must be "documentation" and carry no risk'),
   suggestion: nullableOptional(z.string()),
 });
 

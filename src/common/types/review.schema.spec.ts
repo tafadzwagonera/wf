@@ -2,6 +2,21 @@ import { z } from 'zod';
 import { codeIssueSchema, codeReviewSchema, reviewTraceStateNodeSchema } from './review.schema';
 import { buildSanitisedJsonSchema } from '../../integrations/ai/schema/openai-json-schema';
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object';
+
+const collectOriginNodes = (node: unknown): unknown[] => {
+  if (!isRecord(node)) return [];
+  const ownOrigin = isRecord(node.properties) && node.properties.origin ? [node.properties.origin] : [];
+  return [...ownOrigin, ...Object.values(node).flatMap(collectOriginNodes)];
+};
+
+const collectDescriptions = (node: unknown): string[] => {
+  if (!isRecord(node)) return [];
+  const ownDescription = typeof node.description === 'string' ? [node.description] : [];
+  return [...ownDescription, ...Object.values(node).flatMap(collectDescriptions)];
+};
+
 describe('codeReviewSchema sanitised serialization', () => {
   it('serializes codeReviewSchema with entry-array property names and descriptions', () => {
     const jsonSchema = z.toJSONSchema(codeReviewSchema);
@@ -29,6 +44,19 @@ describe('codeReviewSchema sanitised serialization', () => {
     expect(sanitised).toContain('"after"');
     const parsed = JSON.parse(sanitised);
     expect(parsed).toHaveProperty('$defs');
+  });
+
+  it('keeps the origin description telling the model documentation findings carry no risk', () => {
+    const jsonSchema = z.toJSONSchema(codeReviewSchema);
+    const sanitised = buildSanitisedJsonSchema(jsonSchema);
+    if (sanitised === undefined) {
+      throw new Error('sanitised should not be undefined');
+    }
+    const originNodes = collectOriginNodes(JSON.parse(sanitised));
+    expect(originNodes.length).toBeGreaterThan(0);
+    expect(originNodes.flatMap(collectDescriptions)).toContain(
+      'comment, JSDoc, README and Markdown findings must be "documentation" and carry no risk',
+    );
   });
 });
 

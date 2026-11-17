@@ -111,6 +111,22 @@ describe('buildReviewPrompt', () => {
     expect(documentationIssue.risk).toBeUndefined();
   });
 
+  it('keeps risk off documentation example issues and off any example issue about comments or docs', () => {
+    const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
+    const schemaLineStart = prompt.indexOf('{"summary"');
+    const schemaLineEnd = prompt.indexOf('\n', schemaLineStart);
+    const parsed = JSON.parse(prompt.substring(schemaLineStart, schemaLineEnd));
+    const issues: { origin?: string; risk?: number; message: string }[] = parsed.issues;
+    const riskBearing = issues.filter(issue => typeof issue.risk === 'number');
+    expect(riskBearing.length).toBeGreaterThan(0);
+    expect(riskBearing.filter(issue => issue.origin === 'documentation')).toHaveLength(0);
+    const documentationTerms = ['comment', 'jsdoc', 'readme', 'markdown'];
+    const aboutDocumentation = riskBearing.filter(issue =>
+      documentationTerms.some(term => issue.message.toLowerCase().includes(term)),
+    );
+    expect(aboutDocumentation).toHaveLength(0);
+  });
+
   it('orders code changes, numbered guidelines, instructions, trace guidance, sub-agent guidance and schema', () => {
     const result = buildReviewPrompt({ diff: 'DIFF', guidelines: ['a'] });
     const positions = [

@@ -85,6 +85,20 @@ function verifySchemaExample(prompt: string): void {
     JSON.stringify(issues));
   assert('schema example still includes a code issue carrying a numeric risk', hasRisk,
     JSON.stringify(issues));
+  verifyRiskBearingExamplesAreCodeIssues(issues);
+}
+
+const documentationTerms = ['comment', 'jsdoc', 'readme', 'markdown'];
+
+function verifyRiskBearingExamplesAreCodeIssues(issues: Record<string, unknown>[]): void {
+  const riskBearing = issues.filter(issue => typeof issue['risk'] === 'number');
+  const tagged = riskBearing.filter(issue => issue['origin'] === 'documentation');
+  assert('no schema example issue has both origin documentation and a risk', tagged.length === 0,
+    JSON.stringify(tagged));
+  const aboutDocumentation = riskBearing.filter(issue =>
+    documentationTerms.some(term => String(issue['message']).toLowerCase().includes(term)));
+  assert('no risk-bearing schema example issue is about comments, JSDoc, README or Markdown',
+    aboutDocumentation.length === 0, JSON.stringify(aboutDocumentation));
 }
 
 function verifyReviewPromptGuidance(): void {
