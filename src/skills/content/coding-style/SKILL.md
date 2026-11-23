@@ -14,6 +14,7 @@ Write code that reads like the surrounding code. These are the team's opinions o
 ## Control flow
 Goal: a reader follows the happy path top to bottom without tracking nested branches.
 
+- Treat `if`/`else` as a signal to flatten: when the `if` branch returns, throws, or continues, drop the `else` and let the rest read at top level. Keep an `else` only where the two-way split genuinely reads better.
 - Reach for guard clauses and early returns first, then ternaries for expressions and `switch` (always with a `default`) for three or more branches. This holds for code snippets in plans too.
 - Put the positive case first. Leave assertions as they are.
   ```ts
