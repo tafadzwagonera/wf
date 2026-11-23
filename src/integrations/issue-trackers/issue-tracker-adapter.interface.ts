@@ -35,7 +35,7 @@ export interface IssueTrackerAdapter {
 
   /**
    * Get a ticket from the tracker by its reference
-   * @param reference Ticket key/ID (e.g., "WBP-2971" for Jira, "123" for GitHub)
+   * @param reference Ticket key/ID (e.g., "PROJ-2971" for Jira, "123" for GitHub)
    * @returns Universal ticket data
    */
   getTicket(reference: string): Promise<UniversalTicket>;
@@ -97,7 +97,7 @@ export interface IssueTrackerAdapter {
   /**
    * Find an open pull request whose source branch name contains the ticket key
    * Optional — only for trackers that support PR search by branch
-   * @param ticketKey Ticket key to search for (e.g. "WBP-2955")
+   * @param ticketKey Ticket key to search for (e.g. "PROJ-2955")
    * @param repoOverride Optional repo in "workspace/repo" format; falls back to default
    * @returns PR URL if found, null otherwise
    */
@@ -106,7 +106,7 @@ export interface IssueTrackerAdapter {
   /**
    * Find all open pull requests whose source branch or title contains the ticket key.
    * Optional — only for trackers that support PR search by branch/title.
-   * @param ticketKey Ticket key to search for (e.g. "WBP-2955")
+   * @param ticketKey Ticket key to search for (e.g. "PROJ-2955")
    * @param repoOverride Optional repo in tracker-specific format; falls back to default
    * @returns Array of matching PR URLs in deterministic order
    */

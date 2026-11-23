@@ -45,8 +45,8 @@ function buildManifestData(shortPlanPath: string) {
     format: 'json',
     hash: '91d8ea76',
     sourceKind: 'ticket',
-    sourceName: 'WBP-42',
-    ticketKey: 'WBP-42',
+    sourceName: 'PROJ-42',
+    ticketKey: 'PROJ-42',
   };
 }
 

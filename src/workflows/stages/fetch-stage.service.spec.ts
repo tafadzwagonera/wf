@@ -10,7 +10,7 @@ import { createTempDir as createManagedTempDir } from '../../common/testing/temp
 describe('FetchStageService', () => {
   let testHomeDir: string;
   const mockTicket = {
-    key: 'WBP-123',
+    key: 'PROJ-123',
     title: 'Fix broken auth flow',
     description: 'Restore the login flow',
     type: 'bug',
@@ -80,13 +80,13 @@ describe('FetchStageService', () => {
     const tempBaseDir = createManagedTempDir('fetch');
     mockResolveArtifactDir();
 
-    const artifact = await service.fetchArtifact('WBP-123', {
+    const artifact = await service.fetchArtifact('PROJ-123', {
       trackerName: 'jira',
       baseDir: path.join(tempBaseDir, 'consumer-app'),
     });
 
-    expect(artifact.path).toBe(path.join(testHomeDir, '.wf', 'consumer-app', 'jira', 'WBP-123.md'));
-    expect(fs.readFileSync(artifact.path, 'utf-8')).toContain('# WBP-123: Fix broken auth flow');
+    expect(artifact.path).toBe(path.join(testHomeDir, '.wf', 'consumer-app', 'jira', 'PROJ-123.md'));
+    expect(fs.readFileSync(artifact.path, 'utf-8')).toContain('# PROJ-123: Fix broken auth flow');
   });
 
   it('reuses the existing artifact when skipExisting is true', async () => {
@@ -96,10 +96,10 @@ describe('FetchStageService', () => {
     mockResolveArtifactDir();
     const artifactDir = path.join(testHomeDir, '.wf', 'consumer-app', 'jira');
     fs.mkdirSync(artifactDir, { recursive: true });
-    const ticketPath = path.join(artifactDir, 'WBP-123.md');
-    fs.writeFileSync(ticketPath, '# WBP-123: Cached Ticket');
+    const ticketPath = path.join(artifactDir, 'PROJ-123.md');
+    fs.writeFileSync(ticketPath, '# PROJ-123: Cached Ticket');
 
-    const artifact = await service.fetchArtifact('WBP-123', {
+    const artifact = await service.fetchArtifact('PROJ-123', {
       trackerName: 'jira',
       baseDir,
       skipExisting: true,

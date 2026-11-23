@@ -1,6 +1,6 @@
 /**
  * Fetch Jira ticket details
- * Run: yarn ts-node -r tsconfig-paths/register test/manual/fetch-jira-ticket.ts WBP-2971
+ * Run: yarn ts-node -r tsconfig-paths/register test/manual/fetch-jira-ticket.ts PROJ-2971
  */
 
 import { NestFactory } from '@nestjs/core';
@@ -87,7 +87,7 @@ function handleFetchError(error: any): void {
 }
 
 async function main(): Promise<void> {
-  const ticketKey = process.argv[2] || 'WBP-2971';
+  const ticketKey = process.argv[2] || 'PROJ-2971';
   console.log(chalk.bold.cyan(`\n🎫 Fetching Jira Ticket: ${ticketKey}\n`));
   const app = await createApp();
   try {

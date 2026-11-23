@@ -93,7 +93,7 @@ async function runAndClean(): Promise<void> {
   const wfHome = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-repo-lock-scope-home-'));
   const { holder, lockPathA, lockPayload } = startHolderOnRepoA(wfHome, repoA);
   try {
-    const resultB = spawnSync('node', [DIST_MAIN, 'issue:commit', '-k', 'WBP-1', '-m', 'test', '--repos', repoB], { encoding: 'utf-8', env: { ...process.env, WF_HOME: wfHome } });
+    const resultB = spawnSync('node', [DIST_MAIN, 'issue:commit', '-k', 'PROJ-1', '-m', 'test', '--repos', repoB], { encoding: 'utf-8', env: { ...process.env, WF_HOME: wfHome } });
     checkRepoBSucceeds(resultB);
     checkRepoBCommit(repoB);
     checkRepoALockUntouched(lockPathA, lockPayload);

@@ -438,7 +438,7 @@ When multiple files exist, `wf` uses this precedence order from top to bottom. W
        email: 'your-email@company.com',
        jira: {
          apiToken: process.env.ATLASSIAN_JIRA_API_TOKEN,
-         defaultProject: 'WBP',
+         defaultProject: 'PROJ',
        },
      },
    });
@@ -647,7 +647,7 @@ export default defineConfig({
     email: 'your-email@company.com',
     jira: {
       apiToken: process.env.ATLASSIAN_JIRA_API_TOKEN,
-      defaultProject: 'WBP',
+      defaultProject: 'PROJ',
     },
     bitbucket: {
       apiToken: process.env.ATLASSIAN_BITBUCKET_API_TOKEN,
@@ -904,7 +904,7 @@ yarn add --dev jiti
 ```
 
 ```bash
-node --experimental-strip-types ./node_modules/.bin/wf issue:fetch WBP-2971
+node --experimental-strip-types ./node_modules/.bin/wf issue:fetch PROJ-2971
 ```
 
 **⚠ Self-import pitfall (wf repository only):** inside the wf repository itself, `wf.config.ts` must import `defineConfig` relatively (`import { defineConfig } from './src/config/public-config'`), not as `import { defineConfig } from 'wf/config'`. The package spelling is a self-reference there: `tsc --noEmit` resolves it through this package's own `exports` map to a `dist/` declaration file, cannot map that output back to a source file, and fails with `TS2209: The project root is ambiguous`. Consumer projects that depend on wf are unaffected and should keep using `'wf/config'`.
@@ -930,7 +930,7 @@ atlassian:
   email: your-email@company.com
   jira:
     apiToken: ${ATLASSIAN_JIRA_API_TOKEN}
-    defaultProject: WBP
+    defaultProject: PROJ
   bitbucket:
     apiToken: ${ATLASSIAN_BITBUCKET_API_TOKEN}
     workspace: your-workspace
@@ -1024,11 +1024,11 @@ yarn start list
 yarn start run test-workflow
 
 # Fetch a ticket and generate a plan
-wf issue:fetch WBP-2971 --tracker jira
-wf issue:plan -k WBP-2971 --action fix
+wf issue:fetch PROJ-2971 --tracker jira
+wf issue:plan -k PROJ-2971 --action fix
 
 # Run the complete issue workflow in one command
-wf issue -k WBP-2971 --from fetch --to commit --action fix
+wf issue -k PROJ-2971 --from fetch --to commit --action fix
 ```
 
 ## Commands
@@ -1046,10 +1046,10 @@ Fetch ticket description from a tracker. NB: This command will override the loca
 
 ```bash
 # Fetch ticket from primary tracker
-wf issue:fetch WBP-2971
+wf issue:fetch PROJ-2971
 
 # Specify tracker and format
-wf issue:fetch WBP-2971 --tracker jira --format md
+wf issue:fetch PROJ-2971 --tracker jira --format md
 ```
 
 **Options:**
@@ -1063,7 +1063,7 @@ wf issue:fetch WBP-2971 --tracker jira --format md
 | `-t, --tracker <tracker>` | Target tracker (jira\|github\|bitbucket) |
 <!-- END GENERATED COMMAND DOCS: issue:fetch -->
 
-**Output:** saves to `./<tracker>/<ticket-key>.<format>` (e.g., `./jira/WBP-2971.md`).
+**Output:** saves to `./<tracker>/<ticket-key>.<format>` (e.g., `./jira/PROJ-2971.md`).
 
 ---
 
@@ -1080,25 +1080,25 @@ wf issue:plan --action feature --custom-plan bar.md
 wf issue:plan --action feature --custom-plan bar.md --repos repo-a
 
 # Plan a fix for a ticket
-wf issue:plan -k WBP-2971 --action fix
+wf issue:plan -k PROJ-2971 --action fix
 
 # Plan against a repo so prior plan artifacts feed plan correlation
-wf issue:plan -k WBP-2971 --action fix --repos repo-a
+wf issue:plan -k PROJ-2971 --action fix --repos repo-a
 
 # From a repo inside a repos dir the current directory is the anchor; --repos adds secondary repos
-cd ~/Projects/repo-a && wf issue:plan -k WBP-2971 --action fix --repos repo-b
+cd ~/Projects/repo-a && wf issue:plan -k PROJ-2971 --action fix --repos repo-b
 
 # Force re-fetch before planning
-wf issue:plan -k WBP-2971 --action fix --force --tracker jira
+wf issue:plan -k PROJ-2971 --action fix --force --tracker jira
 
 # Extract Figma links from ticket and store in plan manifest
-wf issue:plan -k WBP-2971 --action fix --figma
+wf issue:plan -k PROJ-2971 --action fix --figma
 
 # Inject local design screenshots during planning (no-arg: scans ~/.wf/<repo>/<ticketKey>/)
-wf issue:plan -k WBP-2971 --action fix --ui-design-screenshots
+wf issue:plan -k PROJ-2971 --action fix --ui-design-screenshots
 
 # Inject explicit screenshots; paths stored in plan artifact and re-read at review time
-wf issue:plan -k WBP-2971 --action fix --ui-design-screenshots hero.png card.webp
+wf issue:plan -k PROJ-2971 --action fix --ui-design-screenshots hero.png card.webp
 ```
 
 **Options:**
@@ -1114,7 +1114,7 @@ wf issue:plan -k WBP-2971 --action fix --ui-design-screenshots hero.png card.web
 | `-r, --repos <repos...>` | Space-separated list of repositories affected by this ticket (workspace/repo or repo-name). With --custom-plan only the first repository is used; the rest are ignored with a warning. Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. |
 | `--session-id <id>` | Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, or Codex CLI session ID) |
 | `-s, --silent` | Suppress decorative output and interactive prompts. Emits only the plan path for piping |
-| `-k, --ticket-key <key>` | Ticket key to fetch and plan (e.g. WBP-2971) |
+| `-k, --ticket-key <key>` | Ticket key to fetch and plan (e.g. PROJ-2971) |
 | `-t, --tracker <tracker>` | Tracker to fetch from if local artifact not found |
 | `--ui-design-screenshots [files...]` | Local design screenshots (PNG/JPEG/WebP) injected during plan generation; paths stored in the plan artifact for re-use at implement and review time. On the agent and CLI plan backends the paths are also appended to the plan prompt and their directories made readable. Mutually exclusive with --figma. |
 <!-- END GENERATED COMMAND DOCS: issue:plan -->
@@ -1145,46 +1145,46 @@ AI-powered code review of local changes, ticket-associated pull requests, or PR 
 wf issue:review
 
 # Replace the default review guidelines while keeping ticket context and Sonar findings
-wf issue:review --ticket-key WBP-2971 --replace-criteria review-guidelines.md --sonar
+wf issue:review --ticket-key PROJ-2971 --replace-criteria review-guidelines.md --sonar
 
 # Append team-specific guidelines onto the default review rubric instead of replacing it
-wf issue:review --ticket-key WBP-2971 --criteria review-guidelines.md
+wf issue:review --ticket-key PROJ-2971 --criteria review-guidelines.md
 
 # Review a ticket and associated pull requests from credentialed adapters using a remote repo hint
-wf issue:review --ticket-key WBP-3057 -r service-bookingv3
+wf issue:review --ticket-key PROJ-3057 -r repo-b
 
 # Review a ticket and its associated pull requests across credentialed repos
-wf issue:review --ticket-key WBP-2971 --tracker jira --repos service-tourv3
+wf issue:review --ticket-key PROJ-2971 --tracker jira --repos repo
 
 # Force re-review a ticket, ignoring cached artifacts
-wf issue:review --ticket-key WBP-2971 --force --tracker jira -r service-bookingv3
+wf issue:review --ticket-key PROJ-2971 --force --tracker jira -r repo-b
 
 # Review a pull request and post review comments with diff-aligned inline anchors
 wf issue:review https://bitbucket.org/workspace/repo/pull-requests/160 --comment
 
 # Review ticket changes with SonarQube and continue on recoverable failures
-wf issue:review --ticket-key WBP-2971 --sonar
+wf issue:review --ticket-key PROJ-2971 --sonar
 
 # Run only the SonarQube scan and save findings without invoking AI review
-wf issue:review --sonar-only -k WBP-2971 -o sonar-findings.txt
+wf issue:review --sonar-only -k PROJ-2971 -o sonar-findings.txt
 
 # Sonar-review a chained implement→review run, recovering the source branch from that session
-wf issue:review --ticket-key WBP-2971 --session-id {providerSessionId} --sonar
+wf issue:review --ticket-key PROJ-2971 --session-id cd336cb2-2c5c-4856-9154-5e397bab1ad6 --sonar
 
 # Skip pre-review verification (lint, typecheck, test) in the target repository
-wf issue:review --ticket-key WBP-2971 --skip-verification
+wf issue:review --ticket-key PROJ-2971 --skip-verification
 
 # Save the review and structured verification results as JSON
-wf issue:review --ticket-key WBP-2971 --format json --output review.json
+wf issue:review --ticket-key PROJ-2971 --format json --output review.json
 
 # Resume a provider-backed review session; CLI review sends a human-readable epilogue after parsing the JSON review
-wf issue:review --ticket-key WBP-2971 --session-id {UUID} -r service-bookingv3
+wf issue:review --ticket-key PROJ-2971 --session-id 0a075b56-9a9f-4ce0-98c7-c3a49839c084 -r repo-b
 
 # Review with Figma design conformance context fetched from the plan manifest
-wf issue:review --ticket-key WBP-2971 --figma
+wf issue:review --ticket-key PROJ-2971 --figma
 
 # Override plan manifest Figma links with explicit frame URLs
-wf issue:review --ticket-key WBP-2971 --figma https://figma.com/design/abc/Page?node-id=1-1
+wf issue:review --ticket-key PROJ-2971 --figma https://figma.com/design/abc/Page?node-id=1-1
 ```
 
 **Options:**
@@ -1206,7 +1206,7 @@ wf issue:review --ticket-key WBP-2971 --figma https://figma.com/design/abc/Page?
 | `--skip-verification` | Skip pre-review verification (lint, typecheck, test) in the target repository |
 | `--sonar` | Enable the SonarQube CLI scan, overriding stages.review.sonar config |
 | `--sonar-only` | Run only the SonarQube CLI scan (implies --sonar) and exit; skips AI review, verification, Figma, comments, and chat. Findings print and exit 0; scan or setup failures exit 1. |
-| `-k, --ticket-key <key>` | Ticket key to review (e.g. WBP-2971) |
+| `-k, --ticket-key <key>` | Ticket key to review (e.g. PROJ-2971) |
 | `-t, --tracker <tracker>` | Tracker (jira\|github\|bitbucket) used to resolve a ticket source; defaults to the configured primary tracker |
 <!-- END GENERATED COMMAND DOCS: issue:review -->
 
@@ -1267,16 +1267,16 @@ Create tickets from standardized input (file or stdin); Jira live runs enforce t
 wf issue:create ticket.json
 
 # Create on a specific tracker and override the Jira project
-wf issue:create ticket.md --tracker jira --ticket-project WBP --type story
+wf issue:create ticket.md --tracker jira --ticket-project PROJ --type story
 
 # Create Jira ticket with project-specific priority resolution
-wf issue:create ticket.md --tracker jira --ticket-project WBP --priority medium
+wf issue:create ticket.md --tracker jira --ticket-project PROJ --priority medium
 
 # Dry-run a repo-scoped generated Jira artifact to inspect the ADF safety verdict before creation
-wf issue:create 2026-05-12-d38b5be9-ticket-description.md --ticket-project WBP -r terraform-aws --dry-run
+wf issue:create 2026-05-12-d38b5be9-ticket-description.md --ticket-project PROJ -r service-b --dry-run
 
 # Live smoke-test a Jira description update using a generated artifact; --live requires --confirm-live-update and shows a y/N prompt before the PUT
-yarn test:manual issue-update-jira-adf.smoke WBP-3092 --description-file /Users/{username}/.wf/terraform-aws/jira/2026-05-13-3d6f5adb-ticket-description.md --live --confirm-live-update
+yarn test:manual issue-update-jira-adf.smoke PROJ-3092 --description-file /Users/{username}/.wf/service-b/jira/2026-05-13-3d6f5adb-ticket-description.md --live --confirm-live-update
 ```
 
 **Options:**
@@ -1309,16 +1309,16 @@ Generate ticket descriptions from local files, repo-scoped artifacts via --repos
 wf issue:generate https://example.com/spec
 
 # Generate from a tracker browse URL (fetches via REST API, not HTML)
-wf issue:generate https://touraxis.atlassian.net/browse/WBP-3371 --type bug -r service-document-v1
+wf issue:generate https://example.atlassian.net/browse/PROJ-3371 --type bug -r service-a
 
 # Generate from a Slack thread permalink with query params
-wf issue:generate "https://workspace.slack.com/archives/C0AP5MMCP53/p1775650646860809?thread_ts=1775650646.860809&cid=C0AP5MMCP53"
+wf issue:generate "https://workspace.slack.com/archives/C0123456789/p1700000000000000?thread_ts=1700000000.000000&cid=C0123456789"
 
 # Generate from a repo-scoped artifact (requires -r, --repos)
-wf issue:generate itinerary-pdf-generation.md -r service-tourv3
+wf issue:generate dummy-feature.md -r repo
 
 # Generate with repo context so prior plan artifacts inform plan correlation
-wf issue:generate ./requirements.md -r service-tourv3 --save
+wf issue:generate ./requirements.md -r repo --save
 
 # Generate with multiple repos so repo conventions, formatter rules, and git hooks are compared across checkouts
 wf issue:generate ./requirements.md -r primary-repo secondary-repo --save
@@ -1368,19 +1368,19 @@ Create a git commit with an AI-generated message. Use -k for the ticket key, or 
 
 ```bash
 # AI-generated commit message
-wf issue:commit -k WBP-2971
+wf issue:commit -k PROJ-2971
 
 # Run from source with conventional commits enabled
 yarn start issue:commit --conventional
 
 # Force conventional format
-wf issue:commit -k WBP-2971 --conventional --tracker jira
+wf issue:commit -k PROJ-2971 --conventional --tracker jira
 
 # Use the review artifact of a custom plan file
 wf issue:commit --source plan.md
 
 # Use the review artifact of a ticket
-wf issue:commit --source WBP-2971
+wf issue:commit --source PROJ-2971
 
 # Use the review artifact of a custom plan resolved via its manifest name
 wf issue:commit --source 2026-10-19-reviewer-country-filter
@@ -1397,11 +1397,11 @@ wf issue:commit --source 2026-10-19-reviewer-country-filter
 | `--session-id <id>` | Resume a wf session by UUID (persisted to ~/.wf/state/sessions/) |
 | `-s, --silent` | Suppress decorative output; emits no header |
 | `--source <token>` | Plan file or ticket key selecting the commit description source: when omitted, the description is derived from the changeset retrieved by git diff; when provided, it comes from the commit description artifact associated with <token> — probes the tracker directory, then the custom directory, matching any supported artifact format (json\|md\|yaml\|yml); when no exact artifact matches, plan manifests (.sources.json) in both directories are matched by ticket key, custom plan name, source name, hash, or plan stem and the matched plan's review artifact is used (a token matching several plans logs a warning and is skipped); then both directories are scanned for date-prefixed variants (YYYY-MM-DD-<token>-review.<ext> or the running repository's YYYY-MM-DD-<token>-<repo-basename>-review.<ext>; other repositories' scoped artifacts are ignored) and the newest by mtime wins on ambiguity with a warning |
-| `-k, --ticket-key <key>` | Ticket key for the commit (e.g. WBP-2971); validated against the branch-embedded ticket key |
+| `-k, --ticket-key <key>` | Ticket key for the commit (e.g. PROJ-2971); validated against the branch-embedded ticket key |
 | `-t, --tracker <tracker>` | Tracker (jira\|github\|bitbucket) |
 <!-- END GENERATED COMMAND DOCS: issue:commit -->
 
-**Branch detection:** ticket keys are extracted from the branch name using the pattern `[A-Z]+-\d+`, which anchors at the first uppercase letter — so lowercase prefixes are skipped rather than absorbed (e.g., `feature/WBP-2971__add-oauth` → `WBP-2971`, `fixWBP-4061-show-review-title` → `WBP-4061`).
+**Branch detection:** ticket keys are extracted from the branch name using the pattern `[A-Z]+-\d+`, which anchors at the first uppercase letter — so lowercase prefixes are skipped rather than absorbed (e.g., `feature/PROJ-2971__add-oauth` → `PROJ-2971`, `fixPROJ-4061-show-review-title` → `PROJ-4061`).
 
 **Staged file exclusions:** when no files are pre-staged, `issue:commit` stages all local changes while automatically excluding wf tooling artifacts: `.wf/**` runtime directories, `wf.config.{js,mjs,ts,mts,yaml,yml}` files, and `dist/` build output. If `.gitignore` is already staged or explicitly included, `issue:commit` fails hard instead of creating a commit. These are tooling inputs created by wf inside target repos and should never appear in ticket commits.
 
@@ -1416,13 +1416,13 @@ Create a pull request from a plan artifact (auto-detects ticket from branch).
 
 ```bash
 # Create a PR from the ticket's plan, resolved via its artifact manifest
-wf issue:pr WBP-2971
+wf issue:pr PROJ-2971
 
 # Narrow to the fix plan when the ticket has plans for more than one action
-wf issue:pr WBP-2971 --action fix
+wf issue:pr PROJ-2971 --action fix
 
 # Dry-run to preview PR title and body
-wf issue:pr WBP-2971 --dry-run
+wf issue:pr PROJ-2971 --dry-run
 ```
 
 **Options:**
@@ -1446,52 +1446,52 @@ Orchestrate the full issue workflow in a single command. Runs any contiguous ran
 
 ```bash
 # Full workflow from scratch
-wf issue -k WBP-2971 --from fetch --action fix
+wf issue -k PROJ-2971 --from fetch --action fix
 
 # Resume from plan and run through review
-wf issue -k WBP-2971 --from plan --to review --action fix
+wf issue -k PROJ-2971 --from plan --to review --action fix
 
 # Resume from implement (auto-discovers existing plan)
-wf issue -k WBP-2971 --from implement
+wf issue -k PROJ-2971 --from implement
 
 # Resume from a hashed plan artifact without --action (--from defaults to implement)
 wf issue 2026-05-04-1a2b3c4d-fix-plan.json --to review
 
 # Custom plan (--from defaults to plan)
-wf issue --custom-plan dark-building-creek-fix.md --action fix
+wf issue --custom-plan dummy-plan-1.md --action fix
 
 # Custom plan across repos: the source is read from ~/.wf/repo-a/ only; repo-b stays an execution context
-wf issue --custom-plan dark-building-creek-fix.md --action fix --repos repo-a repo-b
+wf issue --custom-plan dummy-plan-1.md --action fix --repos repo-a repo-b
 
 # Resume a saved workflow session without restating source flags
 wf issue --session-id 550e8400-e29b-41d4-a716-446655440000
 
 # Force refresh even when local artifacts already exist
-wf issue -k WBP-2971 --from fetch --action fix --force
+wf issue -k PROJ-2971 --from fetch --action fix --force
 
 # Silent run: no decorative output or prompts, artifact paths only
-wf issue -k WBP-2971 --from fetch --action investigate --silent
+wf issue -k PROJ-2971 --from fetch --action investigate --silent
 
 # Bitbucket with repos override
 wf issue -k 123 --from fetch --to review --action fix \
   --tracker bitbucket --repos myworkspace/myrepo
 
 # Multi-repo: implement stage runs once per repo in sequence
-wf issue -k WBP-3070 --from implement --action feature -r terraform-aws service-document-v1
+wf issue -k PROJ-3070 --from implement --action feature -r service-b service-a
 
 # Preview the full workflow without making changes
-wf issue -k WBP-2971 --from fetch --action fix --dry-run
+wf issue -k PROJ-2971 --from fetch --action fix --dry-run
 
 # Run with SonarQube scan during the REVIEW stage
-wf issue -k WBP-2971 --from implement --sonar
+wf issue -k PROJ-2971 --from implement --sonar
 
 # Extract Figma links at plan time and run design-conformance checks at implement and review time
-wf issue -k WBP-2971 --from fetch --action fix --figma
+wf issue -k PROJ-2971 --from fetch --action fix --figma
 ```
 
 When the range includes `implement` but ends before `commit` (for example `--to review`), wf commits any leftover changes at the end if the plan is low or medium complexity and implement changed files. A repo that already had uncommitted changes before implement started is not committed automatically, so your own unrelated work is never swept into the commit; commit it with `wf issue:commit`. A range that starts after `implement` (for example `--from review`) does not commit.
 
-In an interactive terminal the commit stage shows the generated commit message and asks whether to use it or edit it. Editing opens the whole message, subject and body, in your editor. A plan name is never used as a commit prefix. For a custom plan (`-c`) whose name embeds a ticket key (for example `2026-11-12-wbp-4220-checkout-country`), the message is prefixed with that key (`WBP-4220`). When the name embeds no key, the message has no prefix and follows `git.commitFormat` (`conventional`, `freeform` or `auto`), or the Conventional Commit format when no `git.commitFormat` is available.
+In an interactive terminal the commit stage shows the generated commit message and asks whether to use it or edit it. Editing opens the whole message, subject and body, in your editor. A plan name is never used as a commit prefix. For a custom plan (`-c`) whose name embeds a ticket key (for example `2026-11-12-proj-4220-checkout-country`), the message is prefixed with that key (`PROJ-4220`). When the name embeds no key, the message has no prefix and follows `git.commitFormat` (`conventional`, `freeform` or `auto`), or the Conventional Commit format when no `git.commitFormat` is available.
 
 **Options:**
 
@@ -1509,7 +1509,7 @@ In an interactive terminal the commit stage shows the generated commit message a
 | `--sonar`                   | Enable the SonarQube CLI scan during the REVIEW stage, overriding `stages.review.sonar` config                                                    | —                  |
 | `--figma`                   | Enable Figma link extraction during PLAN and design-conformance checks during IMPLEMENT and REVIEW, overriding `stages.plan.figma`, `stages.implement.figma`, and `stages.review.figma` config. Requires `figma.token` in `wf.config`. | —                  |
 | `-r, --repos <repos...>`    | First repo anchors artifact storage; when multiple repos are given, the implement stage runs once per repo in sequence. With `--custom-plan` the source is read from the first repo only and a warning names the others. Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. | current repo       |
-| `-k, --ticket-key <key>`    | Ticket key to run the full workflow for (e.g. WBP-2971)                                                                                            | —                  |
+| `-k, --ticket-key <key>`    | Ticket key to run the full workflow for (e.g. PROJ-2971)                                                                                            | —                  |
 
 **Stage order and artifacts:**
 
@@ -1577,7 +1577,7 @@ wf issue:implement -k PROJ-123 --model-routing mechanical
 | `--session-id <id>` | Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, or Codex CLI session ID) |
 | `-s, --silent` | Auto-stash without prompting; branch selection and naming still prompt when a TTY is available |
 | `--skip-install` | Skip automatic dependency install after branch pull |
-| `-k, --ticket-key <key>` | Ticket key to implement (e.g. WBP-2971) |
+| `-k, --ticket-key <key>` | Ticket key to implement (e.g. PROJ-2971) |
 | `-t, --tracker <tracker>` | Tracker to fetch from if local artifact not found |
 <!-- END GENERATED COMMAND DOCS: issue:implement -->
 
@@ -1687,10 +1687,10 @@ Verification commands are expected to run from the selected repository root. Rec
 
 ```bash
 # Implement a ticket-backed plan
-wf issue:implement -k WBP-2971 --repos repo-a
+wf issue:implement -k PROJ-2971 --repos repo-a
 
 # Execute a custom plan artifact
-wf issue:implement dark-building-creek-fix.json --repos service-tourv3
+wf issue:implement dummy-plan-1.json --repos repo
 ```
 
 #### Agent backends
@@ -2127,7 +2127,7 @@ The check's inputs and data change shape six times between the CLI flag and the 
 
 ```json
 // 1. CLI flag → implementer option (issue.command.ts:104-107, :1581)
-wf issue -k WBP-901 --from plan --to implement --ui-design-screenshots hero.png card.png
+wf issue -k PROJ-901 --from plan --to implement --ui-design-screenshots hero.png card.png
 ImplementerOptions { trackerName: "jira", repoDir: "/abs/repo", ..., designConformanceRequested: true }   // property absent without the flag
 
 // 2. Plan artifact → implementer state (implementer.agent.ts:927-931)
@@ -2751,12 +2751,12 @@ The session state changes shape four times between the on-disk record and the sp
 // 1. Recorded during implement (session.service.ts:239) — recovered as a candidate (session.service.ts:563)
 ProviderSessionCandidate {
   stage: "implement",
-  providerSessionId: "d0dcbb9f-24c5-413b-91fe-24209edb9436"
+  providerSessionId: "cd336cb2-2c5c-4856-9154-5e397bab1ad6"
 }
 
 // 2. selectProviderSession() — the user's (or auto-selected) choice (provider-session-prompt.ts:4-7)
 ProviderSessionSelection
-  = { kind: "latest", providerSessionId: "d0dcbb9f-…", stage: "implement" }
+  = { kind: "latest", providerSessionId: "cd336cb2-…", stage: "implement" }
   | { kind: "provided", providerSessionId: "<user-entered>" }
   | { kind: "new" }                                  // discards the candidate
 
@@ -3090,7 +3090,7 @@ yarn test:smoke:check
 yarn test:manual test-agent-progress-output
 
 # Live smoke-test a Jira description update from a generated artifact
-yarn test:manual issue-update-jira-adf.smoke WBP-3092 --description-file /Users/{username}/.wf/terraform-aws/jira/2026-05-13-3d6f5adb-ticket-description.md --live --confirm-live-update
+yarn test:manual issue-update-jira-adf.smoke PROJ-3092 --description-file /Users/{username}/.wf/service-b/jira/2026-05-13-3d6f5adb-ticket-description.md --live --confirm-live-update
 
 # Test Jira integration
 yarn test:manual test-jira

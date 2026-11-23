@@ -273,7 +273,7 @@ export const runImplementAsync = (scenario: Scenario, baseUrl: string, timeoutMs
   return runCliAsync(scenario, baseUrl, ['issue:implement', planPath, '--silent', '--no-branch', '--skip-install'], timeoutMs);
 };
 
-export const ticketKey = 'WBP-901';
+export const ticketKey = 'PROJ-901';
 
 export const writeTicketFixture = (scenario: Scenario): void => {
   const { harness } = scenario;

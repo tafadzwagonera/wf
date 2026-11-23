@@ -99,7 +99,7 @@ function setupSonarArtifact(repoDir: string): void {
   const artifactPath = path.join(trackerDir, '2026-08-25-abc123-feature-plan.json');
   fs.writeFileSync(artifactPath, JSON.stringify({ action: 'feature', summary: 'x', steps: [], estimatedComplexity: 'low' }));
   writePlanArtifactManifest({
-    ...buildPlanArtifactManifest({ artifactPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'WBP-1', sourceKind: 'ticket', createdAt: new Date() }),
+    ...buildPlanArtifactManifest({ artifactPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'PROJ-1', sourceKind: 'ticket', createdAt: new Date() }),
     sourceBranch: 'master',
     branchName: 'feature/x',
   });

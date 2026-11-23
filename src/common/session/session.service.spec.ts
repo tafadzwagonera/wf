@@ -77,9 +77,9 @@ describe('SessionService', () => {
     const createdAt = '2026-10-06T10:00:00.000Z';
 
     it('writes a ticket session under a date-prefixed file name', async () => {
-      await service.save(createMockSessionState({ ticketKey: 'WBP-417', sessionId: 'sid-1', createdAt }));
+      await service.save(createMockSessionState({ ticketKey: 'PROJ-417', sessionId: 'sid-1', createdAt }));
 
-      expect(fs.readdirSync(tmpDir)).toEqual(['2026-10-06-WBP-417-sid-1.json']);
+      expect(fs.readdirSync(tmpDir)).toEqual(['2026-10-06-PROJ-417-sid-1.json']);
     });
 
     it('does not double-prefix an already-dated custom stem', async () => {
@@ -89,30 +89,30 @@ describe('SessionService', () => {
     });
 
     it('removes a legacy-named file for the same sessionId on save', async () => {
-      fs.writeFileSync(path.join(tmpDir, 'WBP-417-sid-3.json'), '{}');
+      fs.writeFileSync(path.join(tmpDir, 'PROJ-417-sid-3.json'), '{}');
 
-      await service.save(createMockSessionState({ ticketKey: 'WBP-417', sessionId: 'sid-3', createdAt }));
+      await service.save(createMockSessionState({ ticketKey: 'PROJ-417', sessionId: 'sid-3', createdAt }));
 
-      expect(fs.readdirSync(tmpDir)).toEqual(['2026-10-06-WBP-417-sid-3.json']);
+      expect(fs.readdirSync(tmpDir)).toEqual(['2026-10-06-PROJ-417-sid-3.json']);
     });
 
     it('keeps files that belong to other sessions when saving', async () => {
-      fs.writeFileSync(path.join(tmpDir, '2026-10-06-WBP-417-other.json'), '{}');
+      fs.writeFileSync(path.join(tmpDir, '2026-10-06-PROJ-417-other.json'), '{}');
 
-      await service.save(createMockSessionState({ ticketKey: 'WBP-417', sessionId: 'sid-3', createdAt }));
+      await service.save(createMockSessionState({ ticketKey: 'PROJ-417', sessionId: 'sid-3', createdAt }));
 
       expect(fs.readdirSync(tmpDir).sort()).toEqual([
-        '2026-10-06-WBP-417-other.json',
-        '2026-10-06-WBP-417-sid-3.json',
+        '2026-10-06-PROJ-417-other.json',
+        '2026-10-06-PROJ-417-sid-3.json',
       ]);
     });
 
     it('findByTicketKey matches date-prefixed files without matching a longer ticket key', async () => {
       const recentCreatedAt = new Date().toISOString();
-      await service.save(createMockSessionState({ ticketKey: 'WBP-4176', sessionId: 'sid-4', createdAt: recentCreatedAt }));
-      await service.save(createMockSessionState({ ticketKey: 'WBP-417', sessionId: 'sid-5', createdAt: recentCreatedAt }));
+      await service.save(createMockSessionState({ ticketKey: 'PROJ-4176', sessionId: 'sid-4', createdAt: recentCreatedAt }));
+      await service.save(createMockSessionState({ ticketKey: 'PROJ-417', sessionId: 'sid-5', createdAt: recentCreatedAt }));
 
-      const found = await service.findByTicketKey('WBP-417');
+      const found = await service.findByTicketKey('PROJ-417');
 
       expect(found?.sessionId).toBe('sid-5');
     });

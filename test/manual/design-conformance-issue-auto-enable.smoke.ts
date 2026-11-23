@@ -3,7 +3,7 @@
  *
  * Run: nr test:manual design-conformance-issue-auto-enable.smoke.ts
  *
- * Scenario: `wf issue -k WBP-901 --action fix --from plan --to implement --ui-design-screenshots <hero> <card>` runs
+ * Scenario: `wf issue -k PROJ-901 --action fix --from plan --to implement --ui-design-screenshots <hero> <card>` runs
  * against a repo whose stages.implement uses the Claude CLI backend with an explicit model. The plan stage stores the
  * screenshots, the implement stage edits src/a.ts, and the flag must switch the design check on and merge it with
  * whatever stages.implement.designConformance says in wf.config.js.

@@ -403,7 +403,7 @@ export class IssueCommand extends CommandRunner {
 
   @Option({
     flags: '-k, --ticket-key <key>',
-    description: 'Ticket key to run the full workflow for (e.g. WBP-2971)',
+    description: 'Ticket key to run the full workflow for (e.g. PROJ-2971)',
   })
   parseTicketKey(val: string): string {
     return val;
@@ -578,7 +578,7 @@ export class IssueCommand extends CommandRunner {
       throw new ValidationError(
         'Provide --ticket-key <key>, --custom-plan <source.md>, or a plan token\n'
         + 'Usage: wf issue [plan-token] --from <stage> [--to <stage>] [options]\n'
-        + 'Example: wf issue -k WBP-2971 --from fetch --to review --action fix'
+        + 'Example: wf issue -k PROJ-2971 --from fetch --to review --action fix'
       );
     }
   }
@@ -596,7 +596,7 @@ export class IssueCommand extends CommandRunner {
         '--from option is required\n'
         + 'Usage: wf issue [plan-token] --from <stage> [--to <stage>] [options]\n'
         + 'Stages: fetch|plan|implement|review|commit\n'
-        + 'Example: wf issue -k WBP-2971 --from fetch --to review --action fix'
+        + 'Example: wf issue -k PROJ-2971 --from fetch --to review --action fix'
       );
     }
     return resolved;

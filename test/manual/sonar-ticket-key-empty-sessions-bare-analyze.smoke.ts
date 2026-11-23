@@ -57,7 +57,7 @@ function setupEmptySessionRepo(repoDir: string): void {
   fs.writeFileSync(path.join(repoDir, 'a.txt'), 'base\n');
   git(repoDir, ['add', 'a.txt']);
   git(repoDir, ['commit', '-q', '-m', 'base']);
-  git(repoDir, ['checkout', '-q', '-b', 'feature/WBP-1-thing']);
+  git(repoDir, ['checkout', '-q', '-b', 'feature/PROJ-1-thing']);
   fs.appendFileSync(path.join(repoDir, 'a.txt'), 'feature\n');
   git(repoDir, ['commit', '-q', '-am', 'feature work']);
 }
@@ -69,9 +69,9 @@ async function checkSessionDirAbsent(sessionService: SessionService): Promise<vo
   } else {
     pass(`Session directory ${sessionDir} genuinely does not exist on disk`);
   }
-  const found = await sessionService.findByTicketKey('WBP-1');
+  const found = await sessionService.findByTicketKey('PROJ-1');
   if (found === null) {
-    pass("findByTicketKey('WBP-1') returned null against the real, nonexistent session directory");
+    pass("findByTicketKey('PROJ-1') returned null against the real, nonexistent session directory");
   } else {
     fail('Expected null', JSON.stringify(found));
   }
@@ -165,7 +165,7 @@ async function runTests(
   setupEmptySessionRepo(repoDir);
   await checkSessionDirAbsent(sessionService);
   const { capturedScopes, reflogCallsRef, mergeBaseCallsRef, restoreScan } = setupBareAnalyzeMocks(sonarStageService);
-  await sonarStageService.scanIfEnabled({ repoDir, force: true, ticketKey: 'WBP-1', allowPrompt: true, onProgress: () => {} });
+  await sonarStageService.scanIfEnabled({ repoDir, force: true, ticketKey: 'PROJ-1', allowPrompt: true, onProgress: () => {} });
   checkBareAnalyzeRan(reflogCallsRef, mergeBaseCallsRef, capturedScopes);
   restoreScan();
 }

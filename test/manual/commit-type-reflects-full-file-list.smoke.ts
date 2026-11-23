@@ -52,7 +52,7 @@ async function runMixedDiff(
   fs.writeFileSync(path.join(tmpDir, 'billing.service.ts'), BILLING_V2);
   git('add .');
   const mixedDiff = await gitService.getDiff(true, tmpDir);
-  const mixedMessage = await commitStageService.generateCommitMessage({ diff: mixedDiff, ticketKey: 'WBP-7001', conventional: true });
+  const mixedMessage = await commitStageService.generateCommitMessage({ diff: mixedDiff, ticketKey: 'PROJ-7001', conventional: true });
   git('add . && git commit -m "checkpoint"');
   return mixedMessage;
 }
@@ -82,7 +82,7 @@ async function runDocsOnlyDiff(
   fs.writeFileSync(path.join(tmpDir, 'README.md'), 'Initial readme\nAdds a billing note.\nAnother docs-only line.\n');
   git('add .');
   const docsOnlyDiff = await gitService.getDiff(true, tmpDir);
-  return commitStageService.generateCommitMessage({ diff: docsOnlyDiff, ticketKey: 'WBP-7002', conventional: true });
+  return commitStageService.generateCommitMessage({ diff: docsOnlyDiff, ticketKey: 'PROJ-7002', conventional: true });
 }
 
 function checkDocsOnlyCommitType(docsOnlyMessage: string): void {

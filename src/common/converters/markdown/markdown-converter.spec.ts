@@ -9,7 +9,7 @@ describe('MarkdownConverter', () => {
 
   describe('parse', () => {
     it('strips inline markdown delimiters from the parsed title', () => {
-      const ticket = converter.parse(`# Fix \`service-document\` startup failures
+      const ticket = converter.parse(`# Fix \`service-a\` startup failures
 
 **Type:** bug
 **Priority:** low
@@ -18,7 +18,7 @@ describe('MarkdownConverter', () => {
 
 Body`);
 
-      expect(ticket.title).toBe('Fix service-document startup failures');
+      expect(ticket.title).toBe('Fix service-a startup failures');
     });
 
     it('strips a generated heading label from the parsed title', () => {

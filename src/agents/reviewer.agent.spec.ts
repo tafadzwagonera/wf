@@ -93,7 +93,7 @@ describe('ReviewerAgent', () => {
                 suggestions: [],
                 approved: true,
               },
-              path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+              path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
               approved: true,
             }),
           },
@@ -114,9 +114,9 @@ describe('ReviewerAgent', () => {
 
     await agent.execute(
       {
-        ticketKey: 'WBP-123',
-        content: '# WBP-123: Fix auth callback',
-        path: '/tmp/.wf/repo/jira/WBP-123.md',
+        ticketKey: 'PROJ-123',
+        content: '# PROJ-123: Fix auth callback',
+        path: '/tmp/.wf/repo/jira/PROJ-123.md',
       },
       { repoDir: '/tmp/repo' }
     );
@@ -124,7 +124,7 @@ describe('ReviewerAgent', () => {
     expect(reviewStageService.reviewDiff).toHaveBeenCalledWith(
       'diff --git a/file b/file',
       expect.objectContaining({
-        context: 'ticket WBP-123',
+        context: 'ticket PROJ-123',
         repoDir: '/tmp/repo',
       })
     );
@@ -170,9 +170,9 @@ describe('ReviewerAgent', () => {
     const agent = module.get(ReviewerAgent);
     const artifact = await agent.execute(
       {
-        ticketKey: 'WBP-123',
-        content: '# WBP-123: Fix auth callback',
-        path: '/tmp/.wf/repo/jira/WBP-123.md',
+        ticketKey: 'PROJ-123',
+        content: '# PROJ-123: Fix auth callback',
+        path: '/tmp/.wf/repo/jira/PROJ-123.md',
       },
       { skipExisting: true, repoDir: '/tmp/repo' }
     );
@@ -217,9 +217,9 @@ describe('ReviewerAgent', () => {
     const agent = module.get(ReviewerAgent);
     const artifact = await agent.execute(
       {
-        ticketKey: 'WBP-123',
-        content: '# WBP-123: Fix auth callback',
-        path: '/tmp/.wf/repo/jira/WBP-123.md',
+        ticketKey: 'PROJ-123',
+        content: '# PROJ-123: Fix auth callback',
+        path: '/tmp/.wf/repo/jira/PROJ-123.md',
       },
       { skipExisting: false, repoDir: '/tmp/repo' }
     );
@@ -263,7 +263,7 @@ describe('ReviewerAgent', () => {
             reviewDiff: mockReviewDiff,
             buildReviewArtifact: jest.fn().mockReturnValue({
               review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-              path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+              path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
               approved: true,
             }),
           },
@@ -283,7 +283,7 @@ describe('ReviewerAgent', () => {
     const presenter = module.get(CliPresenter);
 
     await agent.execute(
-      { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+      { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
       { repoDir: '/tmp/repo', silent: false }
     );
 
@@ -327,7 +327,7 @@ describe('ReviewerAgent', () => {
             reviewDiff: mockReviewDiff,
             buildReviewArtifact: jest.fn().mockReturnValue({
               review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-              path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+              path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
               approved: true,
             }),
           },
@@ -347,7 +347,7 @@ describe('ReviewerAgent', () => {
     const presenter = module.get(CliPresenter);
 
     await agent.execute(
-      { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+      { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
       { repoDir: '/tmp/repo', silent: false, onProgress: mockOnProgress }
     );
 
@@ -380,7 +380,7 @@ describe('ReviewerAgent', () => {
             reviewDiff: mockReviewDiff,
             buildReviewArtifact: jest.fn().mockReturnValue({
               review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-              path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+              path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
               approved: true,
             }),
           },
@@ -398,12 +398,12 @@ describe('ReviewerAgent', () => {
 
     const agent = module.get(ReviewerAgent);
     await agent.execute(
-      { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+      { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
       { repoDir: '/tmp/repo' }
     );
 
     expect(sonarStageService.scanIfEnabled).toHaveBeenCalledWith(
-      expect.objectContaining({ repoDir: '/tmp/repo', ticketKey: 'WBP-123', allowPrompt: false })
+      expect.objectContaining({ repoDir: '/tmp/repo', ticketKey: 'PROJ-123', allowPrompt: false })
     );
     expect(callOrder).toEqual(['sonar', 'review']);
   });
@@ -429,7 +429,7 @@ describe('ReviewerAgent', () => {
             }),
             buildReviewArtifact: jest.fn().mockReturnValue({
               review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-              path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+              path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
               approved: true,
             }),
           },
@@ -444,7 +444,7 @@ describe('ReviewerAgent', () => {
 
     const agent = module.get(ReviewerAgent);
     await agent.execute(
-      { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+      { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
       {
         repoDir: '/tmp/repo',
         forkSession: true,
@@ -455,7 +455,7 @@ describe('ReviewerAgent', () => {
     );
 
     expect(sonarStageService.scanIfEnabled).toHaveBeenCalledWith(
-      expect.objectContaining({ repoDir: '/tmp/repo', ticketKey: 'WBP-123', allowPrompt: false })
+      expect.objectContaining({ repoDir: '/tmp/repo', ticketKey: 'PROJ-123', allowPrompt: false })
     );
   });
 
@@ -482,7 +482,7 @@ describe('ReviewerAgent', () => {
             }),
             buildReviewArtifact: jest.fn().mockReturnValue({
               review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-              path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+              path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
               approved: true,
             }),
           },
@@ -497,7 +497,7 @@ describe('ReviewerAgent', () => {
 
     const agent = module.get(ReviewerAgent);
     await agent.execute(
-      { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+      { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
       {}
     );
 
@@ -541,7 +541,7 @@ describe('ReviewerAgent', () => {
 
     const agent = module.get(ReviewerAgent);
     const result = await agent.execute(
-      { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+      { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
       { repoDir: '/tmp/repo' }
     );
 
@@ -573,7 +573,7 @@ describe('ReviewerAgent', () => {
             reviewDiff: mockReviewDiff,
             buildReviewArtifact: jest.fn().mockReturnValue({
               review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-              path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+              path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
               approved: true,
             }),
           },
@@ -592,7 +592,7 @@ describe('ReviewerAgent', () => {
 
     const agent = module.get(ReviewerAgent);
     await agent.execute(
-      { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+      { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
       { repoDir: '/tmp/repo' }
     );
 
@@ -633,7 +633,7 @@ describe('ReviewerAgent', () => {
 
     const agent = module.get(ReviewerAgent);
     await expect(agent.execute(
-      { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+      { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
       { repoDir: '/tmp/repo' }
     )).rejects.toThrow(unrelatedError);
   });
@@ -659,7 +659,7 @@ describe('ReviewerAgent', () => {
             }),
             buildReviewArtifact: jest.fn().mockReturnValue({
               review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-              path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+              path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
               approved: true,
             }),
           },
@@ -673,7 +673,7 @@ describe('ReviewerAgent', () => {
     const agent = module.get(ReviewerAgent);
 
     await agent.execute(
-      { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+      { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
       { repoDir: '/tmp/repo', sonar: true }
     );
     expect(sonarStageService.scanIfEnabled).toHaveBeenCalledWith(
@@ -682,7 +682,7 @@ describe('ReviewerAgent', () => {
 
     (sonarStageService.scanIfEnabled as jest.Mock).mockClear();
     await agent.execute(
-      { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+      { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
       { repoDir: '/tmp/repo' }
     );
     expect(sonarStageService.scanIfEnabled).toHaveBeenCalledWith(
@@ -726,7 +726,7 @@ describe('ReviewerAgent', () => {
             reviewDiff: mockReviewDiff,
             buildReviewArtifact: jest.fn().mockReturnValue({
               review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-              path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+              path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
               approved: true,
             }),
           },
@@ -746,7 +746,7 @@ describe('ReviewerAgent', () => {
     const presenter = module.get(CliPresenter);
 
     await agent.execute(
-      { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+      { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
       { repoDir: '/tmp/repo', silent: true }
     );
 
@@ -755,9 +755,9 @@ describe('ReviewerAgent', () => {
 
   describe('pre-flight and context enrichment', () => {
     const ticket = {
-      ticketKey: 'WBP-123',
-      content: '# WBP-123: Fix auth callback',
-      path: '/tmp/.wf/repo/jira/WBP-123.md',
+      ticketKey: 'PROJ-123',
+      content: '# PROJ-123: Fix auth callback',
+      path: '/tmp/.wf/repo/jira/PROJ-123.md',
     };
 
     const buildModule = async (reviewDiffImpl?: jest.Mock) => {
@@ -783,7 +783,7 @@ describe('ReviewerAgent', () => {
               reviewDiff,
               buildReviewArtifact: jest.fn().mockReturnValue({
                 review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-                path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+                path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
                 approved: true,
               }),
             },
@@ -858,14 +858,14 @@ describe('ReviewerAgent', () => {
     });
 
     it('includes a non-empty verification summary in the reviewDiff context', async () => {
-      mockResolveVerificationSummary.mockReturnValue('Prior implement run (ticket WBP-123): 1 attempt(s).');
+      mockResolveVerificationSummary.mockReturnValue('Prior implement run (ticket PROJ-123): 1 attempt(s).');
       const { agent, reviewStageService } = await buildModule();
 
       await agent.execute(ticket, { repoDir: '/repo' });
 
       expect(reviewStageService.reviewDiff).toHaveBeenCalledWith(
         expect.any(String),
-        expect.objectContaining({ context: expect.stringContaining('Prior implement run (ticket WBP-123)') })
+        expect.objectContaining({ context: expect.stringContaining('Prior implement run (ticket PROJ-123)') })
       );
     });
 
@@ -876,9 +876,9 @@ describe('ReviewerAgent', () => {
       try {
         const runDir = path.join(wfHome, 'state', 'implement-verification', 'repo');
         fs.mkdirSync(runDir, { recursive: true });
-        fs.writeFileSync(path.join(runDir, 'WBP-123-2026-01-01T00-00-00-000Z.json'), JSON.stringify({
+        fs.writeFileSync(path.join(runDir, 'PROJ-123-2026-01-01T00-00-00-000Z.json'), JSON.stringify({
           run: {
-            ticketKey: 'WBP-123', repoDir: '/repo', backendConfigured: 'claude-cli', backendSelected: 'claude-cli',
+            ticketKey: 'PROJ-123', repoDir: '/repo', backendConfigured: 'claude-cli', backendSelected: 'claude-cli',
             provider: 'anthropic', verificationScripts: [], startedAt: '2026-01-01T00:00:00.000Z',
             planProblems: [{ step: 1, reason: 'resolver differs from plan text', instead: 'matched the runtime resolver' }],
           },
@@ -927,7 +927,7 @@ describe('ReviewerAgent', () => {
 
       expect(reviewStageService.reviewDiff).toHaveBeenCalledWith(
         expect.any(String),
-        expect.objectContaining({ context: 'ticket WBP-123' })
+        expect.objectContaining({ context: 'ticket PROJ-123' })
       );
     });
 
@@ -967,7 +967,7 @@ describe('ReviewerAgent', () => {
               reviewDiff: mockReviewDiff,
               buildReviewArtifact: jest.fn().mockReturnValue({
                 review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-                path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+                path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
                 approved: true,
               }),
             },
@@ -982,7 +982,7 @@ describe('ReviewerAgent', () => {
 
       const agent = module.get(ReviewerAgent);
       await agent.execute(
-        { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+        { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
         { repoDir: '/tmp/repo', figma: true }
       );
 
@@ -998,7 +998,7 @@ describe('ReviewerAgent', () => {
     it('passes the repo basename as repoScope to buildReviewArtifact in a multi-repo session', async () => {
       jest.spyOn(require('fs'), 'existsSync').mockReturnValue(false);
 
-      const mockTicket = { ticketKey: 'WBP-200', content: '# WBP-200', path: '/tmp/.wf/WBP-200.md' };
+      const mockTicket = { ticketKey: 'PROJ-200', content: '# PROJ-200', path: '/tmp/.wf/PROJ-200.md' };
 
       const buildModuleWithArtifactMock = (repoDir: string) => {
         const buildArtifactMock = jest.fn().mockReturnValue({ review: {}, path: '/tmp/irrelevant.md', approved: true });
@@ -1045,7 +1045,7 @@ describe('ReviewerAgent', () => {
     });
 
     it('passes no repoScope to buildReviewArtifact in a mono-repo session', async () => {
-      const mockTicket = { ticketKey: 'WBP-200', content: '# WBP-200', path: '/tmp/.wf/WBP-200.md' };
+      const mockTicket = { ticketKey: 'PROJ-200', content: '# PROJ-200', path: '/tmp/.wf/PROJ-200.md' };
       const buildArtifactMock = jest.fn().mockReturnValue({ review: {}, path: '/tmp/irrelevant.md', approved: true });
       const module = await Test.createTestingModule({
         providers: [
@@ -1111,7 +1111,7 @@ describe('ReviewerAgent', () => {
               reviewDiff: mockReviewDiff,
               buildReviewArtifact: jest.fn().mockReturnValue({
                 review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-                path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+                path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
                 approved: true,
               }),
             },
@@ -1128,12 +1128,12 @@ describe('ReviewerAgent', () => {
       const agent = module.get(ReviewerAgent);
 
       await agent.execute(
-        { ticketKey: 'WBP-123', content: '# WBP-123: Fix auth', path: '/tmp/.wf/repo/jira/WBP-123.md' },
-        { repoDir: '/tmp/repo', planArtifactPath: '/tmp/.wf/repo/jira/WBP-123-plan.json' }
+        { ticketKey: 'PROJ-123', content: '# PROJ-123: Fix auth', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
+        { repoDir: '/tmp/repo', planArtifactPath: '/tmp/.wf/repo/jira/PROJ-123-plan.json' }
       );
 
       expect(mockResolveIfEnabled).toHaveBeenCalledWith(
-        expect.objectContaining({ artifactPath: '/tmp/.wf/repo/jira/WBP-123-plan.json' })
+        expect.objectContaining({ artifactPath: '/tmp/.wf/repo/jira/PROJ-123-plan.json' })
       );
       expect(mockReviewDiff).toHaveBeenCalledWith(
         expect.any(String),
@@ -1164,7 +1164,7 @@ describe('ReviewerAgent', () => {
               reviewDiff: mockReviewDiff,
               buildReviewArtifact: jest.fn().mockReturnValue({
                 review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-                path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+                path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
                 approved: true,
               }),
             },
@@ -1176,7 +1176,7 @@ describe('ReviewerAgent', () => {
 
       const agent = module.get(ReviewerAgent);
       await agent.execute(
-        { ticketKey: 'WBP-123', content: '# WBP-123: Fix auth', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+        { ticketKey: 'PROJ-123', content: '# PROJ-123: Fix auth', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
         { repoDir: '/tmp/repo' }
       );
 
@@ -1219,7 +1219,7 @@ describe('ReviewerAgent', () => {
               }),
               buildReviewArtifact: jest.fn().mockImplementation((_ticket: unknown, review: unknown) => ({
                 review,
-                path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+                path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
                 approved: true,
               })),
             },
@@ -1243,7 +1243,7 @@ describe('ReviewerAgent', () => {
       const { agent, reviewStageService } = await buildModule(commentPolicyService);
 
       await agent.execute(
-        { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+        { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
         { repoDir: '/tmp/repo' }
       );
 
@@ -1257,7 +1257,7 @@ describe('ReviewerAgent', () => {
       const { agent, reviewStageService } = await buildModule(commentPolicyService);
 
       await agent.execute(
-        { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+        { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
         { repoDir: '/tmp/repo' }
       );
 
@@ -1274,7 +1274,7 @@ describe('ReviewerAgent', () => {
       });
 
       const result = await agent.execute(
-        { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/.wf/repo/jira/WBP-123.md' },
+        { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
         { repoDir: '/tmp/repo' }
       );
 
@@ -1284,9 +1284,9 @@ describe('ReviewerAgent', () => {
   });
   describe('plan risks in the review context', () => {
     const ticket = {
-      ticketKey: 'WBP-123',
-      content: '# WBP-123',
-      path: '/tmp/.wf/repo/jira/WBP-123.md',
+      ticketKey: 'PROJ-123',
+      content: '# PROJ-123',
+      path: '/tmp/.wf/repo/jira/PROJ-123.md',
     };
     let tmpDir: string;
 
@@ -1313,7 +1313,7 @@ describe('ReviewerAgent', () => {
               reviewDiff,
               buildReviewArtifact: jest.fn().mockReturnValue({
                 review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-                path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+                path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
                 approved: true,
               }),
             },
@@ -1328,7 +1328,7 @@ describe('ReviewerAgent', () => {
     };
 
     const writePlan = (risks: { description: string; severity: string }[]): string => {
-      const planPath = path.join(tmpDir, 'WBP-123-plan.json');
+      const planPath = path.join(tmpDir, 'PROJ-123-plan.json');
       fs.writeFileSync(planPath, JSON.stringify({ action: 'fix', summary: 'Test fix', steps: [], risks }));
       return planPath;
     };
@@ -1367,7 +1367,7 @@ describe('ReviewerAgent', () => {
       await agent.execute(ticket, { repoDir: '/tmp/repo' });
 
       expect(reviewDiff).toHaveBeenCalledTimes(1);
-      expect(reviewDiff.mock.calls[0][1].context).toBe('ticket WBP-123');
+      expect(reviewDiff.mock.calls[0][1].context).toBe('ticket PROJ-123');
       expect(presenter.outcome).not.toHaveBeenCalledWith('warning', expect.anything());
     });
 
@@ -1378,7 +1378,7 @@ describe('ReviewerAgent', () => {
       await agent.execute(ticket, { repoDir: '/tmp/repo', planArtifactPath });
 
       expect(reviewDiff).toHaveBeenCalledTimes(1);
-      expect(reviewDiff.mock.calls[0][1].context).toBe('ticket WBP-123');
+      expect(reviewDiff.mock.calls[0][1].context).toBe('ticket PROJ-123');
       expect(presenter.outcome).toHaveBeenCalledWith(
         'warning', expect.stringContaining(`unable to load plan risks from ${planArtifactPath}`)
       );
@@ -1390,7 +1390,7 @@ describe('ReviewerAgent', () => {
 
   describe('commit description generation', () => {
     const stagedDiff = 'diff --git a/src/auth.ts b/src/auth.ts\n+change';
-    const ticket = { ticketKey: 'WBP-123', content: '# WBP-123: Fix', path: '/tmp/.wf/repo/jira/WBP-123.md' };
+    const ticket = { ticketKey: 'PROJ-123', content: '# PROJ-123: Fix', path: '/tmp/.wf/repo/jira/PROJ-123.md' };
 
     const buildAgent = async () => {
       const module = await Test.createTestingModule({
@@ -1413,7 +1413,7 @@ describe('ReviewerAgent', () => {
               }),
               buildReviewArtifact: jest.fn().mockReturnValue({
                 review: { summary: 'ok', issues: [], suggestions: [], approved: true },
-                path: '/tmp/.wf/repo/jira/WBP-123-review.md',
+                path: '/tmp/.wf/repo/jira/PROJ-123-review.md',
                 approved: true,
               }),
             },

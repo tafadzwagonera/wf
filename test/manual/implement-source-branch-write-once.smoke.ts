@@ -55,14 +55,14 @@ function buildTestArtifacts(tempRoot: string): {
   planArtifact: PlanArtifact;
   manifestPath: string;
 } {
-  const ticket: TicketArtifact = { ticketKey: 'WBP-9001', content: '# WBP-9001: Write-once source branch smoke test\n', path: path.join(tempRoot, 'WBP-9001.md') };
+  const ticket: TicketArtifact = { ticketKey: 'PROJ-9001', content: '# PROJ-9001: Write-once source branch smoke test\n', path: path.join(tempRoot, 'PROJ-9001.md') };
   const planArtifact: PlanArtifact = {
     action: 'feature',
-    path: path.join(tempRoot, 'WBP-9001-plan-feature.json'),
+    path: path.join(tempRoot, 'PROJ-9001-plan-feature.json'),
     plan: { action: 'feature', summary: 'Write-once source branch smoke test', steps: [{ description: 'n/a' }], estimatedComplexity: 'low', affectedFiles: [], affectedRepositories: ['repo'], risks: [] },
   };
   const manifestPath = buildPlanArtifactManifestPath(planArtifact.path);
-  writePlanArtifactManifest(buildPlanArtifactManifest({ artifactPath: planArtifact.path, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'WBP-9001', sourceKind: 'ticket', createdAt: new Date() }));
+  writePlanArtifactManifest(buildPlanArtifactManifest({ artifactPath: planArtifact.path, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'PROJ-9001', sourceKind: 'ticket', createdAt: new Date() }));
   return { ticket, planArtifact, manifestPath };
 }
 

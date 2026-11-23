@@ -102,7 +102,7 @@ async function main(): Promise<void> {
   try {
     makeDesignSystemRepo(tempDir);
     const conventions = detectRepoConventions(tempDir);
-    const ticketContent = '# WBP-200: Update the hero section layout';
+    const ticketContent = '# PROJ-200: Update the hero section layout';
     runDetectionCase(conventions);
     await runNoPromptCase(ticketContent, [], conventions);
     await runNonTtyCase(ticketContent, [], conventions);

@@ -70,7 +70,7 @@ function setupGitMocks(gs: GitService): CallRecorder {
   gs.getStatus = async () => ({ files: [{ path: 'src/a.ts' }], staged: [] }) as any;
   const restore = () => Object.assign(gs, orig);
   const calls = captureGitServiceCalls(gs, restore);
-  gs.getRecentCommits = async () => [{ message: 'WBP-1: prior' }] as any;
+  gs.getRecentCommits = async () => [{ message: 'PROJ-1: prior' }] as any;
   gs.commit = async () => 'abc123';
 
   return calls;
@@ -104,7 +104,7 @@ async function executeCommitterTest(committer: any): Promise<void> {
   console.log = () => {};
   try {
     await committer.execute({
-      repoDir: '/tmp/repo', silent: false, suppressHeader: false, ticketContext: 'context', ticketKey: 'WBP-1',
+      repoDir: '/tmp/repo', silent: false, suppressHeader: false, ticketContext: 'context', ticketKey: 'PROJ-1',
     });
   } finally {
     console.log = origLog;
@@ -113,7 +113,7 @@ async function executeCommitterTest(committer: any): Promise<void> {
 
 function setupGenerateCommitMessageMock(): () => void {
   const origGenerate = CommitStageService.prototype.generateCommitMessage;
-  (CommitStageService.prototype as any).generateCommitMessage = async () => 'WBP-1: test commit';
+  (CommitStageService.prototype as any).generateCommitMessage = async () => 'PROJ-1: test commit';
   return () => {
     CommitStageService.prototype.generateCommitMessage = origGenerate;
   };
@@ -137,8 +137,8 @@ async function testCommitterAgent(app: any): Promise<void> {
 }
 
 function setupApprovedReview(tmpDir: string): string {
-  const ticketPath = path.join(tmpDir, 'WBP-TEST.md');
-  fs.writeFileSync(ticketPath, '# WBP-TEST: Test');
+  const ticketPath = path.join(tmpDir, 'PROJ-TEST.md');
+  fs.writeFileSync(ticketPath, '# PROJ-TEST: Test');
   const reviewPath = deriveReviewArtifactPath(ticketPath);
   fs.mkdirSync(path.dirname(reviewPath), { recursive: true });
   fs.writeFileSync(reviewPath, `# Code Review\n\n## Approval Status\n✔ ${REVIEW_VERDICT_APPROVED}\n`);
@@ -149,7 +149,7 @@ async function testReviewerApprovalPath1(app: any, tmpDir: string): Promise<void
   const ticketPath = setupApprovedReview(tmpDir);
   const reviewer = app.get(ReviewerAgent);
   const result = await reviewer.execute(
-    { ticketKey: 'WBP-TEST', content: '# WBP-TEST: Test', path: ticketPath },
+    { ticketKey: 'PROJ-TEST', content: '# PROJ-TEST: Test', path: ticketPath },
     { skipExisting: true, silent: true }
   );
   if (result?.approved === true) {
@@ -160,12 +160,12 @@ async function testReviewerApprovalPath1(app: any, tmpDir: string): Promise<void
 }
 
 async function testReviewerApprovalPath2(app: any, tmpDir: string): Promise<void> {
-  const ticketPath = path.join(tmpDir, 'WBP-TEST.md');
+  const ticketPath = path.join(tmpDir, 'PROJ-TEST.md');
   const reviewPath = deriveReviewArtifactPath(ticketPath);
   fs.writeFileSync(reviewPath, '# Code Review\n\n## Approval Status\nChanges Requested\n');
   const reviewer = app.get(ReviewerAgent);
   const result2 = await reviewer.execute(
-    { ticketKey: 'WBP-TEST', content: '# WBP-TEST: Test', path: ticketPath },
+    { ticketKey: 'PROJ-TEST', content: '# PROJ-TEST: Test', path: ticketPath },
     { skipExisting: true, silent: true }
   );
   if (result2?.approved === false) {
@@ -186,7 +186,7 @@ async function testReviewerAgent(app: any): Promise<void> {
 }
 
 function testExtractSummaryKeyed(): void {
-  const result = extractSummary('# WBP-123: Fix login redirect\n\nBody text');
+  const result = extractSummary('# PROJ-123: Fix login redirect\n\nBody text');
   if (result === 'Fix login redirect') pass('extractSummary extracts keyed heading');
   else fail('extractSummary keyed heading failed', `got: ${result}`);
 }

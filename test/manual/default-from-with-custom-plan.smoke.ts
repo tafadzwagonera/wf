@@ -142,7 +142,7 @@ async function testTicketKeyRequiresFrom(cmd: IssueCommand, origExit: any): Prom
   process.exit = updateExit as any;
   try {
     const stderrCapture = captureStderr();
-    await cmd.run([], { ticketKey: 'WBP-42', action: 'fix' });
+    await cmd.run([], { ticketKey: 'PROJ-42', action: 'fix' });
     const stderr = stderrCapture.restore();
     if (exitCode === 1 && stderr.includes('--from option is required')) pass('Ticket key without --from correctly requires --from');
     else fail('Expected exit(1) with --from required', `exitCode: ${exitCode}`);

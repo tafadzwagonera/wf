@@ -32,8 +32,8 @@ function runCli(args: string[], cwd: string): string {
 }
 
 function runScenario(scratchDir: string): { withHeader: string; silent: string } {
-  const withHeader = runCli(['issue:implement', '--dry-run', '-k', 'WBP-1'], scratchDir);
-  const silent = runCli(['issue:implement', '--dry-run', '-k', 'WBP-1', '--silent'], scratchDir);
+  const withHeader = runCli(['issue:implement', '--dry-run', '-k', 'PROJ-1'], scratchDir);
+  const silent = runCli(['issue:implement', '--dry-run', '-k', 'PROJ-1', '--silent'], scratchDir);
   return { withHeader, silent };
 }
 

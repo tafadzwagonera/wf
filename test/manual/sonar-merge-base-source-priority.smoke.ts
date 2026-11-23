@@ -5,10 +5,10 @@
  * Verifies:
  *   1. Without a recorded manifest, the merge-base resolution uses the
  *      branch-name heuristic ('develop') and the resolved ref equals the
- *      real `git merge-base develop feature/WBP-1-thing` sha.
+ *      real `git merge-base develop feature/PROJ-1-thing` sha.
  *   2. With a manifest recording sourceBranch='release/2026' for the ticket,
  *      resolution uses that instead of the heuristic, and the resolved ref
- *      equals the real `git merge-base release/2026 feature/WBP-1-thing` sha.
+ *      equals the real `git merge-base release/2026 feature/PROJ-1-thing` sha.
  *
  * Run: nr test:manual sonar-merge-base-source-priority.smoke.ts
  */
@@ -71,14 +71,14 @@ function setupMergeBaseBranches(repoDir: string): void {
   git(repoDir, ['checkout', '-q', '-b', 'release/2026']);
   fs.appendFileSync(path.join(repoDir, 'a.txt'), 'release\n');
   git(repoDir, ['commit', '-q', '-am', 'release work']);
-  git(repoDir, ['checkout', '-q', '-b', 'feature/WBP-1-thing']);
+  git(repoDir, ['checkout', '-q', '-b', 'feature/PROJ-1-thing']);
   fs.appendFileSync(path.join(repoDir, 'a.txt'), 'feature\n');
   git(repoDir, ['commit', '-q', '-am', 'feature work']);
 }
 
 function computeMergeBases(repoDir: string): { expectedDevelopMergeBase: string; expectedReleaseMergeBase: string } {
-  const expectedDevelopMergeBase = git(repoDir, ['merge-base', 'develop', 'feature/WBP-1-thing']);
-  const expectedReleaseMergeBase = git(repoDir, ['merge-base', 'release/2026', 'feature/WBP-1-thing']);
+  const expectedDevelopMergeBase = git(repoDir, ['merge-base', 'develop', 'feature/PROJ-1-thing']);
+  const expectedReleaseMergeBase = git(repoDir, ['merge-base', 'release/2026', 'feature/PROJ-1-thing']);
   return { expectedDevelopMergeBase, expectedReleaseMergeBase };
 }
 
@@ -147,7 +147,7 @@ function buildTest2PlanManifest(artifactPath: string) {
     action: 'feature',
     format: 'json',
     hash: 'abc123',
-    sourceName: 'WBP-1',
+    sourceName: 'PROJ-1',
     sourceKind: 'ticket',
     createdAt: new Date(),
   });
@@ -159,7 +159,7 @@ function setupTest2Manifest(repoDir: string): void {
   const artifactPath = path.join(trackerDir, '2026-08-25-abc123-feature-plan.json');
   fs.writeFileSync(artifactPath, JSON.stringify({ action: 'feature', summary: 'x', steps: [], estimatedComplexity: 'low' }));
   const manifest = buildTest2PlanManifest(artifactPath);
-  writePlanArtifactManifest({ ...manifest, sourceBranch: 'release/2026', branchName: 'feature/WBP-1-thing' });
+  writePlanArtifactManifest({ ...manifest, sourceBranch: 'release/2026', branchName: 'feature/PROJ-1-thing' });
 }
 
 async function runTest2(

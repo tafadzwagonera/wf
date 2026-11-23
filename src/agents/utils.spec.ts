@@ -97,7 +97,7 @@ describe('resolveRepoBasePath', () => {
 
 describe('extractSummary', () => {
   it('returns the full ticket heading summary from the artifact content', () => {
-    const content = `# WBP-3054: Trip.com Content Mapping: Align Contentful Fields to Trip.com Preview Structure
+    const content = `# PROJ-3054: Trip.com Content Mapping: Align Contentful Fields to Trip.com Preview Structure
 
 ## Description
 

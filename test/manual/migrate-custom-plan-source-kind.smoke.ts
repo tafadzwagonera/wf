@@ -22,10 +22,10 @@ const { counts, pass, fail } = createReporter();
 const buildManifest = (o: Record<string, unknown>) => JSON.stringify({ artifactPath: '/tmp/placeholder.json', action: 'fix', createdAt: new Date().toISOString(), format: 'json', hash: 'abcd1234', sourceKind: 'ticket', sourceName: 'placeholder', ...o }, null, 2);
 
 function createTicketManifest(trackerDir: string): string {
-  const ticketManifestPath = path.join(trackerDir, 'WBP-123-fix-plan.sources.json');
-  const ticketArtifactPath = path.join(trackerDir, 'WBP-123-fix-plan.json');
+  const ticketManifestPath = path.join(trackerDir, 'PROJ-123-fix-plan.sources.json');
+  const ticketArtifactPath = path.join(trackerDir, 'PROJ-123-fix-plan.json');
   fs.writeFileSync(ticketArtifactPath, '{}');
-  fs.writeFileSync(ticketManifestPath, buildManifest({ artifactPath: ticketArtifactPath, sourceKind: 'ticket', sourceName: 'WBP-123', ticketKey: 'WBP-123' }));
+  fs.writeFileSync(ticketManifestPath, buildManifest({ artifactPath: ticketArtifactPath, sourceKind: 'ticket', sourceName: 'PROJ-123', ticketKey: 'PROJ-123' }));
   return ticketManifestPath;
 }
 
@@ -84,7 +84,7 @@ function checkTicketManifestUntouched(ticketManifestPath: string): void {
   const ticketRaw = JSON.parse(fs.readFileSync(ticketManifestPath, 'utf-8'));
   if (ticketRaw.sourceKind === 'ticket') pass('Ticket manifest sourceKind is still "ticket"');
   else fail('Ticket manifest sourceKind was incorrectly changed', `got: ${ticketRaw.sourceKind}`);
-  if (ticketRaw.ticketKey === 'WBP-123') pass('Ticket manifest ticketKey is still "WBP-123"');
+  if (ticketRaw.ticketKey === 'PROJ-123') pass('Ticket manifest ticketKey is still "PROJ-123"');
   else fail('Ticket manifest ticketKey was incorrectly changed', `got: ${ticketRaw.ticketKey}`);
 }
 

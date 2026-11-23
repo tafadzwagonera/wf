@@ -153,7 +153,7 @@ const setInteractiveSession = (): void => {
 
 const createMockSessionState = (overrides?: Record<string, unknown>) => ({
   sessionId: 'existing-uuid',
-  ticketKey: 'WBP-100',
+  ticketKey: 'PROJ-100',
   toStage: 'review',
   action: 'fix',
   sourceType: 'ticket',
@@ -488,7 +488,7 @@ describe('IssueCommand', () => {
     const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
     const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
 
-    await command.run([], { ticketKey: 'WBP-1000', action: 'fix' } as any);
+    await command.run([], { ticketKey: 'PROJ-1000', action: 'fix' } as any);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(consoleErrorSpy.mock.calls.map(call => call.join(' ')).join('\n')).toContain('--from option is required');
@@ -544,7 +544,7 @@ describe('IssueCommand', () => {
   it('infers ticket workflow options from a loaded session when only --session-id is provided', async () => {
     const command = await buildCommand();
     const session = createMockSessionState({
-      ticketKey: 'WBP-200',
+      ticketKey: 'PROJ-200',
       toStage: 'review',
       action: 'fix',
       sourceType: 'ticket',
@@ -566,18 +566,18 @@ describe('IssueCommand', () => {
 
     expect(mockSessionService.load).toHaveBeenCalledWith('existing-uuid');
     expect(mockSessionService.inferNextStage).toHaveBeenCalledWith(session);
-    expect(ctx.ticketKey).toBe('WBP-200');
+    expect(ctx.ticketKey).toBe('PROJ-200');
     expect(ctx.action).toBe('fix');
     expect(ctx.fromStage).toBe('plan');
     expect(ctx.toStage).toBe('review');
-    expect(ctx.options.ticketKey).toBe('WBP-200');
+    expect(ctx.options.ticketKey).toBe('PROJ-200');
     expect(ctx.preloadedSession).toEqual(session);
   });
 
   it('prefers explicit CLI stage options over session defaults', async () => {
     const command = await buildCommand();
     mockSessionService.load.mockResolvedValueOnce(createMockSessionState({
-      ticketKey: 'WBP-201',
+      ticketKey: 'PROJ-201',
       toStage: 'review',
       sourceType: 'ticket',
     }));
@@ -587,7 +587,7 @@ describe('IssueCommand', () => {
       sessionId: 'existing-uuid',
       to: 'commit',
       from: 'implement',
-      ticketKey: 'WBP-201',
+      ticketKey: 'PROJ-201',
       silent: true,
     });
 
@@ -651,7 +651,7 @@ describe('IssueCommand', () => {
   it('merges legacy session defaults but still requires a known action', async () => {
     const command = await buildCommand();
     const legacySession = createMockSessionState({
-      ticketKey: 'WBP-202',
+      ticketKey: 'PROJ-202',
       toStage: null,
       action: null,
       sourceType: null,
@@ -661,7 +661,7 @@ describe('IssueCommand', () => {
     mockSessionService.inferNextStage.mockReturnValueOnce('fetch');
 
     const merged = await (command as any).loadAndMergeSessionDefaults({ sessionId: 'existing-uuid', silent: true });
-    expect(merged.options.ticketKey).toBe('WBP-202');
+    expect(merged.options.ticketKey).toBe('PROJ-202');
     expect(merged.options.to).toBe('commit');
 
     await expect(
@@ -723,7 +723,7 @@ describe('IssueCommand', () => {
     jest.spyOn(require('fs'), 'readdirSync').mockReturnValue([] as any);
 
     await command.run([], {
-      ticketKey: 'WBP-1',
+      ticketKey: 'PROJ-1',
       from: 'fetch',
       to: 'plan',
       action: 'fix',
@@ -745,7 +745,7 @@ describe('IssueCommand', () => {
     jest.spyOn(require('fs'), 'readdirSync').mockReturnValue([] as any);
 
     await command.run([], {
-      ticketKey: 'WBP-1',
+      ticketKey: 'PROJ-1',
       from: 'fetch',
       to: 'plan',
       action: 'fix',
@@ -762,17 +762,17 @@ describe('IssueCommand', () => {
   });
 
   it('resolves a hashed plan token when resuming from implement without --action', async () => {
-    const hash = hashPlanArtifactSources(['WBP-1']);
+    const hash = hashPlanArtifactSources(['PROJ-1']);
     const artifactDir = path.join(getWfHomeDir(), 'repo-a', 'jira');
-    const ticketPath = path.join(artifactDir, 'WBP-1.md');
+    const ticketPath = path.join(artifactDir, 'PROJ-1.md');
     const planPath = path.join(artifactDir, `2026-04-16-${hash}-fix-plan.json`);
     const manifestPath = buildPlanArtifactManifestPath(planPath);
-    const ticketMarkdown = '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow';
+    const ticketMarkdown = '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow';
 
     const mockOrchestrator = {
       fetcher: {
         loadFromDisk: jest.fn().mockReturnValue({
-          ticketKey: 'WBP-1',
+          ticketKey: 'PROJ-1',
           content: ticketMarkdown,
           path: ticketPath,
         }),
@@ -873,8 +873,8 @@ describe('IssueCommand', () => {
           format: 'json',
           hash,
           sourceKind: 'ticket',
-          sourceName: 'WBP-1',
-          ticketKey: 'WBP-1',
+          sourceName: 'PROJ-1',
+          ticketKey: 'PROJ-1',
         });
       }
       if (filePath === planPath) {
@@ -897,32 +897,32 @@ describe('IssueCommand', () => {
     });
 
     expect(mockOrchestrator.fetcher.loadFromDisk).toHaveBeenCalledWith(
-      'WBP-1',
+      'PROJ-1',
       'jira',
       path.join('/tmp/consumer-app', 'repo-a'),
       undefined,
     );
     expect(mockOrchestrator.planner.loadFromDisk).toHaveBeenCalledWith(ticketPath, undefined, undefined, path.join('/tmp/consumer-app', 'repo-a'));
     expect(mockOrchestrator.implementer.execute).toHaveBeenCalledWith(
-      expect.objectContaining({ ticketKey: 'WBP-1' }),
+      expect.objectContaining({ ticketKey: 'PROJ-1' }),
       expect.objectContaining({ action: 'fix', path: planPath }),
       expect.objectContaining({ trackerName: 'jira' }),
     );
   });
 
   it('resolves a plan token via direct file-path fallback when manifest-based resolution fails (no --repos)', async () => {
-    const hash = hashPlanArtifactSources(['WBP-2']);
+    const hash = hashPlanArtifactSources(['PROJ-2']);
     const artifactDir = path.join(getWfHomeDir(), 'consumer-app', 'jira');
     const planFilename = `2026-06-30-${hash}-fix-plan.json`;
     const planPath = path.join(artifactDir, planFilename);
     const manifestPath = buildPlanArtifactManifestPath(planPath);
-    const ticketPath = path.join(artifactDir, 'WBP-2.md');
-    const ticketMarkdown = '# WBP-2: Fallback fix\n\n## Description\n\nTest fallback';
+    const ticketPath = path.join(artifactDir, 'PROJ-2.md');
+    const ticketMarkdown = '# PROJ-2: Fallback fix\n\n## Description\n\nTest fallback';
 
     const mockOrchestrator = {
       fetcher: {
         loadFromDisk: jest.fn().mockReturnValue({
-          ticketKey: 'WBP-2',
+          ticketKey: 'PROJ-2',
           content: ticketMarkdown,
           path: ticketPath,
         }),
@@ -1014,8 +1014,8 @@ describe('IssueCommand', () => {
           format: 'json',
           hash,
           sourceKind: 'ticket',
-          sourceName: 'WBP-2',
-          ticketKey: 'WBP-2',
+          sourceName: 'PROJ-2',
+          ticketKey: 'PROJ-2',
         });
       }
       if (filePath === ticketPath) return ticketMarkdown;
@@ -1034,22 +1034,22 @@ describe('IssueCommand', () => {
 
     await command.run([planFilename], { from: 'implement', to: 'implement' });
 
-    expect(mockOrchestrator.fetcher.loadFromDisk).toHaveBeenCalledWith('WBP-2', 'jira', mockCwd, undefined);
+    expect(mockOrchestrator.fetcher.loadFromDisk).toHaveBeenCalledWith('PROJ-2', 'jira', mockCwd, undefined);
   });
 
   it('resolves a plan token via direct file-path fallback when --repos is provided', async () => {
-    const hash = hashPlanArtifactSources(['WBP-3']);
+    const hash = hashPlanArtifactSources(['PROJ-3']);
     const artifactDir = path.join(getWfHomeDir(), 'target-repo', 'jira');
     const planFilename = `2026-06-30-${hash}-fix-plan.json`;
     const planPath = path.join(artifactDir, planFilename);
     const manifestPath = buildPlanArtifactManifestPath(planPath);
-    const ticketPath = path.join(artifactDir, 'WBP-3.md');
-    const ticketMarkdown = '# WBP-3: Repo-scoped fallback\n\n## Description\n\nTest repo scope';
+    const ticketPath = path.join(artifactDir, 'PROJ-3.md');
+    const ticketMarkdown = '# PROJ-3: Repo-scoped fallback\n\n## Description\n\nTest repo scope';
 
     const mockOrchestrator = {
       fetcher: {
         loadFromDisk: jest.fn().mockReturnValue({
-          ticketKey: 'WBP-3',
+          ticketKey: 'PROJ-3',
           content: ticketMarkdown,
           path: ticketPath,
         }),
@@ -1139,8 +1139,8 @@ describe('IssueCommand', () => {
           format: 'json',
           hash,
           sourceKind: 'ticket',
-          sourceName: 'WBP-3',
-          ticketKey: 'WBP-3',
+          sourceName: 'PROJ-3',
+          ticketKey: 'PROJ-3',
         });
       }
       if (filePath === ticketPath) return ticketMarkdown;
@@ -1164,7 +1164,7 @@ describe('IssueCommand', () => {
     });
 
     expect(mockOrchestrator.fetcher.loadFromDisk).toHaveBeenCalledWith(
-      'WBP-3',
+      'PROJ-3',
       'jira',
       path.join('/tmp/consumer-app', 'target-repo'),
       undefined,
@@ -1172,19 +1172,19 @@ describe('IssueCommand', () => {
   });
 
   it('resolves a plan token from the custom artifact directory when tracker directory has no match', async () => {
-    const hash = hashPlanArtifactSources(['WBP-4']);
+    const hash = hashPlanArtifactSources(['PROJ-4']);
     const customDir = path.join(getWfHomeDir(), 'consumer-app');
     const trackerDir = path.join(customDir, 'jira');
     const planFilename = `2026-06-30-${hash}-fix-plan.json`;
     const planPath = path.join(customDir, planFilename);
     const manifestPath = buildPlanArtifactManifestPath(planPath);
-    const ticketPath = path.join(trackerDir, 'WBP-4.md');
-    const ticketMarkdown = '# WBP-4: Custom source\n\n## Description\n\nCustom plan';
+    const ticketPath = path.join(trackerDir, 'PROJ-4.md');
+    const ticketMarkdown = '# PROJ-4: Custom source\n\n## Description\n\nCustom plan';
 
     const mockOrchestrator = {
       fetcher: {
         loadFromDisk: jest.fn().mockReturnValue({
-          ticketKey: 'WBP-4',
+          ticketKey: 'PROJ-4',
           content: ticketMarkdown,
           path: ticketPath,
         }),
@@ -1271,8 +1271,8 @@ describe('IssueCommand', () => {
           format: 'json',
           hash,
           sourceKind: 'ticket',
-          sourceName: 'WBP-4',
-          ticketKey: 'WBP-4',
+          sourceName: 'PROJ-4',
+          ticketKey: 'PROJ-4',
         });
       }
       if (filePath === ticketPath) return ticketMarkdown;
@@ -1291,11 +1291,11 @@ describe('IssueCommand', () => {
 
     await command.run([planFilename], { from: 'implement', to: 'implement' });
 
-    expect(mockOrchestrator.fetcher.loadFromDisk).toHaveBeenCalledWith('WBP-4', 'jira', mockCwd, undefined);
+    expect(mockOrchestrator.fetcher.loadFromDisk).toHaveBeenCalledWith('PROJ-4', 'jira', mockCwd, undefined);
   });
 
   it('defers provider session selection until a resumable stage runs for a custom plan token', async () => {
-    const hash = hashPlanArtifactSources(['WBP-5']);
+    const hash = hashPlanArtifactSources(['PROJ-5']);
     const customDir = path.join(getWfHomeDir(), 'consumer-app');
     const planFilename = `2026-06-30-${hash}-fix-plan.json`;
     const planPath = path.join(customDir, planFilename);
@@ -1304,9 +1304,9 @@ describe('IssueCommand', () => {
     const mockOrchestrator = {
       fetcher: {
         loadFromDisk: jest.fn().mockReturnValue({
-          ticketKey: 'WBP-5',
-          content: '# WBP-5\n\nTest',
-          path: path.join('/tmp/consumer-app', 'jira', 'WBP-5.md'),
+          ticketKey: 'PROJ-5',
+          content: '# PROJ-5\n\nTest',
+          path: path.join('/tmp/consumer-app', 'jira', 'PROJ-5.md'),
         }),
       },
       implementer: {
@@ -1375,7 +1375,7 @@ describe('IssueCommand', () => {
           format: 'json',
           hash,
           sourceKind: 'custom',
-          sourceName: 'WBP-5',
+          sourceName: 'PROJ-5',
         });
       }
       if (filePath === planPath) {
@@ -1410,7 +1410,7 @@ describe('IssueCommand', () => {
   });
 
   it('skips provider session ID prompt when not in interactive session', async () => {
-    const hash = hashPlanArtifactSources(['WBP-6']);
+    const hash = hashPlanArtifactSources(['PROJ-6']);
     const customDir = path.join(getWfHomeDir(), 'consumer-app');
     const planFilename = `2026-06-30-${hash}-fix-plan.json`;
     const planPath = path.join(customDir, planFilename);
@@ -1419,9 +1419,9 @@ describe('IssueCommand', () => {
     const mockOrchestrator = {
       fetcher: {
         loadFromDisk: jest.fn().mockReturnValue({
-          ticketKey: 'WBP-6',
-          content: '# WBP-6\n\nTest',
-          path: path.join('/tmp/consumer-app', 'jira', 'WBP-6.md'),
+          ticketKey: 'PROJ-6',
+          content: '# PROJ-6\n\nTest',
+          path: path.join('/tmp/consumer-app', 'jira', 'PROJ-6.md'),
         }),
       },
       implementer: {
@@ -1490,7 +1490,7 @@ describe('IssueCommand', () => {
           format: 'json',
           hash,
           sourceKind: 'custom',
-          sourceName: 'WBP-6',
+          sourceName: 'PROJ-6',
         });
       }
       if (filePath === planPath) {
@@ -1520,7 +1520,7 @@ describe('IssueCommand', () => {
   });
 
   it('threads resumeProviderSessionId from validateForStage to implementer.execute', async () => {
-    const hash = hashPlanArtifactSources(['WBP-7']);
+    const hash = hashPlanArtifactSources(['PROJ-7']);
     const customDir = path.join(getWfHomeDir(), 'consumer-app');
     const planFilename = `2026-06-30-${hash}-fix-plan.json`;
     const planPath = path.join(customDir, planFilename);
@@ -1530,9 +1530,9 @@ describe('IssueCommand', () => {
     const mockOrchestrator = {
       fetcher: {
         loadFromDisk: jest.fn().mockReturnValue({
-          ticketKey: 'WBP-7',
-          content: '# WBP-7\n\nTest',
-          path: path.join('/tmp/consumer-app', 'jira', 'WBP-7.md'),
+          ticketKey: 'PROJ-7',
+          content: '# PROJ-7\n\nTest',
+          path: path.join('/tmp/consumer-app', 'jira', 'PROJ-7.md'),
         }),
       },
       implementer: { execute: mockImplementerExecute },
@@ -1599,7 +1599,7 @@ describe('IssueCommand', () => {
           format: 'json',
           hash,
           sourceKind: 'custom',
-          sourceName: 'WBP-7',
+          sourceName: 'PROJ-7',
         });
       }
       if (filePath === planPath) {
@@ -1661,21 +1661,21 @@ describe('IssueCommand', () => {
   });
 
   it('copies the plan manifest\'s recorded sourceBranch onto the session after the implement stage', async () => {
-    const hash = hashPlanArtifactSources(['WBP-7']);
+    const hash = hashPlanArtifactSources(['PROJ-7']);
     const customDir = path.join(getWfHomeDir(), 'consumer-app');
     const planFilename = `2026-06-30-${hash}-fix-plan.json`;
     const planPath = path.join(customDir, planFilename);
     const manifestPath = buildPlanArtifactManifestPath(planPath);
 
     const mockImplementerExecute = jest.fn().mockResolvedValue({
-      type: 'implementation', hasChanges: true, branchName: 'feature/WBP-7', verificationOutcomes: [],
+      type: 'implementation', hasChanges: true, branchName: 'feature/PROJ-7', verificationOutcomes: [],
     });
     const mockOrchestrator = {
       fetcher: {
         loadFromDisk: jest.fn().mockReturnValue({
-          ticketKey: 'WBP-7',
-          content: '# WBP-7\n\nTest',
-          path: path.join('/tmp/consumer-app', 'jira', 'WBP-7.md'),
+          ticketKey: 'PROJ-7',
+          content: '# PROJ-7\n\nTest',
+          path: path.join('/tmp/consumer-app', 'jira', 'PROJ-7.md'),
         }),
       },
       implementer: { execute: mockImplementerExecute },
@@ -1742,7 +1742,7 @@ describe('IssueCommand', () => {
           format: 'json',
           hash,
           sourceKind: 'custom',
-          sourceName: 'WBP-7',
+          sourceName: 'PROJ-7',
           sourceBranch: 'release/2026',
         });
       }
@@ -1829,11 +1829,11 @@ describe('IssueCommand', () => {
       throw new Error('process.exit called');
     });
 
-    await expect(command.run(['WBP-42'], { from: 'fetch', to: 'plan', action: 'fix' })).rejects.toThrow();
+    await expect(command.run(['PROJ-42'], { from: 'fetch', to: 'plan', action: 'fix' })).rejects.toThrow();
 
     // save() must have been called once (at creation) before the fetch error
     expect(mockSessionService.save).toHaveBeenCalledTimes(1);
-    expect(mockSessionService.save).toHaveBeenCalledWith(expect.objectContaining({ stages: {}, ticketKey: 'WBP-42' }));
+    expect(mockSessionService.save).toHaveBeenCalledWith(expect.objectContaining({ stages: {}, ticketKey: 'PROJ-42' }));
 
     const { withRepoLock } = jest.requireMock('../common/utils/repo-lock');
     expect(withRepoLock).toHaveBeenCalledWith('/tmp/consumer-app', expect.any(Function));
@@ -1897,7 +1897,7 @@ describe('IssueCommand', () => {
       throw new Error('process.exit called');
     });
 
-    await expect(command.run(['WBP-99'], { from: 'fetch', to: 'plan', action: 'fix' })).rejects.toThrow();
+    await expect(command.run(['PROJ-99'], { from: 'fetch', to: 'plan', action: 'fix' })).rejects.toThrow();
 
     // save() called once at creation; recordStageComplete never reached because fetch failed
     expect(mockSessionService.save).toHaveBeenCalledTimes(1);
@@ -1905,14 +1905,14 @@ describe('IssueCommand', () => {
   });
 
   it('does not prompt for a provider session while a cached plan has no following AI stage', async () => {
-    const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-20.md');
-    const planPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-20-fix-plan.json');
+    const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-20.md');
+    const planPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-20-fix-plan.json');
 
     const mockOrchestrator = {
       fetcher: {
         loadFromDisk: jest.fn().mockReturnValue({
-          ticketKey: 'WBP-20',
-          content: '# WBP-20\n\nTest',
+          ticketKey: 'PROJ-20',
+          content: '# PROJ-20\n\nTest',
           path: ticketPath,
         }),
       },
@@ -1989,21 +1989,21 @@ describe('IssueCommand', () => {
 
     setInteractiveSession();
 
-    await command.run(['WBP-20'], { from: 'plan', to: 'plan', action: 'fix' });
+    await command.run(['PROJ-20'], { from: 'plan', to: 'plan', action: 'fix' });
 
     expect(inquirer.prompt).not.toHaveBeenCalled();
     expect(mockSessionService.recordProviderSessionId).not.toHaveBeenCalled();
   });
 
   it('does not prompt while loading a skipped plan before an unsupported stage', async () => {
-    const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-21.md');
-    const planPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-21-fix-plan.json');
+    const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-21.md');
+    const planPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-21-fix-plan.json');
 
     const mockOrchestrator = {
       fetcher: {
         loadFromDisk: jest.fn().mockReturnValue({
-          ticketKey: 'WBP-21',
-          content: '# WBP-21\n\nTest',
+          ticketKey: 'PROJ-21',
+          content: '# PROJ-21\n\nTest',
           path: ticketPath,
         }),
       },
@@ -2081,7 +2081,7 @@ describe('IssueCommand', () => {
 
     setInteractiveSession();
 
-    await command.run(['WBP-21'], { from: 'implement', to: 'implement' });
+    await command.run(['PROJ-21'], { from: 'implement', to: 'implement' });
 
     expect(inquirer.prompt).not.toHaveBeenCalled();
     expect(mockSessionService.recordProviderSessionId).not.toHaveBeenCalledWith(
@@ -2090,11 +2090,11 @@ describe('IssueCommand', () => {
   });
 
   it('preserves an existing wf session without recording a provider ID when a cached plan ends the run', async () => {
-    const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-22.md');
-    const planPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-22-fix-plan.json');
+    const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-22.md');
+    const planPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-22-fix-plan.json');
     const existingSession = {
       sessionId: 'existing-uuid',
-      ticketKey: 'WBP-22',
+      ticketKey: 'PROJ-22',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       completedAt: null,
@@ -2106,8 +2106,8 @@ describe('IssueCommand', () => {
     const mockOrchestrator = {
       fetcher: {
         loadFromDisk: jest.fn().mockReturnValue({
-          ticketKey: 'WBP-22',
-          content: '# WBP-22\n\nTest',
+          ticketKey: 'PROJ-22',
+          content: '# PROJ-22\n\nTest',
           path: ticketPath,
         }),
       },
@@ -2190,12 +2190,12 @@ describe('IssueCommand', () => {
   });
 
   it('skips provider session ID prompt in non-interactive session when plan is from cache', async () => {
-    const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-23.md');
-    const planPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-23-fix-plan.json');
+    const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-23.md');
+    const planPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-23-fix-plan.json');
 
     const mockOrchestrator = {
       fetcher: {
-        loadFromDisk: jest.fn().mockReturnValue({ ticketKey: 'WBP-23', content: '# WBP-23', path: ticketPath }),
+        loadFromDisk: jest.fn().mockReturnValue({ ticketKey: 'PROJ-23', content: '# PROJ-23', path: ticketPath }),
       },
       planner: {
         execute: jest.fn().mockResolvedValue({
@@ -2268,18 +2268,18 @@ describe('IssueCommand', () => {
       throw new Error('process.exit called');
     });
 
-    await command.run(['WBP-23'], { from: 'plan', to: 'plan', action: 'fix' });
+    await command.run(['PROJ-23'], { from: 'plan', to: 'plan', action: 'fix' });
 
     expect(inquirer.prompt).not.toHaveBeenCalled();
   });
 
   it('skips provider session ID prompt in non-interactive session when plan stage is skipped', async () => {
-    const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-24.md');
-    const planPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-24-fix-plan.json');
+    const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-24.md');
+    const planPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-24-fix-plan.json');
 
     const mockOrchestrator = {
       fetcher: {
-        loadFromDisk: jest.fn().mockReturnValue({ ticketKey: 'WBP-24', content: '# WBP-24', path: ticketPath }),
+        loadFromDisk: jest.fn().mockReturnValue({ ticketKey: 'PROJ-24', content: '# PROJ-24', path: ticketPath }),
       },
       planner: {
         loadFromDisk: jest.fn().mockReturnValue({
@@ -2351,13 +2351,13 @@ describe('IssueCommand', () => {
       throw new Error('process.exit called');
     });
 
-    await command.run(['WBP-24'], { from: 'implement', to: 'implement' });
+    await command.run(['PROJ-24'], { from: 'implement', to: 'implement' });
 
     expect(inquirer.prompt).not.toHaveBeenCalled();
   });
 
   describe('review stage skip on empty implement', () => {
-    const planHash = hashPlanArtifactSources(['WBP-SKIP']);
+    const planHash = hashPlanArtifactSources(['PROJ-SKIP']);
     const planFilename = `2026-07-22-${planHash}-fix-plan.json`;
     const customDir = path.join(getWfHomeDir(), 'consumer-app');
     const planPath = path.join(customDir, planFilename);
@@ -2379,7 +2379,7 @@ describe('IssueCommand', () => {
       format: 'json',
       hash: planHash,
       sourceKind: 'custom',
-      sourceName: 'WBP-SKIP',
+      sourceName: 'PROJ-SKIP',
     });
 
     const buildTestCommand = async (mockOrchestrator: Record<string, unknown>): Promise<IssueCommand> => {
@@ -2453,8 +2453,8 @@ describe('IssueCommand', () => {
       const mockOrchestrator = {
         fetcher: {
           loadFromDisk: jest.fn().mockReturnValue({
-            ticketKey: 'WBP-SKIP', content: '# WBP-SKIP\n\nTest',
-            path: path.join('/tmp/consumer-app', 'jira', 'WBP-SKIP.md'),
+            ticketKey: 'PROJ-SKIP', content: '# PROJ-SKIP\n\nTest',
+            path: path.join('/tmp/consumer-app', 'jira', 'PROJ-SKIP.md'),
           }),
         },
         implementer: {
@@ -2482,8 +2482,8 @@ describe('IssueCommand', () => {
       const mockOrchestrator = {
         fetcher: {
           loadFromDisk: jest.fn().mockReturnValue({
-            ticketKey: 'WBP-SKIP', content: '# WBP-SKIP\n\nTest',
-            path: path.join('/tmp/consumer-app', 'jira', 'WBP-SKIP.md'),
+            ticketKey: 'PROJ-SKIP', content: '# PROJ-SKIP\n\nTest',
+            path: path.join('/tmp/consumer-app', 'jira', 'PROJ-SKIP.md'),
           }),
         },
         planner: {
@@ -2516,8 +2516,8 @@ describe('IssueCommand', () => {
       const mockOrchestrator = {
         fetcher: {
           loadFromDisk: jest.fn().mockReturnValue({
-            ticketKey: 'WBP-SKIP', content: '# WBP-SKIP\n\nTest',
-            path: path.join('/tmp/consumer-app', 'jira', 'WBP-SKIP.md'),
+            ticketKey: 'PROJ-SKIP', content: '# PROJ-SKIP\n\nTest',
+            path: path.join('/tmp/consumer-app', 'jira', 'PROJ-SKIP.md'),
           }),
         },
         planner: {
@@ -2549,8 +2549,8 @@ describe('IssueCommand', () => {
       const mockOrchestrator = {
         fetcher: {
           loadFromDisk: jest.fn().mockReturnValue({
-            ticketKey: 'WBP-SKIP', content: '# WBP-SKIP\n\nTest',
-            path: path.join('/tmp/consumer-app', 'jira', 'WBP-SKIP.md'),
+            ticketKey: 'PROJ-SKIP', content: '# PROJ-SKIP\n\nTest',
+            path: path.join('/tmp/consumer-app', 'jira', 'PROJ-SKIP.md'),
           }),
         },
         implementer: {
@@ -2586,8 +2586,8 @@ describe('IssueCommand', () => {
       const mockOrchestrator = {
         fetcher: {
           loadFromDisk: jest.fn().mockReturnValue({
-            ticketKey: 'WBP-SKIP', content: '# WBP-SKIP\n\nTest',
-            path: path.join('/tmp/consumer-app', 'jira', 'WBP-SKIP.md'),
+            ticketKey: 'PROJ-SKIP', content: '# PROJ-SKIP\n\nTest',
+            path: path.join('/tmp/consumer-app', 'jira', 'PROJ-SKIP.md'),
           }),
         },
         implementer: {
@@ -2602,18 +2602,18 @@ describe('IssueCommand', () => {
       const command = await buildTestCommand(mockOrchestrator);
       const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
       const result = await (command as any).runReviewLoop(
-        { ticketKey: 'WBP-SKIP', content: '# WBP-SKIP\n\nTest', path: '/tmp/consumer-app/jira/WBP-SKIP.md' },
+        { ticketKey: 'PROJ-SKIP', content: '# PROJ-SKIP\n\nTest', path: '/tmp/consumer-app/jira/PROJ-SKIP.md' },
         { plan: { estimatedComplexity: 'high' } },
         ['repo-1', 'repo-2'],
         {},
         { resumeProviderSessionId: 'review-sess-1', forkSession: true },
-        { ticketKey: 'WBP-SKIP', primaryRepo: undefined, trackerName: 'jira', isCustomSource: false }
+        { ticketKey: 'PROJ-SKIP', primaryRepo: undefined, trackerName: 'jira', isCustomSource: false }
       );
 
       expect(result.reviewArtifact).toEqual(expect.objectContaining({ path: '/tmp/review-2.md', sessionId: 'review-sess-2' }));
       expect(mockReviewerExecute).toHaveBeenCalledTimes(2);
       expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining('Review failed for repo-1'));
-      expect(mockPersistArtifact).toHaveBeenCalledWith(expect.objectContaining({ path: '/tmp/review-2.md' }), 'WBP-SKIP');
+      expect(mockPersistArtifact).toHaveBeenCalledWith(expect.objectContaining({ path: '/tmp/review-2.md' }), 'PROJ-SKIP');
     });
 
     it('forwards --sonar flag to reviewer.execute', async () => {
@@ -2621,8 +2621,8 @@ describe('IssueCommand', () => {
       const mockOrchestrator = {
         fetcher: {
           loadFromDisk: jest.fn().mockReturnValue({
-            ticketKey: 'WBP-123', content: '# WBP-123\n\nTest',
-            path: '/tmp/consumer-app/jira/WBP-123.md',
+            ticketKey: 'PROJ-123', content: '# PROJ-123\n\nTest',
+            path: '/tmp/consumer-app/jira/PROJ-123.md',
           }),
         },
         reviewer: { execute: mockReviewerExecute, persistArtifact: jest.fn() },
@@ -2633,14 +2633,14 @@ describe('IssueCommand', () => {
 
       await (command as any).runReviewForRepo(undefined, {
         trackerName: 'jira',
-        ticketKey: 'WBP-123',
+        ticketKey: 'PROJ-123',
         isCustomSource: false,
         isMultiRepo: false,
         options: { sonar: true },
         planArtifact: undefined,
         repos: [undefined],
         sessionContext: {},
-        ticketArtifact: { ticketKey: 'WBP-123', content: '# WBP-123', path: '/tmp/consumer-app/jira/WBP-123.md' },
+        ticketArtifact: { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/consumer-app/jira/PROJ-123.md' },
       });
 
       expect(mockReviewerExecute).toHaveBeenCalledWith(
@@ -2819,7 +2819,7 @@ describe('IssueCommand', () => {
       const command = await buildCommand();
       expect(() =>
         (command as any).assertMutualExclusions(undefined, {
-          ticketKey: 'WBP-1', figma: true, uiDesignScreenshots: ['design.png'],
+          ticketKey: 'PROJ-1', figma: true, uiDesignScreenshots: ['design.png'],
         })
       ).toThrow('mutually exclusive');
     });
@@ -2828,7 +2828,7 @@ describe('IssueCommand', () => {
       const command = await buildCommand();
       expect(() =>
         (command as any).assertMutualExclusions(undefined, {
-          ticketKey: 'WBP-1', uiDesignScreenshots: ['design.png'],
+          ticketKey: 'PROJ-1', uiDesignScreenshots: ['design.png'],
         })
       ).not.toThrow();
     });
@@ -3064,14 +3064,14 @@ describe('IssueCommand', () => {
 
   describe('runImplementLoop hasChanges accumulation', () => {
     const mockTicketArtifact: any = {
-      ticketKey: 'WBP-ACC',
-      content: '# WBP-ACC\n\nTest',
-      path: '/tmp/.wf/consumer-app/jira/WBP-ACC.md',
+      ticketKey: 'PROJ-ACC',
+      content: '# PROJ-ACC\n\nTest',
+      path: '/tmp/.wf/consumer-app/jira/PROJ-ACC.md',
     };
 
     const mockPlanArtifact: any = {
       action: 'fix',
-      path: '/tmp/.wf/consumer-app/jira/WBP-ACC-plan.json',
+      path: '/tmp/.wf/consumer-app/jira/PROJ-ACC-plan.json',
       plan: {
         action: 'fix',
         summary: 'Test',
@@ -3148,7 +3148,7 @@ describe('IssueCommand', () => {
         stagesToRun: ['implement', 'review', 'commit'],
         options: { silent: true },
         repos: ['repoA'],
-        ticketKey: 'WBP-PROP',
+        ticketKey: 'PROJ-PROP',
       };
       const planArtifact: any = {
         action: 'fix',
@@ -3178,7 +3178,7 @@ describe('IssueCommand', () => {
         stagesToRun: ['implement', 'review', 'commit'],
         options: { silent: true },
         repos: ['repoA'],
-        ticketKey: 'WBP-PROP',
+        ticketKey: 'PROJ-PROP',
         trackerName: 'jira',
       };
       const planArtifact: any = {
@@ -3236,7 +3236,7 @@ describe('IssueCommand', () => {
         stagesToRun,
         options: { silent: options.silent ?? true },
         repos: options.repos ?? ['repoA'],
-        ticketKey: 'WBP-POLICY',
+        ticketKey: 'PROJ-POLICY',
         trackerName: 'jira',
         toStage: options.toStage ?? stagesToRun.at(-1),
       };
@@ -3272,7 +3272,7 @@ describe('IssueCommand', () => {
 
       expectImplementAndReviewRan(spies, planArtifact);
       expect(commitSpy).toHaveBeenCalledTimes(1);
-      expect(commitSpy.mock.calls[0][0]).toBe('WBP-POLICY');
+      expect(commitSpy.mock.calls[0][0]).toBe('PROJ-POLICY');
       expect(commitSpy.mock.calls[0][2]).toEqual(['repoA']);
     });
 
@@ -3291,7 +3291,7 @@ describe('IssueCommand', () => {
 
       expectImplementAndReviewRan(spies, planArtifact);
       expect(commitSpy).toHaveBeenCalledTimes(1);
-      expect(commitSpy.mock.calls[0][0]).toBe('WBP-POLICY');
+      expect(commitSpy.mock.calls[0][0]).toBe('PROJ-POLICY');
       expect(commitSpy.mock.calls[0][2]).toEqual(['repoA']);
     });
 
@@ -3420,10 +3420,10 @@ describe('IssueCommand', () => {
     };
 
     it('commits under the ticket key embedded in a custom plan name without forcing a format', async () => {
-      const executeSpy = await runCommitForRepo('2026-11-12-wbp-4220-checkout-country', true, 'freeform');
+      const executeSpy = await runCommitForRepo('2026-11-12-proj-4220-checkout-country', true, 'freeform');
 
       expect(executeSpy).toHaveBeenCalledTimes(1);
-      expect(executeSpy.mock.calls[0][0].ticketKey).toBe('WBP-4220');
+      expect(executeSpy.mock.calls[0][0].ticketKey).toBe('PROJ-4220');
       expect(executeSpy.mock.calls[0][0].commitFormat).toBeUndefined();
     });
 
@@ -3446,9 +3446,9 @@ describe('IssueCommand', () => {
     });
 
     it('leaves a tracker ticket key and the format untouched', async () => {
-      const executeSpy = await runCommitForRepo('WBP-4220', false, 'freeform');
+      const executeSpy = await runCommitForRepo('PROJ-4220', false, 'freeform');
 
-      expect(executeSpy.mock.calls[0][0].ticketKey).toBe('WBP-4220');
+      expect(executeSpy.mock.calls[0][0].ticketKey).toBe('PROJ-4220');
       expect(executeSpy.mock.calls[0][0].commitFormat).toBeUndefined();
     });
   });
@@ -3556,14 +3556,14 @@ describe('IssueCommand', () => {
 
   describe('runImplementLoop multi-repo session scoping', () => {
     const mockTicketArtifact: any = {
-      ticketKey: 'WBP-SCOPE',
-      content: '# WBP-SCOPE',
-      path: '/tmp/.wf/consumer-app/jira/WBP-SCOPE.md',
+      ticketKey: 'PROJ-SCOPE',
+      content: '# PROJ-SCOPE',
+      path: '/tmp/.wf/consumer-app/jira/PROJ-SCOPE.md',
     };
 
     const mockPlanArtifact: any = {
       action: 'fix',
-      path: '/tmp/.wf/consumer-app/jira/WBP-SCOPE-plan.json',
+      path: '/tmp/.wf/consumer-app/jira/PROJ-SCOPE-plan.json',
       plan: {
         action: 'fix',
         summary: 'Test',
@@ -3646,7 +3646,7 @@ describe('IssueCommand', () => {
           sessionId: 'secondary-sid', verificationOutcomes: [],
         });
       (command as any).agents = { implementer: { execute: executeMock } };
-      const mockSession: any = { ticketKey: 'WBP-SCOPE', stages: {} };
+      const mockSession: any = { ticketKey: 'PROJ-SCOPE', stages: {} };
 
       await (command as any).runImplementLoop(
         mockTicketArtifact, mockPlanArtifact, ['repoA', 'repoB'], { silent: true }, {}, 'repoA', mockSession
@@ -3662,7 +3662,7 @@ describe('IssueCommand', () => {
         type: 'implementation', hasChanges: false, branchName: null, sessionId: 'primary-sid', verificationOutcomes: [],
       });
       (command as any).agents = { implementer: { execute: executeMock } };
-      const mockSession: any = { ticketKey: 'WBP-SCOPE', stages: {} };
+      const mockSession: any = { ticketKey: 'PROJ-SCOPE', stages: {} };
 
       await (command as any).runImplementLoop(
         mockTicketArtifact, mockPlanArtifact, ['repoA'], { silent: true },
@@ -3682,7 +3682,7 @@ describe('IssueCommand', () => {
         verificationOutcomes: [], resolvedSkills: ['coding-style'],
       });
       (command as any).agents = { implementer: { execute: executeMock } };
-      const mockSession: any = { ticketKey: 'WBP-SCOPE', stages: {} };
+      const mockSession: any = { ticketKey: 'PROJ-SCOPE', stages: {} };
 
       await (command as any).runImplementLoop(
         mockTicketArtifact, mockPlanArtifact, ['repoA'], { silent: true },
@@ -3699,7 +3699,7 @@ describe('IssueCommand', () => {
   describe('finalizeImplementSession primaryRepoSessionId', () => {
     const mockPlanArtifact: any = {
       action: 'fix',
-      path: '/tmp/.wf/consumer-app/jira/WBP-FIN-plan.json',
+      path: '/tmp/.wf/consumer-app/jira/PROJ-FIN-plan.json',
       plan: { action: 'fix', summary: '', steps: [], estimatedComplexity: 'low', affectedFiles: [], affectedRepositories: [] },
     };
 
@@ -3747,14 +3747,14 @@ describe('IssueCommand', () => {
 
   describe('session stage records', () => {
     const mockTicketArtifact: any = {
-      ticketKey: 'WBP-REC',
-      content: '# WBP-REC',
-      path: '/tmp/.wf/consumer-app/jira/WBP-REC.md',
+      ticketKey: 'PROJ-REC',
+      content: '# PROJ-REC',
+      path: '/tmp/.wf/consumer-app/jira/PROJ-REC.md',
     };
 
     const mockPlanArtifact: any = {
       action: 'fix',
-      path: '/tmp/.wf/consumer-app/jira/WBP-REC-plan.json',
+      path: '/tmp/.wf/consumer-app/jira/PROJ-REC-plan.json',
       plan: {
         action: 'fix', summary: 'Test', steps: [], estimatedComplexity: 'low',
         affectedFiles: [], affectedRepositories: ['repoA', 'repoB'],
@@ -3966,7 +3966,7 @@ describe('IssueCommand', () => {
           isMultiRepo: false, options: { silent: true }, planArtifact: undefined, primaryRepo: 'repoA',
           trackerName: 'jira', isCustomSource: false,
           repos: ['repoA'], sessionContext: { priorStageSummary: 'summary' },
-          ticketArtifact: mockTicketArtifact, ticketKey: 'WBP-REC',
+          ticketArtifact: mockTicketArtifact, ticketKey: 'PROJ-REC',
         },
         session,
       );
@@ -3995,8 +3995,8 @@ describe('IssueCommand', () => {
         planArtifact: undefined,
         repos: ['repoA', 'repoB'],
         sessionContext: { resumeProviderSessionId: 'plan-sid', priorStageSummary: 'summary' },
-        ticketArtifact: { ticketKey: 'WBP-1', content: '#WBP-1', path: '/tmp/jira/WBP-1.md' },
-        ticketKey: 'WBP-1',
+        ticketArtifact: { ticketKey: 'PROJ-1', content: '#PROJ-1', path: '/tmp/jira/PROJ-1.md' },
+        ticketKey: 'PROJ-1',
         primaryRepo: 'repoA',
       });
 
@@ -4016,8 +4016,8 @@ describe('IssueCommand', () => {
         planArtifact: undefined,
         repos: ['repoA', 'repoB'],
         sessionContext: { resumeProviderSessionId: 'plan-sid', priorStageSummary: 'summary' },
-        ticketArtifact: { ticketKey: 'WBP-1', content: '#WBP-1', path: '/tmp/jira/WBP-1.md' },
-        ticketKey: 'WBP-1',
+        ticketArtifact: { ticketKey: 'PROJ-1', content: '#PROJ-1', path: '/tmp/jira/PROJ-1.md' },
+        ticketKey: 'PROJ-1',
         primaryRepo: 'repoA',
       });
 
@@ -4041,7 +4041,7 @@ describe('IssueCommand', () => {
         stagesToRun: ['implement', 'review'],
         options: { silent: true },
         repos: ['repoA'],
-        ticketKey: 'WBP-EXPAND',
+        ticketKey: 'PROJ-EXPAND',
       };
       const planArtifact: any = {
         action: 'fix',
@@ -4113,7 +4113,7 @@ describe('IssueCommand', () => {
       });
 
       await (command as any).runImplementLoop(
-        { ticketKey: 'WBP-123', content: '#', path: '/tmp/consumer-app/jira/WBP-123.md' },
+        { ticketKey: 'PROJ-123', content: '#', path: '/tmp/consumer-app/jira/PROJ-123.md' },
         { action: 'fix', plan: { action: 'fix', summary: '', steps: [], estimatedComplexity: 'low', affectedFiles: [], affectedRepositories: [] }, path: '/tmp/plan.json' },
         ['repo-a', 'repo-b'],
         { silent: true },
@@ -4132,14 +4132,14 @@ describe('IssueCommand', () => {
 
       await (command as any).runReviewForRepo('repo-a', {
         trackerName: 'jira',
-        ticketKey: 'WBP-123',
+        ticketKey: 'PROJ-123',
         isCustomSource: false,
         isMultiRepo: true,
         options: {},
         planArtifact: undefined,
         repos: ['repo-a'],
         sessionContext: {},
-        ticketArtifact: { ticketKey: 'WBP-TEST', content: '#', path: '/tmp/consumer-app/jira/WBP-TEST.md' },
+        ticketArtifact: { ticketKey: 'PROJ-TEST', content: '#', path: '/tmp/consumer-app/jira/PROJ-TEST.md' },
       });
 
       expect(initializeWfConfig).toHaveBeenCalledWith('/tmp/consumer-app/repo-a');
@@ -4149,7 +4149,7 @@ describe('IssueCommand', () => {
       const command = await buildLoopTestCommand();
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      await (command as any).executeCommitStage('WBP-123', undefined, ['repo-a', 'repo-b'], { silent: true }, 'jira', false);
+      await (command as any).executeCommitStage('PROJ-123', undefined, ['repo-a', 'repo-b'], { silent: true }, 'jira', false);
 
       expect(initializeWfConfig).toHaveBeenCalledTimes(2);
       expect(initializeWfConfig).toHaveBeenNthCalledWith(1, '/tmp/consumer-app/repo-a');
@@ -4158,7 +4158,7 @@ describe('IssueCommand', () => {
   });
 
   describe('recording order and models threading', () => {
-    const planHash = hashPlanArtifactSources(['WBP-RECTEST']);
+    const planHash = hashPlanArtifactSources(['PROJ-RECTEST']);
     const planFilename = `2026-07-22-${planHash}-fix-plan.json`;
     const customDir = path.join(getWfHomeDir(), 'consumer-app');
     const planPath = path.join(customDir, planFilename);
@@ -4172,7 +4172,7 @@ describe('IssueCommand', () => {
     const manifestJson = JSON.stringify({
       artifactPath: planPath, action: 'fix',
       createdAt: new Date('2026-07-22T00:00:00.000Z').toISOString(),
-      format: 'json', hash: planHash, sourceKind: 'custom', sourceName: 'WBP-RECTEST',
+      format: 'json', hash: planHash, sourceKind: 'custom', sourceName: 'PROJ-RECTEST',
     });
 
     const buildCmd = async (mockOrchestrator: Record<string, unknown>): Promise<IssueCommand> => {
@@ -4231,8 +4231,8 @@ describe('IssueCommand', () => {
     });
 
     it('records plan providerSessionId before the discuss-plan prompt', async () => {
-      const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-RECPLAN.md');
-      const ticketPlanPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-RECPLAN-fix-plan.json');
+      const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-RECPLAN.md');
+      const ticketPlanPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-RECPLAN-fix-plan.json');
       const callOrder: string[] = [];
 
       mockSessionService.recordProviderSessionId.mockImplementation((s: any, stage: string) => {
@@ -4246,7 +4246,7 @@ describe('IssueCommand', () => {
 
       const mockOrchestrator = {
         fetcher: {
-          loadFromDisk: jest.fn().mockReturnValue({ ticketKey: 'WBP-RECPLAN', content: '#', path: ticketPath }),
+          loadFromDisk: jest.fn().mockReturnValue({ ticketKey: 'PROJ-RECPLAN', content: '#', path: ticketPath }),
         },
         planner: {
           execute: jest.fn().mockResolvedValue({
@@ -4264,7 +4264,7 @@ describe('IssueCommand', () => {
       });
 
       const command = await buildCmd(mockOrchestrator);
-      await command.run(['WBP-RECPLAN'], { from: 'plan', to: 'plan', action: 'fix' });
+      await command.run(['PROJ-RECPLAN'], { from: 'plan', to: 'plan', action: 'fix' });
 
       const recordIdx = callOrder.indexOf('record:plan');
       const promptIdx = callOrder.indexOf('prompt:plan');
@@ -4275,12 +4275,12 @@ describe('IssueCommand', () => {
     });
 
     it('records plan modelUsed after plan artifact is generated', async () => {
-      const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-RECPLAN2.md');
-      const ticketPlanPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-RECPLAN2-fix-plan.json');
+      const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-RECPLAN2.md');
+      const ticketPlanPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-RECPLAN2-fix-plan.json');
 
       const mockOrchestrator = {
         fetcher: {
-          loadFromDisk: jest.fn().mockReturnValue({ ticketKey: 'WBP-RECPLAN2', content: '#', path: ticketPath }),
+          loadFromDisk: jest.fn().mockReturnValue({ ticketKey: 'PROJ-RECPLAN2', content: '#', path: ticketPath }),
         },
         planner: {
           execute: jest.fn().mockResolvedValue({
@@ -4297,17 +4297,17 @@ describe('IssueCommand', () => {
       });
 
       const command = await buildCmd(mockOrchestrator);
-      await command.run(['WBP-RECPLAN2'], { from: 'plan', to: 'plan', action: 'fix' });
+      await command.run(['PROJ-RECPLAN2'], { from: 'plan', to: 'plan', action: 'fix' });
 
       expect(mockSessionService.recordStageModels).toHaveBeenCalledWith(expect.any(Object), 'plan', ['claude-sonnet-4-6']);
     });
 
     it('records the configured plan skills after the plan session is recorded', async () => {
-      const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-RECPLAN3.md');
-      const ticketPlanPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'WBP-RECPLAN3-fix-plan.json');
+      const ticketPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-RECPLAN3.md');
+      const ticketPlanPath = path.join(getWfHomeDir(), 'consumer-app', 'jira', 'PROJ-RECPLAN3-fix-plan.json');
       const mockOrchestrator = {
         fetcher: {
-          loadFromDisk: jest.fn().mockReturnValue({ ticketKey: 'WBP-RECPLAN3', content: '#', path: ticketPath }),
+          loadFromDisk: jest.fn().mockReturnValue({ ticketKey: 'PROJ-RECPLAN3', content: '#', path: ticketPath }),
         },
         planner: {
           execute: jest.fn().mockResolvedValue({
@@ -4327,7 +4327,7 @@ describe('IssueCommand', () => {
 
       try {
         const command = await buildCmd(mockOrchestrator);
-        await command.run(['WBP-RECPLAN3'], { from: 'plan', to: 'plan', action: 'fix' });
+        await command.run(['PROJ-RECPLAN3'], { from: 'plan', to: 'plan', action: 'fix' });
       } finally {
         (getLoadedWfConfig as jest.Mock).mockReturnValue({ tracker: 'jira' });
       }
@@ -4352,7 +4352,7 @@ describe('IssueCommand', () => {
       const mockOrchestrator = {
         fetcher: {
           loadFromDisk: jest.fn().mockReturnValue({
-            ticketKey: 'WBP-RECTEST', content: '# WBP-RECTEST', path: path.join('/tmp/consumer-app', 'jira', 'WBP-RECTEST.md'),
+            ticketKey: 'PROJ-RECTEST', content: '# PROJ-RECTEST', path: path.join('/tmp/consumer-app', 'jira', 'PROJ-RECTEST.md'),
           }),
         },
         reviewer: {
@@ -4385,7 +4385,7 @@ describe('IssueCommand', () => {
       const mockOrchestrator = {
         fetcher: {
           loadFromDisk: jest.fn().mockReturnValue({
-            ticketKey: 'WBP-RECTEST', content: '# WBP-RECTEST', path: path.join('/tmp/consumer-app', 'jira', 'WBP-RECTEST.md'),
+            ticketKey: 'PROJ-RECTEST', content: '# PROJ-RECTEST', path: path.join('/tmp/consumer-app', 'jira', 'PROJ-RECTEST.md'),
           }),
         },
         reviewer: {
@@ -4435,8 +4435,8 @@ describe('IssueCommand', () => {
           primaryRepo: undefined,
           repos: ['repo-1', 'repo-2'],
           sessionContext: {},
-          ticketArtifact: { ticketKey: 'WBP-RECTEST', content: '#', path: '/tmp/consumer-app/jira/WBP-RECTEST.md' },
-          ticketKey: 'WBP-RECTEST',
+          ticketArtifact: { ticketKey: 'PROJ-RECTEST', content: '#', path: '/tmp/consumer-app/jira/PROJ-RECTEST.md' },
+          ticketKey: 'PROJ-RECTEST',
         },
         createMockSessionState(),
       );
@@ -4505,25 +4505,25 @@ describe('IssueCommand', () => {
 
     it('passes the tracker dir for ticket-source chat', async () => {
       const { command, startChat } = await prepareChat();
-      const ticketArtifact = { ticketKey: 'TAD-1', content: 'c', path: '/wf-home/shop/jira/TAD-1.json' };
+      const ticketArtifact = { ticketKey: 'PROJ-1', content: 'c', path: '/wf-home/shop/jira/PROJ-1.json' };
 
       await (command as any).offerPlanChat(ticketArtifact, planArtifact, { repos: [undefined], trackerName: 'jira' });
 
       expect(startChat).toHaveBeenCalledWith(expect.objectContaining({
-        ticketKey: 'TAD-1', artifactDir: '/wf-home/shop/jira',
+        ticketKey: 'PROJ-1', artifactDir: '/wf-home/shop/jira',
       }));
     });
 
     it('passes the ticket artifact dir for review chat', async () => {
       const { command, startChat } = await prepareChat();
-      const ticketArtifact = { ticketKey: 'TAD-1', content: 'c', path: '/wf-home/shop/jira/TAD-1.json' };
+      const ticketArtifact = { ticketKey: 'PROJ-1', content: 'c', path: '/wf-home/shop/jira/PROJ-1.json' };
 
       await (command as any).offerReviewChat(
-        ticketArtifact, undefined, { review: {} }, 'TAD-1', [undefined], { tracker: 'jira' }
+        ticketArtifact, undefined, { review: {} }, 'PROJ-1', [undefined], { tracker: 'jira' }
       );
 
       expect(startChat).toHaveBeenCalledWith(expect.objectContaining({
-        ticketKey: 'TAD-1', artifactDir: '/wf-home/shop/jira',
+        ticketKey: 'PROJ-1', artifactDir: '/wf-home/shop/jira',
       }));
     });
   });
@@ -4539,14 +4539,14 @@ describe('IssueCommand', () => {
       (command as any).agents = { reviewer: { execute: reviewerExecute, persistArtifact: jest.fn() } };
       await (command as any).runReviewForRepo(repo, {
         trackerName: 'jira',
-        ticketKey: 'WBP-123',
+        ticketKey: 'PROJ-123',
         isCustomSource: false,
         isMultiRepo: false,
         options: { silent: true },
         planArtifact: undefined,
         repos: [repo],
         sessionContext: {},
-        ticketArtifact: { ticketKey: 'WBP-123', content: '#', path: '/tmp/consumer-app/jira/WBP-123.md' },
+        ticketArtifact: { ticketKey: 'PROJ-123', content: '#', path: '/tmp/consumer-app/jira/PROJ-123.md' },
         ...reviewContextOverrides,
       });
       return reviewerExecute.mock.calls[0][1] as Record<string, unknown>;
@@ -4555,7 +4555,7 @@ describe('IssueCommand', () => {
     it('gives a tracker-keyed run the per-repo tracker-dir sidecar path', async () => {
       const { commitDescriptionPath } = await runReview({}, 'repo-a');
 
-      expect(commitDescriptionPath).toMatch(/repo-a\/jira\/WBP-123-review\.commit-description\.json$/);
+      expect(commitDescriptionPath).toMatch(/repo-a\/jira\/PROJ-123-review\.commit-description\.json$/);
     });
 
     it('gives a custom-source run the per-repo custom-dir sidecar path', async () => {
@@ -4585,10 +4585,10 @@ describe('IssueCommand', () => {
       const command = await buildCommand();
       (command as any).agents = { committer: { execute: jest.fn().mockResolvedValue(undefined) } };
 
-      await (command as any).commitForRepo('repo-a', 'WBP-123', undefined, { silent: true }, 'jira', false, false);
+      await (command as any).commitForRepo('repo-a', 'PROJ-123', undefined, { silent: true }, 'jira', false, false);
 
       expect(mockGitService.getDiff).toHaveBeenCalledWith(true, '/tmp/consumer-app/repo-a');
-      expect(scopeSpy).toHaveBeenCalledWith(expect.objectContaining({ stagedDiff: 'diff --git a/a b/a', ticketKey: 'WBP-123' }));
+      expect(scopeSpy).toHaveBeenCalledWith(expect.objectContaining({ stagedDiff: 'diff --git a/a b/a', ticketKey: 'PROJ-123' }));
       expect(scopeSpy.mock.calls[0][0]).not.toHaveProperty('reviewArtifactPath');
     });
 

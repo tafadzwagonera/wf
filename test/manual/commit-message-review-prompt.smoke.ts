@@ -8,7 +8,7 @@
  * edits a file, the closing commit step generates a message from a local AI stub and shows a "Commit message:" list.
  *
  * Verifies:
- *   1. "Use this message": the prompt appears and the commit message is `WBP-4220: Validate country code`.
+ *   1. "Use this message": the prompt appears and the commit message is `PROJ-4220: Validate country code`.
  *   2. "Edit message": a scripted $EDITOR rewrites the file; the commit carries that exact subject and body.
  *   3. The editor saves an empty file: `Commit message cannot be empty` is shown and the retry commits a real message.
  *   4. With stdin and stdout piped (no terminal) there is no prompt and the generated message is committed.
@@ -33,7 +33,7 @@ import { createReporter, summarise } from './support/reporter';
 const { counts, pass, fail } = createReporter();
 
 const EMPTY_MESSAGE_ERROR = 'Commit message cannot be empty';
-const EDITED_SUBJECT = 'WBP-4220: Edited subject';
+const EDITED_SUBJECT = 'PROJ-4220: Edited subject';
 const EDITED_BODY = 'Edited body';
 const EDITED_MESSAGE = `${EDITED_SUBJECT}\n\n${EDITED_BODY}`;
 const ANSI_PATTERN = new RegExp(String.fromCharCode(27) + '\\[[0-9;?]*[A-Za-z]', 'g');
@@ -54,20 +54,20 @@ const emptyThenEditSteps: PtyStep[] = [
 ];
 
 async function checkUseGeneratedMessage(baseUrl: string): Promise<void> {
-  const scenario = createCommitScenario('wf-review-use-', '2026-11-12-wbp-4220-checkout-country');
+  const scenario = createCommitScenario('wf-review-use-', '2026-11-12-proj-4220-checkout-country');
   try {
     const result = await runIssueInPty(scenario, baseUrl, useMessageSteps);
     check(result.failure === null && result.exitCode === 0, 'use: run finishes with exit 0', `${result.failure} ${plain(result.output).slice(-600)}`);
     check(plain(result.output).includes(PROMPT_TEXT), 'use: the "Commit message:" prompt is shown');
     const message = git(scenario, 'log', '-1', '--format=%B');
-    check(message === `WBP-4220: ${GENERATED_SUBJECT}`, 'use: commit carries the generated message', message);
+    check(message === `PROJ-4220: ${GENERATED_SUBJECT}`, 'use: commit carries the generated message', message);
   } finally {
     cleanupCommitScenario(scenario);
   }
 }
 
 async function checkEditedMessage(baseUrl: string): Promise<void> {
-  const scenario = createCommitScenario('wf-review-edit-', '2026-11-12-wbp-4220-checkout-country');
+  const scenario = createCommitScenario('wf-review-edit-', '2026-11-12-proj-4220-checkout-country');
   try {
     const editor = writeScriptedEditor(scenario, { message: EDITED_MESSAGE });
     const result = await runIssueInPty(scenario, baseUrl, editMessageSteps, { extraEnv: editorEnv(editor) });
@@ -81,7 +81,7 @@ async function checkEditedMessage(baseUrl: string): Promise<void> {
 }
 
 async function checkEmptyEditIsRejected(baseUrl: string): Promise<void> {
-  const scenario = createCommitScenario('wf-review-empty-', '2026-11-12-wbp-4220-checkout-country');
+  const scenario = createCommitScenario('wf-review-empty-', '2026-11-12-proj-4220-checkout-country');
   try {
     const editor = writeScriptedEditor(scenario, { emptyFirst: true, message: EDITED_MESSAGE });
     const result = await runIssueInPty(scenario, baseUrl, emptyThenEditSteps, { extraEnv: editorEnv(editor) });
@@ -96,26 +96,26 @@ async function checkEmptyEditIsRejected(baseUrl: string): Promise<void> {
 }
 
 async function checkNoPromptWithoutTerminal(baseUrl: string): Promise<void> {
-  const scenario = createCommitScenario('wf-review-piped-', '2026-11-12-wbp-4220-checkout-country');
+  const scenario = createCommitScenario('wf-review-piped-', '2026-11-12-proj-4220-checkout-country');
   try {
     const result = await runIssueAsync(scenario, baseUrl);
     check(result.exitCode === 0, 'piped: wf issue exits 0', result.output.slice(-600));
     check(!result.output.includes(PROMPT_TEXT), 'piped: no "Commit message:" prompt is shown');
     const message = git(scenario, 'log', '-1', '--format=%B');
-    check(message === `WBP-4220: ${GENERATED_SUBJECT}`, 'piped: the generated message is committed', message);
+    check(message === `PROJ-4220: ${GENERATED_SUBJECT}`, 'piped: the generated message is committed', message);
   } finally {
     cleanupCommitScenario(scenario);
   }
 }
 
 async function checkNoPromptWhenSilent(baseUrl: string): Promise<void> {
-  const scenario = createCommitScenario('wf-review-silent-', '2026-11-12-wbp-4220-checkout-country');
+  const scenario = createCommitScenario('wf-review-silent-', '2026-11-12-proj-4220-checkout-country');
   try {
     const result = await runIssueInPty(scenario, baseUrl, silentPreambleSteps, { extraArgs: ['--silent'] });
     check(result.exitCode === 0, 'silent: wf issue exits 0', `${result.failure} ${plain(result.output).slice(-600)}`);
     check(!plain(result.output).includes(PROMPT_TEXT), 'silent: no "Commit message:" prompt is shown');
     const message = git(scenario, 'log', '-1', '--format=%B');
-    check(message === `WBP-4220: ${GENERATED_SUBJECT}`, 'silent: the generated message is committed', message);
+    check(message === `PROJ-4220: ${GENERATED_SUBJECT}`, 'silent: the generated message is committed', message);
   } finally {
     cleanupCommitScenario(scenario);
   }

@@ -89,7 +89,7 @@ async function main(): Promise<void> {
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
   const build = getBuild(app.get(ReviewStageService));
   try {
-    runAllTests(build, 'ticket WBP-0: smoke test');
+    runAllTests(build, 'ticket PROJ-0: smoke test');
   } finally {
     await app.close();
   }

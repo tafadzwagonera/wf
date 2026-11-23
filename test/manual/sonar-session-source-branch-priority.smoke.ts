@@ -78,7 +78,7 @@ function createReleaseBranch(repoDir: string): void {
 }
 
 function createFeatureBranch(repoDir: string): void {
-  git(repoDir, ['checkout', '-q', '-b', 'feature/WBP-1-thing']);
+  git(repoDir, ['checkout', '-q', '-b', 'feature/PROJ-1-thing']);
   fs.appendFileSync(path.join(repoDir, 'a.txt'), 'feature\n');
   git(repoDir, ['commit', '-q', '-am', 'feature work']);
 }
@@ -91,8 +91,8 @@ function setupSessionPriorityRepo(repoDir: string): void {
 }
 
 function validateAndComputeMergeBases(repoDir: string): { expectedReleaseMergeBase: string } {
-  const expectedDevelopMergeBase = git(repoDir, ['merge-base', 'develop', 'feature/WBP-1-thing']);
-  const expectedReleaseMergeBase = git(repoDir, ['merge-base', 'release/2026', 'feature/WBP-1-thing']);
+  const expectedDevelopMergeBase = git(repoDir, ['merge-base', 'develop', 'feature/PROJ-1-thing']);
+  const expectedReleaseMergeBase = git(repoDir, ['merge-base', 'release/2026', 'feature/PROJ-1-thing']);
   checkTestSetupValid(expectedReleaseMergeBase, expectedDevelopMergeBase);
   return { expectedReleaseMergeBase };
 }
@@ -118,11 +118,11 @@ function mockSonarScanRefs(capturedRefs: string[]): () => void {
 
 async function setupAndVerifyTierBSession(sessionService: SessionService): Promise<void> {
   await sessionService.save({
-    sessionId: 'session-wbp-1', ticketKey: 'WBP-1', toStage: 'commit', action: 'fix', sourceType: 'ticket',
+    sessionId: 'session-proj-1', ticketKey: 'PROJ-1', toStage: 'commit', action: 'fix', sourceType: 'ticket',
     customPlanRef: null, sourceBranch: 'release/2026', createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(), completedAt: null, stages: {},
   } as any);
-  const ticketSession = await sessionService.findByTicketKey('WBP-1');
+  const ticketSession = await sessionService.findByTicketKey('PROJ-1');
   if (ticketSession?.sourceBranch === 'release/2026') {
     pass('Session persisted and found by ticket key with sourceBranch: release/2026');
   } else {
@@ -150,7 +150,7 @@ async function runScanTierB(sonarStageService: SonarStageService, repoDir: strin
   await sonarStageService.scanIfEnabled({
     repoDir,
     force: true,
-    ticketKey: 'WBP-1',
+    ticketKey: 'PROJ-1',
     allowPrompt: true,
     onProgress: () => {},
   });
@@ -174,10 +174,10 @@ function setupTierCManifest(repoDir: string): void {
   fs.mkdirSync(trackerDir, { recursive: true });
   const artifactPath = path.join(trackerDir, '2026-08-25-abc123-feature-plan.json');
   fs.writeFileSync(artifactPath, JSON.stringify({ action: 'feature', summary: 'x', steps: [], estimatedComplexity: 'low' }));
-  const manifest = buildPlanArtifactManifest({ artifactPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'WBP-1', sourceKind: 'ticket', createdAt: new Date() });
-  // The manifest's own field says 'develop' — the session recorded for WBP-1 says
+  const manifest = buildPlanArtifactManifest({ artifactPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'PROJ-1', sourceKind: 'ticket', createdAt: new Date() });
+  // The manifest's own field says 'develop' — the session recorded for PROJ-1 says
   // 'release/2026' and must win, since it's the more reliable, orchestrator-written anchor.
-  writePlanArtifactManifest({ ...manifest, sourceBranch: 'develop', branchName: 'feature/WBP-1-thing' });
+  writePlanArtifactManifest({ ...manifest, sourceBranch: 'develop', branchName: 'feature/PROJ-1-thing' });
 }
 
 async function runBothTiers(
@@ -233,7 +233,7 @@ async function runAndCheckTierC(
 }
 
 function computeExpectedMergeBase(repoDir: string): string {
-  return git(repoDir, ['merge-base', 'release/2026', 'feature/WBP-1-thing']);
+  return git(repoDir, ['merge-base', 'release/2026', 'feature/PROJ-1-thing']);
 }
 
 async function setupAndRunTests(

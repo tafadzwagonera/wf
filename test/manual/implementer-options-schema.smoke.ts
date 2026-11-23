@@ -103,7 +103,7 @@ function testRejectsNonArrayForAdditionalRepoDirs(): void {
 
 function testTicketArtifactAcceptsValid(): void {
   testCase('ticketArtifactSchema accepts valid ticket', () => {
-    const ticket: TicketArtifact = { ticketKey: 'WBP-1000', content: 'Fix the build', path: '/tmp/.wf/state/WBP-1000.md' };
+    const ticket: TicketArtifact = { ticketKey: 'PROJ-1000', content: 'Fix the build', path: '/tmp/.wf/state/PROJ-1000.md' };
     const result = ticketArtifactSchema.safeParse(ticket);
     assert.ok(result.success, 'Expected parse to succeed');
   });
@@ -111,14 +111,14 @@ function testTicketArtifactAcceptsValid(): void {
 
 function testTicketArtifactAcceptsOptionalFromCache(): void {
   testCase('ticketArtifactSchema accepts optional fromCache', () => {
-    const result = ticketArtifactSchema.safeParse({ ticketKey: 'WBP-1000', content: 'Fix the build', path: '/tmp/.wf/state/WBP-1000.md', fromCache: true });
+    const result = ticketArtifactSchema.safeParse({ ticketKey: 'PROJ-1000', content: 'Fix the build', path: '/tmp/.wf/state/PROJ-1000.md', fromCache: true });
     assert.ok(result.success, 'Expected parse to succeed');
   });
 }
 
 function testTicketArtifactRejectsMissingContent(): void {
   testCase('ticketArtifactSchema rejects missing content', () => {
-    const result = ticketArtifactSchema.safeParse({ ticketKey: 'WBP-1000', path: '/tmp/.wf/state/WBP-1000.md' });
+    const result = ticketArtifactSchema.safeParse({ ticketKey: 'PROJ-1000', path: '/tmp/.wf/state/PROJ-1000.md' });
     assert.ok(!result.success, 'Expected parse to fail');
   });
 }
@@ -128,7 +128,7 @@ function testPlanArtifactAcceptsValid(): void {
     const planArtifact: PlanArtifact = {
       plan: { action: 'fix', summary: 'Fix the build', steps: [{ description: 'Step 1' }], estimatedComplexity: 'low' },
       action: 'fix',
-      path: '/tmp/.wf/state/WBP-1000-plan.md',
+      path: '/tmp/.wf/state/PROJ-1000-plan.md',
     };
     const result = planArtifactSchema.safeParse(planArtifact);
     assert.ok(result.success, 'Expected parse to succeed');

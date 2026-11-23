@@ -67,14 +67,14 @@ async function test1(implementCmd: IssueImplementCommand): Promise<void> {
   const exitCap = captureExit();
   const errCap = captureConsoleError();
   const logCap = suppressConsoleLog();
-  await implementCmd.run(['WBP-9999'], {});
+  await implementCmd.run(['PROJ-9999'], {});
   const code = exitCap.restore();
   const err = errCap.restore();
   logCap.restore();
 
   if (code === 1) pass('Exits with code 1');
   else fail('Expected exit code 1', `got ${code}`);
-  if (err.includes('-k') && err.includes('WBP-9999')) pass('Error contains -k migration hint');
+  if (err.includes('-k') && err.includes('PROJ-9999')) pass('Error contains -k migration hint');
   else fail('Missing migration hint', err.slice(0, 200));
 }
 
@@ -83,7 +83,7 @@ async function test2(implementCmd: IssueImplementCommand): Promise<void> {
   const exitCap = captureExit();
   const errCap = captureConsoleError();
   const logCap = suppressConsoleLog();
-  await implementCmd.run([], { ticketKey: 'WBP-9999' });
+  await implementCmd.run([], { ticketKey: 'PROJ-9999' });
   const code = exitCap.restore();
   const err = errCap.restore();
   logCap.restore();
@@ -116,7 +116,7 @@ async function test4(planCmd: IssuePlanCommand): Promise<void> {
   const exitCap = captureExit();
   const errCap = captureConsoleError();
   const logCap = suppressConsoleLog();
-  await planCmd.run([], { action: 'fix', ticketKey: 'WBP-9999', dryRun: true } as any);
+  await planCmd.run([], { action: 'fix', ticketKey: 'PROJ-9999', dryRun: true } as any);
   const code = exitCap.restore();
   const err = errCap.restore();
   logCap.restore();
@@ -130,7 +130,7 @@ async function test5(reviewCmd: IssueReviewCommand): Promise<void> {
   const exitCap = captureExit();
   const errCap = captureConsoleError();
   const logCap = suppressConsoleLog();
-  await reviewCmd.run(['WBP-9999'], {});
+  await reviewCmd.run(['PROJ-9999'], {});
   const code = exitCap.restore();
   const err = errCap.restore();
   logCap.restore();
@@ -146,7 +146,7 @@ async function test6(issueCmd: IssueCommand): Promise<void> {
   const exitCap = captureExit();
   const errCap = captureConsoleError();
   const logCap = suppressConsoleLog();
-  await issueCmd.run([], { ticketKey: 'WBP-1', customPlan: 'bar.md', from: 'plan', action: 'fix' } as any);
+  await issueCmd.run([], { ticketKey: 'PROJ-1', customPlan: 'bar.md', from: 'plan', action: 'fix' } as any);
   const code = exitCap.restore();
   const err = errCap.restore();
   logCap.restore();

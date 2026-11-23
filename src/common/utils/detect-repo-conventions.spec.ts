@@ -727,7 +727,7 @@ describe('formatRepoConventionsPromptSection', () => {
         keyDependencies: ['terraform-provider-aws', 'terraform-provider-random'],
       };
 
-      const result = formatRepoConventionsPromptSection(ctx, 'terraform-aws');
+      const result = formatRepoConventionsPromptSection(ctx, 'service-b');
       expect(result).toContain('Language: terraform');
       expect(result).toContain('Terraform providers: aws, random');
       expect(result).toContain('Terraform backend: s3');

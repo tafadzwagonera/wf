@@ -309,22 +309,22 @@ describe('plan artifact helpers', () => {
         hash: '1a2b3c4d',
         action: 'fix',
         sourceKind: 'ticket',
-        ticketKey: 'WBP-123',
-        sourceName: 'WBP-123',
+        ticketKey: 'PROJ-123',
+        sourceName: 'PROJ-123',
       })
     );
 
     expect(
-      resolvePlanArtifactReference('WBP-123', {
+      resolvePlanArtifactReference('PROJ-123', {
         artifactDir: tempDir,
       })
     ).toMatchObject({
       action: 'fix',
       artifactPath: planPath,
       hash: '1a2b3c4d',
-      ticketKey: 'WBP-123',
+      ticketKey: 'PROJ-123',
       sourceKind: 'ticket',
-      sourceName: 'WBP-123',
+      sourceName: 'PROJ-123',
       isLegacy: false,
     });
   });
@@ -355,7 +355,7 @@ describe('plan artifact helpers', () => {
   it('throws PlanArtifactNotFoundError when no matching manifest exists', () => {
     const tempDir = createManagedTempDir('notfound');
     expect(() =>
-      resolvePlanArtifactReference('WBP-NOTFOUND', { artifactDir: tempDir })
+      resolvePlanArtifactReference('PROJ-NOTFOUND', { artifactDir: tempDir })
     ).toThrow(PlanArtifactNotFoundError);
   });
 });
@@ -366,14 +366,14 @@ describe('updatePlanArtifactManifestSourceBranch', () => {
     const planPath = path.join(tempDir, '2026-08-25-abc123-feature-plan.json');
     const createdAt = new Date('2026-08-25T00:00:00.000Z');
     writePlanArtifactManifest(
-      buildPlanArtifactManifest({ artifactPath: planPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'WBP-1', sourceKind: 'ticket', createdAt: createdAt })
+      buildPlanArtifactManifest({ artifactPath: planPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'PROJ-1', sourceKind: 'ticket', createdAt: createdAt })
     );
 
     updatePlanArtifactManifestSourceBranch(planPath, 'develop');
 
     const manifest = readPlanArtifactManifest(buildPlanArtifactManifestPath(planPath));
     expect(manifest?.sourceBranch).toBe('develop');
-    expect(manifest?.ticketKey).toBe('WBP-1');
+    expect(manifest?.ticketKey).toBe('PROJ-1');
   });
 
   it('does nothing when no manifest exists for the artifact', () => {
@@ -389,7 +389,7 @@ describe('updatePlanArtifactManifestSourceBranch', () => {
     const planPath = path.join(tempDir, '2026-08-25-abc123-feature-plan.json');
     const createdAt = new Date('2026-08-25T00:00:00.000Z');
     writePlanArtifactManifest(
-      buildPlanArtifactManifest({ artifactPath: planPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'WBP-1', sourceKind: 'ticket', createdAt: createdAt })
+      buildPlanArtifactManifest({ artifactPath: planPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'PROJ-1', sourceKind: 'ticket', createdAt: createdAt })
     );
     updatePlanArtifactManifestSourceBranch(planPath, 'release/2026');
 
@@ -405,16 +405,16 @@ describe('updatePlanArtifactManifestSourceBranch', () => {
     const createdAt = new Date('2026-08-25T00:00:00.000Z');
     writePlanArtifactManifest(
       buildPlanArtifactManifest({
-        artifactPath: planPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'WBP-1',
+        artifactPath: planPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'PROJ-1',
         sourceKind: 'ticket', createdAt,
       })
     );
 
-    updatePlanArtifactManifestSourceBranch(planPath, 'develop', 'feature/WBP-1-thing');
+    updatePlanArtifactManifestSourceBranch(planPath, 'develop', 'feature/PROJ-1-thing');
 
     const manifest = readPlanArtifactManifest(buildPlanArtifactManifestPath(planPath));
     expect(manifest?.sourceBranch).toBe('develop');
-    expect(manifest?.branchName).toBe('feature/WBP-1-thing');
+    expect(manifest?.branchName).toBe('feature/PROJ-1-thing');
   });
 
   it('backfills a missing branch name even when sourceBranch is already recorded (write-once independently)', () => {
@@ -423,17 +423,17 @@ describe('updatePlanArtifactManifestSourceBranch', () => {
     const createdAt = new Date('2026-08-25T00:00:00.000Z');
     writePlanArtifactManifest({
       ...buildPlanArtifactManifest({
-        artifactPath: planPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'WBP-1',
+        artifactPath: planPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'PROJ-1',
         sourceKind: 'ticket', createdAt,
       }),
       sourceBranch: 'develop',
     });
 
-    updatePlanArtifactManifestSourceBranch(planPath, 'release/2026', 'feature/WBP-1-thing');
+    updatePlanArtifactManifestSourceBranch(planPath, 'release/2026', 'feature/PROJ-1-thing');
 
     const manifest = readPlanArtifactManifest(buildPlanArtifactManifestPath(planPath));
     expect(manifest?.sourceBranch).toBe('develop');
-    expect(manifest?.branchName).toBe('feature/WBP-1-thing');
+    expect(manifest?.branchName).toBe('feature/PROJ-1-thing');
   });
 });
 
@@ -444,7 +444,7 @@ describe('updatePlanArtifactManifestFigmaLinks', () => {
     writePlanArtifactManifest(
       buildPlanArtifactManifest({
         artifactPath: planPath, action: 'feature', format: 'json', hash: 'abc123',
-        sourceName: 'WBP-1', sourceKind: 'ticket', createdAt: new Date('2026-08-30T00:00:00.000Z'),
+        sourceName: 'PROJ-1', sourceKind: 'ticket', createdAt: new Date('2026-08-30T00:00:00.000Z'),
       })
     );
 
@@ -460,7 +460,7 @@ describe('updatePlanArtifactManifestFigmaLinks', () => {
     writePlanArtifactManifest({
       ...buildPlanArtifactManifest({
         artifactPath: planPath, action: 'feature', format: 'json', hash: 'abc123',
-        sourceName: 'WBP-1', sourceKind: 'ticket', createdAt: new Date('2026-08-30T00:00:00.000Z'),
+        sourceName: 'PROJ-1', sourceKind: 'ticket', createdAt: new Date('2026-08-30T00:00:00.000Z'),
       }),
       figmaLinks: ['https://www.figma.com/design/original'],
     });
@@ -516,7 +516,7 @@ describe('findPlanArtifactManifestByBranchName', () => {
 
 describe('deriveReviewArtifactPath', () => {
   it('strips .md and appends -review.md', () => {
-    expect(deriveReviewArtifactPath('WBP-123.md')).toBe('WBP-123-review.md');
+    expect(deriveReviewArtifactPath('PROJ-123.md')).toBe('PROJ-123-review.md');
   });
 
   it('strips .json and appends -review.md', () => {
@@ -538,7 +538,7 @@ describe('deriveReviewArtifactPath', () => {
   });
 
   it('preserves directory path', () => {
-    expect(deriveReviewArtifactPath('/home/user/.wf/jira/WBP-123.md')).toBe('/home/user/.wf/jira/WBP-123-review.md');
+    expect(deriveReviewArtifactPath('/home/user/.wf/jira/PROJ-123.md')).toBe('/home/user/.wf/jira/PROJ-123-review.md');
   });
 
   it('only strips the last extension from multi-dot filenames', () => {
@@ -546,18 +546,18 @@ describe('deriveReviewArtifactPath', () => {
   });
 
   it('inserts repoScope before -review.md when repoScope is provided', () => {
-    expect(deriveReviewArtifactPath('/tmp/.wf/WBP-123.md', 'shop-v1')).toBe(
-      '/tmp/.wf/WBP-123-shop-v1-review.md',
+    expect(deriveReviewArtifactPath('/tmp/.wf/PROJ-123.md', 'shop-v1')).toBe(
+      '/tmp/.wf/PROJ-123-shop-v1-review.md',
     );
   });
 
   it('omits repoScope suffix when repoScope is not provided', () => {
-    expect(deriveReviewArtifactPath('/tmp/.wf/WBP-123.md')).toBe('/tmp/.wf/WBP-123-review.md');
+    expect(deriveReviewArtifactPath('/tmp/.wf/PROJ-123.md')).toBe('/tmp/.wf/PROJ-123-review.md');
   });
 
   it('applies repoScope when ticketPath has no extension', () => {
-    expect(deriveReviewArtifactPath('/tmp/.wf/WBP-123', 'api-gw')).toBe(
-      '/tmp/.wf/WBP-123-api-gw-review.md',
+    expect(deriveReviewArtifactPath('/tmp/.wf/PROJ-123', 'api-gw')).toBe(
+      '/tmp/.wf/PROJ-123-api-gw-review.md',
     );
   });
 });
@@ -574,7 +574,7 @@ describe('stripSupportedPlanExtension', () => {
   });
 
   it('keeps a ticket key without an extension intact', () => {
-    expect(stripSupportedPlanExtension('WBP-2971')).toBe('WBP-2971');
+    expect(stripSupportedPlanExtension('PROJ-2971')).toBe('PROJ-2971');
   });
 
   it('keeps an unsupported extension intact', () => {
@@ -668,8 +668,8 @@ describe('resolvePlanArtifactReference identifier matching', () => {
   });
 
   it('resolves by exact ticketKey when sibling keys are numeric prefixes', () => {
-    const hash1 = hashPlanArtifactSources(['WBP-123']);
-    const hash2 = hashPlanArtifactSources(['WBP-1234']);
+    const hash1 = hashPlanArtifactSources(['PROJ-123']);
+    const hash2 = hashPlanArtifactSources(['PROJ-1234']);
     const createdAt = new Date('2026-08-25T00:00:00.000Z');
 
     const planPath1 = path.join(tempDir, buildPlanArtifactFilename({
@@ -685,16 +685,16 @@ describe('resolvePlanArtifactReference identifier matching', () => {
       format: 'json',
     }));
 
-    fs.writeFileSync(planPath1, JSON.stringify({ action: 'fix', summary: 'WBP-123 plan' }));
-    fs.writeFileSync(planPath2, JSON.stringify({ action: 'fix', summary: 'WBP-1234 plan' }));
+    fs.writeFileSync(planPath1, JSON.stringify({ action: 'fix', summary: 'PROJ-123 plan' }));
+    fs.writeFileSync(planPath2, JSON.stringify({ action: 'fix', summary: 'PROJ-1234 plan' }));
 
-    const manifest1 = buildPlanArtifactManifest({ artifactPath: planPath1, action: 'fix', format: 'json', hash: hash1, sourceName: 'WBP-123', sourceKind: 'ticket', createdAt: createdAt });
-    const manifest2 = buildPlanArtifactManifest({ artifactPath: planPath2, action: 'fix', format: 'json', hash: hash2, sourceName: 'WBP-1234', sourceKind: 'ticket', createdAt: createdAt });
+    const manifest1 = buildPlanArtifactManifest({ artifactPath: planPath1, action: 'fix', format: 'json', hash: hash1, sourceName: 'PROJ-123', sourceKind: 'ticket', createdAt: createdAt });
+    const manifest2 = buildPlanArtifactManifest({ artifactPath: planPath2, action: 'fix', format: 'json', hash: hash2, sourceName: 'PROJ-1234', sourceKind: 'ticket', createdAt: createdAt });
 
     writePlanArtifactManifest(manifest1);
     writePlanArtifactManifest(manifest2);
 
-    const result = resolvePlanArtifactReference('WBP-123', { artifactDir: tempDir });
+    const result = resolvePlanArtifactReference('PROJ-123', { artifactDir: tempDir });
     expect(result.artifactPath).toBe(planPath1);
     expect(result.hash).toBe(hash1);
   });
@@ -726,7 +726,7 @@ describe('resolvePlanArtifactReference identifier matching', () => {
   });
 
   it('rejects partial ticket key', () => {
-    const hash = hashPlanArtifactSources(['WBP-123']);
+    const hash = hashPlanArtifactSources(['PROJ-123']);
     const createdAt = new Date('2026-08-25T00:00:00.000Z');
     const planPath = path.join(tempDir, buildPlanArtifactFilename({
       createdAt,
@@ -735,12 +735,12 @@ describe('resolvePlanArtifactReference identifier matching', () => {
       format: 'json',
     }));
 
-    fs.writeFileSync(planPath, JSON.stringify({ action: 'fix', summary: 'WBP-123 plan' }));
-    const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'WBP-123', sourceKind: 'ticket', createdAt: createdAt });
+    fs.writeFileSync(planPath, JSON.stringify({ action: 'fix', summary: 'PROJ-123 plan' }));
+    const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'PROJ-123', sourceKind: 'ticket', createdAt: createdAt });
     writePlanArtifactManifest(manifest);
 
     expect(() =>
-      resolvePlanArtifactReference('WBP-1', { artifactDir: tempDir })
+      resolvePlanArtifactReference('PROJ-1', { artifactDir: tempDir })
     ).toThrow(PlanArtifactNotFoundError);
   });
 
@@ -839,7 +839,7 @@ describe('resolvePlanArtifactReference identifier matching', () => {
   });
 
   it('normalizes case and whitespace in identifier', () => {
-    const hash = hashPlanArtifactSources(['WBP-123']);
+    const hash = hashPlanArtifactSources(['PROJ-123']);
     const createdAt = new Date('2026-08-25T00:00:00.000Z');
     const planPath = path.join(tempDir, buildPlanArtifactFilename({
       createdAt,
@@ -848,11 +848,11 @@ describe('resolvePlanArtifactReference identifier matching', () => {
       format: 'json',
     }));
 
-    fs.writeFileSync(planPath, JSON.stringify({ action: 'fix', summary: 'WBP-123 plan' }));
-    const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'WBP-123', sourceKind: 'ticket', createdAt: createdAt });
+    fs.writeFileSync(planPath, JSON.stringify({ action: 'fix', summary: 'PROJ-123 plan' }));
+    const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'PROJ-123', sourceKind: 'ticket', createdAt: createdAt });
     writePlanArtifactManifest(manifest);
 
-    const result = resolvePlanArtifactReference('  WBP-123  ', { artifactDir: tempDir });
+    const result = resolvePlanArtifactReference('  PROJ-123  ', { artifactDir: tempDir });
     expect(result.artifactPath).toBe(planPath);
   });
 
@@ -945,9 +945,9 @@ describe('custom plan manifests for non-canonical artifacts', () => {
   });
 
   it('keeps rejecting non-canonical ticket manifests', () => {
-    writeCustomPlan(stem, 'WBP-9', 'ticket');
+    writeCustomPlan(stem, 'PROJ-9', 'ticket');
 
-    expect(() => resolvePlanArtifactReference('WBP-9', { artifactDir: tempDir }))
+    expect(() => resolvePlanArtifactReference('PROJ-9', { artifactDir: tempDir }))
       .toThrow(PlanArtifactNotFoundError);
   });
 

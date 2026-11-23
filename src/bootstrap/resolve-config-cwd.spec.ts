@@ -31,45 +31,45 @@ describe('resolveConfigCwd', () => {
   });
 
   it('uses the first repo passed via -r when it resolves locally', () => {
-    mockExistsSync.mockImplementation((candidate: fs.PathLike) => candidate === '/current/service-tourv3');
+    mockExistsSync.mockImplementation((candidate: fs.PathLike) => candidate === '/current/repo-a');
 
-    expect(resolveConfigCwd(['issue', 'WBP-3054', '--from', 'plan', '-r', 'service-tourv3'])).toBe(
-      '/current/service-tourv3'
+    expect(resolveConfigCwd(['issue', 'PROJ-3054', '--from', 'plan', '-r', 'repo-a'])).toBe(
+      '/current/repo-a'
     );
   });
 
   it('uses the first repo passed via --repos when it resolves locally', () => {
-    mockExistsSync.mockImplementation((candidate: fs.PathLike) => candidate === '/current/service-tourv3');
+    mockExistsSync.mockImplementation((candidate: fs.PathLike) => candidate === '/current/repo-a');
 
-    expect(resolveConfigCwd(['issue', 'WBP-3054', '--repos', 'service-tourv3', 'other-repo'])).toBe(
-      '/current/service-tourv3'
+    expect(resolveConfigCwd(['issue', 'PROJ-3054', '--repos', 'repo-a', 'repo-b'])).toBe(
+      '/current/repo-a'
     );
   });
 
   it('uses the inline --repos=value form', () => {
-    mockExistsSync.mockImplementation((candidate: fs.PathLike) => candidate === '/current/service-tourv3');
+    mockExistsSync.mockImplementation((candidate: fs.PathLike) => candidate === '/current/repo-a');
 
-    expect(resolveConfigCwd(['issue', 'WBP-3054', '--repos=service-tourv3'])).toBe('/current/service-tourv3');
+    expect(resolveConfigCwd(['issue', 'PROJ-3054', '--repos=repo-a'])).toBe('/current/repo-a');
   });
 
   it('throws ConfigurationError when the repo override is not a local checkout', () => {
-    expect(() => resolveConfigCwd(['issue:review', 'CTRL-280', '--repos=api-gateway-v1'])).toThrow(ConfigurationError);
+    expect(() => resolveConfigCwd(['issue:review', 'PROJ-123', '--repos=repo-c'])).toThrow(ConfigurationError);
   });
 
   it('includes searched paths in the error message when -r repo is unresolvable', () => {
-    expect(() => resolveConfigCwd(['issue:review', 'CTRL-280', '-r', 'api-gateway-v1'])).toThrow(
-      /Repository 'api-gateway-v1' not found/
+    expect(() => resolveConfigCwd(['issue:review', 'PROJ-123', '-r', 'repo-c'])).toThrow(
+      /Repository 'repo-c' not found/
     );
-    expect(() => resolveConfigCwd(['issue:review', 'CTRL-280', '-r', 'api-gateway-v1'])).toThrow(
-      /\/current\/wf\/api-gateway-v1/
+    expect(() => resolveConfigCwd(['issue:review', 'PROJ-123', '-r', 'repo-c'])).toThrow(
+      /\/current\/wf\/repo-c/
     );
-    expect(() => resolveConfigCwd(['issue:review', 'CTRL-280', '-r', 'api-gateway-v1'])).toThrow(
-      /\/current\/api-gateway-v1/
+    expect(() => resolveConfigCwd(['issue:review', 'PROJ-123', '-r', 'repo-c'])).toThrow(
+      /\/current\/repo-c/
     );
   });
 
   it('falls back to process.cwd when no repo override is present', () => {
-    expect(resolveConfigCwd(['issue', 'WBP-3054'])).toBe('/current/wf');
+    expect(resolveConfigCwd(['issue', 'PROJ-3054'])).toBe('/current/wf');
   });
 
   describe('exported helpers', () => {
@@ -90,9 +90,9 @@ describe('resolveConfigCwd', () => {
     });
 
     it('resolveOrThrow returns the resolved directory or throws ConfigurationError', () => {
-      mockExistsSync.mockImplementation((candidate: fs.PathLike) => candidate === '/current/service-tourv3');
+      mockExistsSync.mockImplementation((candidate: fs.PathLike) => candidate === '/current/repo-a');
 
-      expect(resolveOrThrow('service-tourv3', '/current/wf')).toBe('/current/service-tourv3');
+      expect(resolveOrThrow('repo-a', '/current/wf')).toBe('/current/repo-a');
       expect(() => resolveOrThrow('missing', '/current/wf')).toThrow(ConfigurationError);
     });
   });
@@ -104,20 +104,20 @@ describe('resolveConfigCwd', () => {
 
     it('resolves from an unrelated cwd via WF_REPOS_DIR', () => {
       withEnv({ WF_REPOS_DIR: '/checkouts' });
-      mockExistsSync.mockImplementation((candidate: fs.PathLike) => candidate === '/checkouts/service-tourv3');
+      mockExistsSync.mockImplementation((candidate: fs.PathLike) => candidate === '/checkouts/repo-a');
 
-      const resolved = resolveConfigCwd(['issue', 'WBP-3054', '-r', 'service-tourv3']);
+      const resolved = resolveConfigCwd(['issue', 'PROJ-3054', '-r', 'repo-a']);
 
-      expect(resolved).toBe('/checkouts/service-tourv3');
-      expect(mockExistsSync.mock.calls.map(call => call[0])).toContain('/checkouts/service-tourv3');
+      expect(resolved).toBe('/checkouts/repo-a');
+      expect(mockExistsSync.mock.calls.map(call => call[0])).toContain('/checkouts/repo-a');
     });
 
     it('resolves via a default base when WF_REPOS_DIR is unset', () => {
       withEnv({ WF_REPOS_DIR: undefined });
-      const defaultPath = path.join(os.homedir(), 'Projects', 'service-tourv3');
+      const defaultPath = path.join(os.homedir(), 'Projects', 'repo-a');
       mockExistsSync.mockImplementation((candidate: fs.PathLike) => candidate === defaultPath);
 
-      const resolved = resolveConfigCwd(['issue', 'WBP-3054', '-r', 'service-tourv3']);
+      const resolved = resolveConfigCwd(['issue', 'PROJ-3054', '-r', 'repo-a']);
 
       expect(resolved).toBe(defaultPath);
       expect(mockExistsSync.mock.calls.map(call => call[0])).toContain(defaultPath);
@@ -126,12 +126,12 @@ describe('resolveConfigCwd', () => {
     it('lists every repos-base candidate and the WF_REPOS_DIR hint when nothing resolves', () => {
       withEnv({ WF_REPOS_DIR: undefined });
       const defaultCandidates = ['Apps', 'Projects', 'apps', 'projects'].map(name =>
-        path.join(os.homedir(), name, 'api-gateway-v1')
+        path.join(os.homedir(), name, 'repo-c')
       );
 
       let message = '';
       try {
-        resolveConfigCwd(['issue:review', 'CTRL-280', '-r', 'api-gateway-v1']);
+        resolveConfigCwd(['issue:review', 'PROJ-123', '-r', 'repo-c']);
       } catch (error) {
         message = (error as Error).message;
       }
@@ -148,12 +148,12 @@ describe('resolveConfigCwd', () => {
     it('does not probe default bases when WF_REPOS_DIR is set', () => {
       withEnv({ WF_REPOS_DIR: '/empty-checkouts' });
 
-      expect(() => resolveConfigCwd(['issue', 'WBP-3054', '-r', 'service-tourv3'])).toThrow(
-        /\/empty-checkouts\/service-tourv3/
+      expect(() => resolveConfigCwd(['issue', 'PROJ-3054', '-r', 'repo-a'])).toThrow(
+        /\/empty-checkouts\/repo-a/
       );
       const probed = mockExistsSync.mock.calls.map(call => String(call[0]));
-      expect(probed).toContain('/empty-checkouts/service-tourv3');
-      expect(probed).not.toContain(path.join(os.homedir(), 'Projects', 'service-tourv3'));
+      expect(probed).toContain('/empty-checkouts/repo-a');
+      expect(probed).not.toContain(path.join(os.homedir(), 'Projects', 'repo-a'));
     });
   });
 });

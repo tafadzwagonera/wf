@@ -177,7 +177,7 @@ describe('extractConventionalType', () => {
   });
 
   it('extracts the type from a ticket-prefixed message', () => {
-    expect(extractConventionalType('WBP-123: docs(issue:review): document the thing')).toBe('docs');
+    expect(extractConventionalType('PROJ-123: docs(issue:review): document the thing')).toBe('docs');
   });
 
   it('returns null for a freeform message with no type prefix', () => {
@@ -208,7 +208,7 @@ describe('extractConventionalScope', () => {
   });
 
   it('extracts the scope from a ticket-prefixed message with a colon inside the scope', () => {
-    expect(extractConventionalScope('WBP-123: docs(issue:review): document the thing')).toBe('issue:review');
+    expect(extractConventionalScope('PROJ-123: docs(issue:review): document the thing')).toBe('issue:review');
   });
 
   it('returns null when the message has no scope', () => {

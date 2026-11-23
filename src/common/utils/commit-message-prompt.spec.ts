@@ -5,7 +5,7 @@ jest.mock('inquirer');
 
 describe('reviewCommitMessage', () => {
   const promptMock = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-  const generatedMessage = 'WBP-4220: Validate country code\n\nThe payload now sends a two-letter code.';
+  const generatedMessage = 'PROJ-4220: Validate country code\n\nThe payload now sends a two-letter code.';
 
   const questionAt = (callIndex: number): any => (promptMock.mock.calls[callIndex] as any[])[0][0];
 
@@ -38,11 +38,11 @@ describe('reviewCommitMessage', () => {
   it('opens the whole message, subject and body, in the editor when the user chooses to edit', async () => {
     promptMock
       .mockResolvedValueOnce({ action: 'edit' } as any)
-      .mockResolvedValueOnce({ edited: 'WBP-4220: Validate country code\n\nReworded body.\n' } as any);
+      .mockResolvedValueOnce({ edited: 'PROJ-4220: Validate country code\n\nReworded body.\n' } as any);
 
     const result = await reviewCommitMessage({ message: generatedMessage, interactive: true });
 
-    expect(result).toBe('WBP-4220: Validate country code\n\nReworded body.');
+    expect(result).toBe('PROJ-4220: Validate country code\n\nReworded body.');
     expect(promptMock).toHaveBeenCalledTimes(2);
     expect(questionAt(1).type).toBe('editor');
     expect(questionAt(1).default).toBe(generatedMessage);
@@ -51,12 +51,12 @@ describe('reviewCommitMessage', () => {
   it('rejects an empty edited message so the editor opens again', async () => {
     promptMock
       .mockResolvedValueOnce({ action: 'edit' } as any)
-      .mockResolvedValueOnce({ edited: 'WBP-4220: Fix' } as any);
+      .mockResolvedValueOnce({ edited: 'PROJ-4220: Fix' } as any);
 
     await reviewCommitMessage({ message: generatedMessage, interactive: true });
 
     expect(promptMock).toHaveBeenCalledTimes(2);
     expect(questionAt(1).validate('   \n')).toBe('Commit message cannot be empty');
-    expect(questionAt(1).validate('WBP-4220: Fix')).toBe(true);
+    expect(questionAt(1).validate('PROJ-4220: Fix')).toBe(true);
   });
 });

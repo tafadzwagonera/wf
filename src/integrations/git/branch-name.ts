@@ -17,7 +17,7 @@ const gitRefConventionRules: ReadonlyArray<{ pattern: RegExp; reason: string }> 
  * Human-readable summary of the patterns accepted by {@link isValidBranchName},
  * used to keep validation errors in sync with the actual check.
  */
-export const BRANCH_NAME_PATTERN_DESCRIPTION = 'feature/name, WBP-1234__feature-name, or simple-name';
+export const BRANCH_NAME_PATTERN_DESCRIPTION = 'feature/name, PROJ-1234__feature-name, or simple-name';
 
 /**
  * Normalise raw branch-name input from an interactive prompt: trims whitespace
@@ -32,7 +32,7 @@ export function sanitizeBranchNameInput(input: string): string {
 
 /**
  * Check whether `name` matches a recognised branch name pattern:
- * `feature/name` (any lowercase type prefix), `WBP-1234__feature-name`,
+ * `feature/name` (any lowercase type prefix), `PROJ-1234__feature-name`,
  * or `simple-name`.
  *
  * @param name - Branch name to validate

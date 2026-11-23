@@ -57,7 +57,7 @@ function setupGitRepo(tmpDir: string): GitSnapshot {
 }
 
 function checkImplementRejectsInvalidFlag(tmpDir: string): void {
-  const result = runCli("issue:implement -k WBP-1 --branch-name-pattern '['", tmpDir);
+  const result = runCli("issue:implement -k PROJ-1 --branch-name-pattern '['", tmpDir);
   if (result.exitCode > 0 && result.output.includes(FLAG_ERROR)) {
     pass('issue:implement rejects the invalid flag with the parse-time message');
   } else {
@@ -66,7 +66,7 @@ function checkImplementRejectsInvalidFlag(tmpDir: string): void {
 }
 
 function checkIssueRejectsInvalidFlag(tmpDir: string): void {
-  const result = runCli("issue -k WBP-1 --action fix --branch-name-pattern '['", tmpDir);
+  const result = runCli("issue -k PROJ-1 --action fix --branch-name-pattern '['", tmpDir);
   if (result.exitCode > 0 && result.output.includes(FLAG_ERROR)) {
     pass('issue rejects the invalid flag with the same message');
   } else {
@@ -83,7 +83,7 @@ function checkGitStateUntouched(tmpDir: string, snap: GitSnapshot): void {
 }
 
 function checkValidFlagPasses(tmpDir: string): void {
-  const validResult = runCli("issue:implement -k WBP-1 --dry-run --branch-name-pattern '^[a-z]+\\/[\\w-]+$'", tmpDir);
+  const validResult = runCli("issue:implement -k PROJ-1 --dry-run --branch-name-pattern '^[a-z]+\\/[\\w-]+$'", tmpDir);
   if (validResult.output.includes('not a valid regular expression')) {
     fail('a valid pattern should pass the flag gate', validResult.output.slice(0, 500));
   } else {
@@ -92,7 +92,7 @@ function checkValidFlagPasses(tmpDir: string): void {
 }
 
 function checkMutualExclusionFiresFirst(tmpDir: string): void {
-  const result = runCli("issue:implement -k WBP-1 --no-branch --branch-name-pattern '['", tmpDir);
+  const result = runCli("issue:implement -k PROJ-1 --no-branch --branch-name-pattern '['", tmpDir);
   if (result.output.includes('mutually exclusive')) {
     pass('--no-branch with --branch-name-pattern still reports the mutual-exclusion error first');
   } else {

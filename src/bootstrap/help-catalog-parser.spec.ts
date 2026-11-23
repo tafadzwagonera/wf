@@ -5,11 +5,11 @@ const commandsDir = path.join(__dirname, '..', 'commands');
 const catalog = getCommandHelpCatalog(commandsDir);
 
 describe('getCommandHelpCatalog', () => {
-  it('restores the issue:review --session-id {UUID} example that the brace-splitting scrape dropped', () => {
+  it('exposes the issue:review --session-id example', () => {
     const examples = catalog['issue:review']?.examples ?? [];
-    const uuidExample = examples.find(e => e.command.includes('--session-id {UUID}'));
+    const uuidExample = examples.find(e => e.command.includes('--session-id 0a075b56-9a9f-4ce0-98c7-c3a49839c084'));
     expect(uuidExample).toBeDefined();
-    expect(uuidExample?.command).toBe('wf issue:review --ticket-key WBP-2971 --session-id {UUID} -r service-bookingv3');
+    expect(uuidExample?.command).toBe('wf issue:review --ticket-key PROJ-2971 --session-id 0a075b56-9a9f-4ce0-98c7-c3a49839c084 -r repo-b');
   });
 
   it('exposes all 9 issue:generate examples', () => {

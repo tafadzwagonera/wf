@@ -11,15 +11,15 @@ import { ValidationError } from '../../common/utils/errors';
 
 describe('sanitizeBranchNameInput', () => {
   it('trims surrounding whitespace', () => {
-    expect(sanitizeBranchNameInput('  fix/WBP-4015__reviews-feed  ')).toBe('fix/WBP-4015__reviews-feed');
+    expect(sanitizeBranchNameInput('  fix/PROJ-4015__reviews-feed  ')).toBe('fix/PROJ-4015__reviews-feed');
   });
 
   it('strips a pasted "git checkout -b" prefix', () => {
-    expect(sanitizeBranchNameInput('git checkout -b fix/WBP-4015__reviews-feed')).toBe('fix/WBP-4015__reviews-feed');
+    expect(sanitizeBranchNameInput('git checkout -b fix/PROJ-4015__reviews-feed')).toBe('fix/PROJ-4015__reviews-feed');
   });
 
   it('strips a pasted "git switch -c" prefix', () => {
-    expect(sanitizeBranchNameInput('git switch -c fix/WBP-4015__reviews-feed')).toBe('fix/WBP-4015__reviews-feed');
+    expect(sanitizeBranchNameInput('git switch -c fix/PROJ-4015__reviews-feed')).toBe('fix/PROJ-4015__reviews-feed');
   });
 
   it('returns a plain branch name unchanged', () => {
@@ -29,7 +29,7 @@ describe('sanitizeBranchNameInput', () => {
 
 describe('isValidBranchName', () => {
   it('accepts a type/KEY__description branch name', () => {
-    expect(isValidBranchName('fix/WBP-4015__reviews-feed-tour-name-tag-missing-on-some-review-cards')).toBe(true);
+    expect(isValidBranchName('fix/PROJ-4015__reviews-feed-tour-name-tag-missing-on-some-review-cards')).toBe(true);
   });
 
   it('accepts a type/description branch name', () => {
@@ -37,7 +37,7 @@ describe('isValidBranchName', () => {
   });
 
   it('accepts a KEY__description branch name', () => {
-    expect(isValidBranchName('WBP-1234__checkout-totals')).toBe(true);
+    expect(isValidBranchName('PROJ-1234__checkout-totals')).toBe(true);
   });
 
   it('accepts a simple branch name', () => {
@@ -45,7 +45,7 @@ describe('isValidBranchName', () => {
   });
 
   it('rejects a name containing spaces', () => {
-    expect(isValidBranchName('git checkout -b fix/WBP-4015__reviews-feed')).toBe(false);
+    expect(isValidBranchName('git checkout -b fix/PROJ-4015__reviews-feed')).toBe(false);
   });
 
   it('rejects a name with nested slashes', () => {
@@ -55,11 +55,11 @@ describe('isValidBranchName', () => {
 
 describe('validateBranchNameInput', () => {
   it('accepts a pasted git checkout command whose branch name is valid', () => {
-    expect(validateBranchNameInput('git checkout -b fix/WBP-4015__reviews-feed')).toBe(true);
+    expect(validateBranchNameInput('git checkout -b fix/PROJ-4015__reviews-feed')).toBe(true);
   });
 
   it('accepts a valid branch name as-is', () => {
-    expect(validateBranchNameInput('fix/WBP-4015__reviews-feed')).toBe(true);
+    expect(validateBranchNameInput('fix/PROJ-4015__reviews-feed')).toBe(true);
   });
 
   it('rejects empty input with a reason', () => {

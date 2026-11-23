@@ -204,7 +204,7 @@ describe('AiService', () => {
       } as unknown as jest.Mocked<LlmAdapter>;
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      const plan = await service.generatePlan('fix', '# WBP-123: Fix', { affectedRepositories: ['repo-a'] });
+      const plan = await service.generatePlan('fix', '# PROJ-123: Fix', { affectedRepositories: ['repo-a'] });
 
       expect(plan.estimatedComplexity).toBe('high');
     });
@@ -225,7 +225,7 @@ describe('AiService', () => {
       } as unknown as jest.Mocked<LlmAdapter>;
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      const plan = await service.generatePlan('fix', '# WBP-123: Fix', { affectedRepositories: ['repo-a'] });
+      const plan = await service.generatePlan('fix', '# PROJ-123: Fix', { affectedRepositories: ['repo-a'] });
 
       expect(plan.steps).toEqual([{ description: 'Rename guard' }, { description: 'Update imports' }]);
     });
@@ -265,7 +265,7 @@ describe('AiService', () => {
       } as unknown as jest.Mocked<LlmAdapter>;
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      const plan = await service.generatePlan('fix', '# WBP-123: Fix criteria resolution', {
+      const plan = await service.generatePlan('fix', '# PROJ-123: Fix criteria resolution', {
         affectedRepositories: ['repo-a'],
       });
 
@@ -333,7 +333,7 @@ describe('AiService', () => {
       } as unknown as ConfigService;
       const service = new AiService(mockLogger, adapter, configService);
 
-      await service.generatePlan('fix', '# WBP-123: Fix criteria resolution', {
+      await service.generatePlan('fix', '# PROJ-123: Fix criteria resolution', {
         affectedRepositories: ['repo-a'],
       });
 
@@ -361,7 +361,7 @@ describe('AiService', () => {
       });
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      await service.generatePlan('fix', '# WBP-123: Fix criteria resolution', {
+      await service.generatePlan('fix', '# PROJ-123: Fix criteria resolution', {
         affectedRepositories: ['repo-a'],
         testInfra: {
           primary: 'node',
@@ -469,7 +469,7 @@ describe('AiService', () => {
       });
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      await service.generatePlan('fix', '# WBP-456', {
+      await service.generatePlan('fix', '# PROJ-456', {
         affectedRepositories: ['repo-a'],
         conventions: {
           language: 'typescript', namingPattern: 'kebab-case', importStyle: 'esm',
@@ -501,7 +501,7 @@ describe('AiService', () => {
       });
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      await service.generatePlan('fix', '# WBP-124: Tighten rename guidance', {
+      await service.generatePlan('fix', '# PROJ-124: Tighten rename guidance', {
         affectedRepositories: ['repo-a'],
       });
 
@@ -535,7 +535,7 @@ describe('AiService', () => {
       });
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      await service.generatePlan('fix', '# WBP-127: Retry invalid plan', {
+      await service.generatePlan('fix', '# PROJ-127: Retry invalid plan', {
         affectedRepositories: ['repo-a'],
         planQualityFeedback: ['[rename-target-required] Step 1 must name the replacement target.'],
       });
@@ -561,7 +561,7 @@ describe('AiService', () => {
       });
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      await service.generatePlan('fix', '# WBP-128: Fresh plan', {
+      await service.generatePlan('fix', '# PROJ-128: Fresh plan', {
         affectedRepositories: ['repo-a'],
       });
 
@@ -585,7 +585,7 @@ describe('AiService', () => {
       });
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      await service.generatePlan('fix', '# WBP-126: Reuse prior plans', {
+      await service.generatePlan('fix', '# PROJ-126: Reuse prior plans', {
         affectedRepositories: ['repo-a'],
         priorPlans: {
           repoName: 'repo-a',
@@ -599,7 +599,7 @@ describe('AiService', () => {
               steps: ['Inspect PricingService'],
               action: 'fix',
               estimatedComplexity: 'medium',
-              ticketKey: 'WBP-123',
+              ticketKey: 'PROJ-123',
             },
           ],
         },
@@ -628,7 +628,7 @@ describe('AiService', () => {
       });
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      await service.generatePlan('fix', '# WBP-129: Style the card', {
+      await service.generatePlan('fix', '# PROJ-129: Style the card', {
         affectedRepositories: ['repo-a'],
         figmaLinks: ['https://figma.com/design/abc123/Card'],
       });
@@ -656,7 +656,7 @@ describe('AiService', () => {
       });
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      await service.generatePlan('fix', '# WBP-125: Keep non-node prompts generic', {
+      await service.generatePlan('fix', '# PROJ-125: Keep non-node prompts generic', {
         affectedRepositories: ['repo-a'],
         testInfra: {
           primary: 'terraform',
@@ -769,7 +769,7 @@ describe('AiService', () => {
         });
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      const plan = await service.generatePlan('fix', '# WBP-123: Fix criteria resolution');
+      const plan = await service.generatePlan('fix', '# PROJ-123: Fix criteria resolution');
 
       expect(plan.summary).toBe('Recovered after blank response');
       expect(plan.provider).toBe('openai');
@@ -801,7 +801,7 @@ describe('AiService', () => {
         });
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      const plan = await service.generatePlan('fix', '# WBP-123: Fix criteria resolution');
+      const plan = await service.generatePlan('fix', '# PROJ-123: Fix criteria resolution');
 
       expect(plan.summary).toBe('Recovered after prose response');
       expect(adapter.execute).toHaveBeenCalledTimes(2);
@@ -824,7 +824,7 @@ describe('AiService', () => {
         });
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      await expect(service.generatePlan('fix', '# WBP-123: Fix criteria resolution')).rejects.toMatchObject({
+      await expect(service.generatePlan('fix', '# PROJ-123: Fix criteria resolution')).rejects.toMatchObject({
         message: 'AI provider returned a prose plan response without JSON',
         details: expect.objectContaining({
           provider: 'openai',
@@ -844,7 +844,7 @@ describe('AiService', () => {
       } as unknown as jest.Mocked<LlmAdapter>;
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      await expect(service.generatePlan('fix', '# WBP-999: Truncation test')).rejects.toMatchObject({
+      await expect(service.generatePlan('fix', '# PROJ-999: Truncation test')).rejects.toMatchObject({
         message: expect.stringContaining('stages.plan.maxTokens'),
       });
     });
@@ -860,7 +860,7 @@ describe('AiService', () => {
       } as unknown as jest.Mocked<LlmAdapter>;
       const service = new AiService(mockLogger, adapter, createConfigService());
 
-      await expect(service.generatePlan('fix', '# WBP-1000: OpenAI truncation')).rejects.toMatchObject({
+      await expect(service.generatePlan('fix', '# PROJ-1000: OpenAI truncation')).rejects.toMatchObject({
         message: expect.stringContaining('stages.plan.maxTokens'),
       });
     });

@@ -85,34 +85,34 @@ describe('GitService', () => {
     };
 
     it('rejects a name containing spaces with a specific reason', async () => {
-      await expect(service.createBranch('git checkout -b fix/WBP-4015__reviews-feed')).rejects.toThrow(
+      await expect(service.createBranch('git checkout -b fix/PROJ-4015__reviews-feed')).rejects.toThrow(
         InvalidBranchNameError
       );
-      await expect(service.createBranch('git checkout -b fix/WBP-4015__reviews-feed')).rejects.toThrow(
+      await expect(service.createBranch('git checkout -b fix/PROJ-4015__reviews-feed')).rejects.toThrow(
         'Branch names cannot contain spaces'
       );
     });
 
     it('rejects a shape-invalid name naming every accepted pattern', async () => {
       await expect(service.createBranch('fix/nested/name')).rejects.toThrow(
-        'Branch names should follow pattern: feature/name, WBP-1234__feature-name, or simple-name'
+        'Branch names should follow pattern: feature/name, PROJ-1234__feature-name, or simple-name'
       );
     });
 
     it('accepts a type/KEY__description branch name', async () => {
-      allowExistingBranchCheckout('fix/WBP-4015__reviews-feed');
+      allowExistingBranchCheckout('fix/PROJ-4015__reviews-feed');
 
-      await service.createBranch('fix/WBP-4015__reviews-feed');
+      await service.createBranch('fix/PROJ-4015__reviews-feed');
 
-      expect(mockGit.checkout).toHaveBeenCalledWith('fix/WBP-4015__reviews-feed');
+      expect(mockGit.checkout).toHaveBeenCalledWith('fix/PROJ-4015__reviews-feed');
     });
 
     it('trims surrounding whitespace before validating and creating', async () => {
-      allowExistingBranchCheckout('fix/WBP-4015__reviews-feed');
+      allowExistingBranchCheckout('fix/PROJ-4015__reviews-feed');
 
-      await service.createBranch('  fix/WBP-4015__reviews-feed  ');
+      await service.createBranch('  fix/PROJ-4015__reviews-feed  ');
 
-      expect(mockGit.checkout).toHaveBeenCalledWith('fix/WBP-4015__reviews-feed');
+      expect(mockGit.checkout).toHaveBeenCalledWith('fix/PROJ-4015__reviews-feed');
     });
 
     it('honors a configured git.branchNamePattern over the built-in patterns', async () => {
@@ -177,11 +177,11 @@ describe('GitService', () => {
       (configService.get as jest.Mock).mockImplementation((key: string) =>
         key === 'git.branchNamePattern' ? '[' : undefined
       );
-      allowExistingBranchCheckout('fix/WBP-4015__reviews-feed');
+      allowExistingBranchCheckout('fix/PROJ-4015__reviews-feed');
 
-      await service.createBranch('fix/WBP-4015__reviews-feed');
+      await service.createBranch('fix/PROJ-4015__reviews-feed');
 
-      expect(mockGit.checkout).toHaveBeenCalledWith('fix/WBP-4015__reviews-feed');
+      expect(mockGit.checkout).toHaveBeenCalledWith('fix/PROJ-4015__reviews-feed');
       expect(loggerService.warn).toHaveBeenCalledWith(expect.stringContaining('git.branchNamePattern'));
     });
   });

@@ -50,7 +50,7 @@ if (schemaArg.includes('"steps"') && !schemaArg.includes('"approved"')) {
   if (edits && isImplementCall) {
     fs.appendFileSync('src/a.ts', '// implemented\\n');
     emit({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: path.resolve('src/a.ts') } }] } });
-    if (commits) require('node:child_process').execSync('git add -A && git commit -q -m "WBP-4220: Agent commit"');
+    if (commits) require('node:child_process').execSync('git add -A && git commit -q -m "PROJ-4220: Agent commit"');
   }
   emit({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 's1', num_turns: 1 });
 }

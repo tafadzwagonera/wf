@@ -86,7 +86,7 @@ function runScenario(): void {
     fs.writeFileSync(specPath, SPEC);
 
     const generate = runCli(['issue:generate', specPath, '-s']);
-    const create = runCli(['issue:create', '--dry-run', '--ticket-project', 'WBP'], generate.stdout);
+    const create = runCli(['issue:create', '--dry-run', '--ticket-project', 'PROJ'], generate.stdout);
 
     checkExitCodes(generate, create);
     checkNoLiteralEscapes(generate.stdout);

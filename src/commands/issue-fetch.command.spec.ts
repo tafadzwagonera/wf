@@ -150,7 +150,7 @@ describe('IssueFetchCommand', () => {
     const { command } = await buildCommand();
     const dryRunPreview = (command as any).dryRunPreview as jest.Mocked<DryRunPreviewService>;
 
-    await command.run(['WBP-1'], { dryRun: true });
+    await command.run(['PROJ-1'], { dryRun: true });
 
     const preview = dryRunPreview.previewFileWrite.mock.calls[0][0];
     expect(path.dirname(preview.filePath)).toBe(path.join(getWfHomeDir(), 'consumer-app', 'jira'));
@@ -160,7 +160,7 @@ describe('IssueFetchCommand', () => {
     const { command } = await buildCommand();
     const dryRunPreview = (command as any).dryRunPreview as jest.Mocked<DryRunPreviewService>;
 
-    await command.run(['WBP-1'], { repos: ['repo-a'], dryRun: true });
+    await command.run(['PROJ-1'], { repos: ['repo-a'], dryRun: true });
 
     const preview = dryRunPreview.previewFileWrite.mock.calls[0][0];
     expect(path.dirname(preview.filePath)).toBe(path.join(getWfHomeDir(), 'repo-a', 'jira'));
@@ -170,7 +170,7 @@ describe('IssueFetchCommand', () => {
     const { command } = await buildCommand();
     const dryRunPreview = (command as any).dryRunPreview as jest.Mocked<DryRunPreviewService>;
 
-    await command.run(['WBP-1'], {
+    await command.run(['PROJ-1'], {
       repos: ['workspace/repo-a'],
       dryRun: true,
     });
@@ -182,7 +182,7 @@ describe('IssueFetchCommand', () => {
   it('delegates live ticket retrieval to FetchStageService', async () => {
     const { command, fetchStageService } = await buildCommand();
     fetchStageService.fetchTicket.mockResolvedValue({
-      key: 'WBP-1',
+      key: 'PROJ-1',
       title: 'Fix auth flow',
       description: 'Restore auth flow',
       status: 'todo',
@@ -190,9 +190,9 @@ describe('IssueFetchCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run(['WBP-1'], { repos: ['repo-a'] });
+    await command.run(['PROJ-1'], { repos: ['repo-a'] });
 
-    expect(fetchStageService.fetchTicket).toHaveBeenCalledWith('WBP-1', {
+    expect(fetchStageService.fetchTicket).toHaveBeenCalledWith('PROJ-1', {
       trackerName: 'jira',
       repo: 'repo-a',
     });

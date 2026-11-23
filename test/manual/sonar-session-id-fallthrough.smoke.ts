@@ -67,7 +67,7 @@ function setupFallthroughRepo(repoDir: string): void {
   fs.appendFileSync(path.join(repoDir, 'a.txt'), 'release\n');
   git(repoDir, ['commit', '-q', '-am', 'release work']);
   // Real checkout -b with an explicit start-point -> real "Created from release/2026" reflog entry
-  git(repoDir, ['checkout', '-q', '-b', 'feature/WBP-1-thing', 'release/2026']);
+  git(repoDir, ['checkout', '-q', '-b', 'feature/PROJ-1-thing', 'release/2026']);
   fs.appendFileSync(path.join(repoDir, 'a.txt'), 'feature\n');
   git(repoDir, ['commit', '-q', '-am', 'feature work']);
 }
@@ -95,7 +95,7 @@ function buildLegacyManifest(artifactPath: string): ReturnType<typeof buildPlanA
     action: 'feature',
     format: 'json',
     hash: 'abc123',
-    sourceName: 'WBP-1',
+    sourceName: 'PROJ-1',
     sourceKind: 'ticket',
     createdAt: new Date(),
   });
@@ -107,7 +107,7 @@ function setupLegacyManifest(repoDir: string): void {
   const artifactPath = path.join(trackerDir, '2026-08-25-abc123-feature-plan.json');
   writeFeatureArtifact(artifactPath);
   const manifest = buildLegacyManifest(artifactPath);
-  writePlanArtifactManifest({ ...manifest, branchName: 'feature/WBP-1-thing' });
+  writePlanArtifactManifest({ ...manifest, branchName: 'feature/PROJ-1-thing' });
 }
 
 function setupSonarScanMock(
@@ -179,7 +179,7 @@ function checkReflogRecoveredAfterMiss(capturedScopes: unknown[], expectedMergeB
 async function runFallthroughScan(sonarStageService: SonarStageService, repoDir: string): Promise<void> {
   const capturedScopes: unknown[] = [];
   const { manifestCallsRef, restoreScan } = setupFallthroughMocks(sonarStageService, capturedScopes);
-  const expectedMergeBase = git(repoDir, ['merge-base', 'release/2026', 'feature/WBP-1-thing']);
+  const expectedMergeBase = git(repoDir, ['merge-base', 'release/2026', 'feature/PROJ-1-thing']);
   // No inquirer wiring at all in this process — if the code required a prompt, it would hang or throw.
   await sonarStageService.scanIfEnabled({ repoDir, force: true, providerSessionId: 'provider-does-not-exist', allowPrompt: true, onProgress: () => {} });
   checkTierCEngaged(manifestCallsRef);

@@ -35,7 +35,7 @@ export class CommitterAgent {
    *   `silent` suppresses decorative output and the message review prompt;
    *   `suppressHeader` skips the stage header;
    *   `ticketContext` review/plan summary or ticket description to improve accuracy;
-   *   `ticketKey` identifier prepended to the message (e.g. WBP-1234); omit it to leave the message unprefixed
+   *   `ticketKey` identifier prepended to the message (e.g. PROJ-1234); omit it to leave the message unprefixed
    * @returns A promise that resolves when the commit has been created
    */
   async execute(options: CommitterExecuteOptions): Promise<void> {

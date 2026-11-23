@@ -36,7 +36,7 @@ import { execSync } from 'node:child_process';
 import { createReporter, summarise } from './support/reporter';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';
 
-const TICKET_KEY = 'WBP-9001';
+const TICKET_KEY = 'PROJ-9001';
 const TRACKER_NAME = 'jira';
 
 const { counts, pass, fail } = createReporter();

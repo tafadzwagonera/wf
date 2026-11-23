@@ -40,7 +40,7 @@ describe('normalizeFileEntries', () => {
 
 describe('buildPlanContext', () => {
   const baseParams = {
-    ticketKey: 'WBP-1',
+    ticketKey: 'PROJ-1',
     repoDir: '/tmp/repo-a',
     repoName: 'repo-a',
     repoFiles: ['repo-a/src/example.ts'],
@@ -59,7 +59,7 @@ describe('buildPlanContext', () => {
     });
 
     expect(result).toContain('Repository directory: /tmp/repo-a');
-    expect(result).toContain('Ticket key: WBP-1');
+    expect(result).toContain('Ticket key: PROJ-1');
     expect(result).toContain('Fix the widget');
     expect(result).toContain('1. Update source file');
     expect(result).toContain('2. Add tests');
@@ -425,7 +425,7 @@ describe('resolveProviderModel', () => {
 
 describe('buildTaskBrief', () => {
   const baseParams = {
-    ticketKey: 'WBP-42',
+    ticketKey: 'PROJ-42',
     repoName: 'repo-b',
     repoFiles: ['repo-b/src/widget.ts'],
     trackedFilePaths: ['repo-b/src/widget.ts'],
@@ -441,7 +441,7 @@ describe('buildTaskBrief', () => {
 
   it('contains ticket key, plan summary, action, step numbers, file list, and verification commands', () => {
     const result = buildTaskBrief(baseParams);
-    expect(result).toContain('Ticket key: WBP-42');
+    expect(result).toContain('Ticket key: PROJ-42');
     expect(result).toContain('Fix the widget bug');
     expect(result).toContain('bug fix');
     expect(result).toContain('1. Read existing code');
@@ -507,7 +507,7 @@ describe('buildBehavioralContext', () => {
 
 describe('buildInitialUserPrompt', () => {
   const baseParams = {
-    ticketKey: 'WBP-42',
+    ticketKey: 'PROJ-42',
     repoName: 'repo-b',
     repoFiles: ['repo-b/src/widget.ts'],
     trackedFilePaths: ['repo-b/src/widget.ts'],
@@ -550,7 +550,7 @@ describe('buildInitialUserPrompt', () => {
 
 describe('resolveInitialUserPrompt', () => {
   const baseParams = {
-    ticketKey: 'WBP-42',
+    ticketKey: 'PROJ-42',
     repoName: 'repo-b',
     repoFiles: ['repo-b/src/widget.ts'],
     trackedFilePaths: ['repo-b/src/widget.ts'],
@@ -705,7 +705,7 @@ describe('continuationTail', () => {
 
 describe('plan problem reports', () => {
   const baseParams = {
-    ticketKey: 'WBP-42',
+    ticketKey: 'PROJ-42',
     repoName: 'repo-b',
     repoFiles: ['repo-b/src/widget.ts'],
     trackedFilePaths: ['repo-b/src/widget.ts'],
@@ -877,7 +877,7 @@ describe('isGlobPattern', () => {
 
 describe('continuation skill fragment', () => {
   const baseParams = {
-    ticketKey: 'WBP-42',
+    ticketKey: 'PROJ-42',
     repoName: 'repo-b',
     repoFiles: ['repo-b/src/widget.ts'],
     trackedFilePaths: ['repo-b/src/widget.ts'],

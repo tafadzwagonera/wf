@@ -53,9 +53,9 @@ function setupNoBranchKeyRepo(tmpDir: string): string {
 function checkExitSucceeds(result: CliResult, defaultBranch: string): void {
   const output = result.stdout + result.stderr;
   if (result.exitCode === 0) {
-    pass(`-k WBP-9 on branch '${defaultBranch}' (no embedded ticket key) exits 0`);
+    pass(`-k PROJ-9 on branch '${defaultBranch}' (no embedded ticket key) exits 0`);
   } else {
-    fail(`-k WBP-9 on branch '${defaultBranch}' should have exited 0`, `exit code ${result.exitCode}\n${output.slice(0, 500)}`);
+    fail(`-k PROJ-9 on branch '${defaultBranch}' should have exited 0`, `exit code ${result.exitCode}\n${output.slice(0, 500)}`);
   }
 }
 
@@ -68,10 +68,10 @@ function checkNoMismatchWarning(output: string): void {
 }
 
 function checkCommitHasKey(log: string): void {
-  if (log.includes('WBP-9:')) {
-    pass('commit was created directly under the explicit ticket key WBP-9');
+  if (log.includes('PROJ-9:')) {
+    pass('commit was created directly under the explicit ticket key PROJ-9');
   } else {
-    fail('commit subject missing the explicit WBP-9 prefix', log);
+    fail('commit subject missing the explicit PROJ-9 prefix', log);
   }
 }
 
@@ -83,7 +83,7 @@ function runScenario(): { result: CliResult; log: string; defaultBranch: string 
     // Case A: default branch (no ticket key embedded) + explicit -k must skip validation entirely
     fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'export const x = 2;\n');
     git('add .');
-    const result = runCli('issue:commit -k WBP-9 -m "test commit"', tmpDir);
+    const result = runCli('issue:commit -k PROJ-9 -m "test commit"', tmpDir);
     const log = execSync('git log --oneline -1', { cwd: tmpDir, encoding: 'utf-8' });
     return { result, log, defaultBranch };
   } finally {

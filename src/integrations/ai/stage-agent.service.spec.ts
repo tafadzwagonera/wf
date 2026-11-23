@@ -975,7 +975,7 @@ describe('StageAgentService', () => {
             steps: ['Inspect PricingService'],
             action: 'fix',
             estimatedComplexity: 'medium',
-            ticketKey: 'WBP-123',
+            ticketKey: 'PROJ-123',
           },
         ],
       },
@@ -3547,7 +3547,7 @@ describe('StageAgentService', () => {
     it('retries fresh when the CLI reports No conversation found with session ID', async () => {
       const service = new StageAgentService(createClaudeCliConfigService());
       const mockDispatch = jest.fn()
-        .mockRejectedValueOnce(new Error('No conversation found with session ID: bb330ac9-691d-4df9-aec6-575029e72777'))
+        .mockRejectedValueOnce(new Error('No conversation found with session ID: 970121a4-fe3e-478f-84d6-7d1067c8ad2b'))
         .mockResolvedValueOnce({ content: 'fresh cli result', sessionId: 'new-sid' });
       (service as unknown as { dispatchToBackend: jest.Mock }).dispatchToBackend = mockDispatch;
       jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -3556,7 +3556,7 @@ describe('StageAgentService', () => {
         runStagePrompt: (params: StagePromptParams) => Promise<{ content: string; sessionId?: string }>;
       }).runStagePrompt({
         stage: 'implement', prompt: 'test', systemPrompt: 'sys',
-        resumeProviderSessionId: 'bb330ac9-691d-4df9-aec6-575029e72777',
+        resumeProviderSessionId: '970121a4-fe3e-478f-84d6-7d1067c8ad2b',
       });
 
       expect(result.content).toBe('fresh cli result');

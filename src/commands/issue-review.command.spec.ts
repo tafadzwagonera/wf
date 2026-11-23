@@ -94,7 +94,7 @@ import { getWfHomeDir } from '../common/utils/wf-paths';
 import { restoreEnv, withEnv } from '../common/testing/env';
 
 const mockTicket = {
-  key: 'TAD-575',
+  key: 'PROJ-575',
   title: 'Test ticket',
   description: 'Ticket description',
 };
@@ -489,7 +489,7 @@ async function buildCommand(overrides?: { ticketAdapterName?: 'jira' | 'github' 
 describe('IssueReviewCommand', () => {
   const wfHome = path.join(getWfHomeDir());
   const cwdBase = path.basename(path.resolve(process.cwd()));
-  const reviewArtifactPath = path.join(wfHome, cwdBase, 'jira', 'TAD-575-review.md');
+  const reviewArtifactPath = path.join(wfHome, cwdBase, 'jira', 'PROJ-575-review.md');
   const trackerDir = path.join(wfHome, cwdBase, 'jira');
 
   afterEach(() => {
@@ -544,11 +544,11 @@ describe('IssueReviewCommand', () => {
       const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation();
 
       await command.run([], {
-        sonarOnly: true, ticketKey: 'TAD-575', sessionId: 'sess-123', silent: true,
+        sonarOnly: true, ticketKey: 'PROJ-575', sessionId: '96997168-a6fb-4e0e-8f0a-80e0d5f5ca78', silent: true,
       });
 
       expect(sonarStageService.scanIfEnabled).toHaveBeenCalledWith(expect.objectContaining({
-        force: true, ticketKey: 'TAD-575', providerSessionId: 'sess-123', allowPrompt: true,
+        force: true, ticketKey: 'PROJ-575', providerSessionId: '96997168-a6fb-4e0e-8f0a-80e0d5f5ca78', allowPrompt: true,
       }));
       expect(reviewStageService.reviewDiff).toHaveBeenCalledTimes(0);
       expect(consoleLogSpy).toHaveBeenCalledWith('Rule hit');
@@ -772,7 +772,7 @@ describe('IssueReviewCommand', () => {
       ]);
       adapters.bitbucketAdapter.getPullRequestDiff.mockResolvedValue('diff 160');
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'] });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
       expect(existsSyncSpy).toHaveBeenCalledWith(reviewArtifactPath);
       expect(readFileSyncSpy).not.toHaveBeenCalled();
@@ -797,7 +797,7 @@ describe('IssueReviewCommand', () => {
       adapters.jiraAdapter.getTicket.mockRejectedValue(new Error('ticket lookup should be skipped'));
       const handleSpy = jest.spyOn(ErrorHandler, 'handle').mockImplementation(() => undefined as never);
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'] });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
       expect(adapters.jiraAdapter.getTicket).not.toHaveBeenCalled();
       expect(reviewStageService.reviewDiff).not.toHaveBeenCalled();
@@ -816,13 +816,13 @@ describe('IssueReviewCommand', () => {
       ]);
       adapters.bitbucketAdapter.getPullRequestDiff.mockResolvedValue('diff 160');
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'], force: true });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'], force: true });
 
       expect(loggerInfoSpy).toHaveBeenCalledWith('Forcing recreation of review artifact...');
       expect(reviewStageService.reviewDiff).toHaveBeenCalledWith(
         'diff 160',
         expect.objectContaining({
-          context: expect.stringContaining('ticket TAD-575'),
+          context: expect.stringContaining('ticket PROJ-575'),
         })
       );
     });
@@ -839,14 +839,14 @@ describe('IssueReviewCommand', () => {
         url.includes('/160') ? 'diff 160' : 'diff 161'
       );
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'] });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
       expect(reviewRepoSetSpy).not.toHaveBeenCalled();
       expect(reviewStageService.reviewDiff).toHaveBeenNthCalledWith(
         1,
         'diff 160',
         expect.objectContaining({
-          context: expect.stringContaining('ticket TAD-575'),
+          context: expect.stringContaining('ticket PROJ-575'),
         })
       );
       expect(reviewStageService.reviewDiff).toHaveBeenNthCalledWith(
@@ -873,7 +873,7 @@ describe('IssueReviewCommand', () => {
       ]);
       adapters.bitbucketAdapter.getPullRequestDiff.mockResolvedValue('diff 160');
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'], force: true });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'], force: true });
 
       expect(consoleLogSpy).toHaveBeenCalledWith('  [claude-cli] Analyzing...');
       expect(consoleLogSpy).not.toHaveBeenCalledWith('    [claude-cli] Analyzing...');
@@ -886,11 +886,11 @@ describe('IssueReviewCommand', () => {
       const onProgress = jest.fn();
 
       await (command as any).resolveSonarResultForTarget(
-        target, { sonar: true, ticketKey: 'WBP-1', sessionId: 'sess-1' }, onProgress,
+        target, { sonar: true, ticketKey: 'PROJ-1', sessionId: 'sess-1' }, onProgress,
       );
 
       expect(sonarStageService.scanIfEnabled).toHaveBeenCalledWith(
-        expect.objectContaining({ force: true, ticketKey: 'WBP-1', providerSessionId: 'sess-1', allowPrompt: true }),
+        expect.objectContaining({ force: true, ticketKey: 'PROJ-1', providerSessionId: 'sess-1', allowPrompt: true }),
       );
     });
 
@@ -990,10 +990,10 @@ describe('IssueReviewCommand', () => {
       adapters.githubAdapter.findPullRequestsByTicketKey.mockResolvedValue([]);
       setNonInteractiveSession();
 
-      await command.run([], { ticketKey: 'TAD-575' });
+      await command.run([], { ticketKey: 'PROJ-575' });
 
       expect(adapters.bitbucketAdapter.findPullRequestsByTicketKey).toHaveBeenCalledWith(
-        'TAD-575',
+        'PROJ-575',
         path.basename(process.cwd())
       );
       expect(handleSpy).not.toHaveBeenCalled();
@@ -1005,7 +1005,7 @@ describe('IssueReviewCommand', () => {
       const resolveRepoBasePathMock = resolveRepoBasePath as jest.MockedFunction<typeof resolveRepoBasePath>;
 
       resolveRepoBasePathMock.mockImplementation((repo?: string) => {
-        if (repo === 'api-gateway-v1') return process.cwd();
+        if (repo === 'repo-a') return process.cwd();
         return repo ? path.join('/mock', repo) : '/mock/repo';
       });
       adapters.bitbucketAdapter.findPullRequestsByTicketKey.mockResolvedValue([
@@ -1013,9 +1013,9 @@ describe('IssueReviewCommand', () => {
       ]);
       adapters.bitbucketAdapter.getPullRequestDiff.mockResolvedValue('diff 43');
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['api-gateway-v1'] });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo-a'] });
 
-      expect(resolveRepoBasePathMock).not.toHaveBeenCalledWith('api-gateway-v1');
+      expect(resolveRepoBasePathMock).not.toHaveBeenCalledWith('repo-a');
     });
 
     it('fails hard when ticket lookup does not succeed', async () => {
@@ -1024,7 +1024,7 @@ describe('IssueReviewCommand', () => {
 
       adapters.jiraAdapter.getTicket.mockRejectedValue(new Error('boom'));
 
-      await command.run([], { ticketKey: 'TAD-575' });
+      await command.run([], { ticketKey: 'PROJ-575' });
 
       expect(handleSpy).toHaveBeenCalledWith(expect.objectContaining({ message: 'boom' }));
     });
@@ -1039,7 +1039,7 @@ describe('IssueReviewCommand', () => {
       promptMock.mockResolvedValue({ decision: 'local' } as any);
       setInteractiveSession();
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'] });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
       expect(promptMock).toHaveBeenCalled();
       expect(reviewRepoSetSpy).toHaveBeenCalled();
@@ -1059,19 +1059,19 @@ describe('IssueReviewCommand', () => {
       const resolveRepoBasePathMock = resolveRepoBasePath as jest.MockedFunction<typeof resolveRepoBasePath>;
 
       resolveRepoBasePathMock.mockImplementation((repo?: string) => {
-        if (repo === 'api-gateway-v1') return process.cwd();
+        if (repo === 'repo-a') return process.cwd();
         return repo ? path.join('/mock', repo) : '/mock/repo';
       });
       adapters.bitbucketAdapter.findPullRequestsByTicketKey.mockResolvedValue([]);
       adapters.githubAdapter.findPullRequestsByTicketKey.mockResolvedValue([]);
       setInteractiveSession();
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['api-gateway-v1'] });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo-a'] });
 
       expect(handleSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           message: expect.stringContaining(
-            'Repository \'api-gateway-v1\' was provided for ticket review but was not found as a local path or sibling directory.'
+            'Repository \'repo-a\' was provided for ticket review but was not found as a local path or sibling directory.'
           ),
         })
       );
@@ -1095,11 +1095,11 @@ describe('IssueReviewCommand', () => {
       );
       setInteractiveSession();
 
-      await command.run([], { ticketKey: 'TAD-575' });
+      await command.run([], { ticketKey: 'PROJ-575' });
 
       expect(handleSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          message: expect.stringContaining('Pull request discovery for ticket TAD-575 requires a repository'),
+          message: expect.stringContaining('Pull request discovery for ticket PROJ-575 requires a repository'),
         })
       );
       expect(promptMock).not.toHaveBeenCalled();
@@ -1117,7 +1117,7 @@ describe('IssueReviewCommand', () => {
       promptMock.mockResolvedValue({ decision: 'local' } as any);
       setInteractiveSession();
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'] });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
       expect(reviewRepoSetSpy).toHaveBeenCalled();
       expect(adapters.githubAdapter.findPullRequestsByTicketKey).toHaveBeenCalled();
@@ -1140,7 +1140,7 @@ describe('IssueReviewCommand', () => {
       promptMock.mockResolvedValue({ decision: 'return' } as any);
       setInteractiveSession();
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'] });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
       expect(promptMock).toHaveBeenCalled();
       expect(reviewRepoSetSpy).not.toHaveBeenCalled();
@@ -1157,7 +1157,7 @@ describe('IssueReviewCommand', () => {
       adapters.githubAdapter.findPullRequestsByTicketKey.mockResolvedValue([]);
       setNonInteractiveSession();
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'] });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
       expect(consoleLogSpy).toHaveBeenCalledWith('⚠ Non-interactive session; returning without local review');
       expect(promptMock).not.toHaveBeenCalled();
@@ -1177,8 +1177,8 @@ describe('IssueReviewCommand', () => {
       );
 
       await command.run([], {
-        ticketKey: 'TAD-575',
-        repos: ['service-tourv3'],
+        ticketKey: 'PROJ-575',
+        repos: ['repo'],
         comment: true,
       });
 
@@ -1205,7 +1205,7 @@ describe('IssueReviewCommand', () => {
       ]);
       adapters.bitbucketAdapter.getPullRequestDiff.mockResolvedValue('diff 160');
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'] });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
       expect(mkdirSyncSpy).toHaveBeenCalledWith(trackerDir, { recursive: true });
       expect(writeFileSyncSpy).toHaveBeenCalledWith(reviewArtifactPath, expect.stringContaining('Code Review Report'));
@@ -1327,7 +1327,7 @@ describe('IssueReviewCommand', () => {
       });
       jest.spyOn(require('fs'), 'statSync').mockReturnValue({ size: 2048 } as any);
 
-      await command.run([], { ticketKey: 'TAD-575', dryRun: true, repos: ['service-tourv3'] });
+      await command.run([], { ticketKey: 'PROJ-575', dryRun: true, repos: ['repo'] });
 
       expect(dryRunPreview.previewFileRead).toHaveBeenCalledWith({
         filePath: reviewArtifactPath,
@@ -1352,7 +1352,7 @@ describe('IssueReviewCommand', () => {
       const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation();
       adapters.jiraAdapter.getTicket.mockRejectedValue(new Error('ticket lookup should be skipped'));
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'], output: 'review.txt', silent: true });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'], output: 'review.txt', silent: true });
 
       expect(consoleLogSpy).toHaveBeenCalledTimes(1);
       expect(consoleLogSpy).toHaveBeenCalledWith(path.join(wfHome, cwdBase, 'review.txt'));
@@ -1610,13 +1610,13 @@ describe('IssueReviewCommand', () => {
         const { command, conversationService } = await acceptChat();
         jest.spyOn(command as any, 'resolveTrackerNameSafely').mockReturnValue('jira');
 
-        await (command as any).offerInteractiveChat(reviewed, { ticketKey: 'TAD-575' });
+        await (command as any).offerInteractiveChat(reviewed, { ticketKey: 'PROJ-575' });
 
         expect(conversationService.loadConversation).toHaveBeenCalledWith(
-          'TAD-575', '/tmp/proj', undefined, resolveArtifactDir('/tmp/proj', 'jira')
+          'PROJ-575', '/tmp/proj', undefined, resolveArtifactDir('/tmp/proj', 'jira')
         );
         expect(conversationService.createConversation).toHaveBeenCalledWith(
-          'TAD-575', expect.objectContaining({ artifactDir: resolveArtifactDir('/tmp/proj', 'jira') })
+          'PROJ-575', expect.objectContaining({ artifactDir: resolveArtifactDir('/tmp/proj', 'jira') })
         );
       });
 
@@ -1637,7 +1637,7 @@ describe('IssueReviewCommand', () => {
         const { command, conversationService } = await acceptChat();
         jest.spyOn(command as any, 'resolveTrackerNameSafely').mockReturnValue(undefined);
 
-        await (command as any).offerInteractiveChat(reviewed, { ticketKey: 'TAD-575' });
+        await (command as any).offerInteractiveChat(reviewed, { ticketKey: 'PROJ-575' });
 
         expect(conversationService.loadConversation).toHaveBeenCalledWith(
           'review', '/tmp/proj', undefined, resolveCustomArtifactDir('/tmp/proj')
@@ -1708,7 +1708,7 @@ describe('IssueReviewCommand', () => {
       adapters.bitbucketAdapter.getPullRequestDiff.mockResolvedValue('diff 160');
       adapters.githubAdapter.findPullRequestsByTicketKey.mockResolvedValue([]);
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'], force: true });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'], force: true });
 
       expect(adapters.bitbucketAdapter.findPullRequestsByTicketKey).toHaveBeenCalledTimes(2);
     }, 15000);
@@ -1727,7 +1727,7 @@ describe('IssueReviewCommand', () => {
       adapters.bitbucketAdapter.findPullRequestsByTicketKey.mockRejectedValue(transientError);
       adapters.githubAdapter.findPullRequestsByTicketKey.mockRejectedValue(transientError);
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'], force: true });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'], force: true });
 
       expect(adapters.bitbucketAdapter.findPullRequestsByTicketKey).toHaveBeenCalledTimes(2);
     }, 15000);
@@ -1744,7 +1744,7 @@ describe('IssueReviewCommand', () => {
         new Error('No GitHub repository specified and no default repository configured.')
       );
 
-      await command.run([], { ticketKey: 'TAD-575', repos: ['service-tourv3'], force: true });
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'], force: true });
 
       expect(adapters.bitbucketAdapter.findPullRequestsByTicketKey).toHaveBeenCalledTimes(1);
     });
@@ -1981,7 +1981,7 @@ describe('IssueReviewCommand', () => {
 
   describe('commit description generation', () => {
     const localTarget = { title: 'local', diff: 'diff --git a/a b/a\n+x', context: 'ctx', repoDir: '/tmp/repo', repoCount: 1 };
-    const reviewPath = '/tmp/.wf/repo/jira/TAD-1-review.md';
+    const reviewPath = '/tmp/.wf/repo/jira/PROJ-1-review.md';
 
     const runLive = async (
       targets: Record<string, unknown>[],
@@ -2001,7 +2001,7 @@ describe('IssueReviewCommand', () => {
     };
 
     it('persists a description for a local single-repo ticket-keyed review', async () => {
-      const generateAndPersist = await runLive([localTarget], { ticketKey: 'TAD-1' });
+      const generateAndPersist = await runLive([localTarget], { ticketKey: 'PROJ-1' });
 
       expect(generateAndPersist).toHaveBeenCalledTimes(1);
       expect(generateAndPersist).toHaveBeenCalledWith(expect.objectContaining({
@@ -2012,11 +2012,11 @@ describe('IssueReviewCommand', () => {
     });
 
     it.each([
-      ['a discovered PR commentRef', [{ ...localTarget, commentRef: 'https://x/pr/1' }], { ticketKey: 'TAD-1' }, reviewPath],
-      ['an adapterName', [{ ...localTarget, adapterName: 'bitbucket' }], { ticketKey: 'TAD-1' }, reviewPath],
-      ['two repos', [{ ...localTarget, repoCount: 2 }], { ticketKey: 'TAD-1' }, reviewPath],
+      ['a discovered PR commentRef', [{ ...localTarget, commentRef: 'https://x/pr/1' }], { ticketKey: 'PROJ-1' }, reviewPath],
+      ['an adapterName', [{ ...localTarget, adapterName: 'bitbucket' }], { ticketKey: 'PROJ-1' }, reviewPath],
+      ['two repos', [{ ...localTarget, repoCount: 2 }], { ticketKey: 'PROJ-1' }, reviewPath],
       ['no ticketKey', [localTarget], {}, reviewPath],
-      ['no reviewPath', [localTarget], { ticketKey: 'TAD-1' }, null],
+      ['no reviewPath', [localTarget], { ticketKey: 'PROJ-1' }, null],
     ])('does not persist a description for %s', async (_label, targets, options, resultReviewPath) => {
       const generateAndPersist = await runLive(targets, options, resultReviewPath);
 
@@ -2042,12 +2042,12 @@ describe('IssueReviewCommand', () => {
 
     it('caches the artifact in the requested format and removes stale variants', async () => {
       const { command } = await buildCommand();
-      const mdPath = path.join(tmpDir, 'TAD-1-review.md');
+      const mdPath = path.join(tmpDir, 'PROJ-1-review.md');
       fs.writeFileSync(mdPath, 'stale markdown artifact');
-      const jsonPath = path.join(tmpDir, 'TAD-1-review.json');
+      const jsonPath = path.join(tmpDir, 'PROJ-1-review.json');
 
       (command as any).cacheReviewArtifact(
-        jsonPath, reviewedTargets, { ticketKey: 'TAD-1', format: 'json', silent: true }
+        jsonPath, reviewedTargets, { ticketKey: 'PROJ-1', format: 'json', silent: true }
       );
 
       expect(JSON.parse(fs.readFileSync(jsonPath, 'utf-8'))[0].review.summary).toBe('Cached summary.');
@@ -2056,11 +2056,11 @@ describe('IssueReviewCommand', () => {
 
     it('serves a cached review stored in a different format than requested', async () => {
       const { command } = await buildCommand();
-      fs.writeFileSync(path.join(tmpDir, 'TAD-1-review.yaml'), 'summary: x');
+      fs.writeFileSync(path.join(tmpDir, 'PROJ-1-review.yaml'), 'summary: x');
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const served = (command as any).serveCachedReview(
-        path.join(tmpDir, 'TAD-1-review.md'), [], { silent: true }
+        path.join(tmpDir, 'PROJ-1-review.md'), [], { silent: true }
       );
 
       expect(served).toBe(true);
@@ -2071,7 +2071,7 @@ describe('IssueReviewCommand', () => {
       const { command } = await buildCommand();
 
       const served = (command as any).serveCachedReview(
-        path.join(tmpDir, 'TAD-1-review.md'), [], { silent: true }
+        path.join(tmpDir, 'PROJ-1-review.md'), [], { silent: true }
       );
 
       expect(served).toBe(false);

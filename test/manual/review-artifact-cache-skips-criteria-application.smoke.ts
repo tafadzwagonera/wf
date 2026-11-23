@@ -84,12 +84,12 @@ const validReviewJson = JSON.stringify({
 const CRITERIA_MARKDOWN = [
   '## Custom rule',
   '',
-  '- Every deferral carries TODO(WBP-####) in code, with a real assigned ticket.',
+  '- Every deferral carries TODO(PROJ-####) in code, with a real assigned ticket.',
   '',
 ].join('\n');
 
-const CUSTOM_GUIDELINE = 'Custom rule: Every deferral carries TODO(WBP-####) in code, with a real assigned ticket.';
-const TICKET_KEY = 'WBP-9999';
+const CUSTOM_GUIDELINE = 'Custom rule: Every deferral carries TODO(PROJ-####) in code, with a real assigned ticket.';
+const TICKET_KEY = 'PROJ-9999';
 const JIRA_HOST = '127.0.0.1';
 const JIRA_PORT = 4599;
 const JIRA_PATH = `/rest/api/3/issue/${TICKET_KEY}`;

@@ -33,7 +33,7 @@ const ARTIFACT = [
 const runCreate = (artifactPath: string, extraArgs: string[] = []): { status: number | null; output: string } => {
   const result = spawnSync(
     process.execPath,
-    [DIST_MAIN, 'issue:create', artifactPath, '--tracker', 'jira', '--ticket-project', 'WBP', ...extraArgs],
+    [DIST_MAIN, 'issue:create', artifactPath, '--tracker', 'jira', '--ticket-project', 'PROJ', ...extraArgs],
     { cwd: path.join(__dirname, '../..'), encoding: 'utf-8', stdio: 'pipe' },
   );
   return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };

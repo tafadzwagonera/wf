@@ -49,7 +49,7 @@ function checkDefaultTicketSourceKindManifest(manifest: any): void {
   if (manifest.sourceKind === 'ticket') pass('manifest.sourceKind defaults to "ticket"');
   else fail('manifest.sourceKind should default to "ticket"', `got: ${manifest.sourceKind}`);
 
-  if (manifest.ticketKey === 'WBP-999') pass('manifest.ticketKey is "WBP-999"');
+  if (manifest.ticketKey === 'PROJ-999') pass('manifest.ticketKey is "PROJ-999"');
   else fail('manifest.ticketKey mismatch', `got: ${manifest.ticketKey}`);
 
   if (manifest.customArtifactName === undefined) pass('manifest.customArtifactName is absent for ticket source');
@@ -90,10 +90,10 @@ async function testCustomSourceKind(planStageService: any): Promise<void> {
 }
 
 async function createTicketArtifactAndCheckManifest(planStageService: any, tempDir: string): Promise<void> {
-  const ticketPath = path.join(tempDir, 'WBP-999.md');
-  fs.writeFileSync(ticketPath, '# WBP-999: Ticket content');
+  const ticketPath = path.join(tempDir, 'PROJ-999.md');
+  fs.writeFileSync(ticketPath, '# PROJ-999: Ticket content');
   const artifact = await planStageService.createPlanArtifact(
-    { ticketKey: 'WBP-999', content: '# WBP-999: Ticket content', path: ticketPath },
+    { ticketKey: 'PROJ-999', content: '# PROJ-999: Ticket content', path: ticketPath },
     { action: 'fix', affectedRepositories: ['wf'] }
   );
   const manifestPath = buildPlanArtifactManifestPath(artifact.path);

@@ -27,7 +27,7 @@ describe('jira-update-smoke', () => {
             'atlassian.baseUrl': 'https://test.atlassian.net',
             'atlassian.email': 'test@example.com',
             'atlassian.apiToken': 'test-token',
-            'atlassian.jira.defaultProject': 'WBP',
+            'atlassian.jira.defaultProject': 'PROJ',
           })[key],
       } as any,
       {
@@ -53,14 +53,14 @@ describe('jira-update-smoke', () => {
 
   it('parses preview mode args and resolves the description file path', () => {
     const args = parseJiraUpdateSmokeArgs(
-      ['WBP-3092', '--description-file', '.wf/terraform-aws/jira/example-description.md'],
+      ['PROJ-3092', '--description-file', '.wf/service-b/jira/example-description.md'],
       '/tmp/wf',
       {}
     );
 
     expect(args).toEqual({
-      ticketKey: 'WBP-3092',
-      descriptionFilePath: '/tmp/wf/.wf/terraform-aws/jira/example-description.md',
+      ticketKey: 'PROJ-3092',
+      descriptionFilePath: '/tmp/wf/.wf/service-b/jira/example-description.md',
       executeLiveUpdate: false,
       confirmLiveUpdate: false,
     });
@@ -70,14 +70,14 @@ describe('jira-update-smoke', () => {
     const { adapter, jiraService } = createHarness();
 
     const result = await captureJiraDescriptionUpdatePreview({
-      ticketKey: 'WBP-3092',
+      ticketKey: 'PROJ-3092',
       description: [
         '### Summary',
         'Persist the generated Jira description artifact.',
         '',
         '```json',
         '{',
-        '  "ticket": "WBP-3092"',
+        '  "ticket": "PROJ-3092"',
         '}',
         '```',
         '',
@@ -90,7 +90,7 @@ describe('jira-update-smoke', () => {
       jiraService,
     });
 
-    expect(result.ticketKey).toBe('WBP-3092');
+    expect(result.ticketKey).toBe('PROJ-3092');
     expect(result.payload).toEqual({
       fields: expect.objectContaining({
         description: expect.objectContaining({
@@ -111,13 +111,13 @@ describe('jira-update-smoke', () => {
 
   it('fails early when live mode is requested without explicit confirmation', () => {
     expect(() =>
-      parseJiraUpdateSmokeArgs(['WBP-3092', '--description-file', 'ticket.md', '--live'], '/tmp/wf', {})
+      parseJiraUpdateSmokeArgs(['PROJ-3092', '--description-file', 'ticket.md', '--live'], '/tmp/wf', {})
     ).toThrow('Live Jira updates require explicit confirmation via --confirm-live-update.');
   });
 
   it('accepts live mode from the environment when confirmation is present', () => {
     const args = parseJiraUpdateSmokeArgs(
-      ['WBP-3092', '--description-file', 'ticket.md', '--confirm-live-update'],
+      ['PROJ-3092', '--description-file', 'ticket.md', '--confirm-live-update'],
       '/tmp/wf',
       { JIRA_UPDATE_LIVE: 'true' }
     );
@@ -130,7 +130,7 @@ describe('jira-update-smoke', () => {
     const { adapter, jiraService } = createHarness();
 
     const result = await captureJiraDescriptionUpdatePreview({
-      ticketKey: 'WBP-3092',
+      ticketKey: 'PROJ-3092',
       description: '### Summary\nDescription only update',
       adapter,
       jiraService,
@@ -150,13 +150,13 @@ describe('jira-update-smoke', () => {
     const updateTicketSpy = jest.spyOn(adapter, 'updateTicket');
 
     await captureJiraDescriptionUpdatePreview({
-      ticketKey: 'WBP-3092',
+      ticketKey: 'PROJ-3092',
       description: 'Preview update',
       adapter,
       jiraService,
     });
 
-    expect(updateTicketSpy).toHaveBeenCalledWith('WBP-3092', expect.any(UniversalTicket));
+    expect(updateTicketSpy).toHaveBeenCalledWith('PROJ-3092', expect.any(UniversalTicket));
   });
 
   it('loads the description file and returns preview diagnostics', async () => {
@@ -167,7 +167,7 @@ describe('jira-update-smoke', () => {
     fs.writeFileSync(descriptionFilePath, '### Summary\nLoad the ticket description from disk.\n', 'utf8');
 
     const result = await runJiraUpdateSmokeTest({
-      ticketKey: 'WBP-3092',
+      ticketKey: 'PROJ-3092',
       descriptionFilePath,
       executeLiveUpdate: false,
       adapter,

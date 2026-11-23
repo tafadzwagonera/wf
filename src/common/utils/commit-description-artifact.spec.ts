@@ -21,12 +21,12 @@ describe('commit description artifact', () => {
   });
 
   it('derives the sidecar path from the review artifact path', () => {
-    expect(deriveCommitDescriptionPath('/x/WBP-1-review.md')).toBe('/x/WBP-1-review.commit-description.json');
+    expect(deriveCommitDescriptionPath('/x/PROJ-1-review.md')).toBe('/x/PROJ-1-review.commit-description.json');
   });
 
   it.each(['json', 'yaml', 'yml'])('derives the same sidecar path from a .%s review artifact', extension => {
-    expect(deriveCommitDescriptionPath(`/x/WBP-1-review.${extension}`)).toBe(
-      '/x/WBP-1-review.commit-description.json'
+    expect(deriveCommitDescriptionPath(`/x/PROJ-1-review.${extension}`)).toBe(
+      '/x/PROJ-1-review.commit-description.json'
     );
   });
 

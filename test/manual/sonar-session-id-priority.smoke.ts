@@ -69,7 +69,7 @@ function setupSessionPriorityRepo(repoDir: string): void {
   git(repoDir, ['checkout', '-q', 'master']);
   git(repoDir, ['checkout', '-q', '-b', 'release/2026']);
   commitFileChange(repoDir, 'release\n', 'release work');
-  git(repoDir, ['checkout', '-q', '-b', 'feature/WBP-1-thing']);
+  git(repoDir, ['checkout', '-q', '-b', 'feature/PROJ-1-thing']);
   commitFileChange(repoDir, 'feature\n', 'feature work');
 }
 
@@ -90,12 +90,12 @@ function makePlanStage(providerSessionId: string): object {
 
 async function saveSessionPair(sessionService: SessionService): Promise<void> {
   await sessionService.save({
-    sessionId: 'older-session', ticketKey: 'WBP-1', toStage: 'commit', action: 'fix', sourceType: 'ticket',
+    sessionId: 'older-session', ticketKey: 'PROJ-1', toStage: 'commit', action: 'fix', sourceType: 'ticket',
     customPlanRef: null, sourceBranch: 'develop', createdAt: new Date('2026-01-01T00:00:00.000Z').toISOString(),
     updatedAt: new Date().toISOString(), completedAt: null, stages: { plan: makePlanStage('provider-abc') },
   } as any);
   await sessionService.save({
-    sessionId: 'newer-session', ticketKey: 'WBP-1', toStage: 'commit', action: 'fix', sourceType: 'ticket',
+    sessionId: 'newer-session', ticketKey: 'PROJ-1', toStage: 'commit', action: 'fix', sourceType: 'ticket',
     customPlanRef: null, sourceBranch: 'release/2026', createdAt: new Date('2026-02-01T00:00:00.000Z').toISOString(),
     updatedAt: new Date().toISOString(), completedAt: null, stages: { plan: makePlanStage('provider-abc') },
   } as any);
@@ -113,8 +113,8 @@ async function setupSessionsAndCheckTest1(sessionService: SessionService): Promi
 }
 
 function computeAndValidateMergeBases(repoDir: string): { expectedReleaseMergeBase: string } {
-  const expectedDevelopMergeBase = git(repoDir, ['merge-base', 'develop', 'feature/WBP-1-thing']);
-  const expectedReleaseMergeBase = git(repoDir, ['merge-base', 'release/2026', 'feature/WBP-1-thing']);
+  const expectedDevelopMergeBase = git(repoDir, ['merge-base', 'develop', 'feature/PROJ-1-thing']);
+  const expectedReleaseMergeBase = git(repoDir, ['merge-base', 'release/2026', 'feature/PROJ-1-thing']);
   checkTestSetupValid(expectedReleaseMergeBase, expectedDevelopMergeBase);
   return { expectedReleaseMergeBase };
 }
@@ -127,7 +127,7 @@ async function runAndCheckTest2Bypass(
   console.log(chalk.bold.cyan('\nTest 2: scanIfEnabled uses --session-id, bypassing manifest/reflog'));
   const capturedScopes: unknown[] = [];
   const { reflogCallsRef, manifestCallsRef, restoreScan } = setupTest2Mocks(sonarStageService, capturedScopes);
-  await sonarStageService.scanIfEnabled({ repoDir, force: true, ticketKey: 'WBP-1', providerSessionId: 'provider-abc', allowPrompt: true, onProgress: () => {} });
+  await sonarStageService.scanIfEnabled({ repoDir, force: true, ticketKey: 'PROJ-1', providerSessionId: 'provider-abc', allowPrompt: true, onProgress: () => {} });
   checkTest2Results(reflogCallsRef, manifestCallsRef, capturedScopes, expectedReleaseMergeBase);
   restoreScan();
 }

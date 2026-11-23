@@ -87,7 +87,7 @@ async function checkTicketKeyAccepted(): Promise<void> {
   const commitCmd = app.get(IssueCommitCommand);
   const errCap = captureConsoleError();
   const logCap = suppressConsoleLog();
-  await commitCmd.run([], { ticketKey: 'WBP-9999', dryRun: true });
+  await commitCmd.run([], { ticketKey: 'PROJ-9999', dryRun: true });
   const err = errCap.restore();
   logCap.restore();
   if (err.includes('Error') || err.includes('error')) {

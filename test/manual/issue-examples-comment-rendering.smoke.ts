@@ -5,7 +5,7 @@
  *
  * Verifies that:
  *   1. `wf issue:fetch --help` prints "  # Fetch ticket from primary tracker"
- *      directly above its "wf issue:fetch WBP-2971" command line
+ *      directly above its "wf issue:fetch PROJ-2971" command line
  *   2. `wf issue:review --help`'s longest comment wraps across multiple lines,
  *      each no wider than 80 columns
  *   3. Comment lines are visually distinct from command lines (start with "#",
@@ -49,7 +49,7 @@ function checkFetchHelpComment(scratchDir: string): void {
   const fetchHelp = runCli(['issue:fetch', '--help'], scratchDir).replaceAll(ANSI_PATTERN, '');
   const fetchLines = fetchHelp.split('\n').map(l => l.trimEnd());
   const commentIndex = fetchLines.findIndex(l => l.trim() === '# Fetch ticket from primary tracker');
-  if (commentIndex !== -1 && fetchLines[commentIndex + 1]?.trim() === 'wf issue:fetch WBP-2971') {
+  if (commentIndex !== -1 && fetchLines[commentIndex + 1]?.trim() === 'wf issue:fetch PROJ-2971') {
     pass('issue:fetch --help prints the authored comment directly above its command');
   } else {
     fail('Comment line not found (or not immediately above the command)', fetchHelp.slice(0, 400));
@@ -94,7 +94,7 @@ function checkCommentCommandsDistinct(reviewLines: string[]): void {
 }
 
 function checkRuntimeHeaderComment(scratchDir: string): void {
-  const commitHeaderOutput = runCli(['issue:commit', '--dry-run', '-k', 'WBP-1'], scratchDir).replaceAll(ANSI_PATTERN, '');
+  const commitHeaderOutput = runCli(['issue:commit', '--dry-run', '-k', 'PROJ-1'], scratchDir).replaceAll(ANSI_PATTERN, '');
   if (commitHeaderOutput.includes('# AI-generated commit message')) {
     pass('The runtime header (not just -h) also renders authored comments');
   } else {

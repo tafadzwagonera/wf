@@ -94,7 +94,7 @@ async function runAndClean(): Promise<void> {
   const wfHome = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-repo-lock-stale-home-'));
   try {
     const lockPath = writeStaleLockFile(wfHome, repoDir);
-    const result = spawnSync('node', [DIST_MAIN, 'issue:commit', '-k', 'WBP-1', '-m', 'test', '--repos', repoDir], { encoding: 'utf-8', env: { ...process.env, WF_HOME: wfHome } });
+    const result = spawnSync('node', [DIST_MAIN, 'issue:commit', '-k', 'PROJ-1', '-m', 'test', '--repos', repoDir], { encoding: 'utf-8', env: { ...process.env, WF_HOME: wfHome } });
     checkExitZero(result);
     checkCommitCreated(repoDir);
     checkLockCleared(lockPath);

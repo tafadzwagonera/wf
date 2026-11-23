@@ -35,7 +35,7 @@ describe('CommitStageService', () => {
 
     const message = await service.generateCommitMessage({
       diff: 'diff --git a/file b/file',
-      ticketKey: 'WBP-123',
+      ticketKey: 'PROJ-123',
       conventional: true,
     });
 
@@ -44,7 +44,7 @@ describe('CommitStageService', () => {
         stage: 'commit',
       })
     );
-    expect(message).toBe('WBP-123: fix(auth): restore login redirect');
+    expect(message).toBe('PROJ-123: fix(auth): restore login redirect');
   });
 
   it('instructs the model to use "feat" only for new behavior, not behavior-preserving fixes', async () => {
@@ -53,7 +53,7 @@ describe('CommitStageService', () => {
 
     await service.generateCommitMessage({
       diff: 'diff --git a/file b/file',
-      ticketKey: 'WBP-123',
+      ticketKey: 'PROJ-123',
       conventional: true,
     });
 
@@ -67,7 +67,7 @@ describe('CommitStageService', () => {
 
     await service.generateCommitMessage({
       diff: 'diff --git a/file b/file',
-      ticketKey: 'WBP-123',
+      ticketKey: 'PROJ-123',
       conventional: true,
       recentCommitMessages: ['feat(ai): add stage routing', 'fix(cli): correct help output'],
     });
@@ -82,7 +82,7 @@ describe('CommitStageService', () => {
 
     await service.generateCommitMessage({
       diff: 'diff --git a/file b/file',
-      ticketKey: 'WBP-123',
+      ticketKey: 'PROJ-123',
       conventional: true,
     });
 
@@ -95,7 +95,7 @@ describe('CommitStageService', () => {
     const execute = aiService.execute as jest.Mock;
     execute.mockResolvedValueOnce({ content: 'JWT token validation' });
 
-    await service.generateCommitMessage({ diff: 'diff --git a/file b/file', ticketKey: 'WBP-123' });
+    await service.generateCommitMessage({ diff: 'diff --git a/file b/file', ticketKey: 'PROJ-123' });
 
     const prompt = execute.mock.calls[0][0].prompt as string;
     expect(prompt).not.toContain('Use conventional commits format');
@@ -108,18 +108,18 @@ describe('CommitStageService', () => {
 
     const message = await service.generateCommitMessage({
       diff: 'diff --git a/file b/file',
-      ticketKey: 'WBP-123',
-      commitHistory: ['WBP-100: previous change'],
+      ticketKey: 'PROJ-123',
+      commitHistory: ['PROJ-100: previous change'],
       ticketContext: 'Fix login callback handling',
     });
 
     expect(aiService.generateCommitMessage).toHaveBeenCalledWith(
       'diff --git a/file b/file',
-      ['WBP-100: previous change'],
+      ['PROJ-100: previous change'],
       'auto',
       'Fix login callback handling'
     );
-    expect(message).toBe('WBP-123: restore login redirect');
+    expect(message).toBe('PROJ-123: restore login redirect');
   });
 
   it('retries the standalone prompt when the type implies docs-only but source files changed', async () => {
@@ -132,12 +132,12 @@ describe('CommitStageService', () => {
     const diff = 'diff --git a/src/app.ts b/src/app.ts\n+++ b/src/app.ts\n+const x = 1;\n'
       + 'diff --git a/README.md b/README.md\n+++ b/README.md\n+docs line\n';
 
-    const message = await service.generateCommitMessage({ diff, ticketKey: 'WBP-123', conventional: true });
+    const message = await service.generateCommitMessage({ diff, ticketKey: 'PROJ-123', conventional: true });
 
     expect(execute).toHaveBeenCalledTimes(2);
     const secondPrompt = execute.mock.calls[1][0].prompt as string;
     expect(secondPrompt).toContain('Correction:');
-    expect(message).toBe('WBP-123: fix(review): isolate verification in a worktree');
+    expect(message).toBe('PROJ-123: fix(review): isolate verification in a worktree');
   });
 
   it('does not retry the standalone prompt when the changeset really is docs-only', async () => {
@@ -147,7 +147,7 @@ describe('CommitStageService', () => {
 
     const diff = 'diff --git a/README.md b/README.md\n+++ b/README.md\n+docs line\n';
 
-    await service.generateCommitMessage({ diff, ticketKey: 'WBP-123', conventional: true });
+    await service.generateCommitMessage({ diff, ticketKey: 'PROJ-123', conventional: true });
 
     expect(execute).toHaveBeenCalledTimes(1);
   });
@@ -163,7 +163,7 @@ describe('CommitStageService', () => {
     await expect(
       service.generateCommitMessage({
         diff: 'diff --git a/file b/file',
-        ticketKey: 'WBP-123',
+        ticketKey: 'PROJ-123',
         conventional: true,
       })
     ).rejects.toMatchObject({
@@ -203,12 +203,12 @@ describe('CommitStageService', () => {
 
       const message = await service.generateCommitMessage({
         diff: 'diff --git a/file b/file',
-        ticketKey: 'WBP-4220',
+        ticketKey: 'PROJ-4220',
         commitHistory: [],
       });
 
       expect(aiService.generateCommitMessage).toHaveBeenCalledWith('diff --git a/file b/file', [], 'auto', undefined);
-      expect(message).toBe('WBP-4220: Validate country code');
+      expect(message).toBe('PROJ-4220: Validate country code');
     });
   });
 });

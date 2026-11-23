@@ -12,7 +12,7 @@
  *   1. "Use this message": the run exits non-zero, the output contains `commit-msg hook rejected`, no commit is
  *      created and src/a.ts is still modified.
  *   2. The generated message shown in case 1 has no prefix: it is `Validate country code`, not the plan name.
- *   3. "Edit message": the editor is opened once, the run exits 0, the subject is `WBP-4220: Validate country code`
+ *   3. "Edit message": the editor is opened once, the run exits 0, the subject is `PROJ-4220: Validate country code`
  *      and the working tree is clean.
  *
  * Wire up: compiled CLI in a pseudo-terminal (test/manual/support/pty-driver.py), fake claude implements, HTTP stub
@@ -32,7 +32,7 @@ import { createReporter, summarise } from './support/reporter';
 const { counts, pass, fail } = createReporter();
 
 const PLAN_NAME = '2026-11-12-checkout-country';
-const FIXED_SUBJECT = `WBP-4220: ${GENERATED_SUBJECT}`;
+const FIXED_SUBJECT = `PROJ-4220: ${GENERATED_SUBJECT}`;
 const ANSI_PATTERN = new RegExp(String.fromCharCode(27) + '\\[[0-9;?]*[A-Za-z]', 'g');
 
 const git = (scenario: CommitScenario, ...args: string[]): string =>

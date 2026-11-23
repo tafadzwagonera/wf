@@ -241,7 +241,7 @@ export class IssuePrCommand extends CommandRunner {
 
   /**
    * Detect ticket key from current branch name.
-   * Supports formats like: feature/WBP-2971-description, WBP-2971, etc.
+   * Supports formats like: feature/PROJ-2971-description, PROJ-2971, etc.
    *
    * @returns Ticket key in uppercase, or null if not found
    */

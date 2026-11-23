@@ -9,11 +9,11 @@ export const COMMAND_DOCS = {
     examples: [
       {
         comment: 'Run full workflow from fetch',
-        command: 'wf issue -k WBP-2971 --from fetch --action fix',
+        command: 'wf issue -k PROJ-2971 --from fetch --action fix',
       },
       {
         comment: 'Resume from implement stage',
-        command: 'wf issue -k WBP-2971 --from implement --action fix --tracker jira',
+        command: 'wf issue -k PROJ-2971 --from implement --action fix --tracker jira',
       },
       {
         comment: 'Run the workflow from a custom markdown plan source (--from defaults to plan)',
@@ -33,7 +33,7 @@ export const COMMAND_DOCS = {
       },
       {
         comment: 'Inject local design screenshots during plan generation (stored in the plan artifact, re-read at implement and review) and turn on the advisory design conformance check',
-        command: 'wf issue -k WBP-2971 --from fetch --action feature --ui-design-screenshots hero.png card.webp',
+        command: 'wf issue -k PROJ-2971 --from fetch --action feature --ui-design-screenshots hero.png card.webp',
       },
     ],
   },
@@ -50,31 +50,31 @@ export const COMMAND_DOCS = {
       },
       {
         comment: 'Plan a fix for a ticket',
-        command: 'wf issue:plan -k WBP-2971 --action fix',
+        command: 'wf issue:plan -k PROJ-2971 --action fix',
       },
       {
         comment: 'Plan against a repo so prior plan artifacts feed plan correlation',
-        command: 'wf issue:plan -k WBP-2971 --action fix --repos repo-a',
+        command: 'wf issue:plan -k PROJ-2971 --action fix --repos repo-a',
       },
       {
         comment: 'From a repo inside a repos dir the current directory is the anchor; --repos adds secondary repos',
-        command: 'cd ~/Projects/repo-a && wf issue:plan -k WBP-2971 --action fix --repos repo-b',
+        command: 'cd ~/Projects/repo-a && wf issue:plan -k PROJ-2971 --action fix --repos repo-b',
       },
       {
         comment: 'Force re-fetch before planning',
-        command: 'wf issue:plan -k WBP-2971 --action fix --force --tracker jira',
+        command: 'wf issue:plan -k PROJ-2971 --action fix --force --tracker jira',
       },
       {
         comment: 'Extract Figma links from ticket and store in plan manifest',
-        command: 'wf issue:plan -k WBP-2971 --action fix --figma',
+        command: 'wf issue:plan -k PROJ-2971 --action fix --figma',
       },
       {
         comment: 'Inject local design screenshots during planning (no-arg: scans ~/.wf/<repo>/<ticketKey>/)',
-        command: 'wf issue:plan -k WBP-2971 --action fix --ui-design-screenshots',
+        command: 'wf issue:plan -k PROJ-2971 --action fix --ui-design-screenshots',
       },
       {
         comment: 'Inject explicit screenshots; paths stored in plan artifact and re-read at review time',
-        command: 'wf issue:plan -k WBP-2971 --action fix --ui-design-screenshots hero.png card.webp',
+        command: 'wf issue:plan -k PROJ-2971 --action fix --ui-design-screenshots hero.png card.webp',
       },
     ],
   },
@@ -83,11 +83,11 @@ export const COMMAND_DOCS = {
     examples: [
       {
         comment: 'Fetch ticket from primary tracker',
-        command: 'wf issue:fetch WBP-2971',
+        command: 'wf issue:fetch PROJ-2971',
       },
       {
         comment: 'Specify tracker and format',
-        command: 'wf issue:fetch WBP-2971 --tracker jira --format md',
+        command: 'wf issue:fetch PROJ-2971 --tracker jira --format md',
       },
     ],
   },
@@ -137,23 +137,23 @@ export const COMMAND_DOCS = {
       },
       {
         comment: 'Replace the default review guidelines while keeping ticket context and Sonar findings',
-        command: 'wf issue:review --ticket-key WBP-2971 --replace-criteria review-guidelines.md --sonar',
+        command: 'wf issue:review --ticket-key PROJ-2971 --replace-criteria review-guidelines.md --sonar',
       },
       {
         comment: 'Append team-specific guidelines onto the default review rubric instead of replacing it',
-        command: 'wf issue:review --ticket-key WBP-2971 --criteria review-guidelines.md',
+        command: 'wf issue:review --ticket-key PROJ-2971 --criteria review-guidelines.md',
       },
       {
         comment: 'Review a ticket and associated pull requests from credentialed adapters using a remote repo hint',
-        command: 'wf issue:review --ticket-key WBP-3057 -r service-bookingv3',
+        command: 'wf issue:review --ticket-key PROJ-3057 -r repo-b',
       },
       {
         comment: 'Review a ticket and its associated pull requests across credentialed repos',
-        command: 'wf issue:review --ticket-key WBP-2971 --tracker jira --repos service-tourv3',
+        command: 'wf issue:review --ticket-key PROJ-2971 --tracker jira --repos repo',
       },
       {
         comment: 'Force re-review a ticket, ignoring cached artifacts',
-        command: 'wf issue:review --ticket-key WBP-2971 --force --tracker jira -r service-bookingv3',
+        command: 'wf issue:review --ticket-key PROJ-2971 --force --tracker jira -r repo-b',
       },
       {
         comment: 'Review a pull request and post review comments with diff-aligned inline anchors',
@@ -161,36 +161,36 @@ export const COMMAND_DOCS = {
       },
       {
         comment: 'Review ticket changes with SonarQube and continue on recoverable failures',
-        command: 'wf issue:review --ticket-key WBP-2971 --sonar',
+        command: 'wf issue:review --ticket-key PROJ-2971 --sonar',
       },
       {
         comment: 'Run only the SonarQube scan and save findings without invoking AI review',
-        command: 'wf issue:review --sonar-only -k WBP-2971 -o sonar-findings.txt',
+        command: 'wf issue:review --sonar-only -k PROJ-2971 -o sonar-findings.txt',
       },
       {
         comment: 'Sonar-review a chained implement→review run, recovering the source branch from that session',
-        command: 'wf issue:review --ticket-key WBP-2971 --session-id {providerSessionId} --sonar',
+        command: 'wf issue:review --ticket-key PROJ-2971 --session-id cd336cb2-2c5c-4856-9154-5e397bab1ad6 --sonar',
       },
       {
         comment: 'Skip pre-review verification (lint, typecheck, test) in the target repository',
-        command: 'wf issue:review --ticket-key WBP-2971 --skip-verification',
+        command: 'wf issue:review --ticket-key PROJ-2971 --skip-verification',
       },
       {
         comment: 'Save the review and structured verification results as JSON',
-        command: 'wf issue:review --ticket-key WBP-2971 --format json --output review.json',
+        command: 'wf issue:review --ticket-key PROJ-2971 --format json --output review.json',
       },
       {
         comment:
           'Resume a provider-backed review session; CLI review sends a human-readable epilogue after parsing the JSON review',
-        command: 'wf issue:review --ticket-key WBP-2971 --session-id {UUID} -r service-bookingv3',
+        command: 'wf issue:review --ticket-key PROJ-2971 --session-id 0a075b56-9a9f-4ce0-98c7-c3a49839c084 -r repo-b',
       },
       {
         comment: 'Review with Figma design conformance context fetched from the plan manifest',
-        command: 'wf issue:review --ticket-key WBP-2971 --figma',
+        command: 'wf issue:review --ticket-key PROJ-2971 --figma',
       },
       {
         comment: 'Override plan manifest Figma links with explicit frame URLs',
-        command: 'wf issue:review --ticket-key WBP-2971 --figma https://figma.com/design/abc/Page?node-id=1-1',
+        command: 'wf issue:review --ticket-key PROJ-2971 --figma https://figma.com/design/abc/Page?node-id=1-1',
       },
     ],
   },
@@ -203,23 +203,23 @@ export const COMMAND_DOCS = {
       },
       {
         comment: 'Create on a specific tracker and override the Jira project',
-        command: 'wf issue:create ticket.md --tracker jira --ticket-project WBP --type story',
+        command: 'wf issue:create ticket.md --tracker jira --ticket-project PROJ --type story',
       },
       {
         comment: 'Create Jira ticket with project-specific priority resolution',
-        command: 'wf issue:create ticket.md --tracker jira --ticket-project WBP --priority medium',
+        command: 'wf issue:create ticket.md --tracker jira --ticket-project PROJ --priority medium',
       },
       {
         comment:
           'Dry-run a repo-scoped generated Jira artifact to inspect the ADF safety verdict before creation',
         command:
-          'wf issue:create 2026-05-12-d38b5be9-ticket-description.md --ticket-project WBP -r terraform-aws --dry-run',
+          'wf issue:create 2026-05-12-d38b5be9-ticket-description.md --ticket-project PROJ -r service-b --dry-run',
       },
       {
         comment:
           'Live smoke-test a Jira description update using a generated artifact; --live requires --confirm-live-update and shows a y/N prompt before the PUT',
         command:
-          'yarn test:manual issue-update-jira-adf.smoke WBP-3092 --description-file /Users/{username}/.wf/terraform-aws/jira/2026-05-13-3d6f5adb-ticket-description.md --live --confirm-live-update',
+          'yarn test:manual issue-update-jira-adf.smoke PROJ-3092 --description-file /Users/{username}/.wf/service-b/jira/2026-05-13-3d6f5adb-ticket-description.md --live --confirm-live-update',
       },
     ],
   },
@@ -232,20 +232,20 @@ export const COMMAND_DOCS = {
       },
       {
         comment: 'Generate from a tracker browse URL (fetches via REST API, not HTML)',
-        command: 'wf issue:generate https://touraxis.atlassian.net/browse/WBP-3371 --type bug -r service-document-v1',
+        command: 'wf issue:generate https://example.atlassian.net/browse/PROJ-3371 --type bug -r service-a',
       },
       {
         comment: 'Generate from a Slack thread permalink with query params',
         command:
-          'wf issue:generate "https://workspace.slack.com/archives/C0AP5MMCP53/p1775650646860809?thread_ts=1775650646.860809&cid=C0AP5MMCP53"',
+          'wf issue:generate "https://workspace.slack.com/archives/C0123456789/p1700000000000000?thread_ts=1700000000.000000&cid=C0123456789"',
       },
       {
         comment: 'Generate from a repo-scoped artifact (requires -r, --repos)',
-        command: 'wf issue:generate itinerary-pdf-generation.md -r service-tourv3',
+        command: 'wf issue:generate dummy-feature.md -r repo',
       },
       {
         comment: 'Generate with repo context so prior plan artifacts inform plan correlation',
-        command: 'wf issue:generate ./requirements.md -r service-tourv3 --save',
+        command: 'wf issue:generate ./requirements.md -r repo --save',
       },
       {
         comment: 'Generate with multiple repos so repo conventions, formatter rules, and git hooks are compared across checkouts',
@@ -270,15 +270,15 @@ export const COMMAND_DOCS = {
     examples: [
       {
         comment: "Create a PR from the ticket's plan, resolved via its artifact manifest",
-        command: 'wf issue:pr WBP-2971',
+        command: 'wf issue:pr PROJ-2971',
       },
       {
         comment: 'Narrow to the fix plan when the ticket has plans for more than one action',
-        command: 'wf issue:pr WBP-2971 --action fix',
+        command: 'wf issue:pr PROJ-2971 --action fix',
       },
       {
         comment: 'Dry-run to preview PR title and body',
-        command: 'wf issue:pr WBP-2971 --dry-run',
+        command: 'wf issue:pr PROJ-2971 --dry-run',
       },
     ],
   },
@@ -287,7 +287,7 @@ export const COMMAND_DOCS = {
     examples: [
       {
         comment: 'AI-generated commit message',
-        command: 'wf issue:commit -k WBP-2971',
+        command: 'wf issue:commit -k PROJ-2971',
       },
       {
         comment: 'Run from source with conventional commits enabled',
@@ -295,7 +295,7 @@ export const COMMAND_DOCS = {
       },
       {
         comment: 'Force conventional format',
-        command: 'wf issue:commit -k WBP-2971 --conventional --tracker jira',
+        command: 'wf issue:commit -k PROJ-2971 --conventional --tracker jira',
       },
       {
         comment: 'Use the review artifact of a custom plan file',
@@ -303,7 +303,7 @@ export const COMMAND_DOCS = {
       },
       {
         comment: 'Use the review artifact of a ticket',
-        command: 'wf issue:commit --source WBP-2971',
+        command: 'wf issue:commit --source PROJ-2971',
       },
       {
         comment: 'Use the review artifact of a custom plan resolved via its manifest name',

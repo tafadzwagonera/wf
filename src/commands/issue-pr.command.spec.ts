@@ -67,8 +67,8 @@ const createMockManifest = (action: 'feature' | 'fix' | 'investigate', hash: str
   format: 'json',
   hash,
   sourceKind: 'ticket',
-  sourceName: 'WBP-2971',
-  ticketKey: 'WBP-2971',
+  sourceName: 'PROJ-2971',
+  ticketKey: 'PROJ-2971',
   trackerName: 'github',
 });
 
@@ -103,7 +103,7 @@ const mockDryRunPreviewService = {
 };
 
 const mockGitService = {
-  getBranchInfo: jest.fn().mockResolvedValue({ current: 'feature/WBP-2971-my-fix' }),
+  getBranchInfo: jest.fn().mockResolvedValue({ current: 'feature/PROJ-2971-my-fix' }),
   isGitRepository: jest.fn().mockResolvedValue(true),
 };
 
@@ -152,9 +152,9 @@ describe('IssuePrCommand', () => {
       it('calls dryRunPreview.showHeader() and does NOT call createPullRequest()', async () => {
         const command = await buildCommand();
 
-        await command.run(['WBP-2971'], { dryRun: true });
+        await command.run(['PROJ-2971'], { dryRun: true });
 
-        expect(mockDryRunPreviewService.showHeader).toHaveBeenCalledWith('issue:pr', 'WBP-2971');
+        expect(mockDryRunPreviewService.showHeader).toHaveBeenCalledWith('issue:pr', 'PROJ-2971');
         expect(mockCreatePullRequest).not.toHaveBeenCalled();
       });
     });
@@ -170,7 +170,7 @@ describe('IssuePrCommand', () => {
         // process.exit(1) mock throws; ErrorHandler catches and calls process.exit(1) again
         // The test simply asserts process.exit was called with 1
         try {
-          await command.run(['WBP-2971'], {});
+          await command.run(['PROJ-2971'], {});
         } catch {
           // swallow the re-thrown mock error
         }
@@ -187,7 +187,7 @@ describe('IssuePrCommand', () => {
         const command = await buildCommand();
 
         try {
-          await command.run(['WBP-2971'], { action: 'fix' });
+          await command.run(['PROJ-2971'], { action: 'fix' });
         } catch {
           // swallow the re-thrown mock error
         }
@@ -241,11 +241,11 @@ describe('IssuePrCommand', () => {
 
         const command = await buildCommand();
 
-        await command.run(['WBP-2971'], { action: 'fix', base: 'main' });
+        await command.run(['PROJ-2971'], { action: 'fix', base: 'main' });
 
         expect(mockCreatePullRequest).toHaveBeenCalledWith(
           expect.objectContaining({
-            title: expect.stringContaining('WBP-2971'),
+            title: expect.stringContaining('PROJ-2971'),
             base: 'main',
             head: expect.any(String),
           }),
@@ -267,7 +267,7 @@ describe('IssuePrCommand', () => {
 
         const command = await buildCommand();
 
-        await command.run(['WBP-2971'], { base: 'main' });
+        await command.run(['PROJ-2971'], { base: 'main' });
 
         expect(mockCreatePullRequest).toHaveBeenCalledWith(expect.objectContaining({ base: 'main' }));
         expect(mockReadFileSync).toHaveBeenCalledWith(mockFixManifest.artifactPath, 'utf-8');
@@ -282,7 +282,7 @@ describe('IssuePrCommand', () => {
         const command = await buildCommand();
 
         try {
-          await command.run(['WBP-2971'], {});
+          await command.run(['PROJ-2971'], {});
         } catch {
           // swallow the re-thrown mock error
         }

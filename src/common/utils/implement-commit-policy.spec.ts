@@ -44,8 +44,8 @@ describe('formatCommitPolicyPromptSection', () => {
   });
 
   it('embeds the ticket key in the commit example when provided', () => {
-    const text = formatCommitPolicyPromptSection(resolveCommitPolicy('low'), 'WBP-42');
-    expect(text).toContain('WBP-42');
+    const text = formatCommitPolicyPromptSection(resolveCommitPolicy('low'), 'PROJ-42');
+    expect(text).toContain('PROJ-42');
     expect(text).toContain('wf issue:commit -m');
     expect(text).toContain('uppercase letter');
   });

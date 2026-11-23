@@ -2,7 +2,7 @@
 
 **Type:** task
 **Priority:** low
-**Project:** WBP
+**Project:** PROJ
 
 ## Description
 

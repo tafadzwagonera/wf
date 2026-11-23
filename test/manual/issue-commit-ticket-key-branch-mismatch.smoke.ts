@@ -43,7 +43,7 @@ function setupRepo(tmpDir: string): void {
   fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'export const x = 1;\n');
   git('add .');
   git('commit -m init');
-  git('checkout -b feature/WBP-1__add-thing');
+  git('checkout -b feature/PROJ-1__add-thing');
 }
 
 function checkMismatchExitCode(result: CliResult): void {
@@ -55,7 +55,7 @@ function checkMismatchExitCode(result: CliResult): void {
 }
 
 function checkMismatchBothKeys(output: string): void {
-  if (output.includes('WBP-2') && output.includes('WBP-1')) {
+  if (output.includes('PROJ-2') && output.includes('PROJ-1')) {
     pass('mismatch message names both the explicit key and the branch key');
   } else {
     fail('mismatch message is missing one of the ticket keys', output.slice(0, 500));
@@ -67,7 +67,7 @@ function checkMismatchNoCommit(tmpDir: string): void {
   try {
     logAfterMismatch = execSync('git log --oneline -1', { cwd: tmpDir, encoding: 'utf-8' });
   } catch { /* no commits yet, expected */ }
-  if (logAfterMismatch.includes('WBP-2')) {
+  if (logAfterMismatch.includes('PROJ-2')) {
     fail('a commit was created despite the mismatch', logAfterMismatch);
   } else {
     pass('no commit was created under the mismatched ticket key');
@@ -81,7 +81,7 @@ function checkMismatchCase(tmpDir: string): void {
   // Case A: mismatched -k, non-interactive (execSync's child has no TTY) — must exit non-zero with both keys shown
   fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'export const x = 2;\n');
   git('add .');
-  const result = runCli('issue:commit -k WBP-2', tmpDir);
+  const result = runCli('issue:commit -k PROJ-2', tmpDir);
   const output = result.stdout + result.stderr;
   checkMismatchExitCode(result);
   checkMismatchBothKeys(output);
@@ -90,18 +90,18 @@ function checkMismatchCase(tmpDir: string): void {
 
 function checkMatchCase(tmpDir: string): void {
   // Case B: matching -k — must succeed and commit normally
-  const result = runCli('issue:commit -k WBP-1 -m "test commit"', tmpDir);
+  const result = runCli('issue:commit -k PROJ-1 -m "test commit"', tmpDir);
   const output = result.stdout + result.stderr;
   if (result.exitCode === 0) {
-    pass('matching -k WBP-1 commits successfully');
+    pass('matching -k PROJ-1 commits successfully');
   } else {
-    fail('matching -k WBP-1 should have succeeded', output.slice(0, 500));
+    fail('matching -k PROJ-1 should have succeeded', output.slice(0, 500));
   }
   const matchLog = execSync('git log --oneline -1', { cwd: tmpDir, encoding: 'utf-8' });
-  if (matchLog.includes('WBP-1')) {
-    pass('committed subject line is prefixed with the matching ticket key WBP-1');
+  if (matchLog.includes('PROJ-1')) {
+    pass('committed subject line is prefixed with the matching ticket key PROJ-1');
   } else {
-    fail('committed subject line missing WBP-1 prefix', matchLog);
+    fail('committed subject line missing PROJ-1 prefix', matchLog);
   }
 }
 

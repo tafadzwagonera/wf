@@ -122,9 +122,9 @@ function applyMonkeyPatches(configService: ConfigService, logger: LoggerService)
 }
 
 async function testWhitespaceTrimming(gitService: GitService, repoDir: string): Promise<void> {
-  await gitService.createBranch('  fix/WBP-1__trim-check  ', { baseBranch: 'develop', cwd: repoDir });
-  if (branchExists(repoDir, 'fix/WBP-1__trim-check')) {
-    pass('whitespace-padded name created the trimmed branch fix/WBP-1__trim-check');
+  await gitService.createBranch('  fix/PROJ-1__trim-check  ', { baseBranch: 'develop', cwd: repoDir });
+  if (branchExists(repoDir, 'fix/PROJ-1__trim-check')) {
+    pass('whitespace-padded name created the trimmed branch fix/PROJ-1__trim-check');
   } else {
     fail('trimmed branch was not created', git(repoDir, ['branch', '--list']));
   }
@@ -145,7 +145,7 @@ async function testPastedCheckoutRejection(gitService: GitService, repoDir: stri
   const branchesBefore = git(repoDir, ['branch', '--list']);
   await expectRejection(
     'pasted `git checkout -b ...` string is rejected for its spaces',
-    () => gitService.createBranch('git checkout -b fix/WBP-1__pasted', { baseBranch: 'develop', cwd: repoDir }),
+    () => gitService.createBranch('git checkout -b fix/PROJ-1__pasted', { baseBranch: 'develop', cwd: repoDir }),
     'cannot contain spaces'
   );
   assertNoMutation(repoDir, branchesBefore);
@@ -197,8 +197,8 @@ async function testInvalidPatternFallback(
   repoDir: string,
   warnings: string[]
 ): Promise<void> {
-  await gitService.createBranch('fix/WBP-1__fallback', { baseBranch: 'develop', cwd: repoDir });
-  if (branchExists(repoDir, 'fix/WBP-1__fallback')) {
+  await gitService.createBranch('fix/PROJ-1__fallback', { baseBranch: 'develop', cwd: repoDir });
+  if (branchExists(repoDir, 'fix/PROJ-1__fallback')) {
     pass('invalid configured pattern falls back to built-in patterns without crashing');
   } else {
     fail('fallback branch was not created', git(repoDir, ['branch', '--list']));

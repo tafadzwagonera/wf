@@ -44,7 +44,7 @@ const readAgentLog = (): string => {
 
 const countRecoveryLogLines = (log: string): number =>
   log.split('\n').filter(line => line.includes('[implement]') && line.includes('Invalid branch name')
-    && line.includes('WBP-9101')).length;
+    && line.includes('PROJ-9101')).length;
 
 function setupTestRepo(repoDir: string): void {
   git(repoDir, ['init', '-q', '-b', 'develop']);
@@ -56,10 +56,10 @@ function setupTestRepo(repoDir: string): void {
 }
 
 function buildTestArtifacts(repoDir: string): { ticket: TicketArtifact; planArtifact: PlanArtifact; options: any } {
-  const ticket: TicketArtifact = { ticketKey: 'WBP-9101', content: '# WBP-9101: Reprompt recovery smoke\n', path: path.join(repoDir, 'WBP-9101.md') };
+  const ticket: TicketArtifact = { ticketKey: 'PROJ-9101', content: '# PROJ-9101: Reprompt recovery smoke\n', path: path.join(repoDir, 'PROJ-9101.md') };
   const planArtifact: PlanArtifact = {
     action: 'feature',
-    path: path.join(repoDir, 'WBP-9101-plan-feature.json'),
+    path: path.join(repoDir, 'PROJ-9101-plan-feature.json'),
     plan: { action: 'feature', summary: 'Reprompt recovery smoke', steps: [{ description: 'n/a' }], estimatedComplexity: 'low', affectedFiles: [], affectedRepositories: ['repo'], risks: [] },
   };
   return { ticket, planArtifact, options: { trackerName: 'jira', repoDir, silent: false, suppressHeader: true } };
@@ -130,7 +130,7 @@ function checkBranchCreated(branchName: string, repoDir: string): void {
 }
 
 function checkPromptConfig(customNameQuestion: any): void {
-  if (customNameQuestion?.default === 'feature/WBP-9101__reprompt-recovery-smoke') {
+  if (customNameQuestion?.default === 'feature/PROJ-9101__reprompt-recovery-smoke') {
     pass('reopened prompt carried the rejected name as its default');
   } else {
     fail('expected the rejected generated name as the prompt default', `got: ${customNameQuestion?.default}`);

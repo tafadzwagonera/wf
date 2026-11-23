@@ -46,7 +46,7 @@ const ARTIFACT = [
 const run = (artifactPath: string, extraArgs: string[] = []): { status: number | null; output: string } => {
   const result = spawnSync(
     process.execPath,
-    [DIST_MAIN, 'issue:create', artifactPath, '--dry-run', '--tracker', 'jira', '--ticket-project', 'WBP', ...extraArgs],
+    [DIST_MAIN, 'issue:create', artifactPath, '--dry-run', '--tracker', 'jira', '--ticket-project', 'PROJ', ...extraArgs],
     { cwd: path.join(__dirname, '../..'), encoding: 'utf-8', stdio: 'pipe' },
   );
   return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };

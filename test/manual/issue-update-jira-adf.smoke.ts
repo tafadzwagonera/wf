@@ -2,10 +2,10 @@
  * Manual Test: issue:update Jira ADF payload smoke test
  *
  * Run:
- * nr test:manual issue-update-jira-adf.smoke.ts WBP-3092 \
- *   --description-file .wf/terraform-aws/jira/ticket-description.md
+ * nr test:manual issue-update-jira-adf.smoke.ts PROJ-3092 \
+ *   --description-file .wf/service-b/jira/ticket-description.md
  *
- * With no arguments, previews a built-in sample description for WBP-0000
+ * With no arguments, previews a built-in sample description for PROJ-0000
  * (never sends a live update).
  *
  * Preview mode builds the exact outgoing Jira update payload through the
@@ -38,7 +38,7 @@ function buildConfigValues(): Record<string, string> {
     'atlassian.baseUrl': process.env.ATLASSIAN_BASE_URL || 'https://preview.atlassian.net',
     'atlassian.email': process.env.ATLASSIAN_EMAIL || 'preview@example.com',
     'atlassian.apiToken': process.env.ATLASSIAN_API_TOKEN || 'preview-token',
-    'atlassian.jira.defaultProject': process.env.ATLASSIAN_JIRA_DEFAULT_PROJECT || 'WBP',
+    'atlassian.jira.defaultProject': process.env.ATLASSIAN_JIRA_DEFAULT_PROJECT || 'PROJ',
   };
 }
 
@@ -193,7 +193,7 @@ function resolveSmokeArgv(): { argv: string[]; cleanup: () => void } {
   const samplePath = path.join(sampleDir, 'description.md');
   fs.writeFileSync(samplePath, sampleDescription, 'utf-8');
   return {
-    argv: ['WBP-0000', '--description-file', samplePath],
+    argv: ['PROJ-0000', '--description-file', samplePath],
     cleanup: () => fs.rmSync(sampleDir, { recursive: true, force: true }),
   };
 }

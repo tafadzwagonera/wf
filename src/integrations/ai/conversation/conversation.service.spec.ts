@@ -460,38 +460,38 @@ describe('ConversationService', () => {
 
     it('resolves to ~/.wf/<repo>/<tracker>/ when both repoDir and trackerName are present', async () => {
       const context: ConversationContext = {
-        ticketKey: 'TAD-575',
+        ticketKey: 'PROJ-575',
         stage: 'review',
         repoDir: '/projects/my-app',
         trackerName: 'jira',
         workflowState: { ticketContent: 'test' },
       };
 
-      const conversation = await service.createConversation('TAD-575', context);
+      const conversation = await service.createConversation('PROJ-575', context);
 
       (fs.existsSync as jest.Mock).mockReturnValue(true);
 
       await service.saveConversation(conversation);
 
-      const expectedPath = path.join(getWfHomeDir(), 'my-app', 'jira', 'TAD-575-conversation.json');
+      const expectedPath = path.join(getWfHomeDir(), 'my-app', 'jira', 'PROJ-575-conversation.json');
       expect(fs.promises.rename).toHaveBeenCalledWith(`${expectedPath}.tmp`, expectedPath);
     });
 
     it('resolves to ~/.wf/<cwd-basename>/ when repoDir is absent', async () => {
       const context: ConversationContext = {
-        ticketKey: 'WBP-100',
+        ticketKey: 'PROJ-100',
         stage: 'plan',
         workflowState: { ticketContent: 'test' },
       };
 
-      const conversation = await service.createConversation('WBP-100', context);
+      const conversation = await service.createConversation('PROJ-100', context);
 
       (fs.existsSync as jest.Mock).mockReturnValue(true);
 
       await service.saveConversation(conversation);
 
       const cwdBaseName = path.basename(path.resolve(process.cwd()));
-      const expectedPath = path.join(getWfHomeDir(), cwdBaseName, 'WBP-100-conversation.json');
+      const expectedPath = path.join(getWfHomeDir(), cwdBaseName, 'PROJ-100-conversation.json');
       expect(fs.promises.rename).toHaveBeenCalledWith(`${expectedPath}.tmp`, expectedPath);
     });
 

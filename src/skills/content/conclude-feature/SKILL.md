@@ -39,7 +39,7 @@ Summarize the *nature and scope* of the change — what behavior changed and whe
 {ticket-key}: {Description beginning with an uppercase letter}
 ```
 
-e.g. `WBP-2971: Add dark-mode detection to repo convention mining`. Keep the subject under 100 characters.
+e.g. `PROJ-2971: Add dark-mode detection to repo convention mining`. Keep the subject under 100 characters.
 
 ## Step 3 — Stage and commit, integrating worktrees
 
@@ -50,7 +50,7 @@ Stage with `git add` immediately before committing — the committer reads the *
 **If the work lives in git worktrees** (`git worktree list` shows more than the main checkout):
 1. In each worktree: stage its changes and commit with
    ```bash
-   wf issue:commit -m "WBP-1234: Describe the change"
+   wf issue:commit -m "PROJ-1234: Describe the change"
    ```
 2. From the main checkout, merge each worktree branch back into the active branch; resolve conflicts there and rerun the affected tests after each merge.
 3. Delete the linked worktree branches once merged: `git worktree remove <path>`, `git branch -d <branch>`, then `git worktree prune`. A worktree with no unique commits is removed without merging.

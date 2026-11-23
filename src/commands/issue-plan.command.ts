@@ -289,7 +289,7 @@ export class IssuePlanCommand extends CommandRunner {
 
   @Option({
     flags: '-k, --ticket-key <key>',
-    description: 'Ticket key to fetch and plan (e.g. WBP-2971)',
+    description: 'Ticket key to fetch and plan (e.g. PROJ-2971)',
   })
   parseTicketKey(val: string): string {
     return val;

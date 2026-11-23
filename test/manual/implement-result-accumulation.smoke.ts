@@ -36,7 +36,7 @@ const assert = (label: string, condition: boolean): void =>
 const makeResult = (hasChanges: boolean): ImplementerResult => ({
   type: 'implementation',
   hasChanges,
-  branchName: 'fix/WBP-1',
+  branchName: 'fix/PROJ-1',
   sessionId: undefined,
   verificationOutcomes: [],
 });

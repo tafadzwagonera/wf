@@ -24,8 +24,8 @@ describe('formatCliCommand', () => {
   });
 
   it('colors long flags and their following values', () => {
-    expect(formatCliCommand('wf issue:pr WBP-2971 --base main --dry-run')).toBe(
-      '<cyan>wf</cyan> issue:pr WBP-2971 <yellow>--base</yellow> <green>main</green> <yellow>--dry-run</yellow>'
+    expect(formatCliCommand('wf issue:pr PROJ-2971 --base main --dry-run')).toBe(
+      '<cyan>wf</cyan> issue:pr PROJ-2971 <yellow>--base</yellow> <green>main</green> <yellow>--dry-run</yellow>'
     );
   });
 });

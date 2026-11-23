@@ -117,11 +117,11 @@ describe('parseVerificationManifest', () => {
     const manifest = parseVerificationManifest(
       JSON.stringify({
         version: 1,
-        baseline: [{ id: 'test', run: 'yarn test', policy: 'enforced', repo: 'shop-v1.1' }],
+        baseline: [{ id: 'test', run: 'yarn test', policy: 'enforced', repo: 'repo-b' }],
       }),
       '/tmp/verification.json',
     );
-    expect(manifest.baseline[0].repo).toBe('shop-v1.1');
+    expect(manifest.baseline[0].repo).toBe('repo-b');
   });
 
   it('warns when a baseline step uses terraform fmt -recursive', () => {
@@ -319,7 +319,7 @@ describe('filterVerificationStepsForRepo', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it('returns all steps as kept when affectedRepositories has exactly one entry', () => {
-    const steps = [makeStep('typecheck', 'shop-v1.1'), makeStep('test', 'repo-a')];
+    const steps = [makeStep('typecheck', 'repo-b'), makeStep('test', 'repo-a')];
     const { kept, dropped } = require('./verification-manifest').filterVerificationStepsForRepo(
       steps,
       'repo-a',
@@ -331,22 +331,22 @@ describe('filterVerificationStepsForRepo', () => {
 
   it('keeps only steps whose repo matches repoName in a multi-repo plan', () => {
     const target = makeStep('test', 'repo-a');
-    const other = makeStep('typecheck', 'shop-v1.1');
+    const other = makeStep('typecheck', 'repo-b');
     const { kept, dropped } = require('./verification-manifest').filterVerificationStepsForRepo(
       [target, other],
       'repo-a',
-      ['repo-a', 'shop-v1.1'],
+      ['repo-a', 'repo-b'],
     );
     expect(kept).toEqual([target]);
     expect(dropped).toEqual([other]);
   });
 
   it('drops a step with a non-matching repo field in a multi-repo plan', () => {
-    const foreign = makeStep('typecheck', 'shop-v1.1');
+    const foreign = makeStep('typecheck', 'repo-b');
     const { kept, dropped } = require('./verification-manifest').filterVerificationStepsForRepo(
       [foreign],
       'repo-a',
-      ['repo-a', 'shop-v1.1'],
+      ['repo-a', 'repo-b'],
     );
     expect(kept).toHaveLength(0);
     expect(dropped).toEqual([foreign]);
@@ -357,7 +357,7 @@ describe('filterVerificationStepsForRepo', () => {
     const { kept, dropped } = require('./verification-manifest').filterVerificationStepsForRepo(
       [unscoped],
       'repo-a',
-      ['repo-a', 'shop-v1.1'],
+      ['repo-a', 'repo-b'],
     );
     expect(kept).toEqual([unscoped]);
     expect(dropped).toHaveLength(0);
@@ -369,7 +369,7 @@ describe('filterVerificationStepsForRepo', () => {
     const { kept, dropped } = require('./verification-manifest').filterVerificationStepsForRepo(
       [scoped, unscoped],
       'repo-a',
-      ['repo-a', 'shop-v1.1'],
+      ['repo-a', 'repo-b'],
     );
     expect(kept).toEqual([scoped]);
     expect(dropped).toEqual([unscoped]);
@@ -379,7 +379,7 @@ describe('filterVerificationStepsForRepo', () => {
     const { kept, dropped } = require('./verification-manifest').filterVerificationStepsForRepo(
       [],
       'repo-a',
-      ['repo-a', 'shop-v1.1'],
+      ['repo-a', 'repo-b'],
     );
     expect(kept).toEqual([]);
     expect(dropped).toEqual([]);

@@ -247,7 +247,7 @@ describe('postProcessCodeReview', () => {
 --- a/bitbucket-pipelines.yml
 +++ b/bitbucket-pipelines.yml
 @@ -87,0 +119,6 @@ pipelines:
-+            # Freshdesk contact-form integration (WBP-3068).
++            # Freshdesk contact-form integration (PROJ-3068).
 +            - echo "export FRESHDESK_DOMAIN=$FRESHDESK_DOMAIN" >> vars.sh
 +            - echo "export FRESHDESK_API_KEY=$FRESHDESK_API_KEY_SIGNUP" >> vars.sh
 +            - echo "export FRESHDESK_GROUP_LEADS=$FRESHDESK_GROUP_LEADS" >> vars.sh
@@ -420,7 +420,7 @@ describe('postProcessCodeReview', () => {
 --- a/bitbucket-pipelines.yml
 +++ b/bitbucket-pipelines.yml
 @@ -87,0 +119,6 @@ pipelines:
-+            # Freshdesk contact-form integration (WBP-3068).
++            # Freshdesk contact-form integration (PROJ-3068).
 +            - echo "export FRESHDESK_DOMAIN=$FRESHDESK_DOMAIN" >> vars.sh
 +            - echo "export FRESHDESK_API_KEY=$FRESHDESK_API_KEY_SIGNUP" >> vars.sh
 +            - echo "export FRESHDESK_GROUP_LEADS=$FRESHDESK_GROUP_LEADS" >> vars.sh

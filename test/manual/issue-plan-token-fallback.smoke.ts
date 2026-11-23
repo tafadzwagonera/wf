@@ -56,7 +56,7 @@ function captureStderr(): { restore: () => string } {
   };
 }
 
-const ticketKey = 'WBP-99';
+const ticketKey = 'PROJ-99';
 const hash = hashPlanArtifactSources([ticketKey]);
 const planFilename = buildPlanArtifactFilename({ hash, action: 'fix', format: 'json' });
 

@@ -295,7 +295,7 @@ export interface PlanStepVerificationOutcome {
 }
 
 /**
- * Plan steps carry repo-prefixed paths (e.g. `shop-v1.1/specs/plan.json`) to disambiguate
+ * Plan steps carry repo-prefixed paths (e.g. `dummy-client-a/specs/plan.json`) to disambiguate
  * files across a multi-repo workspace listing, but `git diff` output is always relative to
  * the repo's own root (e.g. `specs/plan.json`). Left unstripped, the assessor LLM sees two
  * differently-spelled paths for the same file and can wrongly conclude the step's file was

@@ -69,14 +69,14 @@ function setupReflogRepo(repoDir: string): void {
   fs.appendFileSync(path.join(repoDir, 'a.txt'), 'release\n');
   git(repoDir, ['commit', '-q', '-am', 'release work']);
   // Real checkout -b with an explicit start-point -> real "Created from release/2026" reflog entry
-  git(repoDir, ['checkout', '-q', '-b', 'feature/WBP-1-thing', 'release/2026']);
+  git(repoDir, ['checkout', '-q', '-b', 'feature/PROJ-1-thing', 'release/2026']);
   fs.appendFileSync(path.join(repoDir, 'a.txt'), 'feature\n');
   git(repoDir, ['commit', '-q', '-am', 'feature work']);
 }
 
 async function runAndCheckTest1(gitService: GitService, repoDir: string): Promise<void> {
   console.log(chalk.bold.cyan('\nTest 1: GitService.getBranchCreationSource reads the real reflog'));
-  const reflogSource = await gitService.getBranchCreationSource('feature/WBP-1-thing', repoDir);
+  const reflogSource = await gitService.getBranchCreationSource('feature/PROJ-1-thing', repoDir);
   if (reflogSource === 'release/2026') {
     pass("getBranchCreationSource returned 'release/2026', read from the real reflog");
   } else {
@@ -90,8 +90,8 @@ function setupLegacyManifest(repoDir: string): string {
   const artifactPath = path.join(trackerDir, '2026-08-25-abc123-feature-plan.json');
   fs.writeFileSync(artifactPath, JSON.stringify({ action: 'feature', summary: 'x', steps: [], estimatedComplexity: 'low' }));
   writePlanArtifactManifest({
-    ...buildPlanArtifactManifest({ artifactPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'WBP-1', sourceKind: 'ticket', createdAt: new Date() }),
-    branchName: 'feature/WBP-1-thing',
+    ...buildPlanArtifactManifest({ artifactPath, action: 'feature', format: 'json', hash: 'abc123', sourceName: 'PROJ-1', sourceKind: 'ticket', createdAt: new Date() }),
+    branchName: 'feature/PROJ-1-thing',
   });
   return artifactPath;
 }
@@ -150,7 +150,7 @@ async function runAndCheckTest2(
   repoDir: string,
 ): Promise<Test2Result> {
   console.log(chalk.bold.cyan('\nTest 2: recovery works non-interactively, with zero prompting'));
-  const expectedMergeBase = git(repoDir, ['merge-base', 'release/2026', 'feature/WBP-1-thing']);
+  const expectedMergeBase = git(repoDir, ['merge-base', 'release/2026', 'feature/PROJ-1-thing']);
   await verifyScanRecovery(sonarStageService, repoDir, expectedMergeBase);
   const manifestPath = getManifestPathForTest2(repoDir);
   return { manifestPath, persisted: readPlanArtifactManifest(manifestPath) };

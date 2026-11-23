@@ -456,7 +456,7 @@ describe('IssueGenerateCommand', () => {
               steps: ['Inspect PricingService'],
               action: 'fix',
               estimatedComplexity: 'medium',
-              ticketKey: 'WBP-123',
+              ticketKey: 'PROJ-123',
             },
           ],
         },
@@ -616,7 +616,7 @@ describe('IssueGenerateCommand', () => {
   });
 
   describe('repos directory resolution', () => {
-    const reposDirRepo = path.join('/srv/checkouts', 'service-tourv3');
+    const reposDirRepo = path.join('/srv/checkouts', 'repo');
 
     beforeEach(() => {
       withEnv({ WF_REPOS_DIR: '/srv/checkouts' });
@@ -631,9 +631,9 @@ describe('IssueGenerateCommand', () => {
       const mockExistsSync = fs.existsSync as jest.MockedFunction<typeof fs.existsSync>;
       mockExistsSync.mockImplementation(input => String(input) === reposDirRepo);
 
-      const resolved = (command as any).resolveRepos(['service-tourv3']);
+      const resolved = (command as any).resolveRepos(['repo']);
 
-      expect(resolved).toEqual([{ input: 'service-tourv3', basePath: reposDirRepo }]);
+      expect(resolved).toEqual([{ input: 'repo', basePath: reposDirRepo }]);
       expect(mockExistsSync.mock.calls.map(call => String(call[0]))).toContain(reposDirRepo);
     });
 
@@ -642,9 +642,9 @@ describe('IssueGenerateCommand', () => {
       const mockExistsSync = fs.existsSync as jest.MockedFunction<typeof fs.existsSync>;
       mockExistsSync.mockImplementation(input => String(input) === reposDirRepo);
 
-      const resolved = (command as any).resolveRepos(['workspace/service-tourv3']);
+      const resolved = (command as any).resolveRepos(['workspace/repo']);
 
-      expect(resolved).toEqual([{ input: 'workspace/service-tourv3', basePath: reposDirRepo }]);
+      expect(resolved).toEqual([{ input: 'workspace/repo', basePath: reposDirRepo }]);
     });
 
     it('warns with the repos-directory wording when a repo cannot be resolved', async () => {
@@ -664,9 +664,9 @@ describe('IssueGenerateCommand', () => {
   describe('repo-aware local source resolution', () => {
     it('resolves a filename-only source to the repo-scoped artifact directory', async () => {
       const { command } = await buildCommand();
-      const repoName = 'service-tourv3';
+      const repoName = 'repo';
       const repoBasePath = path.join('/tmp/consumer-app', repoName);
-      const sourceName = 'itinerary-pdf-generation.md';
+      const sourceName = 'dummy-feature.md';
       const expectedSourcePath = path.join(getWfHomeDir(), repoName, sourceName);
 
       (fs.existsSync as jest.MockedFunction<typeof fs.existsSync>).mockImplementation(input => {
@@ -812,7 +812,7 @@ describe('IssueGenerateCommand', () => {
 
     it('prefers --repos resolution over cwd-inferred artifact fallback', async () => {
       const { command } = await buildCommand();
-      const repoName = 'service-tourv3';
+      const repoName = 'repo';
       const repoBasePath = path.join('/tmp/consumer-app', repoName);
       const source = 'spec.md';
       const repoArtifactPath = path.join(getWfHomeDir(), repoName, source);
@@ -1187,7 +1187,7 @@ describe('IssueGenerateCommand', () => {
       const slackService = (command as any).slackService as jest.Mocked<SlackService>;
 
       slackService.fetchChannelHistory.mockResolvedValue({
-        channelId: 'C0AP5MMCP53',
+        channelId: 'C0123456789',
         messages: [
           {
             ts: '1712345678.123456',
@@ -1202,13 +1202,13 @@ describe('IssueGenerateCommand', () => {
         ],
       } as any);
 
-      const result = await (command as any).fetchSource('https://touraxis.slack.com/archives/C0AP5MMCP53');
+      const result = await (command as any).fetchSource('https://example.slack.com/archives/C0123456789');
 
-      expect(slackService.fetchChannelHistory).toHaveBeenCalledWith('C0AP5MMCP53', 50);
+      expect(slackService.fetchChannelHistory).toHaveBeenCalledWith('C0123456789', 50);
       expect(result).toEqual(
         expect.objectContaining({
           type: 'slack',
-          source: 'https://touraxis.slack.com/archives/C0AP5MMCP53',
+          source: 'https://example.slack.com/archives/C0123456789',
           content: [
             '[1712345600.000001] U123: Initial MPDM context',
             '[1712345678.123456] U456: Latest follow-up',
@@ -1216,7 +1216,7 @@ describe('IssueGenerateCommand', () => {
         }),
       );
       expect(writeFileSpy).toHaveBeenCalledWith(
-        path.join(getWfHomeDir(), 'consumer-app', 'slack', 'slack-thread-C0AP5MMCP53-1712345600-000001.md'),
+        path.join(getWfHomeDir(), 'consumer-app', 'slack', 'slack-thread-C0123456789-1712345600-000001.md'),
         ['[1712345600.000001] U123: Initial MPDM context', '[1712345678.123456] U456: Latest follow-up'].join('\n'),
         'utf-8',
       );
@@ -1227,7 +1227,7 @@ describe('IssueGenerateCommand', () => {
       const slackService = (command as any).slackService as jest.Mocked<SlackService>;
 
       slackService.fetchThread.mockResolvedValue({
-        channelId: 'C0AP5MMCP53',
+        channelId: 'C0123456789',
         threadTs: '1712345678.123456',
         messages: [
           {
@@ -1238,9 +1238,9 @@ describe('IssueGenerateCommand', () => {
         ],
       });
 
-      await (command as any).fetchSource('https://touraxis.slack.com/archives/C0AP5MMCP53/p1712345678123456');
+      await (command as any).fetchSource('https://example.slack.com/archives/C0123456789/p1712345678123456');
 
-      expect(slackService.fetchThread).toHaveBeenCalledWith('C0AP5MMCP53', '1712345678.123456');
+      expect(slackService.fetchThread).toHaveBeenCalledWith('C0123456789', '1712345678.123456');
       expect(slackService.fetchChannelHistory).not.toHaveBeenCalled();
     });
 
@@ -1249,11 +1249,11 @@ describe('IssueGenerateCommand', () => {
       const slackService = (command as any).slackService as jest.Mocked<SlackService>;
 
       slackService.fetchThread.mockResolvedValue({
-        channelId: 'C0AP5MMCP53',
-        threadTs: '1775650646.860809',
+        channelId: 'C0123456789',
+        threadTs: '1700000000.000000',
         messages: [
           {
-            ts: '1775650646.860809',
+            ts: '1700000000.000000',
             user: 'U123',
             text: 'Thread permalink with query params',
           },
@@ -1261,10 +1261,10 @@ describe('IssueGenerateCommand', () => {
       });
 
       await (command as any).fetchSource(
-        'https://touraxis.slack.com/archives/C0AP5MMCP53/p1775650646860809?thread_ts=1775650646.860809&cid=C0AP5MMCP53',
+        'https://example.slack.com/archives/C0123456789/p1700000000000000?thread_ts=1700000000.000000&cid=C0123456789',
       );
 
-      expect(slackService.fetchThread).toHaveBeenCalledWith('C0AP5MMCP53', '1775650646.860809');
+      expect(slackService.fetchThread).toHaveBeenCalledWith('C0123456789', '1700000000.000000');
       expect(slackService.fetchChannelHistory).not.toHaveBeenCalled();
     });
 
@@ -1272,7 +1272,7 @@ describe('IssueGenerateCommand', () => {
       const { command } = await buildCommand();
       const dryRunPreview = (command as any).dryRunPreview as jest.Mocked<DryRunPreviewService>;
 
-      await command.run(['https://touraxis.slack.com/archives/C0AP5MMCP53'], {
+      await command.run(['https://example.slack.com/archives/C0123456789'], {
         dryRun: true,
       });
 
@@ -1287,7 +1287,7 @@ describe('IssueGenerateCommand', () => {
           filePath: path.join(
             getWfHomeDir(), 'consumer-app',
             'slack',
-            'slack-thread-C0AP5MMCP53-<oldest-message-ts>.md',
+            'slack-thread-C0123456789-<oldest-message-ts>.md',
           ),
           format: 'md',
         }),
@@ -1300,7 +1300,7 @@ describe('IssueGenerateCommand', () => {
 
       await command.run(
         [
-          'https://touraxis.slack.com/archives/C0AP5MMCP53/p1775650646860809?thread_ts=1775650646.860809&cid=C0AP5MMCP53',
+          'https://example.slack.com/archives/C0123456789/p1700000000000000?thread_ts=1700000000.000000&cid=C0123456789',
         ],
         {
           dryRun: true,
@@ -1316,7 +1316,7 @@ describe('IssueGenerateCommand', () => {
       expect(dryRunPreview.previewApiCall).not.toHaveBeenCalledWith(
         expect.objectContaining({
           endpoint:
-            'https://touraxis.slack.com/archives/C0AP5MMCP53/p1775650646860809?thread_ts=1775650646.860809&cid=C0AP5MMCP53',
+            'https://example.slack.com/archives/C0123456789/p1700000000000000?thread_ts=1700000000.000000&cid=C0123456789',
           platform: 'Web',
         }),
       );
@@ -1325,7 +1325,7 @@ describe('IssueGenerateCommand', () => {
           filePath: path.join(
             getWfHomeDir(), 'consumer-app',
             'slack',
-            'slack-thread-C0AP5MMCP53-1775650646-860809.md',
+            'slack-thread-C0123456789-1700000000-000000.md',
           ),
           format: 'md',
         }),
@@ -1340,9 +1340,9 @@ describe('IssueGenerateCommand', () => {
         throw new Error('handled');
       }) as any);
 
-      slackService.fetchChannelHistory.mockRejectedValue(new Error('Slack channel C0AP5MMCP53 not found'));
+      slackService.fetchChannelHistory.mockRejectedValue(new Error('Slack channel C0123456789 not found'));
 
-      await expect(command.run(['https://touraxis.slack.com/archives/C0AP5MMCP53'])).rejects.toThrow('handled');
+      await expect(command.run(['https://example.slack.com/archives/C0123456789'])).rejects.toThrow('handled');
 
       expect(aiService.execute).not.toHaveBeenCalled();
 
@@ -1767,7 +1767,7 @@ describe('IssueGenerateCommand', () => {
       const sources = [
         {
           type: 'tracker',
-          source: 'WBP-3371',
+          source: 'PROJ-3371',
           content: 'Title\n\n' + 'A '.repeat(200),
           ticket: {
             title: 'Existing ticket title',
@@ -1893,13 +1893,13 @@ describe('IssueGenerateCommand', () => {
       const { command } = await buildCommand();
       const configService = (command as any).configService as ConfigService;
       jest.spyOn(configService, 'get').mockImplementation((key: string) => {
-        if (key === 'atlassian.baseUrl') return 'https://touraxis.atlassian.net';
+        if (key === 'atlassian.baseUrl') return 'https://example.atlassian.net';
         if (key === 'tracker') return 'jira';
         return undefined;
       });
 
-      const result = (command as any).parseTrackerSource('https://touraxis.atlassian.net/browse/WBP-3371');
-      expect(result).toEqual({ ticketKey: 'WBP-3371' });
+      const result = (command as any).parseTrackerSource('https://example.atlassian.net/browse/PROJ-3371');
+      expect(result).toEqual({ ticketKey: 'PROJ-3371' });
     });
 
     it('parses a well-known atlassian.net browse URL without config', async () => {
@@ -1918,23 +1918,23 @@ describe('IssueGenerateCommand', () => {
     it('handles trailing slash', async () => {
       const { command } = await buildCommand();
 
-      const result = (command as any).parseTrackerSource('https://touraxis.atlassian.net/browse/WBP-3371/');
-      expect(result).toEqual({ ticketKey: 'WBP-3371' });
+      const result = (command as any).parseTrackerSource('https://example.atlassian.net/browse/PROJ-3371/');
+      expect(result).toEqual({ ticketKey: 'PROJ-3371' });
     });
 
     it('ignores query params and hash fragments', async () => {
       const { command } = await buildCommand();
 
       const result = (command as any).parseTrackerSource(
-        'https://touraxis.atlassian.net/browse/WBP-3371?focusedId=123#comment-123',
+        'https://example.atlassian.net/browse/PROJ-3371?focusedId=123#comment-123',
       );
-      expect(result).toEqual({ ticketKey: 'WBP-3371' });
+      expect(result).toEqual({ ticketKey: 'PROJ-3371' });
     });
 
     it('returns null for Confluence URLs', async () => {
       const { command } = await buildCommand();
 
-      const result = (command as any).parseTrackerSource('https://touraxis.atlassian.net/wiki/spaces/DEV/pages/123');
+      const result = (command as any).parseTrackerSource('https://example.atlassian.net/wiki/spaces/DEV/pages/123');
       expect(result).toBeNull();
     });
 
@@ -1942,7 +1942,7 @@ describe('IssueGenerateCommand', () => {
       const { command } = await buildCommand();
 
       const result = (command as any).parseTrackerSource(
-        'https://touraxis.atlassian.net/jira/software/projects/WBP/boards/1',
+        'https://example.atlassian.net/jira/software/projects/PROJ/boards/1',
       );
       expect(result).toBeNull();
     });
@@ -1957,7 +1957,7 @@ describe('IssueGenerateCommand', () => {
     it('returns null for bare ticket keys', async () => {
       const { command } = await buildCommand();
 
-      const result = (command as any).parseTrackerSource('WBP-3371');
+      const result = (command as any).parseTrackerSource('PROJ-3371');
       expect(result).toBeNull();
     });
 
@@ -1993,14 +1993,14 @@ describe('IssueGenerateCommand', () => {
       const { command } = await buildCommand();
       const fetchFromTrackerSpy = jest
         .spyOn(command as any, 'fetchFromTracker')
-        .mockResolvedValue({ type: 'ticket', source: 'WBP-3371', content: 'Ticket content' });
+        .mockResolvedValue({ type: 'ticket', source: 'PROJ-3371', content: 'Ticket content' });
       const fetchFromUrlSpy = jest
         .spyOn(command as any, 'fetchFromUrl')
-        .mockResolvedValue({ type: 'url', source: 'https://touraxis.atlassian.net/browse/WBP-3371', content: 'HTML' });
+        .mockResolvedValue({ type: 'url', source: 'https://example.atlassian.net/browse/PROJ-3371', content: 'HTML' });
 
-      await (command as any).fetchSource('https://touraxis.atlassian.net/browse/WBP-3371', 'jira', 'my-repo');
+      await (command as any).fetchSource('https://example.atlassian.net/browse/PROJ-3371', 'jira', 'my-repo');
 
-      expect(fetchFromTrackerSpy).toHaveBeenCalledWith('WBP-3371', 'jira', 'my-repo');
+      expect(fetchFromTrackerSpy).toHaveBeenCalledWith('PROJ-3371', 'jira', 'my-repo');
       expect(fetchFromUrlSpy).not.toHaveBeenCalled();
     });
   });

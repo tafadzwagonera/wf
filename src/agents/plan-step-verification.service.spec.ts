@@ -337,39 +337,39 @@ describe('collectPushEvidence', () => {
 
 describe('stripRepoPrefix', () => {
   it('strips the repo basename prefix from free text and leaves other text alone', () => {
-    expect(stripRepoPrefix('shop-v1.1/src/a.ts', '/repos/shop-v1.1')).toBe('src/a.ts');
-    expect(stripRepoPrefix('src/a.ts', '/repos/shop-v1.1')).toBe('src/a.ts');
-    expect(stripRepoPrefix('shop-v1.1/src/a.ts', '/')).toBe('shop-v1.1/src/a.ts');
+    expect(stripRepoPrefix('dummy-client-a/src/a.ts', '/repos/dummy-client-a')).toBe('src/a.ts');
+    expect(stripRepoPrefix('src/a.ts', '/repos/dummy-client-a')).toBe('src/a.ts');
+    expect(stripRepoPrefix('dummy-client-a/src/a.ts', '/')).toBe('dummy-client-a/src/a.ts');
   });
 });
 
 describe('stripRepoNamePrefix', () => {
   it('strips the repoDir basename prefix from a path mentioned in a step', () => {
-    const steps = [{ index: 0, text: 'Regenerate shop-v1.1/specs/amplitude-tracking-plan.json via yarn tracking:plan' }];
-    const result = stripRepoNamePrefix(steps, '/Users/tafadzwagonera/Projects/shop-v1.1');
+    const steps = [{ index: 0, text: 'Regenerate dummy-client-a/specs/amplitude-tracking-plan.json via yarn tracking:plan' }];
+    const result = stripRepoNamePrefix(steps, '/Users/dev/Projects/dummy-client-a');
     expect(result).toEqual([{ index: 0, text: 'Regenerate specs/amplitude-tracking-plan.json via yarn tracking:plan' }]);
   });
 
   it('strips every occurrence of the prefix within a single step', () => {
-    const steps = [{ index: 0, text: 'Move shop-v1.1/a.ts to shop-v1.1/b.ts' }];
-    const result = stripRepoNamePrefix(steps, '/repos/shop-v1.1');
+    const steps = [{ index: 0, text: 'Move dummy-client-a/a.ts to dummy-client-a/b.ts' }];
+    const result = stripRepoNamePrefix(steps, '/repos/dummy-client-a');
     expect(result).toEqual([{ index: 0, text: 'Move a.ts to b.ts' }]);
   });
 
   it('preserves the intent of each step', () => {
-    const steps = [{ index: 3, text: 'Touches shop-v1.1/a.ts', intent: 'goal' }];
-    const result = stripRepoNamePrefix(steps, '/repos/shop-v1.1');
+    const steps = [{ index: 3, text: 'Touches dummy-client-a/a.ts', intent: 'goal' }];
+    const result = stripRepoNamePrefix(steps, '/repos/dummy-client-a');
     expect(result).toEqual([{ index: 3, text: 'Touches a.ts', intent: 'goal' }]);
   });
 
   it('leaves steps with no repo-prefixed path unchanged', () => {
     const steps = [{ index: 0, text: 'Run yarn test and confirm it passes' }];
-    const result = stripRepoNamePrefix(steps, '/repos/shop-v1.1');
+    const result = stripRepoNamePrefix(steps, '/repos/dummy-client-a');
     expect(result).toEqual(steps);
   });
 
   it('returns steps unchanged when repoDir has no basename', () => {
-    const steps = [{ index: 0, text: 'Touches shop-v1.1/specs/plan.json' }];
+    const steps = [{ index: 0, text: 'Touches dummy-client-a/specs/plan.json' }];
     const result = stripRepoNamePrefix(steps, '/');
     expect(result).toEqual(steps);
   });
@@ -1454,10 +1454,10 @@ describe('PlanStepVerificationService', () => {
     mockAiExecute.mockResolvedValue({
       content: JSON.stringify({ statuses: [{ index: 0, status: 'done' }] }),
     });
-    const refreshSteps = jest.fn().mockImplementation((indices: number[]) => Promise.resolve(new Map(indices.map(index => [index, 'Edit shop-v1.1/src/main.ts']))));
+    const refreshSteps = jest.fn().mockImplementation((indices: number[]) => Promise.resolve(new Map(indices.map(index => [index, 'Edit dummy-client-a/src/main.ts']))));
 
     await service.run(makeRunParams({
-      repoDir: '/repos/shop-v1.1',
+      repoDir: '/repos/dummy-client-a',
       stallWindow: 1,
       refreshSteps,
       runFixRound: jest.fn().mockResolvedValue({ sessionId: 'fix-sess' }),
@@ -1465,7 +1465,7 @@ describe('PlanStepVerificationService', () => {
 
     const capturedPrompt: string = mockAiExecute.mock.calls[0][0].prompt as string;
     expect(capturedPrompt).toContain('src/main.ts');
-    expect(capturedPrompt).not.toContain('shop-v1.1/src/main.ts');
+    expect(capturedPrompt).not.toContain('dummy-client-a/src/main.ts');
   });
 
   it('terminates after one round when stallWindow is 1 and steps remain pending', async () => {

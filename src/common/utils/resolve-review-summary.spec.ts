@@ -21,8 +21,8 @@ describe('resolveCustomReviewArtifactPath', () => {
 
 describe('resolveReviewArtifactPath', () => {
   it('returns path ending with jira/TICKET_KEY-review.md', () => {
-    const result = resolveReviewArtifactPath('/tmp/current-app', 'jira', 'WBP-123');
-    expect(result).toMatch(/jira\/WBP-123-review\.md$/);
+    const result = resolveReviewArtifactPath('/tmp/current-app', 'jira', 'PROJ-123');
+    expect(result).toMatch(/jira\/PROJ-123-review\.md$/);
   });
 
   it('handles different tracker names', () => {
@@ -35,8 +35,8 @@ describe('resolveReviewArtifactPath', () => {
 
 describe('resolveReviewArtifactPath format variants', () => {
   it.each(['json', 'yaml', 'yml'] as const)('returns a -review.%s path for that format', format => {
-    const result = resolveReviewArtifactPath('/tmp/current-app', 'jira', 'WBP-123', format);
-    expect(result).toMatch(new RegExp(`jira/WBP-123-review\\.${format}$`));
+    const result = resolveReviewArtifactPath('/tmp/current-app', 'jira', 'PROJ-123', format);
+    expect(result).toMatch(new RegExp(`jira/PROJ-123-review\\.${format}$`));
   });
 
   it('returns a custom-dir -review path in the requested format', () => {
@@ -47,12 +47,12 @@ describe('resolveReviewArtifactPath format variants', () => {
 
 describe('listReviewArtifactVariants', () => {
   it('lists one candidate per supported format sharing the stem', () => {
-    const variants = listReviewArtifactVariants('/tmp/.wf/app/jira/WBP-1-review.md');
+    const variants = listReviewArtifactVariants('/tmp/.wf/app/jira/PROJ-1-review.md');
     expect(variants).toEqual([
-      '/tmp/.wf/app/jira/WBP-1-review.json',
-      '/tmp/.wf/app/jira/WBP-1-review.md',
-      '/tmp/.wf/app/jira/WBP-1-review.yaml',
-      '/tmp/.wf/app/jira/WBP-1-review.yml',
+      '/tmp/.wf/app/jira/PROJ-1-review.json',
+      '/tmp/.wf/app/jira/PROJ-1-review.md',
+      '/tmp/.wf/app/jira/PROJ-1-review.yaml',
+      '/tmp/.wf/app/jira/PROJ-1-review.yml',
     ]);
   });
 });
@@ -69,14 +69,14 @@ describe('findExistingReviewArtifact', () => {
   });
 
   it('finds the artifact when it was written in a different format', () => {
-    const yamlPath = path.join(tmpDir, 'WBP-1-review.yaml');
+    const yamlPath = path.join(tmpDir, 'PROJ-1-review.yaml');
     fs.writeFileSync(yamlPath, 'summary: x', 'utf-8');
 
-    expect(findExistingReviewArtifact(path.join(tmpDir, 'WBP-1-review.md'))).toBe(yamlPath);
+    expect(findExistingReviewArtifact(path.join(tmpDir, 'PROJ-1-review.md'))).toBe(yamlPath);
   });
 
   it('returns null when no variant exists', () => {
-    expect(findExistingReviewArtifact(path.join(tmpDir, 'WBP-1-review.md'))).toBeNull();
+    expect(findExistingReviewArtifact(path.join(tmpDir, 'PROJ-1-review.md'))).toBeNull();
   });
 });
 
@@ -99,7 +99,7 @@ describe('readReviewArtifactSummary', () => {
   });
 
   it('extracts summary from full-workflow markdown format', () => {
-    const content = `# Code Review: WBP-123
+    const content = `# Code Review: PROJ-123
 
 ## Summary
 This change refactors the auth module for clarity.
@@ -151,7 +151,7 @@ APPROVAL STATUS: Approved`;
   });
 
   it('returns null when summary is empty', () => {
-    const content = `# Code Review: WBP-1
+    const content = `# Code Review: PROJ-1
 
 ## Summary
 
@@ -196,7 +196,7 @@ None`;
   });
 
   it('trims leading and trailing whitespace from summary', () => {
-    const content = `# Code Review: WBP-1
+    const content = `# Code Review: PROJ-1
 
 ## Summary
   \n  Trimmed summary with whitespace  \n
@@ -246,9 +246,9 @@ describe('findDatePrefixedReviewArtifact', () => {
   });
 
   it('matches a dated stem in the tracker dir for a bare token', () => {
-    const expected = touch(trackerDir, '2026-10-20-WBP-1-review.yaml');
+    const expected = touch(trackerDir, '2026-10-20-PROJ-1-review.yaml');
 
-    expect(find('WBP-1')).toEqual({ artifactPath: expected, alternates: [] });
+    expect(find('PROJ-1')).toEqual({ artifactPath: expected, alternates: [] });
   });
 
   it('does not match an undated stem', () => {
@@ -308,9 +308,9 @@ describe('findDatePrefixedReviewArtifact', () => {
   });
 
   it('matches case-insensitively', () => {
-    const expected = touch(appDir, '2026-10-20-WBP-1-review.md');
+    const expected = touch(appDir, '2026-10-20-PROJ-1-review.md');
 
-    expect(find('wbp-1')?.artifactPath).toBe(expected);
+    expect(find('proj-1')?.artifactPath).toBe(expected);
   });
 
   it('treats regex metacharacters in the token literally', () => {

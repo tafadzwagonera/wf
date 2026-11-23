@@ -62,7 +62,7 @@ const CLI = 'npx ts-node -r tsconfig-paths/register src/main.ts';
 function testE2ArtifactPath(): void {
   console.log(chalk.bold.cyan('\n🧪 E2: Artifact Path (.wf/)'));
   console.log(chalk.gray('─'.repeat(60)));
-  const { output: planDryRun } = run(`${CLI} issue:plan -k WBP-0001 --action feature --repos test-repo --dry-run`);
+  const { output: planDryRun } = run(`${CLI} issue:plan -k PROJ-0001 --action feature --repos test-repo --dry-run`);
   assert('issue:plan dry-run output mentions .wf/ path', planDryRun.includes('.wf/'));
 }
 
@@ -79,7 +79,7 @@ function testE4HappyPath(): void {
 
 function testE4MutualExclusion(): void {
   const { exitCode: mutualCode, output: mutualOut } = run(
-    `${CLI} issue:plan -k WBP-0001 --action feature --custom-plan README.md --repos test-repo --dry-run`
+    `${CLI} issue:plan -k PROJ-0001 --action feature --custom-plan README.md --repos test-repo --dry-run`
   );
   assert('ticket-key + --custom-plan exits non-zero', mutualCode !== 0);
   assert('mutual-exclusion error message mentions --custom-plan', mutualOut.includes('--custom-plan'));
@@ -147,7 +147,7 @@ function testE5CustomArtifactExecution(): void {
 
 function testE6Case1(): void {
   const { output: e6Out, exitCode: e6Code } = run(
-    `${CLI} issue -k WBP-0001 --from plan --action investigate --repos test-repo --dry-run`
+    `${CLI} issue -k PROJ-0001 --from plan --action investigate --repos test-repo --dry-run`
   );
   assert('E6-1: exit 0', e6Code === 0);
   assert('E6-1: dry-run mentions findings artifact', e6Out.includes('findings-and-recommendations'));

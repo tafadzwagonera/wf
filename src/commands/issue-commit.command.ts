@@ -456,7 +456,7 @@ export class IssueCommitCommand extends CommandRunner {
 
   @Option({
     flags: '-k, --ticket-key <key>',
-    description: 'Ticket key for the commit (e.g. WBP-2971); validated against the branch-embedded ticket key',
+    description: 'Ticket key for the commit (e.g. PROJ-2971); validated against the branch-embedded ticket key',
   })
   parseTicketKey(val: string): string {
     return val;

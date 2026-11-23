@@ -37,16 +37,16 @@ describe('SlackService', () => {
         },
       } as any);
 
-      const result = await slackService.fetchChannelHistory('C0AP5MMCP53', 50);
+      const result = await slackService.fetchChannelHistory('C0123456789', 50);
 
       expect(mockAxios.get).toHaveBeenCalledWith(
         'https://slack.com/api/conversations.history',
         expect.objectContaining({
-          params: { channel: 'C0AP5MMCP53', limit: 50 },
+          params: { channel: 'C0123456789', limit: 50 },
         })
       );
       expect(result).toEqual({
-        channelId: 'C0AP5MMCP53',
+        channelId: 'C0123456789',
         messages: [
           {
             ts: '1712345678.123456',
@@ -65,8 +65,8 @@ describe('SlackService', () => {
         },
       } as any);
 
-      await expect(slackService.fetchChannelHistory('C0AP5MMCP53', 50)).rejects.toThrow(
-        'Slack bot is not a member of channel C0AP5MMCP53. Invite it first: open the channel in Slack and run /invite @<your-bot-name>'
+      await expect(slackService.fetchChannelHistory('C0123456789', 50)).rejects.toThrow(
+        'Slack bot is not a member of channel C0123456789. Invite it first: open the channel in Slack and run /invite @<your-bot-name>'
       );
     });
 
@@ -78,8 +78,8 @@ describe('SlackService', () => {
         },
       } as any);
 
-      await expect(slackService.fetchChannelHistory('C0AP5MMCP53', 50)).rejects.toThrow(
-        'Slack channel C0AP5MMCP53 not found. Check the permalink, ensure the token has access to the workspace, or configure slack.userToken for DM/MPDM conversations.'
+      await expect(slackService.fetchChannelHistory('C0123456789', 50)).rejects.toThrow(
+        'Slack channel C0123456789 not found. Check the permalink, ensure the token has access to the workspace, or configure slack.userToken for DM/MPDM conversations.'
       );
     });
 
@@ -91,7 +91,7 @@ describe('SlackService', () => {
         },
       } as any);
 
-      await expect(slackService.fetchChannelHistory('C0AP5MMCP53', 50)).rejects.toThrow(
+      await expect(slackService.fetchChannelHistory('C0123456789', 50)).rejects.toThrow(
         'Slack API error: internal_error'
       );
     });
@@ -123,13 +123,13 @@ describe('SlackService', () => {
           },
         } as any);
 
-      const result = await slackService.fetchChannelHistory('C0AP5MMCP53', 50);
+      const result = await slackService.fetchChannelHistory('C0123456789', 50);
 
       expect(mockAxios.get).toHaveBeenNthCalledWith(
         1,
         'https://slack.com/api/conversations.history',
         expect.objectContaining({
-          params: { channel: 'C0AP5MMCP53', limit: 50 },
+          params: { channel: 'C0123456789', limit: 50 },
           headers: { Authorization: 'Bearer xoxb-test-token' },
         })
       );
@@ -137,7 +137,7 @@ describe('SlackService', () => {
         2,
         'https://slack.com/api/conversations.history',
         expect.objectContaining({
-          params: { channel: 'C0AP5MMCP53', limit: 50 },
+          params: { channel: 'C0123456789', limit: 50 },
           headers: { Authorization: 'Bearer xoxp-test-token' },
         })
       );

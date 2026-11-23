@@ -40,15 +40,15 @@ function setupTestRepo(tmpDir: string, git: (cmd: string) => void): void {
   fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'export const x = 1;\n');
   git('add .');
   git('commit -m init');
-  git('checkout -b fixWBP-4061-show-review-title');
+  git('checkout -b fixPROJ-4061-show-review-title');
 }
 
 function checkMatchingKeyResult(matchResult: CliResult, matchOutput: string): void {
   if (matchResult.exitCode === 0) {
-    pass('matching -k WBP-4061 on branch fixWBP-4061-... exits 0 (no false mismatch)');
+    pass('matching -k PROJ-4061 on branch fixPROJ-4061-... exits 0 (no false mismatch)');
   } else {
     fail(
-      'matching -k WBP-4061 should have succeeded — branch prefix "fix" must not be absorbed into the parsed key',
+      'matching -k PROJ-4061 should have succeeded — branch prefix "fix" must not be absorbed into the parsed key',
       `exit code ${matchResult.exitCode}\n${matchOutput.slice(0, 500)}`
     );
   }
@@ -61,17 +61,17 @@ function checkMatchingKeyResult(matchResult: CliResult, matchOutput: string): vo
 
 function checkMatchingKeyCommit(tmpDir: string): void {
   const matchLog = execSync('git log --oneline -1', { cwd: tmpDir, encoding: 'utf-8' });
-  if (matchLog.includes('WBP-4061')) {
-    pass('committed subject line is prefixed with WBP-4061');
+  if (matchLog.includes('PROJ-4061')) {
+    pass('committed subject line is prefixed with PROJ-4061');
   } else {
-    fail('committed subject line missing WBP-4061 prefix', matchLog);
+    fail('committed subject line missing PROJ-4061 prefix', matchLog);
   }
 }
 
 function checkMatchingKey(tmpDir: string, git: (cmd: string) => void): void {
   fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'export const x = 2;\n');
   git('add .');
-  const matchResult = runCli('issue:commit -k WBP-4061 -m "test commit"', tmpDir);
+  const matchResult = runCli('issue:commit -k PROJ-4061 -m "test commit"', tmpDir);
   const matchOutput = matchResult.stdout + matchResult.stderr;
   checkMatchingKeyResult(matchResult, matchOutput);
   checkMatchingKeyCommit(tmpDir);
@@ -84,14 +84,14 @@ function stageMismatchedChange(tmpDir: string, git: (cmd: string) => void): void
 
 function checkMismatchedKey(tmpDir: string, git: (cmd: string) => void): void {
   stageMismatchedChange(tmpDir, git);
-  const mismatchResult = runCli('issue:commit -k WBP-9999 -m "x"', tmpDir);
+  const mismatchResult = runCli('issue:commit -k PROJ-9999 -m "x"', tmpDir);
   const mismatchOutput = mismatchResult.stdout + mismatchResult.stderr;
   if (mismatchResult.exitCode === 0) {
-    fail('WBP-9999 should have mismatched against branch key WBP-4061', `exit code ${mismatchResult.exitCode}`);
+    fail('PROJ-9999 should have mismatched against branch key PROJ-4061', `exit code ${mismatchResult.exitCode}`);
   } else {
-    pass('genuinely different key WBP-9999 still triggers the mismatch path');
+    pass('genuinely different key PROJ-9999 still triggers the mismatch path');
   }
-  if (mismatchOutput.includes('WBP-9999') && mismatchOutput.includes('WBP-4061')) {
+  if (mismatchOutput.includes('PROJ-9999') && mismatchOutput.includes('PROJ-4061')) {
     pass('mismatch output names both the explicit key and the branch key');
   } else {
     fail('mismatch output is missing one of the ticket keys', mismatchOutput.slice(0, 500));

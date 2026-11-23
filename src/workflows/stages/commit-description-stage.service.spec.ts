@@ -146,7 +146,7 @@ describe('CommitDescriptionStageService', () => {
   describe('persisting a description', () => {
     it('writes the response with the sha256 of the exact diff', async () => {
       const { service } = await buildService();
-      const artifactPath = path.join(tmpDir, 'nested', 'WBP-1-review.commit-description.json');
+      const artifactPath = path.join(tmpDir, 'nested', 'PROJ-1-review.commit-description.json');
 
       await service.generateAndPersist({ diff: multiFileDiff, stage: 'review', artifactPath });
 
@@ -156,7 +156,7 @@ describe('CommitDescriptionStageService', () => {
 
     it('writes no file when generation fails', async () => {
       const { service } = await buildService(jest.fn().mockRejectedValue(new Error('boom')));
-      const artifactPath = path.join(tmpDir, 'WBP-1-review.commit-description.json');
+      const artifactPath = path.join(tmpDir, 'PROJ-1-review.commit-description.json');
 
       await service.generateAndPersist({ diff: multiFileDiff, stage: 'review', artifactPath });
 

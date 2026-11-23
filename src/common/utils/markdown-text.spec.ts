@@ -24,7 +24,7 @@ describe('stripRedundantSections', () => {
     '- None',
     '',
     '### Affected Repositories',
-    '- service-document-v1',
+    '- service-a',
     '',
     '#### References',
     '- https://example.com/doc',

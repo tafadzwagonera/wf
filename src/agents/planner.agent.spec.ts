@@ -33,7 +33,7 @@ describe('PlannerAgent', () => {
                 affectedFiles: ['src/auth.ts'],
               },
               action: 'fix',
-              path: '/tmp/.wf/repo/jira/WBP-123-plan-fix.json',
+              path: '/tmp/.wf/repo/jira/PROJ-123-plan-fix.json',
               fromCache: false,
             }),
             loadPlanArtifact: jest.fn(),
@@ -47,9 +47,9 @@ describe('PlannerAgent', () => {
 
     await agent.execute(
       {
-        ticketKey: 'WBP-123',
-        content: '# WBP-123: Fix login',
-        path: '/tmp/.wf/repo/jira/WBP-123.md',
+        ticketKey: 'PROJ-123',
+        content: '# PROJ-123: Fix login',
+        path: '/tmp/.wf/repo/jira/PROJ-123.md',
       },
       {
         action: 'fix',
@@ -59,9 +59,9 @@ describe('PlannerAgent', () => {
 
     expect(planStageService.createPlanArtifact).toHaveBeenCalledWith(
       {
-        ticketKey: 'WBP-123',
-        content: '# WBP-123: Fix login',
-        path: '/tmp/.wf/repo/jira/WBP-123.md',
+        ticketKey: 'PROJ-123',
+        content: '# PROJ-123: Fix login',
+        path: '/tmp/.wf/repo/jira/PROJ-123.md',
       },
       expect.objectContaining({
         action: 'fix',
@@ -98,7 +98,7 @@ describe('PlannerAgent', () => {
                 affectedFiles: ['src/auth.ts'],
               },
               action: 'fix',
-              path: '/tmp/.wf/repo/jira/WBP-123-plan-fix.json',
+              path: '/tmp/.wf/repo/jira/PROJ-123-plan-fix.json',
               fromCache: false,
             }),
             loadPlanArtifact: jest.fn(),
@@ -112,9 +112,9 @@ describe('PlannerAgent', () => {
 
     await agent.execute(
       {
-        ticketKey: 'WBP-123',
-        content: '# WBP-123: Fix login',
-        path: '/tmp/.wf/repo/jira/WBP-123.md',
+        ticketKey: 'PROJ-123',
+        content: '# PROJ-123: Fix login',
+        path: '/tmp/.wf/repo/jira/PROJ-123.md',
       },
       {
         action: 'fix',

@@ -17,22 +17,22 @@
  *   }
  *
  * Verify:
- *   1. With screenshots placed under $WF_HOME/<repo-basename>/WBP-777/,
- *      running `node dist/main.js issue:plan -k WBP-777 --action fix -r
+ *   1. With screenshots placed under $WF_HOME/<repo-basename>/PROJ-777/,
+ *      running `node dist/main.js issue:plan -k PROJ-777 --action fix -r
  *      <repo> --ui-design-screenshots -s` exits 0.
  *   2. The saved plan artifact contains uiDesignScreenshots entries for the
- *      scanned files under $WF_HOME/<repo-basename>/WBP-777/.
+ *      scanned files under $WF_HOME/<repo-basename>/PROJ-777/.
  *   3. The command output/logs do not contain a missing scan-directory WARN
  *      when the flag is absent on a separate issue:plan run.
  *   4. With hero.png and card.webp placed in the repo working tree, running
- *      `node dist/main.js issue:plan -k WBP-778 --action fix -r <repo>
+ *      `node dist/main.js issue:plan -k PROJ-778 --action fix -r <repo>
  *      --ui-design-screenshots hero.png card.webp -s` exits 0.
  *   5. The saved plan artifact contains both explicit paths, resolved under
  *      the repo working tree.
  *   6. The explicit-path run does not look under
  *      $WF_HOME/<repo>/<ticketKey>/ for those filenames.
  *   7. With a non-ASCII-named screenshot (a real macOS-style basename
- *      containing U+202F) placed under $WF_HOME/<repo-basename>/WBP-780/,
+ *      containing U+202F) placed under $WF_HOME/<repo-basename>/PROJ-780/,
  *      the saved plan artifact's uiDesignScreenshots entry is the
  *      ASCII-safe `.wf-safe/` copy — never the raw non-ASCII path — proving
  *      the real plan command (not just resolveUiDesignScreenshots in
@@ -148,10 +148,10 @@ function writeWfConfig(configPath: string): void {
 }
 
 function writeTrackerFixtures(trackerDir: string): void {
-  fs.writeFileSync(path.join(trackerDir, 'WBP-777.md'), '# WBP-777: Fix broken layout\n\nDetails here.\n', 'utf-8');
-  fs.writeFileSync(path.join(trackerDir, 'WBP-778.md'), '# WBP-778: Fix another layout\n\nDetails here.\n', 'utf-8');
-  fs.writeFileSync(path.join(trackerDir, 'WBP-779.md'), '# WBP-779: Unrelated fix\n\nDetails here.\n', 'utf-8');
-  fs.writeFileSync(path.join(trackerDir, 'WBP-780.md'), '# WBP-780: Fix non-ASCII screenshot layout\n\nDetails here.\n', 'utf-8');
+  fs.writeFileSync(path.join(trackerDir, 'PROJ-777.md'), '# PROJ-777: Fix broken layout\n\nDetails here.\n', 'utf-8');
+  fs.writeFileSync(path.join(trackerDir, 'PROJ-778.md'), '# PROJ-778: Fix another layout\n\nDetails here.\n', 'utf-8');
+  fs.writeFileSync(path.join(trackerDir, 'PROJ-779.md'), '# PROJ-779: Unrelated fix\n\nDetails here.\n', 'utf-8');
+  fs.writeFileSync(path.join(trackerDir, 'PROJ-780.md'), '# PROJ-780: Fix non-ASCII screenshot layout\n\nDetails here.\n', 'utf-8');
 }
 
 function buildEnvVars(wfHomeDir: string, binDir: string): NodeJS.ProcessEnv {
@@ -182,17 +182,17 @@ function validateScanPlanArtifact(trackerDir: string): void {
   const scanPlanPath = findPlanArtifact(trackerDir);
   const scanPlan = scanPlanPath ? JSON.parse(fs.readFileSync(scanPlanPath, 'utf-8')) : undefined;
   const scanShots: string[] = scanPlan?.uiDesignScreenshots ?? [];
-  const hasHero = scanShots.some(p => p.includes(path.join('WBP-777', 'hero.png')));
-  const hasBanner = scanShots.some(p => p.includes(path.join('WBP-777', 'banner.jpg')));
+  const hasHero = scanShots.some(p => p.includes(path.join('PROJ-777', 'hero.png')));
+  const hasBanner = scanShots.some(p => p.includes(path.join('PROJ-777', 'banner.jpg')));
   if (hasHero && hasBanner) {
-    pass('plan artifact records scanned screenshots under $WF_HOME/<repo>/WBP-777/');
+    pass('plan artifact records scanned screenshots under $WF_HOME/<repo>/PROJ-777/');
   } else {
-    fail('plan artifact should record scanned screenshots under $WF_HOME/<repo>/WBP-777/', JSON.stringify(scanPlan));
+    fail('plan artifact should record scanned screenshots under $WF_HOME/<repo>/PROJ-777/', JSON.stringify(scanPlan));
   }
 }
 
 function setupScanDir(wfHomeDir: string, repoBasename: string): void {
-  const scanDir = path.join(wfHomeDir, repoBasename, 'WBP-777');
+  const scanDir = path.join(wfHomeDir, repoBasename, 'PROJ-777');
   fs.mkdirSync(scanDir, { recursive: true });
   fs.writeFileSync(path.join(scanDir, 'hero.png'), Buffer.from([0x89, 0x50]));
   fs.writeFileSync(path.join(scanDir, 'banner.jpg'), Buffer.from([0xff, 0xd8]));
@@ -208,7 +208,7 @@ function checkScanResult(scanResult: SpawnResult): void {
 }
 
 function buildScanArgs(repoDir: string): string[] {
-  return ['-k', 'WBP-777', '--action', 'fix', '-r', repoDir, '--ui-design-screenshots'];
+  return ['-k', 'PROJ-777', '--action', 'fix', '-r', repoDir, '--ui-design-screenshots'];
 }
 
 function testScanMode(
@@ -229,7 +229,7 @@ const PRINTABLE_ASCII = /^[\x20-\x7E]+$/;
 function setupNonAsciiScanDir(
   wfHomeDir: string, repoBasename: string,
 ): { scanDir: string; nonAsciiPath: string; nonAsciiBytes: Buffer } {
-  const scanDir = path.join(wfHomeDir, repoBasename, 'WBP-780');
+  const scanDir = path.join(wfHomeDir, repoBasename, 'PROJ-780');
   fs.mkdirSync(scanDir, { recursive: true });
   const nonAsciiBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
   const nonAsciiPath = path.join(scanDir, 'Screenshot 2026-10-16 at 4.55.50 pm.png');
@@ -238,7 +238,7 @@ function setupNonAsciiScanDir(
 }
 
 function buildNonAsciiScanArgs(repoDir: string): string[] {
-  return ['-k', 'WBP-780', '--action', 'fix', '-r', repoDir, '--ui-design-screenshots'];
+  return ['-k', 'PROJ-780', '--action', 'fix', '-r', repoDir, '--ui-design-screenshots'];
 }
 
 function checkNonAsciiScanResult(result: SpawnResult): void {
@@ -312,8 +312,8 @@ function testScanModeNonAscii(
 function resetTrackerDir(trackerDir: string): void {
   fs.rmSync(trackerDir, { recursive: true, force: true });
   fs.mkdirSync(trackerDir, { recursive: true });
-  fs.writeFileSync(path.join(trackerDir, 'WBP-778.md'), '# WBP-778: Fix another layout\n\nDetails here.\n', 'utf-8');
-  fs.writeFileSync(path.join(trackerDir, 'WBP-779.md'), '# WBP-779: Unrelated fix\n\nDetails here.\n', 'utf-8');
+  fs.writeFileSync(path.join(trackerDir, 'PROJ-778.md'), '# PROJ-778: Fix another layout\n\nDetails here.\n', 'utf-8');
+  fs.writeFileSync(path.join(trackerDir, 'PROJ-779.md'), '# PROJ-779: Unrelated fix\n\nDetails here.\n', 'utf-8');
 }
 
 function validateExplicitPlanArtifact(trackerDir: string, repoDir: string): void {
@@ -330,11 +330,11 @@ function validateExplicitPlanArtifact(trackerDir: string, repoDir: string): void
 }
 
 function validateNoTicketScanDir(wfHomeDir: string, repoBasename: string): void {
-  const ticketScanDir = path.join(wfHomeDir, repoBasename, 'WBP-778');
+  const ticketScanDir = path.join(wfHomeDir, repoBasename, 'PROJ-778');
   if (fs.existsSync(ticketScanDir)) {
-    fail('explicit-path run should not create/use $WF_HOME/<repo>/WBP-778/', fs.readdirSync(ticketScanDir).join(', '));
+    fail('explicit-path run should not create/use $WF_HOME/<repo>/PROJ-778/', fs.readdirSync(ticketScanDir).join(', '));
   } else {
-    pass('explicit-path run does not look under $WF_HOME/<repo>/WBP-778/ for the named files');
+    pass('explicit-path run does not look under $WF_HOME/<repo>/PROJ-778/ for the named files');
   }
 }
 
@@ -353,7 +353,7 @@ function checkExplicitResult(result: SpawnResult): void {
 }
 
 function buildExplicitArgs(repoDir: string): string[] {
-  return ['-k', 'WBP-778', '--action', 'fix', '-r', repoDir, '--ui-design-screenshots', 'hero.png', 'card.webp'];
+  return ['-k', 'PROJ-778', '--action', 'fix', '-r', repoDir, '--ui-design-screenshots', 'hero.png', 'card.webp'];
 }
 
 function testExplicitFiles(
@@ -388,7 +388,7 @@ function verifyNoFlagLog(agentLog: string, noFlagOutput: string): void {
 }
 
 function testNoFlag(repoDir: string, env: NodeJS.ProcessEnv, wfHomeDir: string): void {
-  const noFlagResult = runPlan(repoDir, env, ['-k', 'WBP-779', '--action', 'fix', '-r', repoDir]);
+  const noFlagResult = runPlan(repoDir, env, ['-k', 'PROJ-779', '--action', 'fix', '-r', repoDir]);
   const noFlagOutput = `${noFlagResult.stdout}\n${noFlagResult.stderr}`;
   const agentLog = readAgentLog(wfHomeDir);
   verifyNoFlagStatus(noFlagResult, noFlagOutput);

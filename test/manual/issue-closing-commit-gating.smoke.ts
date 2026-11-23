@@ -35,7 +35,7 @@ import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();
 
-const PLAN_NAME = '2026-11-12-wbp-4220-closing-commit';
+const PLAN_NAME = '2026-11-12-proj-4220-closing-commit';
 
 type CaseOptions = {
   agentCommits?: boolean;

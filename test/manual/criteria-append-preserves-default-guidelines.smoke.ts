@@ -76,11 +76,11 @@ const validReviewJson = JSON.stringify({
 const CRITERIA_MARKDOWN = [
   '## Custom rule',
   '',
-  '- Every deferral carries TODO(WBP-####) in code, with a real assigned ticket.',
+  '- Every deferral carries TODO(PROJ-####) in code, with a real assigned ticket.',
   '',
 ].join('\n');
 
-const CUSTOM_GUIDELINE = 'Custom rule: Every deferral carries TODO(WBP-####) in code, with a real assigned ticket.';
+const CUSTOM_GUIDELINE = 'Custom rule: Every deferral carries TODO(PROJ-####) in code, with a real assigned ticket.';
 const DEFAULT_GUIDELINE = 'Security: Check for exposed secrets, injection vectors, missing auth/authz guards, and unsafe deserialization.';
 
 const buildFakeClaudeScript = (invocationLogPath: string, promptsLogPath: string): string => `#!/usr/bin/env node

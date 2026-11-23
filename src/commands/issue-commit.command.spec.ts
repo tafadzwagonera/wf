@@ -89,7 +89,7 @@ const mockGitService = {
   getRecentCommits: jest.fn().mockResolvedValue([]),
   commit: jest.fn().mockResolvedValue('abc123'),
   getBranchInfo: jest.fn().mockResolvedValue({
-    current: 'feature/WBP-123-change',
+    current: 'feature/PROJ-123-change',
   }),
 };
 
@@ -111,7 +111,7 @@ async function buildCommand(): Promise<{
       {
         provide: CommitStageService,
         useValue: {
-          generateCommitMessage: jest.fn().mockResolvedValue('WBP-123: ship it'),
+          generateCommitMessage: jest.fn().mockResolvedValue('PROJ-123: ship it'),
         },
       },
       {
@@ -175,12 +175,12 @@ describe('IssueCommitCommand', () => {
       const { command } = await buildCommand();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      await command.run([], { ticketKey: 'WBP-123', message: 'ship it' });
+      await command.run([], { ticketKey: 'PROJ-123', message: 'ship it' });
 
       expect(inquirer.prompt).not.toHaveBeenCalled();
       const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
       expect(allOutput).not.toContain('does not match');
-      expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'WBP-123: ship it', cwd: '/tmp/current-app' });
+      expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-123: ship it', cwd: '/tmp/current-app' });
 
       consoleSpy.mockRestore();
     });
@@ -194,12 +194,12 @@ describe('IssueCommitCommand', () => {
       });
 
       await expect(
-        command.run([], { ticketKey: 'WBP-999', message: 'ship it' })
+        command.run([], { ticketKey: 'PROJ-999', message: 'ship it' })
       ).rejects.toThrow('process.exit');
 
       const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
-      expect(allOutput).toContain("'WBP-999'");
-      expect(allOutput).toContain("'WBP-123'");
+      expect(allOutput).toContain("'PROJ-999'");
+      expect(allOutput).toContain("'PROJ-123'");
       expect(mockGitService.commit).not.toHaveBeenCalled();
 
       consoleSpy.mockRestore();
@@ -207,28 +207,28 @@ describe('IssueCommitCommand', () => {
 
     it('prompts and uses the branch ticket key when the user selects it interactively', async () => {
       setInteractiveSession(true);
-      (inquirer.prompt as unknown as jest.Mock).mockResolvedValueOnce({ selectedKey: 'WBP-123' });
+      (inquirer.prompt as unknown as jest.Mock).mockResolvedValueOnce({ selectedKey: 'PROJ-123' });
       const { command } = await buildCommand();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      await command.run([], { ticketKey: 'WBP-999', message: 'ship it' });
+      await command.run([], { ticketKey: 'PROJ-999', message: 'ship it' });
 
       expect(inquirer.prompt).toHaveBeenCalled();
-      expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'WBP-123: ship it', cwd: '/tmp/current-app' });
+      expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-123: ship it', cwd: '/tmp/current-app' });
 
       consoleSpy.mockRestore();
     });
 
     it('prompts and keeps the explicit --ticket-key when the user selects it interactively', async () => {
       setInteractiveSession(true);
-      (inquirer.prompt as unknown as jest.Mock).mockResolvedValueOnce({ selectedKey: 'WBP-999' });
+      (inquirer.prompt as unknown as jest.Mock).mockResolvedValueOnce({ selectedKey: 'PROJ-999' });
       const { command } = await buildCommand();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      await command.run([], { ticketKey: 'WBP-999', message: 'ship it' });
+      await command.run([], { ticketKey: 'PROJ-999', message: 'ship it' });
 
       expect(inquirer.prompt).toHaveBeenCalled();
-      expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'WBP-999: ship it', cwd: '/tmp/current-app' });
+      expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-999: ship it', cwd: '/tmp/current-app' });
 
       consoleSpy.mockRestore();
     });
@@ -238,28 +238,28 @@ describe('IssueCommitCommand', () => {
       const { command } = await buildCommand();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      await command.run([], { ticketKey: 'WBP-999', message: 'ship it' });
+      await command.run([], { ticketKey: 'PROJ-999', message: 'ship it' });
 
       expect(inquirer.prompt).not.toHaveBeenCalled();
       const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
       expect(allOutput).not.toContain('does not match');
-      expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'WBP-999: ship it', cwd: '/tmp/current-app' });
+      expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-999: ship it', cwd: '/tmp/current-app' });
 
       consoleSpy.mockRestore();
     });
 
     it('does not treat a lowercase-prefixed branch as a mismatch when the embedded key matches -k', async () => {
-      mockGitService.getBranchInfo.mockResolvedValueOnce({ current: 'fixWBP-4061-show-review-title' });
+      mockGitService.getBranchInfo.mockResolvedValueOnce({ current: 'fixPROJ-4061-show-review-title' });
       setInteractiveSession(false);
       const { command } = await buildCommand();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      await command.run([], { ticketKey: 'WBP-4061', message: 'ship it' });
+      await command.run([], { ticketKey: 'PROJ-4061', message: 'ship it' });
 
       expect(inquirer.prompt).not.toHaveBeenCalled();
       const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
       expect(allOutput).not.toContain('does not match');
-      expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'WBP-4061: ship it', cwd: '/tmp/current-app' });
+      expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-4061: ship it', cwd: '/tmp/current-app' });
 
       consoleSpy.mockRestore();
     });
@@ -269,12 +269,12 @@ describe('IssueCommitCommand', () => {
       const { command } = await buildCommand();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      await command.run([], { ticketKey: 'WBP-999', dryRun: true });
+      await command.run([], { ticketKey: 'PROJ-999', dryRun: true });
 
       expect(inquirer.prompt).not.toHaveBeenCalled();
       const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
-      expect(allOutput).toContain("'WBP-999'");
-      expect(allOutput).toContain("'WBP-123'");
+      expect(allOutput).toContain("'PROJ-999'");
+      expect(allOutput).toContain("'PROJ-123'");
       expect(allOutput).toContain('dry-run');
 
       consoleSpy.mockRestore();
@@ -284,12 +284,12 @@ describe('IssueCommitCommand', () => {
   it('uses process.cwd() as the git base when --repos is absent', async () => {
     const { command } = await buildCommand();
 
-    await command.run([], { ticketKey: 'WBP-123', message: 'ship it' });
+    await command.run([], { ticketKey: 'PROJ-123', message: 'ship it' });
 
     expect(mockGitService.isGitRepository).toHaveBeenCalledWith('/tmp/current-app');
     expect(mockGitService.getDiff).toHaveBeenCalledWith(true, '/tmp/current-app');
     expect(mockGitService.commit).toHaveBeenCalledWith({
-      message: 'WBP-123: ship it',
+      message: 'PROJ-123: ship it',
       cwd: '/tmp/current-app',
     });
   });
@@ -298,7 +298,7 @@ describe('IssueCommitCommand', () => {
     const { withRepoLock } = jest.requireMock('../common/utils/repo-lock');
     const { command } = await buildCommand();
 
-    await command.run([], { ticketKey: 'WBP-123', message: 'ship it' });
+    await command.run([], { ticketKey: 'PROJ-123', message: 'ship it' });
 
     expect(withRepoLock).toHaveBeenCalledWith('/tmp/current-app', expect.any(Function));
   });
@@ -308,7 +308,7 @@ describe('IssueCommitCommand', () => {
     const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
     await command.run([], {
-      ticketKey: 'WBP-123',
+      ticketKey: 'PROJ-123',
       message: 'ship it',
       repos: ['repo-a', 'repo-b'],
     });
@@ -316,7 +316,7 @@ describe('IssueCommitCommand', () => {
     expect(mockGitService.isGitRepository).toHaveBeenCalledWith('/tmp/repos/repo-a');
     expect(mockGitService.getDiff).toHaveBeenCalledWith(true, '/tmp/repos/repo-a');
     expect(mockGitService.commit).toHaveBeenCalledWith({
-      message: 'WBP-123: ship it',
+      message: 'PROJ-123: ship it',
       cwd: '/tmp/repos/repo-a',
     });
     expect(consoleSpy.mock.calls.some(call => String(call[0]).includes('Only the first repository'))).toBe(true);
@@ -327,15 +327,15 @@ describe('IssueCommitCommand', () => {
   it('delegates AI commit message generation to CommitStageService', async () => {
     const { command, commitStageService } = await buildCommand();
 
-    await command.run([], { ticketKey: 'WBP-123' });
+    await command.run([], { ticketKey: 'PROJ-123' });
 
     expect(commitStageService.generateCommitMessage).toHaveBeenCalledWith({
       diff: 'diff --git a/file b/file',
-      ticketKey: 'WBP-123',
+      ticketKey: 'PROJ-123',
       conventional: undefined,
     });
     expect(mockGitService.commit).toHaveBeenCalledWith({
-      message: 'WBP-123: ship it',
+      message: 'PROJ-123: ship it',
       cwd: '/tmp/current-app',
     });
   });
@@ -347,7 +347,7 @@ describe('IssueCommitCommand', () => {
       throw new Error('process.exit');
     });
 
-    await command.run([], { ticketKey: 'WBP-123', message: 'ship it', silent: true });
+    await command.run([], { ticketKey: 'PROJ-123', message: 'ship it', silent: true });
 
     const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
     expect(allOutput).not.toContain('Create a git commit with an AI-generated message.');
@@ -384,18 +384,18 @@ describe('IssueCommitCommand', () => {
       fs.rmSync(wfHome, { recursive: true, force: true });
     });
 
-    const trackerPath = resolveReviewArtifactPath('/tmp/current-app', 'jira', 'WBP-1');
+    const trackerPath = resolveReviewArtifactPath('/tmp/current-app', 'jira', 'PROJ-1');
     const customPath = resolveCustomReviewArtifactPath('/tmp/current-app', 'plan');
     const stagedDiff = 'diff --git a/file b/file';
 
-    const trackerYamlPath = resolveReviewArtifactPath('/tmp/current-app', 'jira', 'WBP-1', 'yaml');
+    const trackerYamlPath = resolveReviewArtifactPath('/tmp/current-app', 'jira', 'PROJ-1', 'yaml');
 
     const candidatePaths = [
       trackerPath,
       trackerYamlPath,
       customPath,
       resolveReviewArtifactPath('/tmp/current-app', 'jira', 'plan'),
-      resolveCustomReviewArtifactPath('/tmp/current-app', 'WBP-1'),
+      resolveCustomReviewArtifactPath('/tmp/current-app', 'PROJ-1'),
     ];
 
     const mockExistingFiles = (...existing: string[]): void => {
@@ -405,10 +405,10 @@ describe('IssueCommitCommand', () => {
     };
 
     it('resolves the tracker-dir review path first for --source <ticket>', async () => {
-      mockExistingFiles(trackerPath, resolveCustomReviewArtifactPath('/tmp/current-app', 'WBP-1'));
+      mockExistingFiles(trackerPath, resolveCustomReviewArtifactPath('/tmp/current-app', 'PROJ-1'));
       const { command } = await buildCommand();
 
-      await command.run([], { source: 'WBP-1', tracker: 'jira', message: undefined });
+      await command.run([], { source: 'PROJ-1', tracker: 'jira', message: undefined });
 
       expect(resolveCommitScopeSummary).toHaveBeenCalledWith(expect.objectContaining({
         reviewArtifactPath: trackerPath, stagedDiff,
@@ -430,7 +430,7 @@ describe('IssueCommitCommand', () => {
       mockExistingFiles(trackerYamlPath);
       const { command } = await buildCommand();
 
-      await command.run([], { source: 'WBP-1', tracker: 'jira', message: undefined });
+      await command.run([], { source: 'PROJ-1', tracker: 'jira', message: undefined });
 
       expect(resolveCommitScopeSummary).toHaveBeenCalledWith(
         expect.objectContaining({ reviewArtifactPath: trackerYamlPath })
@@ -598,7 +598,7 @@ describe('IssueCommitCommand', () => {
       (resolveCommitScopeSummary as jest.Mock).mockReturnValueOnce('D (change nature: fix)');
       const { command, commitDescriptionStageService, commitStageService } = await buildCommand();
 
-      await command.run([], { ticketKey: 'WBP-123', tracker: 'jira' });
+      await command.run([], { ticketKey: 'PROJ-123', tracker: 'jira' });
 
       expect(commitDescriptionStageService.generate).not.toHaveBeenCalled();
       expect(commitStageService.generateCommitMessage).toHaveBeenCalledWith(
@@ -610,7 +610,7 @@ describe('IssueCommitCommand', () => {
       const { command, commitDescriptionStageService, commitStageService } = await buildCommand();
       commitDescriptionStageService.generate.mockResolvedValueOnce({ nature: 'fix', description: 'D' });
 
-      await command.run([], { ticketKey: 'WBP-123', tracker: 'jira' });
+      await command.run([], { ticketKey: 'PROJ-123', tracker: 'jira' });
 
       expect(commitDescriptionStageService.generate).toHaveBeenCalledWith(
         expect.objectContaining({ diff: stagedDiff, stage: 'commit' })
@@ -624,7 +624,7 @@ describe('IssueCommitCommand', () => {
       (resolveCommitScopeSummary as jest.Mock).mockReturnValueOnce('Review prose summary');
       const { command, commitDescriptionStageService, commitStageService } = await buildCommand();
 
-      await command.run([], { ticketKey: 'WBP-123', tracker: 'jira' });
+      await command.run([], { ticketKey: 'PROJ-123', tracker: 'jira' });
 
       expect(commitDescriptionStageService.generate).toHaveBeenCalledTimes(1);
       expect(commitStageService.generateCommitMessage).toHaveBeenCalledWith(
@@ -635,7 +635,7 @@ describe('IssueCommitCommand', () => {
     it('skips description lookup and generation when --message is provided', async () => {
       const { command, commitDescriptionStageService } = await buildCommand();
 
-      await command.run([], { ticketKey: 'WBP-123', message: 'manual' });
+      await command.run([], { ticketKey: 'PROJ-123', message: 'manual' });
 
       expect(commitDescriptionStageService.generate).not.toHaveBeenCalled();
     });
@@ -657,7 +657,7 @@ describe('IssueCommitCommand', () => {
       ]);
       const { command, commitStageService } = await buildCommand();
 
-      await command.run([], { ticketKey: 'WBP-123', conventional: true });
+      await command.run([], { ticketKey: 'PROJ-123', conventional: true });
 
       expect(mockGitService.getRecentCommits).toHaveBeenCalledWith(expect.any(Number), '/tmp/current-app');
       expect(commitStageService.generateCommitMessage).toHaveBeenCalledWith(
@@ -670,7 +670,7 @@ describe('IssueCommitCommand', () => {
     it('does not fetch recent commit history when --conventional is not passed', async () => {
       const { command } = await buildCommand();
 
-      await command.run([], { ticketKey: 'WBP-123' });
+      await command.run([], { ticketKey: 'PROJ-123' });
 
       expect(mockGitService.getRecentCommits).not.toHaveBeenCalled();
     });

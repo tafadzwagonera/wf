@@ -37,41 +37,41 @@ describe('JiraAdapter', () => {
 
   describe('createTicket URL', () => {
     it('should build the ticket URL from ATLASSIAN_BASE_URL', async () => {
-      mockJiraService.createTicket.mockResolvedValue('WBP-999');
+      mockJiraService.createTicket.mockResolvedValue('PROJ-999');
 
       const ref = await adapter.createTicket({
-        project: 'WBP',
+        project: 'PROJ',
         title: 'Test',
         description: 'desc',
       } as any);
 
-      expect(ref.url).toBe('https://mycompany.atlassian.net/browse/WBP-999');
+      expect(ref.url).toBe('https://mycompany.atlassian.net/browse/PROJ-999');
     });
 
     it('should fall back to empty string when ATLASSIAN_BASE_URL is not set', async () => {
       mockConfigService.get.mockReturnValue(undefined);
-      mockJiraService.createTicket.mockResolvedValue('WBP-998');
+      mockJiraService.createTicket.mockResolvedValue('PROJ-998');
 
       const ref = await adapter.createTicket({
-        project: 'WBP',
+        project: 'PROJ',
         title: 'Test',
         description: 'desc',
       } as any);
 
-      expect(ref.url).toBe('/browse/WBP-998');
+      expect(ref.url).toBe('/browse/PROJ-998');
     });
   });
 
   describe('updateTicket', () => {
     it('should map description updates through JiraService.updateTicket', async () => {
       await adapter.updateTicket(
-        'WBP-3092',
+        'PROJ-3092',
         new UniversalTicket({
           description: '### Summary\nAdapter update path',
         })
       );
 
-      expect(mockJiraService.updateTicket).toHaveBeenCalledWith('WBP-3092', {
+      expect(mockJiraService.updateTicket).toHaveBeenCalledWith('PROJ-3092', {
         description: '### Summary\nAdapter update path',
       });
     });

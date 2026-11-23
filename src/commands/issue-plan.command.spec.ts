@@ -393,7 +393,7 @@ describe('IssuePlanCommand', () => {
 
     await command.run([], {
       action: 'feature',
-      ticketKey: 'WBP-1',
+      ticketKey: 'PROJ-1',
       customPlan: 'bar.md',
     } as any);
 
@@ -427,7 +427,7 @@ describe('IssuePlanCommand', () => {
 
     await command.run([], {
       action: 'fix',
-      ticketKey: 'WBP-1',
+      ticketKey: 'PROJ-1',
       repos: ['repo-a'],
       dryRun: true,
     });
@@ -446,14 +446,14 @@ describe('IssuePlanCommand', () => {
 
     await command.run([], {
       action: 'fix',
-      ticketKey: 'WBP-1',
+      ticketKey: 'PROJ-1',
       repos: ['repo-a'],
       dryRun: true,
     });
 
     const planPreview = dryRunPreview.previewFileWrite.mock.calls[1][0];
     expect(path.basename(planPreview.filePath)).toMatch(
-      new RegExp(`^\\d{4}-\\d{2}-\\d{2}-${hashPlanArtifactSources(['WBP-1'])}-fix-plan\\.json$`),
+      new RegExp(`^\\d{4}-\\d{2}-\\d{2}-${hashPlanArtifactSources(['PROJ-1'])}-fix-plan\\.json$`),
     );
   });
 
@@ -463,7 +463,7 @@ describe('IssuePlanCommand', () => {
 
     await command.run([], {
       action: 'fix',
-      ticketKey: 'WBP-1',
+      ticketKey: 'PROJ-1',
       repos: ['workspace/repo-a'],
       dryRun: true,
     });
@@ -479,19 +479,19 @@ describe('IssuePlanCommand', () => {
   it('delegates ticket retrieval and plan generation to stage services in live ticket mode', async () => {
     const { command, fetchStageService, planStageService } = await buildCommand();
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -515,18 +515,18 @@ describe('IssuePlanCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
-    expect(fetchStageService.fetchArtifact).toHaveBeenCalledWith('WBP-1', {
+    expect(fetchStageService.fetchArtifact).toHaveBeenCalledWith('PROJ-1', {
       trackerName: 'jira',
       repo: 'repo-a',
       baseDir: '/tmp/consumer-app/repo-a',
     });
     expect(planStageService.generatePlan).toHaveBeenCalledWith(
-      '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
+      '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
       expect.objectContaining({
         action: 'fix',
-        ticketKey: 'WBP-1',
+        ticketKey: 'PROJ-1',
         affectedRepositories: ['repo-a'],
         repoDir: '/tmp/consumer-app/repo-a',
       }),
@@ -537,12 +537,12 @@ describe('IssuePlanCommand', () => {
 
   it('extracts Figma links once and threads them into both the plan prompt and the manifest', async () => {
     const { command, fetchStageService, planStageService } = await buildCommand();
-    const ticketContent = '# WBP-2: Style the card\n\nSee https://figma.com/design/abc123/Card for the frame.';
+    const ticketContent = '# PROJ-2: Style the card\n\nSee https://figma.com/design/abc123/Card for the frame.';
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-2', content: ticketContent, path: '/tmp/.wf/repo-a/jira/WBP-2.md',
+      ticketKey: 'PROJ-2', content: ticketContent, path: '/tmp/.wf/repo-a/jira/PROJ-2.md',
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-2', content: ticketContent, path: '/tmp/.wf/repo-a/jira/WBP-2.md',
+      ticketKey: 'PROJ-2', content: ticketContent, path: '/tmp/.wf/repo-a/jira/PROJ-2.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -554,7 +554,7 @@ describe('IssuePlanCommand', () => {
     jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
     const { writePlanArtifactManifest } = jest.requireMock('../common/utils/plan-artifact');
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-2', repos: ['repo-a'], figma: true });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-2', repos: ['repo-a'], figma: true });
 
     expect(planStageService.generatePlan).toHaveBeenCalledWith(
       ticketContent,
@@ -577,21 +577,21 @@ describe('IssuePlanCommand', () => {
           steps: ['Inspect auth'],
           action: 'fix',
           estimatedComplexity: 'medium',
-          ticketKey: 'WBP-1',
+          ticketKey: 'PROJ-1',
         },
       ],
       repoName: 'repo-a',
     };
     const mockPlanCorrelation = { matches: [], repoName: 'repo-a' };
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -617,13 +617,13 @@ describe('IssuePlanCommand', () => {
 
     jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(planStageService.generatePlan).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
         action: 'fix',
-        ticketKey: 'WBP-1',
+        ticketKey: 'PROJ-1',
         affectedRepositories: ['repo-a'],
         repoDir: '/tmp/consumer-app/repo-a',
         planCorrelation: mockPlanCorrelation,
@@ -636,12 +636,12 @@ describe('IssuePlanCommand', () => {
     const { command, fetchStageService, planStageService } = await buildCommand();
     jest.spyOn(require('fs'), 'existsSync').mockReturnValue(true);
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(planStageService.validateCachedPlan).toHaveBeenCalledWith(
       expect.stringContaining('.json'), '/tmp/consumer-app/repo-a',
@@ -717,9 +717,9 @@ describe('IssuePlanCommand', () => {
     const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
 
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -734,7 +734,7 @@ describe('IssuePlanCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(writeFileSpy).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(1);
@@ -752,9 +752,9 @@ describe('IssuePlanCommand', () => {
     const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
 
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -770,7 +770,7 @@ describe('IssuePlanCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(writeFileSpy).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(1);
@@ -788,9 +788,9 @@ describe('IssuePlanCommand', () => {
     const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
 
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -806,7 +806,7 @@ describe('IssuePlanCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(writeFileSpy).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(1);
@@ -824,9 +824,9 @@ describe('IssuePlanCommand', () => {
     const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
 
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -842,7 +842,7 @@ describe('IssuePlanCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(writeFileSpy).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(1);
@@ -860,9 +860,9 @@ describe('IssuePlanCommand', () => {
     const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
 
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -887,7 +887,7 @@ describe('IssuePlanCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(writeFileSpy).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(1);
@@ -905,9 +905,9 @@ describe('IssuePlanCommand', () => {
     jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
 
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -922,7 +922,7 @@ describe('IssuePlanCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     const savedPlan = JSON.parse(writeFileSpy.mock.calls[0][1] as string);
     expect(savedPlan.estimatedComplexity).toBe('low');
@@ -934,9 +934,9 @@ describe('IssuePlanCommand', () => {
     const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
 
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -951,7 +951,7 @@ describe('IssuePlanCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(writeFileSpy).toHaveBeenCalled();
     expect(exitSpy).not.toHaveBeenCalledWith(1);
@@ -972,9 +972,9 @@ describe('IssuePlanCommand', () => {
     const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
 
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -998,7 +998,7 @@ describe('IssuePlanCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(writeFileSpy).toHaveBeenCalled();
     expect(exitSpy).not.toHaveBeenCalledWith(1);
@@ -1032,9 +1032,9 @@ describe('IssuePlanCommand', () => {
     );
 
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1049,7 +1049,7 @@ describe('IssuePlanCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(writeFileSpy).toHaveBeenCalled();
     expect(exitSpy).not.toHaveBeenCalledWith(1);
@@ -1067,14 +1067,14 @@ describe('IssuePlanCommand', () => {
   it('normalizes targeted verification commands that redundantly cd into the selected repo', async () => {
     const { command, fetchStageService, planStageService } = await buildCommand();
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1103,7 +1103,7 @@ describe('IssuePlanCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     const writtenPlan = JSON.parse(String(writeFileSpy.mock.calls[0][1]));
     expect(writtenPlan.verification.targeted).toEqual([
@@ -1124,9 +1124,9 @@ describe('IssuePlanCommand', () => {
     const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
 
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1150,7 +1150,7 @@ describe('IssuePlanCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(writeFileSpy).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(1);
@@ -1178,9 +1178,9 @@ describe('IssuePlanCommand', () => {
     );
 
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: path.join(repoDir, '.wf', 'repo-a', 'jira', 'WBP-1.md'),
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: path.join(repoDir, '.wf', 'repo-a', 'jira', 'PROJ-1.md'),
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1202,7 +1202,7 @@ describe('IssuePlanCommand', () => {
       },
     } as any);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(consoleErrorSpy.mock.calls.map(call => call.join(' ')).join('\n')).toContain(
@@ -1233,14 +1233,14 @@ describe('IssuePlanCommand', () => {
     );
 
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: path.join(repoDir, '.wf', 'repo-a', 'jira', 'WBP-1.md'),
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: path.join(repoDir, '.wf', 'repo-a', 'jira', 'PROJ-1.md'),
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: path.join(repoDir, '.wf', 'repo-a', 'jira', 'WBP-1.md'),
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: path.join(repoDir, '.wf', 'repo-a', 'jira', 'PROJ-1.md'),
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1264,7 +1264,7 @@ describe('IssuePlanCommand', () => {
 
     const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     // Validation passed — the plan was written (script exists in package.json)
     expect(writeFileSpy).toHaveBeenCalled();
@@ -1275,14 +1275,14 @@ describe('IssuePlanCommand', () => {
   it('deletes sibling standard plans before writing a new ticket plan', async () => {
     const { command, fetchStageService, planStageService } = await buildCommand();
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1298,30 +1298,30 @@ describe('IssuePlanCommand', () => {
     jest.spyOn(require('fs'), 'existsSync').mockImplementation((input: string) => {
       const filePath = String(input);
       return (
-        filePath.endsWith('WBP-1.md')
-        || filePath.endsWith('WBP-1-plan-feature.json')
-        || filePath.endsWith('WBP-1-plan-investigate.md')
+        filePath.endsWith('PROJ-1.md')
+        || filePath.endsWith('PROJ-1-plan-feature.json')
+        || filePath.endsWith('PROJ-1-plan-investigate.md')
       );
     });
     const unlinkSyncSpy = jest.spyOn(require('fs'), 'unlinkSync').mockImplementation(() => {});
     jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(unlinkSyncSpy).toHaveBeenCalledWith(
-      path.join(getWfHomeDir(), 'repo-a', 'jira', 'WBP-1-plan-feature.json'),
+      path.join(getWfHomeDir(), 'repo-a', 'jira', 'PROJ-1-plan-feature.json'),
     );
     expect(unlinkSyncSpy).toHaveBeenCalledWith(
-      path.join(getWfHomeDir(), 'repo-a', 'jira', 'WBP-1-plan-investigate.md'),
+      path.join(getWfHomeDir(), 'repo-a', 'jira', 'PROJ-1-plan-investigate.md'),
     );
   });
 
   it('passes onProgress to generatePlan when not silent', async () => {
     const { command, fetchStageService, planStageService } = await buildCommand();
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1335,7 +1335,7 @@ describe('IssuePlanCommand', () => {
     } as any);
     jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
 
     expect(planStageService.generatePlan).toHaveBeenCalledWith(
       expect.any(String),
@@ -1346,9 +1346,9 @@ describe('IssuePlanCommand', () => {
   it('passes undefined onProgress to generatePlan when silent', async () => {
     const { command, fetchStageService, planStageService } = await buildCommand();
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-1',
-      content: '# WBP-1: Fix login\n\n## Description\n\nRestore auth flow',
-      path: '/tmp/.wf/repo-a/jira/WBP-1.md',
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1362,7 +1362,7 @@ describe('IssuePlanCommand', () => {
     } as any);
     jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-1', repos: ['repo-a'], silent: true });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'], silent: true });
 
     expect(planStageService.generatePlan).toHaveBeenCalledWith(
       expect.any(String),
@@ -1397,14 +1397,14 @@ describe('IssuePlanCommand', () => {
   it('accepts --ticket-key and passes it through to fetch and plan stages', async () => {
     const { command, fetchStageService, planStageService } = await buildCommand();
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-99',
-      content: '# WBP-99\n\nDescription',
-      path: '/tmp/.wf/repo-a/jira/WBP-99.md',
+      ticketKey: 'PROJ-99',
+      content: '# PROJ-99\n\nDescription',
+      path: '/tmp/.wf/repo-a/jira/PROJ-99.md',
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-99',
-      content: '# WBP-99\n\nDescription',
-      path: '/tmp/.wf/repo-a/jira/WBP-99.md',
+      ticketKey: 'PROJ-99',
+      content: '# PROJ-99\n\nDescription',
+      path: '/tmp/.wf/repo-a/jira/PROJ-99.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1418,9 +1418,9 @@ describe('IssuePlanCommand', () => {
     } as any);
     jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-99', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-99', repos: ['repo-a'] });
 
-    expect(fetchStageService.fetchArtifact).toHaveBeenCalledWith('WBP-99', expect.anything());
+    expect(fetchStageService.fetchArtifact).toHaveBeenCalledWith('PROJ-99', expect.anything());
   });
 
   it('rejects empty input when neither --ticket-key nor --custom-plan is provided', async () => {
@@ -1440,14 +1440,14 @@ describe('IssuePlanCommand', () => {
   it('calls planStageService.enrichPlanWithDirectoryConfigs after validateGeneratedPlan', async () => {
     const { command, fetchStageService, planStageService } = await buildCommand();
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-TEST',
-      content: '# WBP-TEST: Test\n\n## Description\n\nTest enrichment',
-      path: '/tmp/.wf/repo-a/jira/WBP-TEST.md',
+      ticketKey: 'PROJ-TEST',
+      content: '# PROJ-TEST: Test\n\n## Description\n\nTest enrichment',
+      path: '/tmp/.wf/repo-a/jira/PROJ-TEST.md',
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-TEST',
-      content: '# WBP-TEST: Test\n\n## Description\n\nTest enrichment',
-      path: '/tmp/.wf/repo-a/jira/WBP-TEST.md',
+      ticketKey: 'PROJ-TEST',
+      content: '# PROJ-TEST: Test\n\n## Description\n\nTest enrichment',
+      path: '/tmp/.wf/repo-a/jira/PROJ-TEST.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1466,7 +1466,7 @@ describe('IssuePlanCommand', () => {
     cwdSpy.mockReturnValue(mockCwd);
 
     await command.run([], {
-      ticketKey: 'WBP-TEST',
+      ticketKey: 'PROJ-TEST',
       action: 'fix',
       repos: ['repo-a'],
     });
@@ -1488,12 +1488,12 @@ describe('IssuePlanCommand', () => {
     const { writePlanArtifactManifest } = jest.requireMock('../common/utils/plan-artifact');
     (resolvePostParseFigmaLinks as jest.Mock).mockResolvedValueOnce(['https://figma.com/design/abc123/Card']);
 
-    const ticketContent = '# WBP-600: Style the button';
+    const ticketContent = '# PROJ-600: Style the button';
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-600', content: ticketContent, path: '/tmp/.wf/repo-a/jira/WBP-600.md',
+      ticketKey: 'PROJ-600', content: ticketContent, path: '/tmp/.wf/repo-a/jira/PROJ-600.md',
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-600', content: ticketContent, path: '/tmp/.wf/repo-a/jira/WBP-600.md',
+      ticketKey: 'PROJ-600', content: ticketContent, path: '/tmp/.wf/repo-a/jira/PROJ-600.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1504,7 +1504,7 @@ describe('IssuePlanCommand', () => {
     } as any);
     jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-600', repos: ['repo-a'], figma: true });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-600', repos: ['repo-a'], figma: true });
 
     expect(planStageService.generatePlan).toHaveBeenCalledWith(
       ticketContent,
@@ -1521,12 +1521,12 @@ describe('IssuePlanCommand', () => {
     (resolvePostParseFigmaLinks as jest.Mock).mockClear();
     const { writePlanArtifactManifest } = jest.requireMock('../common/utils/plan-artifact');
 
-    const ticketContent = '# WBP-700: Style the button\n\nSee https://figma.com/design/abc123/Card for the frame.';
+    const ticketContent = '# PROJ-700: Style the button\n\nSee https://figma.com/design/abc123/Card for the frame.';
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-700', content: ticketContent, path: '/tmp/.wf/repo-a/jira/WBP-700.md',
+      ticketKey: 'PROJ-700', content: ticketContent, path: '/tmp/.wf/repo-a/jira/PROJ-700.md',
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-700', content: ticketContent, path: '/tmp/.wf/repo-a/jira/WBP-700.md',
+      ticketKey: 'PROJ-700', content: ticketContent, path: '/tmp/.wf/repo-a/jira/PROJ-700.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1537,7 +1537,7 @@ describe('IssuePlanCommand', () => {
     } as any);
     jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-700', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-700', repos: ['repo-a'] });
 
     expect(resolvePostParseFigmaLinks).not.toHaveBeenCalled();
     expect(planStageService.generatePlan).toHaveBeenCalledWith(
@@ -1592,12 +1592,12 @@ describe('IssuePlanCommand', () => {
     const planStageService = module.get<jest.Mocked<PlanStageService>>(PlanStageService);
     const { writePlanArtifactManifest } = jest.requireMock('../common/utils/plan-artifact');
 
-    const ticketContent = '# WBP-800: Style the card\n\nSee https://figma.com/design/abc123/Card for the frame.';
+    const ticketContent = '# PROJ-800: Style the card\n\nSee https://figma.com/design/abc123/Card for the frame.';
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-800', content: ticketContent, path: '/tmp/.wf/repo-a/jira/WBP-800.md',
+      ticketKey: 'PROJ-800', content: ticketContent, path: '/tmp/.wf/repo-a/jira/PROJ-800.md',
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-800', content: ticketContent, path: '/tmp/.wf/repo-a/jira/WBP-800.md',
+      ticketKey: 'PROJ-800', content: ticketContent, path: '/tmp/.wf/repo-a/jira/PROJ-800.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1608,7 +1608,7 @@ describe('IssuePlanCommand', () => {
     } as any);
     jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-800', repos: ['repo-a'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-800', repos: ['repo-a'] });
 
     expect(planStageService.generatePlan).toHaveBeenCalledWith(
       ticketContent,
@@ -1623,12 +1623,12 @@ describe('IssuePlanCommand', () => {
     const { resolveUiDesignScreenshots } = jest.requireMock('../common/utils/resolve-ui-design-screenshots');
     resolveUiDesignScreenshots.mockReturnValue(['/abs/design.png']);
     const { command, fetchStageService, planStageService } = await buildCommand();
-    const ticketContent = '# WBP-3: Style the button';
+    const ticketContent = '# PROJ-3: Style the button';
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-3', content: ticketContent, path: '/tmp/.wf/repo-a/jira/WBP-3.md',
+      ticketKey: 'PROJ-3', content: ticketContent, path: '/tmp/.wf/repo-a/jira/PROJ-3.md',
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-3', content: ticketContent, path: '/tmp/.wf/repo-a/jira/WBP-3.md',
+      ticketKey: 'PROJ-3', content: ticketContent, path: '/tmp/.wf/repo-a/jira/PROJ-3.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1643,7 +1643,7 @@ describe('IssuePlanCommand', () => {
       return Promise.resolve();
     });
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-3', repos: ['repo-a'], uiDesignScreenshots: ['design.png'] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-3', repos: ['repo-a'], uiDesignScreenshots: ['design.png'] });
 
     const written = JSON.parse(writtenContents[0]);
     expect(written.uiDesignScreenshots).toEqual(['/abs/design.png']);
@@ -1654,7 +1654,7 @@ describe('IssuePlanCommand', () => {
     const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
     const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-4', repos: ['repo-a'], figma: true, uiDesignScreenshots: ['design.png'] } as any);
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-4', repos: ['repo-a'], figma: true, uiDesignScreenshots: ['design.png'] } as any);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(consoleErrorSpy.mock.calls.map(call => call.join(' ')).join('\n')).toContain('mutually exclusive');
@@ -1667,12 +1667,12 @@ describe('IssuePlanCommand', () => {
     const { resolveUiDesignScreenshots } = jest.requireMock('../common/utils/resolve-ui-design-screenshots');
     resolveUiDesignScreenshots.mockReturnValue([]);
     const { command, fetchStageService, planStageService } = await buildCommand();
-    const ticketContent = '# WBP-5: Style the footer';
+    const ticketContent = '# PROJ-5: Style the footer';
     fetchStageService.fetchArtifact.mockResolvedValue({
-      ticketKey: 'WBP-5', content: ticketContent, path: '/tmp/.wf/repo-a/jira/WBP-5.md',
+      ticketKey: 'PROJ-5', content: ticketContent, path: '/tmp/.wf/repo-a/jira/PROJ-5.md',
     });
     fetchStageService.loadArtifact.mockReturnValue({
-      ticketKey: 'WBP-5', content: ticketContent, path: '/tmp/.wf/repo-a/jira/WBP-5.md',
+      ticketKey: 'PROJ-5', content: ticketContent, path: '/tmp/.wf/repo-a/jira/PROJ-5.md',
     });
     planStageService.generatePlan.mockResolvedValue({
       plan: {
@@ -1683,8 +1683,8 @@ describe('IssuePlanCommand', () => {
     } as any);
     jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
 
-    await command.run([], { action: 'fix', ticketKey: 'WBP-5', repos: ['repo-a'], uiDesignScreenshots: [] });
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-5', repos: ['repo-a'], uiDesignScreenshots: [] });
 
-    expect(resolveUiDesignScreenshots).toHaveBeenCalledWith([], expect.any(String), 'WBP-5');
+    expect(resolveUiDesignScreenshots).toHaveBeenCalledWith([], expect.any(String), 'PROJ-5');
   });
 });

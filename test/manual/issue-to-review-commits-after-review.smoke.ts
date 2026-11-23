@@ -31,7 +31,7 @@ import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();
 
-const PLAN_NAME = '2026-11-12-wbp-4220-to-review';
+const PLAN_NAME = '2026-11-12-proj-4220-to-review';
 const APPROVAL_LINE = 'Approval Status';
 const CLOSING_LINE = 'Commit policy allowed and stage range ends at review';
 

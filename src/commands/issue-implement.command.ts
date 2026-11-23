@@ -190,7 +190,7 @@ export class IssueImplementCommand extends CommandRunner {
 
   @Option({
     flags: '-k, --ticket-key <key>',
-    description: 'Ticket key to implement (e.g. WBP-2971)',
+    description: 'Ticket key to implement (e.g. PROJ-2971)',
   })
   parseTicketKey(val: string): string {
     return val;

@@ -13,7 +13,7 @@ export class FetcherAgent {
   /**
    * Fetch a ticket from the platform and save it as a markdown artifact.
    *
-   * @param ticketKey - The ticket identifier (e.g. WBP-1234)
+   * @param ticketKey - The ticket identifier (e.g. PROJ-1234)
    * @param options - Fetch options including trackerName, optional repo override, and skipExisting flag
    * @returns The TicketArtifact with key, markdown content, and file path
    */
@@ -53,7 +53,7 @@ export class FetcherAgent {
   /**
    * Load an existing ticket artifact from disk.
    *
-   * @param ticketKey - The ticket identifier (e.g. WBP-1234)
+   * @param ticketKey - The ticket identifier (e.g. PROJ-1234)
    * @param trackerName - The platform directory name (e.g. 'jira', 'bitbucket')
    * @param baseDir - Base directory for artifact storage (defaults to process.cwd())
    * @param silent

@@ -32,7 +32,7 @@ import {
 import { createReporter, summarise } from './support/reporter';
 
 const DIST_MAIN = path.join(__dirname, '../../dist/main.js');
-const TICKET_KEY = 'WBP-1';
+const TICKET_KEY = 'PROJ-1';
 const PLAN_SUMMARY = 'Fix the login bug';
 
 const { counts, pass, fail } = createReporter();

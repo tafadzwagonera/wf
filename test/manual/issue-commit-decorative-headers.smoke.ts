@@ -89,7 +89,7 @@ function checkTest2(out: string): void {
 }
 
 function checkTest3(out: string): void {
-  if (out.includes('Ticket: WBP-9999') && !out.includes('(auto-detected)')) {
+  if (out.includes('Ticket: PROJ-9999') && !out.includes('(auto-detected)')) {
     pass('Explicit ticket shown without "(auto-detected)"');
   } else {
     fail('Explicit ticket key display incorrect', out.slice(0, 300));
@@ -118,7 +118,7 @@ async function runGroup1(commitCmd: IssueCommitCommand, dirs: string[]): Promise
   dirs.push(dir);
   const errSup = suppressConsoleError();
   const logCap = captureConsoleLog();
-  await commitCmd.run([], { ticketKey: 'WBP-9999', message: 'test commit', repos: [dir] } as any);
+  await commitCmd.run([], { ticketKey: 'PROJ-9999', message: 'test commit', repos: [dir] } as any);
   const out = logCap.restore();
   errSup.restore();
   checkTest1(out);
@@ -150,7 +150,7 @@ async function runTest6(commitCmd: IssueCommitCommand, dirs: string[]): Promise<
   dirs.push(dir);
   const errSup = suppressConsoleError();
   const logCap = captureConsoleLog();
-  await commitCmd.run([], { ticketKey: 'WBP-9999', message: 'test commit', repos: [dir], tracker: 'bitbucket' } as any);
+  await commitCmd.run([], { ticketKey: 'PROJ-9999', message: 'test commit', repos: [dir], tracker: 'bitbucket' } as any);
   const out = logCap.restore();
   errSup.restore();
   if (out.includes('Platform: bitbucket')) {

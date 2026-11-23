@@ -10,7 +10,7 @@ import type { PlanArtifactFormat } from '../types/plan-artifact.schema';
  * Resolve the file path for a code review artifact.
  * @param repoBaseDir - Base directory of the repository
  * @param trackerName - Tracker namespace (e.g., 'jira', 'bitbucket')
- * @param ticketKey - Ticket identifier (e.g., 'WBP-123')
+ * @param ticketKey - Ticket identifier (e.g., 'PROJ-123')
  * @param format - Review artifact format; defaults to markdown
  * @returns Absolute path to the review artifact
  */

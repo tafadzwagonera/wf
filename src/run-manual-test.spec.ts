@@ -18,7 +18,7 @@ describe('run-manual-test bootstrap', () => {
 
   it('preloads wf config before requiring the manual test module', async () => {
     const initializeWfConfig = jest.fn().mockResolvedValue(undefined);
-    const resolveConfigCwd = jest.fn().mockReturnValue('/Users/tafadzwagonera/Projects/wf');
+    const resolveConfigCwd = jest.fn().mockReturnValue('/Users/dev/Projects/wf');
     const path = require('path');
     const manualTestModulePath = path.join(process.cwd(), 'test', 'manual', 'test-issue-review.ts');
 
@@ -62,7 +62,7 @@ describe('run-manual-test bootstrap', () => {
     });
 
     expect(resolveConfigCwd).toHaveBeenCalledWith(['test-issue-review']);
-    expect(initializeWfConfig).toHaveBeenCalledWith('/Users/tafadzwagonera/Projects/wf');
+    expect(initializeWfConfig).toHaveBeenCalledWith('/Users/dev/Projects/wf');
     expect(process.env.WF_MANUAL_TEST_MODULE_LOADED).toBe('after-config');
   });
 

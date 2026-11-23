@@ -11,8 +11,8 @@ describe('session file names', () => {
 
   describe('building a file name from session state', () => {
     it('prefixes a bare ticket key with the createdAt date', () => {
-      expect(buildSessionFileName({ ticketKey: 'WBP-417', sessionId: SESSION_ID, createdAt: CREATED_AT }))
-        .toBe(`2026-10-06-WBP-417-${SESSION_ID}.json`);
+      expect(buildSessionFileName({ ticketKey: 'PROJ-417', sessionId: SESSION_ID, createdAt: CREATED_AT }))
+        .toBe(`2026-10-06-PROJ-417-${SESSION_ID}.json`);
     });
 
     it('does not double-prefix an already-dated custom stem', () => {
@@ -26,7 +26,7 @@ describe('session file names', () => {
     });
 
     it('throws ValidationError for an invalid createdAt with an undated key', () => {
-      expect(() => buildSessionFileName({ ticketKey: 'WBP-417', sessionId: SESSION_ID, createdAt: 'nope' }))
+      expect(() => buildSessionFileName({ ticketKey: 'PROJ-417', sessionId: SESSION_ID, createdAt: 'nope' }))
         .toThrow(ValidationError);
     });
   });
@@ -37,7 +37,7 @@ describe('session file names', () => {
     });
 
     it('leaves undated names unchanged', () => {
-      expect(stripSessionDatePrefix('WBP-417-abc.json')).toBe('WBP-417-abc.json');
+      expect(stripSessionDatePrefix('PROJ-417-abc.json')).toBe('PROJ-417-abc.json');
     });
   });
 });

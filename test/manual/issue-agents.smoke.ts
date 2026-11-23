@@ -114,7 +114,7 @@ function runParts5and6(ticketKey: string): void {
 
 async function main(): Promise<void> {
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
-  const ticketKey = process.env.WF_TEST_TICKET || 'WBP-0001';
+  const ticketKey = process.env.WF_TEST_TICKET || 'PROJ-0001';
   try {
     const orchestrator = app.get(AgentOrchestrator);
     await runParts1to4(orchestrator);

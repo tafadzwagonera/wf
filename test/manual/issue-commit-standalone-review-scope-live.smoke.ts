@@ -232,7 +232,7 @@ async function main(): Promise<void> {
   const commitCmd = app.get(IssueCommitCommand);
   const stub = stubCommitStage(app.get(CommitStageService));
   try {
-    await runScenario(commitCmd, stub.getCaptured, 'WBP-9002', 'jira');
+    await runScenario(commitCmd, stub.getCaptured, 'PROJ-9002', 'jira');
   } finally {
     stub.restore();
     await app.close();

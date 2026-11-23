@@ -7,8 +7,8 @@
  * file, the closing commit step commits it, and the commit message comes from a local stub of the AI provider.
  *
  * Verifies:
- *   1. Plan `2026-11-12-wbp-4220-checkout-country` (commit-msg hook requires `^[A-Z]+-[0-9]+: .+$`): the subject is
- *      `WBP-4220: Validate country code` and the hook accepted it.
+ *   1. Plan `2026-11-12-proj-4220-checkout-country` (commit-msg hook requires `^[A-Z]+-[0-9]+: .+$`): the subject is
+ *      `PROJ-4220: Validate country code` and the hook accepted it.
  *   2. Plan `2026-11-12-checkout-country` (no key), no `git.commitFormat` in the config: the subject has no prefix and
  *      does not contain the plan name.
  *   3. Same plan with `git.commitFormat: conventional`: the provider prompt asks for conventional commits and the
@@ -30,7 +30,7 @@ import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();
 
-const PLAN_WITH_KEY = '2026-11-12-wbp-4220-checkout-country';
+const PLAN_WITH_KEY = '2026-11-12-proj-4220-checkout-country';
 const PLAN_WITHOUT_KEY = '2026-11-12-checkout-country';
 const CONVENTIONAL_SUBJECT = `fix(checkout): ${GENERATED_SUBJECT}`;
 
@@ -59,7 +59,7 @@ async function checkKeyEmbeddedInPlanName(stub: CommitStub): Promise<void> {
   try {
     stub.setMessage(GENERATED_SUBJECT);
     await runAndCheckClean(scenario, stub, 'plan with embedded key');
-    checkSubject(scenario, `WBP-4220: ${GENERATED_SUBJECT}`, 'plan with embedded key');
+    checkSubject(scenario, `PROJ-4220: ${GENERATED_SUBJECT}`, 'plan with embedded key');
   } finally {
     cleanupCommitScenario(scenario);
   }

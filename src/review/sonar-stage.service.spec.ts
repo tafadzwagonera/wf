@@ -127,14 +127,14 @@ describe('SonarStageService', () => {
       mockConfigService.get.mockReturnValue(true);
       mockGitService.getStatus.mockResolvedValue({ staged: [] });
       mockGitService.getBranchInfo.mockResolvedValue({
-        current: 'feature/WBP-1', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
+        current: 'feature/PROJ-1', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
       });
       mockGitService.getMergeBase.mockResolvedValue('deadbeef');
-      mockSessionService.findByTicketKey.mockResolvedValue({ sourceBranch: 'feature/WBP-1' });
+      mockSessionService.findByTicketKey.mockResolvedValue({ sourceBranch: 'feature/PROJ-1' });
       const mockRunSonar = runSonarScan as jest.MockedFunction<typeof runSonarScan>;
       mockRunSonar.mockResolvedValue({ status: 'clean', steps: [] });
 
-      const result = await service.scanIfEnabled({ repoDir: '/repo', ticketKey: 'WBP-1', allowPrompt: false });
+      const result = await service.scanIfEnabled({ repoDir: '/repo', ticketKey: 'PROJ-1', allowPrompt: false });
 
       expect(mockRunSonar).toHaveBeenCalledWith(
         expect.objectContaining({ scope: expect.objectContaining({ kind: 'base' }) }),
@@ -171,13 +171,13 @@ describe('SonarStageService', () => {
       mockRunSonar.mockClear();
       mockGitService.getStatus.mockResolvedValue({ staged: [] });
       mockGitService.getBranchInfo.mockResolvedValue({
-        current: 'feature/WBP-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
+        current: 'feature/PROJ-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
       });
       mockGitService.getMergeBase.mockResolvedValue('44ad52b2cba1142af84c8162d236bc0dd2791132');
 
       await service.scanIfEnabled({ repoDir: '/tmp/repo', force: true, allowPrompt: true });
 
-      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('develop', 'feature/WBP-1-thing', '/tmp/repo');
+      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('develop', 'feature/PROJ-1-thing', '/tmp/repo');
       expect(mockRunSonar).toHaveBeenCalledWith({
         repoDir: '/tmp/repo',
         scope: { kind: 'base', ref: '44ad52b2cba1142af84c8162d236bc0dd2791132' },
@@ -192,7 +192,7 @@ describe('SonarStageService', () => {
       mockRunSonar.mockClear();
       mockGitService.getStatus.mockResolvedValue({ staged: [] });
       mockGitService.getBranchInfo.mockResolvedValue({
-        current: 'feature/WBP-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
+        current: 'feature/PROJ-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
       });
       mockGitService.getMergeBase.mockResolvedValue('44ad52b2cba1142af84c8162d236bc0dd2791132');
       mockGitService.getChangedFilesSince.mockResolvedValue(['src/auth.ts', 'src/secrets.ts']);
@@ -268,9 +268,9 @@ describe('SonarStageService', () => {
         = findPlanArtifactManifestByBranchName as jest.MockedFunction<typeof findPlanArtifactManifestByBranchName>;
       const mockPrompt = promptForSourceBranch as jest.MockedFunction<typeof promptForSourceBranch>;
 
-      await service.scanIfEnabled({ repoDir: '/tmp/repo', force: true, ticketKey: 'WBP-1', allowPrompt: true });
+      await service.scanIfEnabled({ repoDir: '/tmp/repo', force: true, ticketKey: 'PROJ-1', allowPrompt: true });
 
-      expect(mockSessionService.findByTicketKey).toHaveBeenCalledWith('WBP-1');
+      expect(mockSessionService.findByTicketKey).toHaveBeenCalledWith('PROJ-1');
       expect(mockFindByBranchName).not.toHaveBeenCalled();
       expect(mockGitService.getBranchCreationSource).not.toHaveBeenCalled();
       expect(mockPrompt).not.toHaveBeenCalled();
@@ -296,9 +296,9 @@ describe('SonarStageService', () => {
         = findPlanArtifactManifestByBranchName as jest.MockedFunction<typeof findPlanArtifactManifestByBranchName>;
       const mockPrompt = promptForSourceBranch as jest.MockedFunction<typeof promptForSourceBranch>;
 
-      await service.scanIfEnabled({ repoDir: '/tmp/repo', force: true, ticketKey: 'WBP-1', allowPrompt: true });
+      await service.scanIfEnabled({ repoDir: '/tmp/repo', force: true, ticketKey: 'PROJ-1', allowPrompt: true });
 
-      expect(mockSessionService.findByTicketKey).toHaveBeenCalledWith('WBP-1');
+      expect(mockSessionService.findByTicketKey).toHaveBeenCalledWith('PROJ-1');
       expect(mockFindByBranchName).not.toHaveBeenCalled();
       expect(mockGitService.getBranchCreationSource).not.toHaveBeenCalled();
       expect(mockGitService.getMergeBase).not.toHaveBeenCalled();
@@ -322,9 +322,9 @@ describe('SonarStageService', () => {
       });
       mockGitService.getMergeBase.mockResolvedValue(null);
 
-      await service.scanIfEnabled({ repoDir: '/tmp/repo', force: true, ticketKey: 'WBP-1', allowPrompt: true });
+      await service.scanIfEnabled({ repoDir: '/tmp/repo', force: true, ticketKey: 'PROJ-1', allowPrompt: true });
 
-      expect(mockSessionService.findByTicketKey).toHaveBeenCalledWith('WBP-1');
+      expect(mockSessionService.findByTicketKey).toHaveBeenCalledWith('PROJ-1');
       expect(mockGitService.getMergeBase).toHaveBeenCalledWith('release/2026', 'master', '/tmp/repo');
       expect(mockLoggerService.warn).toHaveBeenCalledWith(
         expect.stringContaining('bare analyze'), 'sonar-stage'
@@ -346,7 +346,7 @@ describe('SonarStageService', () => {
       mockGitService.getMergeBase.mockResolvedValue('deadbeef');
 
       await service.scanIfEnabled({
-        repoDir: '/tmp/repo', force: true, ticketKey: 'WBP-1', providerSessionId: 'provider-abc', allowPrompt: true,
+        repoDir: '/tmp/repo', force: true, ticketKey: 'PROJ-1', providerSessionId: 'provider-abc', allowPrompt: true,
       });
 
       expect(mockSessionService.findByProviderSessionId).toHaveBeenCalledWith('provider-abc', 'plan');
@@ -371,8 +371,8 @@ describe('SonarStageService', () => {
       mockFindByBranchName.mockReturnValueOnce(undefined);
       mockGitService.getStatus.mockResolvedValue({ staged: [] });
       mockGitService.getBranchInfo.mockResolvedValue({
-        current: 'feature/WBP-1-thing', development: 'develop',
-        all: ['master', 'develop', 'feature/WBP-1-thing'], isClean: true, hasUncommittedChanges: false,
+        current: 'feature/PROJ-1-thing', development: 'develop',
+        all: ['master', 'develop', 'feature/PROJ-1-thing'], isClean: true, hasUncommittedChanges: false,
       });
       mockGitService.getBranchCreationSource.mockResolvedValue('release/2026');
       mockGitService.getMergeBase.mockResolvedValue('deadbeef');
@@ -382,9 +382,9 @@ describe('SonarStageService', () => {
       });
 
       expect(mockSessionService.findByProviderSessionId).toHaveBeenCalledWith('provider-abc', 'plan');
-      expect(mockFindByBranchName).toHaveBeenCalledWith('feature/WBP-1-thing', expect.any(Array));
-      expect(mockGitService.getBranchCreationSource).toHaveBeenCalledWith('feature/WBP-1-thing', '/tmp/repo');
-      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('release/2026', 'feature/WBP-1-thing', '/tmp/repo');
+      expect(mockFindByBranchName).toHaveBeenCalledWith('feature/PROJ-1-thing', expect.any(Array));
+      expect(mockGitService.getBranchCreationSource).toHaveBeenCalledWith('feature/PROJ-1-thing', '/tmp/repo');
+      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('release/2026', 'feature/PROJ-1-thing', '/tmp/repo');
       expect(mockRunSonar).toHaveBeenCalledWith({
         repoDir: '/tmp/repo',
         scope: { kind: 'base', ref: 'deadbeef' },
@@ -402,21 +402,21 @@ describe('SonarStageService', () => {
       mockFindByBranchName.mockReturnValueOnce({
         artifactPath: '/tmp/repo/.wf/jira/2026-08-25-abc123-feature-plan.json',
         action: 'feature', createdAt: '2026-08-25T00:00:00.000Z', format: 'json', hash: 'abc123',
-        sourceKind: 'ticket', sourceName: 'WBP-1', ticketKey: 'WBP-1', sourceBranch: 'develop',
-        branchName: 'feature/WBP-1-thing',
+        sourceKind: 'ticket', sourceName: 'PROJ-1', ticketKey: 'PROJ-1', sourceBranch: 'develop',
+        branchName: 'feature/PROJ-1-thing',
       });
       mockSessionService.findByTicketKey.mockResolvedValue({ sourceBranch: 'release/2026' });
       mockGitService.getStatus.mockResolvedValue({ staged: [] });
       mockGitService.getBranchInfo.mockResolvedValue({
-        current: 'feature/WBP-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
+        current: 'feature/PROJ-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
       });
       mockGitService.getMergeBase.mockResolvedValue('deadbeef');
 
       await service.scanIfEnabled({ repoDir: '/tmp/repo', force: true, allowPrompt: true });
 
-      expect(mockSessionService.findByTicketKey).toHaveBeenCalledWith('WBP-1');
+      expect(mockSessionService.findByTicketKey).toHaveBeenCalledWith('PROJ-1');
       expect(mockGitService.getBranchCreationSource).not.toHaveBeenCalled();
-      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('release/2026', 'feature/WBP-1-thing', '/tmp/repo');
+      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('release/2026', 'feature/PROJ-1-thing', '/tmp/repo');
       expect(mockRunSonar).toHaveBeenCalledWith({
         repoDir: '/tmp/repo',
         scope: { kind: 'base', ref: 'deadbeef' },
@@ -434,20 +434,20 @@ describe('SonarStageService', () => {
       mockFindByBranchName.mockReturnValueOnce({
         artifactPath: '/tmp/repo/.wf/jira/2026-08-25-abc123-feature-plan.json',
         action: 'feature', createdAt: '2026-08-25T00:00:00.000Z', format: 'json', hash: 'abc123',
-        sourceKind: 'ticket', sourceName: 'WBP-1', ticketKey: 'WBP-1', sourceBranch: 'release/2026',
-        branchName: 'feature/WBP-1-thing',
+        sourceKind: 'ticket', sourceName: 'PROJ-1', ticketKey: 'PROJ-1', sourceBranch: 'release/2026',
+        branchName: 'feature/PROJ-1-thing',
       });
       mockSessionService.findByTicketKey.mockResolvedValue(null);
       mockGitService.getStatus.mockResolvedValue({ staged: [] });
       mockGitService.getBranchInfo.mockResolvedValue({
-        current: 'feature/WBP-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
+        current: 'feature/PROJ-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
       });
       mockGitService.getMergeBase.mockResolvedValue('deadbeef');
 
       await service.scanIfEnabled({ repoDir: '/tmp/repo', force: true, allowPrompt: true });
 
-      expect(mockSessionService.findByTicketKey).toHaveBeenCalledWith('WBP-1');
-      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('release/2026', 'feature/WBP-1-thing', '/tmp/repo');
+      expect(mockSessionService.findByTicketKey).toHaveBeenCalledWith('PROJ-1');
+      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('release/2026', 'feature/PROJ-1-thing', '/tmp/repo');
       expect(mockRunSonar).toHaveBeenCalledWith({
         repoDir: '/tmp/repo',
         scope: { kind: 'base', ref: 'deadbeef' },
@@ -499,12 +499,12 @@ describe('SonarStageService', () => {
       mockFindByBranchName.mockReturnValueOnce({
         artifactPath: '/tmp/repo/.wf/jira/2026-08-25-abc123-feature-plan.json',
         action: 'feature', createdAt: '2026-08-25T00:00:00.000Z', format: 'json', hash: 'abc123',
-        sourceKind: 'ticket', sourceName: 'WBP-1', ticketKey: 'WBP-1', branchName: 'feature/WBP-1-thing',
+        sourceKind: 'ticket', sourceName: 'PROJ-1', ticketKey: 'PROJ-1', branchName: 'feature/PROJ-1-thing',
       });
       mockGitService.getStatus.mockResolvedValue({ staged: [] });
       mockGitService.getBranchInfo.mockResolvedValue({
-        current: 'feature/WBP-1-thing', development: 'develop',
-        all: ['master', 'develop', 'feature/WBP-1-thing'], isClean: true, hasUncommittedChanges: false,
+        current: 'feature/PROJ-1-thing', development: 'develop',
+        all: ['master', 'develop', 'feature/PROJ-1-thing'], isClean: true, hasUncommittedChanges: false,
       });
       mockGitService.getBranchCreationSource.mockResolvedValue('release/2026');
       mockGitService.getMergeBase.mockResolvedValue('deadbeef');
@@ -512,12 +512,12 @@ describe('SonarStageService', () => {
 
       await service.scanIfEnabled({ repoDir: '/tmp/repo', force: true, allowPrompt: true });
 
-      expect(mockGitService.getBranchCreationSource).toHaveBeenCalledWith('feature/WBP-1-thing', '/tmp/repo');
+      expect(mockGitService.getBranchCreationSource).toHaveBeenCalledWith('feature/PROJ-1-thing', '/tmp/repo');
       expect(mockPrompt).not.toHaveBeenCalled();
       expect(mockUpdateSourceBranch).toHaveBeenCalledWith(
-        '/tmp/repo/.wf/jira/2026-08-25-abc123-feature-plan.json', 'release/2026', 'feature/WBP-1-thing'
+        '/tmp/repo/.wf/jira/2026-08-25-abc123-feature-plan.json', 'release/2026', 'feature/PROJ-1-thing'
       );
-      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('release/2026', 'feature/WBP-1-thing', '/tmp/repo');
+      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('release/2026', 'feature/PROJ-1-thing', '/tmp/repo');
       expect(mockRunSonar).toHaveBeenCalledWith({
         repoDir: '/tmp/repo',
         scope: { kind: 'base', ref: 'deadbeef' },
@@ -596,7 +596,7 @@ describe('SonarStageService', () => {
       const mockPrompt = promptForSourceBranch as jest.MockedFunction<typeof promptForSourceBranch>;
       mockGitService.getStatus.mockResolvedValue({ staged: [] });
       mockGitService.getBranchInfo.mockResolvedValue({
-        current: 'feature/WBP-1-thing', development: 'develop',
+        current: 'feature/PROJ-1-thing', development: 'develop',
         all: ['master', 'develop', 'release/2026'], isClean: true, hasUncommittedChanges: false,
       });
       mockGitService.getBranchCreationSource.mockResolvedValue('release/2026');
@@ -604,10 +604,10 @@ describe('SonarStageService', () => {
 
       await service.scanIfEnabled({ repoDir: '/tmp/repo', force: true, allowPrompt: true });
 
-      expect(mockGitService.getBranchCreationSource).toHaveBeenCalledWith('feature/WBP-1-thing', '/tmp/repo');
+      expect(mockGitService.getBranchCreationSource).toHaveBeenCalledWith('feature/PROJ-1-thing', '/tmp/repo');
       expect(mockPrompt).not.toHaveBeenCalled();
       expect(mockUpdateSourceBranch).not.toHaveBeenCalled();
-      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('release/2026', 'feature/WBP-1-thing', '/tmp/repo');
+      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('release/2026', 'feature/PROJ-1-thing', '/tmp/repo');
       expect(mockRunSonar).toHaveBeenCalledWith({
         repoDir: '/tmp/repo',
         scope: { kind: 'base', ref: 'deadbeef' },
@@ -628,7 +628,7 @@ describe('SonarStageService', () => {
       mockFindByBranchName.mockReturnValueOnce({
         artifactPath: '/tmp/repo/.wf/jira/2026-08-25-abc123-feature-plan.json',
         action: 'feature', createdAt: '2026-08-25T00:00:00.000Z', format: 'json', hash: 'abc123',
-        sourceKind: 'ticket', sourceName: 'WBP-1', ticketKey: 'WBP-1', branchName: 'master',
+        sourceKind: 'ticket', sourceName: 'PROJ-1', ticketKey: 'PROJ-1', branchName: 'master',
       });
       const mockPrompt = promptForSourceBranch as jest.MockedFunction<typeof promptForSourceBranch>;
       mockPrompt.mockResolvedValue('release/2026');
@@ -666,7 +666,7 @@ describe('SonarStageService', () => {
       mockFindByBranchName.mockReturnValueOnce({
         artifactPath: '/tmp/repo/.wf/jira/2026-08-25-abc123-feature-plan.json',
         action: 'feature', createdAt: '2026-08-25T00:00:00.000Z', format: 'json', hash: 'abc123',
-        sourceKind: 'ticket', sourceName: 'WBP-1', ticketKey: 'WBP-1', branchName: 'master',
+        sourceKind: 'ticket', sourceName: 'PROJ-1', ticketKey: 'PROJ-1', branchName: 'master',
       });
       const mockPrompt = promptForSourceBranch as jest.MockedFunction<typeof promptForSourceBranch>;
       mockPrompt.mockResolvedValue('release/2026');
@@ -699,13 +699,13 @@ describe('SonarStageService', () => {
       mockFindByBranchName.mockReturnValueOnce({
         artifactPath: '/tmp/repo/.wf/jira/2026-08-25-abc123-feature-plan.json',
         action: 'feature', createdAt: '2026-08-25T00:00:00.000Z', format: 'json', hash: 'abc123',
-        sourceKind: 'ticket', sourceName: 'WBP-1', ticketKey: 'WBP-1', branchName: 'feature/WBP-1-thing',
+        sourceKind: 'ticket', sourceName: 'PROJ-1', ticketKey: 'PROJ-1', branchName: 'feature/PROJ-1-thing',
       });
       const mockPrompt = promptForSourceBranch as jest.MockedFunction<typeof promptForSourceBranch>;
       mockGitService.getStatus.mockResolvedValue({ staged: [] });
       mockGitService.getBranchInfo.mockResolvedValue({
-        current: 'feature/WBP-1-thing', development: 'develop',
-        all: ['master', 'develop', 'feature/WBP-1-thing'], isClean: true, hasUncommittedChanges: false,
+        current: 'feature/PROJ-1-thing', development: 'develop',
+        all: ['master', 'develop', 'feature/PROJ-1-thing'], isClean: true, hasUncommittedChanges: false,
       });
       mockGitService.getBranchCreationSource.mockResolvedValue('release/2026');
       mockGitService.getMergeBase.mockResolvedValue('deadbeef');
@@ -714,9 +714,9 @@ describe('SonarStageService', () => {
 
       expect(mockPrompt).not.toHaveBeenCalled();
       expect(mockUpdateSourceBranch).toHaveBeenCalledWith(
-        '/tmp/repo/.wf/jira/2026-08-25-abc123-feature-plan.json', 'release/2026', 'feature/WBP-1-thing'
+        '/tmp/repo/.wf/jira/2026-08-25-abc123-feature-plan.json', 'release/2026', 'feature/PROJ-1-thing'
       );
-      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('release/2026', 'feature/WBP-1-thing', '/tmp/repo');
+      expect(mockGitService.getMergeBase).toHaveBeenCalledWith('release/2026', 'feature/PROJ-1-thing', '/tmp/repo');
     });
 
     it('does not prompt to backfill a legacy manifest in a non-interactive session', async () => {
@@ -731,7 +731,7 @@ describe('SonarStageService', () => {
       mockFindByBranchName.mockReturnValueOnce({
         artifactPath: '/tmp/repo/.wf/jira/2026-08-25-abc123-feature-plan.json',
         action: 'feature', createdAt: '2026-08-25T00:00:00.000Z', format: 'json', hash: 'abc123',
-        sourceKind: 'ticket', sourceName: 'WBP-1', ticketKey: 'WBP-1', branchName: 'master',
+        sourceKind: 'ticket', sourceName: 'PROJ-1', ticketKey: 'PROJ-1', branchName: 'master',
       });
       const mockPrompt = promptForSourceBranch as jest.MockedFunction<typeof promptForSourceBranch>;
       mockGitService.getStatus.mockResolvedValue({ staged: [] });
@@ -755,7 +755,7 @@ describe('SonarStageService', () => {
       mockRunSonar.mockClear();
       mockGitService.getStatus.mockResolvedValue({ staged: [] });
       mockGitService.getBranchInfo.mockResolvedValue({
-        current: 'feature/WBP-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
+        current: 'feature/PROJ-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
       });
       mockGitService.getMergeBase.mockResolvedValue(null);
       const onProgress = jest.fn();
@@ -776,7 +776,7 @@ describe('SonarStageService', () => {
       mockRunSonar.mockClear();
       mockGitService.getStatus.mockResolvedValue({ staged: [] });
       mockGitService.getBranchInfo.mockResolvedValue({
-        current: 'feature/WBP-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
+        current: 'feature/PROJ-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
       });
       mockGitService.getMergeBase.mockResolvedValue(null);
 
@@ -794,7 +794,7 @@ describe('SonarStageService', () => {
       mockRunSonar.mockClear();
       mockGitService.getStatus.mockResolvedValue({ staged: [] });
       mockGitService.getBranchInfo.mockResolvedValue({
-        current: 'feature/WBP-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
+        current: 'feature/PROJ-1-thing', development: 'develop', all: [], isClean: true, hasUncommittedChanges: false,
       });
       mockSessionService.findByProviderSessionId.mockRejectedValue(new Error('session store unreadable'));
 

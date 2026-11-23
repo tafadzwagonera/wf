@@ -160,7 +160,7 @@ describe('JiraService', () => {
     });
 
     it('should preserve inline code marks inside bullet list items', () => {
-      const markdown = '- `service-document-task-role` has access to `/service-document/dev/config`';
+      const markdown = '- `service-document-task-role` has access to `/service-a/dev/config`';
       const adf = service.markdownToADF(markdown) as AdfDoc;
 
       expect(adf.content[0]).toEqual({
@@ -180,7 +180,7 @@ describe('JiraService', () => {
                   { type: 'text', text: ' has access to ' },
                   {
                     type: 'text',
-                    text: '/service-document/dev/config',
+                    text: '/service-a/dev/config',
                     marks: [{ type: 'code' }],
                   },
                 ],
@@ -1186,12 +1186,12 @@ describe('JiraService', () => {
       );
     });
 
-    it('should post generated service-document markdown as Jira ADF', async () => {
+    it('should post generated service-a markdown as Jira ADF', async () => {
       jest.spyOn(service, 'resolveValidPriorityName').mockResolvedValue('Medium');
-      mockHttpService.post.mockReturnValue(of({ data: { key: 'WBP-123' } }));
+      mockHttpService.post.mockReturnValue(of({ data: { key: 'PROJ-123' } }));
 
       await service.createTicket({
-        project: 'WBP',
+        project: 'PROJ',
         summary: 'Create service document storage',
         description: [
           '### Summary',
@@ -1249,24 +1249,24 @@ describe('JiraService', () => {
 
     it('should post health-check ticket markdown without Jira wiki marker leaks', async () => {
       jest.spyOn(service, 'resolveCreatePriorityName').mockResolvedValue('Low');
-      mockHttpService.post.mockReturnValue(of({ data: { key: 'WBP-3090' } }));
+      mockHttpService.post.mockReturnValue(of({ data: { key: 'PROJ-3090' } }));
 
       await service.createTicket({
-        project: 'WBP',
-        summary: 'Fix `service-document` startup failures: health-check grace period too short',
+        project: 'PROJ',
+        summary: 'Fix `service-a` startup failures: health-check grace period too short',
         description: [
           '### Summary',
           '',
-          'The `service-document` ECS task fails to remain healthy during startup because '
+          'The `service-a` ECS task fails to remain healthy during startup because '
           + 'ECS marks the task unhealthy before the Node.js process has fully initialised, causing repeated restarts.',
           '',
-          'The `customer-service-identity` task previously required a longer health-check '
-          + 'grace period for the same reason; `service-document` needs the same treatment.',
+          'The `customer-service-c` task previously required a longer health-check '
+          + 'grace period for the same reason; `service-a` needs the same treatment.',
           '',
           '#### Technical Details',
           '',
-          '- Increase the ECS service `health_check_grace_period_seconds` for `service-document`. '
-          + 'Use the `customer-service-identity` Terraform module as the reference pattern.',
+          '- Increase the ECS service `health_check_grace_period_seconds` for `service-a`. '
+          + 'Use the `customer-service-c` Terraform module as the reference pattern.',
           '',
           '### Acceptance Criteria',
           '',
@@ -1291,7 +1291,7 @@ describe('JiraService', () => {
         node => node.type === 'text' && Array.isArray(node.marks) && node.marks.some(mark => mark.type === 'code')
       );
 
-      expect(payload.fields.summary).toBe('Fix service-document startup failures: health-check grace period too short');
+      expect(payload.fields.summary).toBe('Fix service-a startup failures: health-check grace period too short');
       expect(adfNodes).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ type: 'heading' }),
@@ -1471,17 +1471,17 @@ describe('JiraService', () => {
             },
           })
         );
-      mockHttpService.post.mockReturnValue(of({ data: { key: 'WBP-102' } }));
+      mockHttpService.post.mockReturnValue(of({ data: { key: 'PROJ-102' } }));
 
       const key = await service.createTicket({
-        project: 'WBP',
+        project: 'PROJ',
         summary: 'Test ticket',
         description: 'desc',
         issueType: 'Task',
         priority: 'medium',
       });
 
-      expect(key).toBe('WBP-102');
+      expect(key).toBe('PROJ-102');
       const payload = mockHttpService.post.mock.calls[0][1];
       expect(payload.fields.priority).toEqual({ name: 'Minor' });
     });
@@ -1509,17 +1509,17 @@ describe('JiraService', () => {
             },
           })
         );
-      mockHttpService.post.mockReturnValue(of({ data: { key: 'WBP-103' } }));
+      mockHttpService.post.mockReturnValue(of({ data: { key: 'PROJ-103' } }));
 
       const key = await service.createTicket({
-        project: 'WBP',
+        project: 'PROJ',
         summary: 'Test ticket',
         description: 'desc',
         issueType: 'Task',
         priority: 'medium',
       });
 
-      expect(key).toBe('WBP-103');
+      expect(key).toBe('PROJ-103');
       const payload = mockHttpService.post.mock.calls[0][1];
       expect(payload.fields.priority).toEqual({ name: 'Medium' });
     });
@@ -1540,17 +1540,17 @@ describe('JiraService', () => {
             },
           })
         );
-      mockHttpService.post.mockReturnValue(of({ data: { key: 'WBP-104' } }));
+      mockHttpService.post.mockReturnValue(of({ data: { key: 'PROJ-104' } }));
 
       const key = await service.createTicket({
-        project: 'WBP',
+        project: 'PROJ',
         summary: 'Test ticket',
         description: 'desc',
         issueType: 'Task',
         priority: 'medium',
       });
 
-      expect(key).toBe('WBP-104');
+      expect(key).toBe('PROJ-104');
       const payload = mockHttpService.post.mock.calls[0][1];
       expect(payload.fields.priority).toBeUndefined();
     });
@@ -1566,17 +1566,17 @@ describe('JiraService', () => {
         })
       );
       // Create ticket succeeds
-      mockHttpService.post.mockReturnValue(of({ data: { key: 'WBP-100' } }));
+      mockHttpService.post.mockReturnValue(of({ data: { key: 'PROJ-100' } }));
 
       const key = await service.createTicket({
-        project: 'WBP',
+        project: 'PROJ',
         summary: 'Test ticket',
         description: 'desc',
         issueType: 'Task',
         priority: 'High',
       });
 
-      expect(key).toBe('WBP-100');
+      expect(key).toBe('PROJ-100');
       const payload = mockHttpService.post.mock.calls[0][1];
       expect(payload.fields.priority).toBeUndefined();
     });
@@ -1591,17 +1591,17 @@ describe('JiraService', () => {
           ],
         })
       );
-      mockHttpService.post.mockReturnValue(of({ data: { key: 'WBP-101' } }));
+      mockHttpService.post.mockReturnValue(of({ data: { key: 'PROJ-101' } }));
 
       const key = await service.createTicket({
-        project: 'WBP',
+        project: 'PROJ',
         summary: 'Test ticket',
         description: 'desc',
         issueType: 'Task',
         priority: 'High',
       });
 
-      expect(key).toBe('WBP-101');
+      expect(key).toBe('PROJ-101');
       const payload = mockHttpService.post.mock.calls[0][1];
       expect(payload.fields.priority).toEqual({ name: 'High' });
     });
@@ -1638,18 +1638,18 @@ describe('JiraService', () => {
         )
         .mockImplementationOnce((_url: string, payload: any) => {
           expect(payload.fields.priority).toBeUndefined();
-          return of({ data: { key: 'WBP-200' } });
+          return of({ data: { key: 'PROJ-200' } });
         });
 
       const key = await service.createTicket({
-        project: 'WBP',
+        project: 'PROJ',
         summary: 'Test ticket',
         description: 'desc',
         issueType: 'Task',
         priority: 'Medium',
       });
 
-      expect(key).toBe('WBP-200');
+      expect(key).toBe('PROJ-200');
       expect(mockHttpService.post).toHaveBeenCalledTimes(2);
     });
   });
@@ -1704,12 +1704,12 @@ describe('JiraService', () => {
         .mockRejectedValue(new Error('metadata unavailable'));
       const fallbackSpy = jest.spyOn(service, 'resolveValidPriorityName').mockResolvedValue('Medium');
 
-      const result = await service.resolveCreatePriorityName('WBP', 'Task', 'medium');
+      const result = await service.resolveCreatePriorityName('PROJ', 'Task', 'medium');
 
       expect(result).toBe('Medium');
       expect(fallbackSpy).toHaveBeenCalledWith('medium');
       expect(mockLoggerService.warn).toHaveBeenLastCalledWith(
-        'Failed to resolve Jira create priority metadata for WBP Task while '
+        'Failed to resolve Jira create priority metadata for PROJ Task while '
         + 'resolving requested priority "medium". Falling back to the global priority list.'
       );
     });
@@ -1719,13 +1719,13 @@ describe('JiraService', () => {
         .mockResolvedValue(undefined);
       const fallbackSpy = jest.spyOn(service, 'resolveValidPriorityName').mockResolvedValue('Medium');
 
-      const result = await service.resolveCreatePriorityName('WBP', 'Task', 'medium');
+      const result = await service.resolveCreatePriorityName('PROJ', 'Task', 'medium');
 
       expect(result).toBe('Medium');
-      expect(issueTypeSpy).toHaveBeenCalledWith('WBP', 'Task');
+      expect(issueTypeSpy).toHaveBeenCalledWith('PROJ', 'Task');
       expect(fallbackSpy).toHaveBeenCalledWith('medium');
       expect(mockLoggerService.warn).toHaveBeenLastCalledWith(
-        'Failed to resolve Jira create metadata for WBP Task while '
+        'Failed to resolve Jira create metadata for PROJ Task while '
         + 'resolving requested priority "medium". Falling back to the global priority list.'
       );
     });
@@ -1735,12 +1735,12 @@ describe('JiraService', () => {
       const allowedSpy = jest.spyOn(service as any, 'fetchCreateAllowedPriorities')
         .mockResolvedValue(undefined);
 
-      const result = await service.resolveCreatePriorityName('WBP', 'Task', 'medium');
+      const result = await service.resolveCreatePriorityName('PROJ', 'Task', 'medium');
 
       expect(result).toBeUndefined();
-      expect(allowedSpy).toHaveBeenCalledWith('WBP', '42');
+      expect(allowedSpy).toHaveBeenCalledWith('PROJ', '42');
       expect(mockLoggerService.warn).toHaveBeenLastCalledWith(
-        'Jira create metadata for WBP Task does not expose priority while '
+        'Jira create metadata for PROJ Task does not expose priority while '
         + 'resolving requested priority "medium". Creating ticket without priority.'
       );
     });

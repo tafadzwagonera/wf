@@ -46,16 +46,16 @@ function setupRepo(tmpDir: string): void {
   fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'export const x = 1;\n');
   git('add .');
   git('commit -m init');
-  git('checkout -b feature/WBP-1__add-thing');
+  git('checkout -b feature/PROJ-1__add-thing');
 }
 
 function checkExitSucceeds(result: CliResult): void {
   const output = result.stdout + result.stderr;
   if (result.exitCode === 0) {
-    pass('lowercase -k wbp-1 on branch WBP-1 exits 0 (treated as a match)');
+    pass('lowercase -k proj-1 on branch PROJ-1 exits 0 (treated as a match)');
   } else {
     fail(
-      'lowercase -k wbp-1 should have been treated as a match',
+      'lowercase -k proj-1 should have been treated as a match',
       `exit code ${result.exitCode}\n${output.slice(0, 500)}`
     );
   }
@@ -70,8 +70,8 @@ function checkNoMismatchWarning(output: string): void {
 }
 
 function checkCasingPreserved(log: string): void {
-  if (log.includes('wbp-1:')) {
-    pass('committed subject preserves the exact casing passed via -k ("wbp-1:")');
+  if (log.includes('proj-1:')) {
+    pass('committed subject preserves the exact casing passed via -k ("proj-1:")');
   } else {
     fail('committed subject does not preserve the passed casing', log);
   }
@@ -92,7 +92,7 @@ function runScenario(): void {
     // Case A: lowercase -k matching the branch's uppercase key — must be treated as a match
     fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'export const x = 2;\n');
     git('add .');
-    verifyCommitResults(runCli('issue:commit -k wbp-1 -m "test commit"', tmpDir), tmpDir);
+    verifyCommitResults(runCli('issue:commit -k proj-1 -m "test commit"', tmpDir), tmpDir);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

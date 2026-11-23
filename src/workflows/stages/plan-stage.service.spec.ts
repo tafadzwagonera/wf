@@ -134,9 +134,9 @@ describe('PlanStageService', () => {
   it('generates a plan using extracted ticket summary and affected repositories', async () => {
     const { service, aiService } = await buildService();
 
-    await service.generatePlan('# WBP-123: Fix auth redirect\n\n## Description\n\nRestore callback flow\n', {
+    await service.generatePlan('# PROJ-123: Fix auth redirect\n\n## Description\n\nRestore callback flow\n', {
       action: 'fix',
-      ticketKey: 'WBP-123',
+      ticketKey: 'PROJ-123',
       affectedRepositories: ['repo-a', 'repo-b'],
     });
 
@@ -144,7 +144,7 @@ describe('PlanStageService', () => {
       'fix',
       expect.stringContaining('Restore callback flow'),
       expect.objectContaining({
-        ticketKey: 'WBP-123',
+        ticketKey: 'PROJ-123',
         summary: 'Fix auth redirect',
         affectedRepositories: ['repo-a', 'repo-b'],
         testInfra: expect.objectContaining({
@@ -178,17 +178,17 @@ describe('PlanStageService', () => {
   it('preserves repoDir when createPlanArtifact starts plan generation', async () => {
     const { service, aiService } = await buildService();
     const repoDir = createManagedTempDir('plan-repo-dir');
-    const ticketPath = path.join(repoDir, 'WBP-REPO-DIR.md');
-    fs.writeFileSync(ticketPath, '# WBP-REPO-DIR: Preserve repo directory');
+    const ticketPath = path.join(repoDir, 'PROJ-REPO-DIR.md');
+    fs.writeFileSync(ticketPath, '# PROJ-REPO-DIR: Preserve repo directory');
     const generatePlanSpy = jest.spyOn(service, 'generatePlan');
 
     await service.createPlanArtifact(
-      { ticketKey: 'WBP-REPO-DIR', content: '# WBP-REPO-DIR: Preserve repo directory', path: ticketPath },
+      { ticketKey: 'PROJ-REPO-DIR', content: '# PROJ-REPO-DIR: Preserve repo directory', path: ticketPath },
       { action: 'fix', repoDir }
     );
 
     expect(generatePlanSpy).toHaveBeenCalledWith(
-      '# WBP-REPO-DIR: Preserve repo directory',
+      '# PROJ-REPO-DIR: Preserve repo directory',
       expect.objectContaining({ repoDir })
     );
     expect(aiService.generatePlan).toHaveBeenCalled();
@@ -216,7 +216,7 @@ describe('PlanStageService', () => {
 
     await service.generatePlan('Ticket body', {
       action: 'fix',
-      ticketKey: 'WBP-321',
+      ticketKey: 'PROJ-321',
       affectedRepositories: ['repo-a'],
     });
 
@@ -224,7 +224,7 @@ describe('PlanStageService', () => {
       expect.objectContaining({
         action: 'fix',
         issueContent: 'Ticket body',
-        ticketKey: 'WBP-321',
+        ticketKey: 'PROJ-321',
         affectedRepositories: ['repo-a'],
         testInfra: expect.objectContaining({
           primary: expect.any(String),
@@ -331,7 +331,7 @@ describe('PlanStageService', () => {
 
     await service.generatePlan('Ticket body', {
       action: 'fix',
-      ticketKey: 'WBP-322',
+      ticketKey: 'PROJ-322',
       affectedRepositories: ['repo-a'],
       uiDesignScreenshots: ['/abs/design.png'],
     });
@@ -367,7 +367,7 @@ describe('PlanStageService', () => {
 
     await service.generatePlan('Ticket body', {
       action: 'fix',
-      ticketKey: 'WBP-321',
+      ticketKey: 'PROJ-321',
       affectedRepositories: ['repo-a'],
       onProgress,
     });
@@ -380,7 +380,7 @@ describe('PlanStageService', () => {
 
     await service.generatePlan('Ticket body', {
       action: 'fix',
-      ticketKey: 'WBP-321',
+      ticketKey: 'PROJ-321',
       affectedRepositories: ['repo-a'],
     });
 
@@ -403,7 +403,7 @@ describe('PlanStageService', () => {
 
     await service.generatePlan('Ticket body', {
       action: 'fix',
-      ticketKey: 'WBP-401',
+      ticketKey: 'PROJ-401',
       affectedRepositories: ['repo-a'],
     });
 
@@ -442,7 +442,7 @@ describe('PlanStageService', () => {
 
     const result = await service.generatePlan('Ticket body', {
       action: 'fix',
-      ticketKey: 'WBP-400',
+      ticketKey: 'PROJ-400',
       affectedRepositories: ['repo-a'],
     });
 
@@ -482,7 +482,7 @@ describe('PlanStageService', () => {
 
     const result = await service.generatePlan('Ticket body', {
       action: 'fix',
-      ticketKey: 'WBP-400',
+      ticketKey: 'PROJ-400',
       affectedRepositories: ['repo-a'],
     });
 
@@ -506,7 +506,7 @@ describe('PlanStageService', () => {
     );
     (stageAgentService.generatePlan as jest.Mock).mockRejectedValueOnce(rateLimitStall);
 
-    await expect(service.generatePlan('Ticket body', { action: 'fix', ticketKey: 'WBP-403' })).rejects.toMatchObject({
+    await expect(service.generatePlan('Ticket body', { action: 'fix', ticketKey: 'PROJ-403' })).rejects.toMatchObject({
       category: 'rate-limit',
     });
 
@@ -519,7 +519,7 @@ describe('PlanStageService', () => {
     const rateLimitError = new AiProviderError('Rate limit exceeded', { status: 429 });
     (stageAgentService.generatePlan as jest.Mock).mockRejectedValueOnce(rateLimitError);
 
-    await expect(service.generatePlan('Ticket body', { action: 'fix', ticketKey: 'WBP-401' })).rejects.toThrow(
+    await expect(service.generatePlan('Ticket body', { action: 'fix', ticketKey: 'PROJ-401' })).rejects.toThrow(
       'Rate limit exceeded'
     );
 
@@ -541,7 +541,7 @@ describe('PlanStageService', () => {
       new AiProviderError('Plan JSON could not be corrected', { response: '' }, true, 'parse')
     );
 
-    const result = await service.generatePlan('Ticket body', { action: 'fix', ticketKey: 'WBP-402' });
+    const result = await service.generatePlan('Ticket body', { action: 'fix', ticketKey: 'PROJ-402' });
 
     expect(aiService.validatePlanJson).toHaveBeenCalledWith('');
     expect(aiService.generatePlan).toHaveBeenCalled();
@@ -565,7 +565,7 @@ describe('PlanStageService', () => {
 
     const result = await service.generatePlan('Ticket body', {
       action: 'fix',
-      ticketKey: 'WBP-403',
+      ticketKey: 'PROJ-403',
       affectedRepositories: ['repo-a'],
     });
 
@@ -586,7 +586,7 @@ describe('PlanStageService', () => {
       new AiProviderError('Rate limit exceeded', { status: 429 }, true, 'api')
     );
 
-    const result = await service.generatePlan('Ticket body', { action: 'fix', ticketKey: 'WBP-404' });
+    const result = await service.generatePlan('Ticket body', { action: 'fix', ticketKey: 'PROJ-404' });
 
     expect(aiService.generatePlan).toHaveBeenCalled();
     expect(result).toMatchObject({ plan: { action: 'fix', summary: expect.any(String) } });
@@ -600,7 +600,7 @@ describe('PlanStageService', () => {
     (stageAgentService.generatePlan as jest.Mock).mockRejectedValueOnce(proseError);
     (aiService.generatePlan as jest.Mock).mockResolvedValueOnce({ summary: 'incomplete' });
 
-    await expect(service.generatePlan('Ticket body', { action: 'fix', ticketKey: 'WBP-403' })).rejects.toThrow(
+    await expect(service.generatePlan('Ticket body', { action: 'fix', ticketKey: 'PROJ-403' })).rejects.toThrow(
       'Fallback completion did not produce a valid resolution plan'
     );
   });
@@ -621,7 +621,7 @@ describe('PlanStageService', () => {
 
     const result = await service.generatePlan('Ticket body', {
       action: 'fix',
-      ticketKey: 'WBP-404',
+      ticketKey: 'PROJ-404',
       affectedRepositories: ['repo-a'],
     });
 
@@ -647,7 +647,7 @@ describe('PlanStageService', () => {
       .mockResolvedValueOnce({ plan: mockPlan, sessionId: 'retry-session' });
 
     await service.generatePlan('Ticket body', {
-      action: 'fix', ticketKey: 'WBP-404', affectedRepositories: ['repo-a'], resumeProviderSessionId: 'supplied-session',
+      action: 'fix', ticketKey: 'PROJ-404', affectedRepositories: ['repo-a'], resumeProviderSessionId: 'supplied-session',
     });
 
     const { calls } = (stageAgentService.generatePlan as jest.Mock).mock;
@@ -674,7 +674,7 @@ describe('PlanStageService', () => {
 
     await service.generatePlan('Ticket body', {
       action: 'fix',
-      ticketKey: 'WBP-404',
+      ticketKey: 'PROJ-404',
       affectedRepositories: ['repo-a'],
     });
 
@@ -728,7 +728,7 @@ describe('PlanStageService', () => {
 
     const result = await service.generatePlan('Ticket body', {
       action: 'fix',
-      ticketKey: 'WBP-405',
+      ticketKey: 'PROJ-405',
       affectedRepositories: ['repo-a'],
     });
 
@@ -752,7 +752,7 @@ describe('PlanStageService', () => {
     });
     jest.spyOn(console, 'log').mockImplementation();
 
-    const result = await service.generatePlan('Ticket body', { action: 'fix', ticketKey: 'WBP-406', repoDir });
+    const result = await service.generatePlan('Ticket body', { action: 'fix', ticketKey: 'PROJ-406', repoDir });
 
     expect(aiService.generatePlan).toHaveBeenCalledTimes(1);
     expect(mockClusterLookup).toHaveBeenCalledTimes(1);
@@ -802,7 +802,7 @@ describe('PlanStageService', () => {
 
     const result = await service.generatePlan('Ticket body', {
       action: 'fix',
-      ticketKey: 'WBP-406',
+      ticketKey: 'PROJ-406',
       affectedRepositories: ['repo-a'],
     });
 
@@ -815,15 +815,15 @@ describe('PlanStageService', () => {
   it('persists a JSON plan artifact and returns cache metadata', async () => {
     const { service } = await buildService();
     const tempDir = createManagedTempDir('plan');
-    const ticketPath = path.join(tempDir, 'WBP-123.md');
-    const planPath = path.join(tempDir, `2026-04-16-${hashPlanArtifactSources(['WBP-123'])}-fix-plan.json`);
-    fs.writeFileSync(ticketPath, '# WBP-123: Fix auth redirect');
+    const ticketPath = path.join(tempDir, 'PROJ-123.md');
+    const planPath = path.join(tempDir, `2026-04-16-${hashPlanArtifactSources(['PROJ-123'])}-fix-plan.json`);
+    fs.writeFileSync(ticketPath, '# PROJ-123: Fix auth redirect');
     jest.useFakeTimers().setSystemTime(new Date('2026-04-16T00:00:00.000Z'));
 
     const artifact = await service.createPlanArtifact(
       {
-        ticketKey: 'WBP-123',
-        content: '# WBP-123: Fix auth redirect',
+        ticketKey: 'PROJ-123',
+        content: '# PROJ-123: Fix auth redirect',
         path: ticketPath,
       },
       {
@@ -848,16 +848,16 @@ describe('PlanStageService', () => {
     (resolvePostParseFigmaLinks as jest.Mock).mockResolvedValueOnce(['https://figma.com/design/abc123/Card']);
     const { service, aiService } = await buildService();
     const tempDir = createManagedTempDir('plan');
-    const ticketPath = path.join(tempDir, 'WBP-500.md');
-    fs.writeFileSync(ticketPath, '# WBP-500: Style the card');
+    const ticketPath = path.join(tempDir, 'PROJ-500.md');
+    fs.writeFileSync(ticketPath, '# PROJ-500: Style the card');
 
     await service.createPlanArtifact(
-      { ticketKey: 'WBP-500', content: '# WBP-500: Style the card', path: ticketPath },
+      { ticketKey: 'PROJ-500', content: '# PROJ-500: Style the card', path: ticketPath },
       { action: 'fix', affectedRepositories: ['repo-a'], figma: true }
     );
 
     expect(aiService.generatePlan).toHaveBeenCalledWith(
-      'fix', '# WBP-500: Style the card',
+      'fix', '# PROJ-500: Style the card',
       expect.objectContaining({ figmaLinks: [] })
     );
     const manifestFiles = fs.readdirSync(tempDir).filter(f => f.endsWith('.sources.json'));
@@ -931,11 +931,11 @@ describe('PlanStageService', () => {
 
     const { service } = await buildService();
     const tempDir = createManagedTempDir('plan');
-    const ticketPath = path.join(tempDir, 'WBP-700.md');
-    fs.writeFileSync(ticketPath, '# WBP-700: Style the card');
+    const ticketPath = path.join(tempDir, 'PROJ-700.md');
+    fs.writeFileSync(ticketPath, '# PROJ-700: Style the card');
 
     await service.createPlanArtifact(
-      { ticketKey: 'WBP-700', content: '# WBP-700: Style the card', path: ticketPath },
+      { ticketKey: 'PROJ-700', content: '# PROJ-700: Style the card', path: ticketPath },
       { action: 'fix', affectedRepositories: ['repo-a'], figma: true }
     );
 
@@ -954,11 +954,11 @@ describe('PlanStageService', () => {
 
     const { service } = await buildService();
     const tempDir = createManagedTempDir('plan');
-    const ticketPath = path.join(tempDir, 'WBP-800.md');
-    fs.writeFileSync(ticketPath, '# WBP-800: Style the nav');
+    const ticketPath = path.join(tempDir, 'PROJ-800.md');
+    fs.writeFileSync(ticketPath, '# PROJ-800: Style the nav');
 
     await service.createPlanArtifact(
-      { ticketKey: 'WBP-800', content: '# WBP-800: Style the nav', path: ticketPath },
+      { ticketKey: 'PROJ-800', content: '# PROJ-800: Style the nav', path: ticketPath },
       { action: 'fix', affectedRepositories: ['repo-a'], figma: true }
     );
 
@@ -1024,7 +1024,7 @@ describe('PlanStageService', () => {
       tempDir: string,
       filenameAction: string,
       contentAction: string,
-      sourceName = 'WBP-MISMATCH'
+      sourceName = 'PROJ-MISMATCH'
     ) => {
       const hash = hashPlanArtifactSources([sourceName]);
       const createdAt = new Date('2026-04-16T00:00:00.000Z');
@@ -1061,13 +1061,13 @@ describe('PlanStageService', () => {
     it('createPlanArtifact returns cached plan without prompting when actions match', async () => {
       const { service } = await buildService();
       const tempDir = createManagedTempDir('mismatch');
-      const ticketPath = path.join(tempDir, 'WBP-MISMATCH.md');
-      fs.writeFileSync(ticketPath, '# WBP-MISMATCH: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-MISMATCH.md');
+      fs.writeFileSync(ticketPath, '# PROJ-MISMATCH: Test');
       // Filename='fix', content='fix' — no mismatch
       buildCachedPlan(tempDir, 'fix', 'fix');
 
       const artifact = await service.createPlanArtifact(
-        { ticketKey: 'WBP-MISMATCH', content: '# WBP-MISMATCH: Test', path: ticketPath },
+        { ticketKey: 'PROJ-MISMATCH', content: '# PROJ-MISMATCH: Test', path: ticketPath },
         { action: 'fix', skipExisting: true }
       );
 
@@ -1079,15 +1079,15 @@ describe('PlanStageService', () => {
     it('createPlanArtifact returns cached plan when user picks plan action on mismatch', async () => {
       const { service } = await buildService();
       const tempDir = createManagedTempDir('mismatch');
-      const ticketPath = path.join(tempDir, 'WBP-MISMATCH.md');
-      fs.writeFileSync(ticketPath, '# WBP-MISMATCH: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-MISMATCH.md');
+      fs.writeFileSync(ticketPath, '# PROJ-MISMATCH: Test');
       // Filename='fix', content='investigate' — mismatch when caller requests 'fix'
       buildCachedPlan(tempDir, 'fix', 'investigate');
       setInteractiveSession();
       mockInquirer.prompt.mockResolvedValue({ selectedAction: 'investigate' });
 
       const artifact = await service.createPlanArtifact(
-        { ticketKey: 'WBP-MISMATCH', content: '# WBP-MISMATCH: Test', path: ticketPath },
+        { ticketKey: 'PROJ-MISMATCH', content: '# PROJ-MISMATCH: Test', path: ticketPath },
         { action: 'fix', skipExisting: true }
       );
 
@@ -1099,14 +1099,14 @@ describe('PlanStageService', () => {
     it('createPlanArtifact falls through to regeneration when user picks requested action on mismatch', async () => {
       const { service } = await buildService();
       const tempDir = createManagedTempDir('mismatch');
-      const ticketPath = path.join(tempDir, 'WBP-MISMATCH.md');
-      fs.writeFileSync(ticketPath, '# WBP-MISMATCH: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-MISMATCH.md');
+      fs.writeFileSync(ticketPath, '# PROJ-MISMATCH: Test');
       buildCachedPlan(tempDir, 'fix', 'investigate');
       setInteractiveSession();
       mockInquirer.prompt.mockResolvedValue({ selectedAction: 'fix' });
 
       const artifact = await service.createPlanArtifact(
-        { ticketKey: 'WBP-MISMATCH', content: '# WBP-MISMATCH: Test', path: ticketPath },
+        { ticketKey: 'PROJ-MISMATCH', content: '# PROJ-MISMATCH: Test', path: ticketPath },
         { action: 'fix', skipExisting: true }
       );
 
@@ -1117,20 +1117,20 @@ describe('PlanStageService', () => {
     it('createPlanArtifact throws ValidationError non-interactively when actions mismatch', async () => {
       const { service } = await buildService();
       const tempDir = createManagedTempDir('mismatch');
-      const ticketPath = path.join(tempDir, 'WBP-MISMATCH.md');
-      fs.writeFileSync(ticketPath, '# WBP-MISMATCH: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-MISMATCH.md');
+      fs.writeFileSync(ticketPath, '# PROJ-MISMATCH: Test');
       buildCachedPlan(tempDir, 'fix', 'investigate');
 
       await expect(
         service.createPlanArtifact(
-          { ticketKey: 'WBP-MISMATCH', content: '# WBP-MISMATCH: Test', path: ticketPath },
+          { ticketKey: 'PROJ-MISMATCH', content: '# PROJ-MISMATCH: Test', path: ticketPath },
           { action: 'fix', skipExisting: true }
         )
       ).rejects.toThrow(ValidationError);
 
       await expect(
         service.createPlanArtifact(
-          { ticketKey: 'WBP-MISMATCH', content: '# WBP-MISMATCH: Test', path: ticketPath },
+          { ticketKey: 'PROJ-MISMATCH', content: '# PROJ-MISMATCH: Test', path: ticketPath },
           { action: 'fix', skipExisting: true }
         )
       ).rejects.toThrow(/mismatch/i);
@@ -1139,8 +1139,8 @@ describe('PlanStageService', () => {
     it('loadPlanArtifact prompts and returns cached plan when user picks plan action on mismatch', async () => {
       const { service } = await buildService();
       const tempDir = createManagedTempDir('mismatch');
-      const ticketPath = path.join(tempDir, 'WBP-MISMATCH.md');
-      fs.writeFileSync(ticketPath, '# WBP-MISMATCH: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-MISMATCH.md');
+      fs.writeFileSync(ticketPath, '# PROJ-MISMATCH: Test');
       buildCachedPlan(tempDir, 'fix', 'investigate');
       setInteractiveSession();
       mockInquirer.prompt.mockResolvedValue({ selectedAction: 'investigate' });
@@ -1154,8 +1154,8 @@ describe('PlanStageService', () => {
     it('loadPlanArtifact throws ValidationError with --from plan guidance when user picks requested action', async () => {
       const { service } = await buildService();
       const tempDir = createManagedTempDir('mismatch');
-      const ticketPath = path.join(tempDir, 'WBP-MISMATCH.md');
-      fs.writeFileSync(ticketPath, '# WBP-MISMATCH: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-MISMATCH.md');
+      fs.writeFileSync(ticketPath, '# PROJ-MISMATCH: Test');
       buildCachedPlan(tempDir, 'fix', 'investigate');
       setInteractiveSession();
       mockInquirer.prompt.mockResolvedValue({ selectedAction: 'fix' });
@@ -1167,8 +1167,8 @@ describe('PlanStageService', () => {
     it('loadPlanArtifact throws ValidationError non-interactively when actions mismatch', async () => {
       const { service } = await buildService();
       const tempDir = createManagedTempDir('mismatch');
-      const ticketPath = path.join(tempDir, 'WBP-MISMATCH.md');
-      fs.writeFileSync(ticketPath, '# WBP-MISMATCH: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-MISMATCH.md');
+      fs.writeFileSync(ticketPath, '# PROJ-MISMATCH: Test');
       buildCachedPlan(tempDir, 'fix', 'investigate');
 
       await expect(service.loadPlanArtifact(ticketPath, 'fix')).rejects.toThrow(ValidationError);
@@ -1196,10 +1196,10 @@ describe('PlanStageService', () => {
     it('createPlanArtifact downgrades violations to risks on cached plan with rename steps missing targets', async () => {
       const { service } = await buildService();
       const tempDir = createTempDir();
-      const ticketPath = path.join(tempDir, 'WBP-QUALITY.md');
-      fs.writeFileSync(ticketPath, '# WBP-QUALITY: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-QUALITY.md');
+      fs.writeFileSync(ticketPath, '# PROJ-QUALITY: Test');
 
-      const hash = hashPlanArtifactSources(['WBP-QUALITY']);
+      const hash = hashPlanArtifactSources(['PROJ-QUALITY']);
       const createdAt = new Date('2026-04-16T00:00:00.000Z');
       const planFilename = buildPlanArtifactFilename({
         createdAt,
@@ -1215,12 +1215,12 @@ describe('PlanStageService', () => {
         affectedRepositories: ['repo-a'],
       };
       fs.writeFileSync(planPath, JSON.stringify(invalidPlan, null, 2));
-      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'WBP-QUALITY', sourceKind: 'ticket', createdAt: createdAt });
+      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'PROJ-QUALITY', sourceKind: 'ticket', createdAt: createdAt });
       writePlanArtifactManifest(manifest);
 
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
       const result = await service.createPlanArtifact(
-        { ticketKey: 'WBP-QUALITY', content: '# WBP-QUALITY: Test', path: ticketPath },
+        { ticketKey: 'PROJ-QUALITY', content: '# PROJ-QUALITY: Test', path: ticketPath },
         { action: 'fix', skipExisting: true }
       );
 
@@ -1231,10 +1231,10 @@ describe('PlanStageService', () => {
     it('createPlanArtifact downgrades violations to risks on cached plan with disallowed verification commands', async () => {
       const { service } = await buildService();
       const tempDir = createTempDir();
-      const ticketPath = path.join(tempDir, 'WBP-QUALITY-2.md');
-      fs.writeFileSync(ticketPath, '# WBP-QUALITY-2: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-QUALITY-2.md');
+      fs.writeFileSync(ticketPath, '# PROJ-QUALITY-2: Test');
 
-      const hash = hashPlanArtifactSources(['WBP-QUALITY-2']);
+      const hash = hashPlanArtifactSources(['PROJ-QUALITY-2']);
       const createdAt = new Date('2026-04-16T00:00:00.000Z');
       const planFilename = buildPlanArtifactFilename({
         createdAt,
@@ -1258,12 +1258,12 @@ describe('PlanStageService', () => {
         affectedRepositories: ['repo-a'],
       };
       fs.writeFileSync(planPath, JSON.stringify(invalidPlan, null, 2));
-      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'WBP-QUALITY-2', sourceKind: 'ticket', createdAt: createdAt });
+      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'PROJ-QUALITY-2', sourceKind: 'ticket', createdAt: createdAt });
       writePlanArtifactManifest(manifest);
 
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
       const result = await service.createPlanArtifact(
-        { ticketKey: 'WBP-QUALITY-2', content: '# WBP-QUALITY-2: Test', path: ticketPath },
+        { ticketKey: 'PROJ-QUALITY-2', content: '# PROJ-QUALITY-2: Test', path: ticketPath },
         { action: 'fix', skipExisting: true }
       );
 
@@ -1274,10 +1274,10 @@ describe('PlanStageService', () => {
     it('loadPlanArtifact downgrades violations to risks on loaded plan with rename steps missing targets', async () => {
       const { service } = await buildService();
       const tempDir = createTempDir();
-      const ticketPath = path.join(tempDir, 'WBP-QUALITY-3.md');
-      fs.writeFileSync(ticketPath, '# WBP-QUALITY-3: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-QUALITY-3.md');
+      fs.writeFileSync(ticketPath, '# PROJ-QUALITY-3: Test');
 
-      const hash = hashPlanArtifactSources(['WBP-QUALITY-3']);
+      const hash = hashPlanArtifactSources(['PROJ-QUALITY-3']);
       const createdAt = new Date('2026-04-16T00:00:00.000Z');
       const planFilename = buildPlanArtifactFilename({
         createdAt,
@@ -1295,7 +1295,7 @@ describe('PlanStageService', () => {
         affectedRepositories: ['repo-a'],
       };
       fs.writeFileSync(planPath, JSON.stringify(invalidPlan, null, 2));
-      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'WBP-QUALITY-3', sourceKind: 'ticket', createdAt: createdAt });
+      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'PROJ-QUALITY-3', sourceKind: 'ticket', createdAt: createdAt });
       writePlanArtifactManifest(manifest);
 
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
@@ -1309,10 +1309,10 @@ describe('PlanStageService', () => {
     it('loadPlanArtifact downgrades violations to risks on loaded plan with disallowed verification commands', async () => {
       const { service } = await buildService();
       const tempDir = createTempDir();
-      const ticketPath = path.join(tempDir, 'WBP-QUALITY-4.md');
-      fs.writeFileSync(ticketPath, '# WBP-QUALITY-4: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-QUALITY-4.md');
+      fs.writeFileSync(ticketPath, '# PROJ-QUALITY-4: Test');
 
-      const hash = hashPlanArtifactSources(['WBP-QUALITY-4']);
+      const hash = hashPlanArtifactSources(['PROJ-QUALITY-4']);
       const createdAt = new Date('2026-04-16T00:00:00.000Z');
       const planFilename = buildPlanArtifactFilename({
         createdAt,
@@ -1336,7 +1336,7 @@ describe('PlanStageService', () => {
         affectedRepositories: ['repo-a'],
       };
       fs.writeFileSync(planPath, JSON.stringify(invalidPlan, null, 2));
-      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'WBP-QUALITY-4', sourceKind: 'ticket', createdAt: createdAt });
+      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'PROJ-QUALITY-4', sourceKind: 'ticket', createdAt: createdAt });
       writePlanArtifactManifest(manifest);
 
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
@@ -1349,10 +1349,10 @@ describe('PlanStageService', () => {
     it('createPlanArtifact returns cached plan when quality checks pass', async () => {
       const { service } = await buildService();
       const tempDir = createTempDir();
-      const ticketPath = path.join(tempDir, 'WBP-QUALITY-5.md');
-      fs.writeFileSync(ticketPath, '# WBP-QUALITY-5: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-QUALITY-5.md');
+      fs.writeFileSync(ticketPath, '# PROJ-QUALITY-5: Test');
 
-      const hash = hashPlanArtifactSources(['WBP-QUALITY-5']);
+      const hash = hashPlanArtifactSources(['PROJ-QUALITY-5']);
       const createdAt = new Date('2026-04-16T00:00:00.000Z');
       const planFilename = buildPlanArtifactFilename({
         createdAt,
@@ -1377,11 +1377,11 @@ describe('PlanStageService', () => {
         affectedRepositories: ['repo-a'],
       };
       fs.writeFileSync(planPath, JSON.stringify(validPlan, null, 2));
-      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'WBP-QUALITY-5', sourceKind: 'ticket', createdAt: createdAt });
+      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'PROJ-QUALITY-5', sourceKind: 'ticket', createdAt: createdAt });
       writePlanArtifactManifest(manifest);
 
       const artifact = await service.createPlanArtifact(
-        { ticketKey: 'WBP-QUALITY-5', content: '# WBP-QUALITY-5: Test', path: ticketPath },
+        { ticketKey: 'PROJ-QUALITY-5', content: '# PROJ-QUALITY-5: Test', path: ticketPath },
         { action: 'fix', skipExisting: true }
       );
 
@@ -1392,10 +1392,10 @@ describe('PlanStageService', () => {
     it('loadPlanArtifact returns loaded plan when quality checks pass', async () => {
       const { service } = await buildService();
       const tempDir = createTempDir();
-      const ticketPath = path.join(tempDir, 'WBP-QUALITY-6.md');
-      fs.writeFileSync(ticketPath, '# WBP-QUALITY-6: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-QUALITY-6.md');
+      fs.writeFileSync(ticketPath, '# PROJ-QUALITY-6: Test');
 
-      const hash = hashPlanArtifactSources(['WBP-QUALITY-6']);
+      const hash = hashPlanArtifactSources(['PROJ-QUALITY-6']);
       const createdAt = new Date('2026-04-16T00:00:00.000Z');
       const planFilename = buildPlanArtifactFilename({
         createdAt,
@@ -1420,7 +1420,7 @@ describe('PlanStageService', () => {
         affectedRepositories: ['repo-a'],
       };
       fs.writeFileSync(planPath, JSON.stringify(validPlan, null, 2));
-      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'WBP-QUALITY-6', sourceKind: 'ticket', createdAt: createdAt });
+      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'PROJ-QUALITY-6', sourceKind: 'ticket', createdAt: createdAt });
       writePlanArtifactManifest(manifest);
 
       const artifact = await service.loadPlanArtifact(ticketPath);
@@ -1433,17 +1433,17 @@ describe('PlanStageService', () => {
       const { service } = await buildService();
       const tempDir = createTempDir();
       const repoDir = createTempDir();
-      const ticketPath = path.join(tempDir, 'WBP-QUALITY-CWD.md');
-      fs.writeFileSync(ticketPath, '# WBP-QUALITY-CWD: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-QUALITY-CWD.md');
+      fs.writeFileSync(ticketPath, '# PROJ-QUALITY-CWD: Test');
 
-      const hash = hashPlanArtifactSources(['WBP-QUALITY-CWD']);
+      const hash = hashPlanArtifactSources(['PROJ-QUALITY-CWD']);
       const createdAt = new Date('2026-04-16T00:00:00.000Z');
       const planFilename = buildPlanArtifactFilename({
         createdAt, hash, action: 'fix', format: 'json',
       });
       const planPath = path.join(tempDir, planFilename);
       fs.writeFileSync(planPath, JSON.stringify({ ...mockPlan, action: 'fix' }, null, 2));
-      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'WBP-QUALITY-CWD', sourceKind: 'ticket', createdAt: createdAt });
+      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'PROJ-QUALITY-CWD', sourceKind: 'ticket', createdAt: createdAt });
       writePlanArtifactManifest(manifest);
 
       jest.spyOn(console, 'log').mockImplementation();
@@ -1455,17 +1455,17 @@ describe('PlanStageService', () => {
     it('falls back to process.cwd() when repoDir is omitted', async () => {
       const { service } = await buildService();
       const tempDir = createTempDir();
-      const ticketPath = path.join(tempDir, 'WBP-QUALITY-FALLBACK.md');
-      fs.writeFileSync(ticketPath, '# WBP-QUALITY-FALLBACK: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-QUALITY-FALLBACK.md');
+      fs.writeFileSync(ticketPath, '# PROJ-QUALITY-FALLBACK: Test');
 
-      const hash = hashPlanArtifactSources(['WBP-QUALITY-FALLBACK']);
+      const hash = hashPlanArtifactSources(['PROJ-QUALITY-FALLBACK']);
       const createdAt = new Date('2026-04-16T00:00:00.000Z');
       const planFilename = buildPlanArtifactFilename({
         createdAt, hash, action: 'fix', format: 'json',
       });
       const planPath = path.join(tempDir, planFilename);
       fs.writeFileSync(planPath, JSON.stringify({ ...mockPlan, action: 'fix' }, null, 2));
-      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'WBP-QUALITY-FALLBACK', sourceKind: 'ticket', createdAt: createdAt });
+      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'PROJ-QUALITY-FALLBACK', sourceKind: 'ticket', createdAt: createdAt });
       writePlanArtifactManifest(manifest);
 
       jest.spyOn(console, 'log').mockImplementation();
@@ -1477,17 +1477,17 @@ describe('PlanStageService', () => {
     it('throws ValidationError when repoDir does not exist on disk', async () => {
       const { service } = await buildService();
       const tempDir = createTempDir();
-      const ticketPath = path.join(tempDir, 'WBP-QUALITY-BAD.md');
-      fs.writeFileSync(ticketPath, '# WBP-QUALITY-BAD: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-QUALITY-BAD.md');
+      fs.writeFileSync(ticketPath, '# PROJ-QUALITY-BAD: Test');
 
-      const hash = hashPlanArtifactSources(['WBP-QUALITY-BAD']);
+      const hash = hashPlanArtifactSources(['PROJ-QUALITY-BAD']);
       const createdAt = new Date('2026-04-16T00:00:00.000Z');
       const planFilename = buildPlanArtifactFilename({
         createdAt, hash, action: 'fix', format: 'json',
       });
       const planPath = path.join(tempDir, planFilename);
       fs.writeFileSync(planPath, JSON.stringify({ ...mockPlan, action: 'fix' }, null, 2));
-      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'WBP-QUALITY-BAD', sourceKind: 'ticket', createdAt: createdAt });
+      const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'PROJ-QUALITY-BAD', sourceKind: 'ticket', createdAt: createdAt });
       writePlanArtifactManifest(manifest);
 
       const bogusDir = path.join(os.tmpdir(), 'wf-nonexistent-' + Date.now());
@@ -1571,11 +1571,11 @@ describe('PlanStageService', () => {
       const service = module.get(PlanStageService);
       const aiService = module.get(AiService);
 
-      await service.generatePlan('# WBP-SKILL: Test', { action: 'fix' });
+      await service.generatePlan('# PROJ-SKILL: Test', { action: 'fix' });
 
       expect(aiService.generatePlan).toHaveBeenCalledWith(
         'fix',
-        '# WBP-SKILL: Test',
+        '# PROJ-SKILL: Test',
         expect.objectContaining({
           skillNames: ['test-driven-development', 'writing-plans'],
         })
@@ -1614,11 +1614,11 @@ describe('PlanStageService', () => {
 
     it('omits skillNames from context when no skills are configured', async () => {
       const { service, aiService } = await buildService();
-      await service.generatePlan('# WBP-EMPTY: Test', { action: 'fix' });
+      await service.generatePlan('# PROJ-EMPTY: Test', { action: 'fix' });
 
       expect(aiService.generatePlan).toHaveBeenCalledWith(
         'fix',
-        '# WBP-EMPTY: Test',
+        '# PROJ-EMPTY: Test',
         expect.objectContaining({ skillNames: undefined })
       );
     });
@@ -1628,11 +1628,11 @@ describe('PlanStageService', () => {
     it('falls through to generation when no cached plan exists', async () => {
       const { service } = await buildService();
       const tempDir = createManagedTempDir('notfound');
-      const ticketPath = path.join(tempDir, 'WBP-NOTFOUND.md');
-      fs.writeFileSync(ticketPath, '# WBP-NOTFOUND: Test');
+      const ticketPath = path.join(tempDir, 'PROJ-NOTFOUND.md');
+      fs.writeFileSync(ticketPath, '# PROJ-NOTFOUND: Test');
 
       const artifact = await service.createPlanArtifact(
-        { ticketKey: 'WBP-NOTFOUND', content: '# WBP-NOTFOUND: Test', path: ticketPath },
+        { ticketKey: 'PROJ-NOTFOUND', content: '# PROJ-NOTFOUND: Test', path: ticketPath },
         { action: 'fix', skipExisting: true }
       );
 
@@ -1642,29 +1642,29 @@ describe('PlanStageService', () => {
     it('rethrows ValidationError when multiple cached plan artifacts are found', async () => {
       const { service } = await buildService();
       const tempDir = createManagedTempDir('multi');
-      const ticketPath = path.join(tempDir, 'WBP-MULTI.md');
-      fs.writeFileSync(ticketPath, '# WBP-MULTI: Test');
-      const hash = hashPlanArtifactSources(['WBP-MULTI']);
+      const ticketPath = path.join(tempDir, 'PROJ-MULTI.md');
+      fs.writeFileSync(ticketPath, '# PROJ-MULTI: Test');
+      const hash = hashPlanArtifactSources(['PROJ-MULTI']);
       for (const date of ['2026-01-01', '2026-02-01']) {
         const planFilename = buildPlanArtifactFilename({
           createdAt: new Date(`${date}T00:00:00.000Z`), hash, action: 'fix', format: 'json',
         });
         const planPath = path.join(tempDir, planFilename);
         fs.writeFileSync(planPath, JSON.stringify({ ...mockPlan }));
-        const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'WBP-MULTI', sourceKind: 'ticket', createdAt: new Date(`${date}T00:00:00.000Z`) });
+        const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'PROJ-MULTI', sourceKind: 'ticket', createdAt: new Date(`${date}T00:00:00.000Z`) });
         writePlanArtifactManifest(manifest);
       }
 
       await expect(
         service.createPlanArtifact(
-          { ticketKey: 'WBP-MULTI', content: '# WBP-MULTI: Test', path: ticketPath },
+          { ticketKey: 'PROJ-MULTI', content: '# PROJ-MULTI: Test', path: ticketPath },
           { action: 'fix', skipExisting: true }
         )
       ).rejects.toThrow(ValidationError);
 
       await expect(
         service.createPlanArtifact(
-          { ticketKey: 'WBP-MULTI', content: '# WBP-MULTI: Test', path: ticketPath },
+          { ticketKey: 'PROJ-MULTI', content: '# PROJ-MULTI: Test', path: ticketPath },
           { action: 'fix', skipExisting: true }
         )
       ).rejects.toThrow(/Multiple plan artifacts/i);

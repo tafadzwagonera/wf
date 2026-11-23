@@ -19,11 +19,11 @@ const { counts, pass, fail } = createReporter();
 function checkLegacyJsonKey(): void {
   console.log('\n🧪 Test 1: legacy JSON key `repositoriesAffected` maps to `affectedRepositories`\n');
   const plan = parsePlanArtifact(
-    JSON.stringify({ action: 'fix', summary: 'Legacy plan', steps: ['Step 1'], estimatedComplexity: 'low', repositoriesAffected: ['service-tourv3'] }),
+    JSON.stringify({ action: 'fix', summary: 'Legacy plan', steps: ['Step 1'], estimatedComplexity: 'low', repositoriesAffected: ['repo'] }),
     'legacy-plan.json'
   );
   const repos = plan.affectedRepositories;
-  if (Array.isArray(repos) && repos.length === 1 && repos[0] === 'service-tourv3') {
+  if (Array.isArray(repos) && repos.length === 1 && repos[0] === 'repo') {
     pass('Legacy repositoriesAffected mapped to affectedRepositories');
   } else {
     fail('Legacy key was not mapped', JSON.stringify(repos));
@@ -33,11 +33,11 @@ function checkLegacyJsonKey(): void {
 function checkNewJsonKey(): void {
   console.log('\n🧪 Test 2: new JSON key `affectedRepositories` reads directly\n');
   const plan = parsePlanArtifact(
-    JSON.stringify({ action: 'feature', summary: 'New plan', steps: ['Step 1'], estimatedComplexity: 'medium', affectedRepositories: ['api-gateway-v1'] }),
+    JSON.stringify({ action: 'feature', summary: 'New plan', steps: ['Step 1'], estimatedComplexity: 'medium', affectedRepositories: ['repo-a'] }),
     'new-plan.json'
   );
   const repos = plan.affectedRepositories;
-  if (Array.isArray(repos) && repos.length === 1 && repos[0] === 'api-gateway-v1') {
+  if (Array.isArray(repos) && repos.length === 1 && repos[0] === 'repo-a') {
     pass('New affectedRepositories key reads directly');
   } else {
     fail('New key was not read', JSON.stringify(repos));
@@ -62,14 +62,14 @@ const OLD_MD = [
   '**Action:** fix', '**Complexity:** low', '',
   '## Summary', 'Fix the login flow.', '',
   '## Steps', '1. Update auth module', '',
-  '## Repositories Affected', '- service-authv2', '',
+  '## Repositories Affected', '- service-b', '',
 ].join('\n');
 
 function checkOldMarkdownHeading(): void {
   console.log('\n🧪 Test 4: markdown plan with old heading `## Repositories Affected` parses\n');
   const plan = parsePlanArtifact(OLD_MD, 'old-heading-plan.md');
   const repos = plan.affectedRepositories;
-  if (Array.isArray(repos) && repos.length === 1 && repos[0] === 'service-authv2') {
+  if (Array.isArray(repos) && repos.length === 1 && repos[0] === 'service-b') {
     pass('Old heading "Repositories Affected" parsed correctly');
   } else {
     fail('Old heading was not parsed', JSON.stringify(repos));
@@ -80,14 +80,14 @@ const NEW_MD = [
   '**Action:** feature', '**Complexity:** medium', '',
   '## Summary', 'Add new feature.', '',
   '## Steps', '1. Create module', '',
-  '## Affected Repositories', '- api-gateway-v1', '',
+  '## Affected Repositories', '- repo-a', '',
 ].join('\n');
 
 function checkNewMarkdownHeading(): void {
   console.log('\n🧪 Test 5: markdown plan with new heading `## Affected Repositories` parses\n');
   const plan = parsePlanArtifact(NEW_MD, 'new-heading-plan.md');
   const repos = plan.affectedRepositories;
-  if (Array.isArray(repos) && repos.length === 1 && repos[0] === 'api-gateway-v1') {
+  if (Array.isArray(repos) && repos.length === 1 && repos[0] === 'repo-a') {
     pass('New heading "Affected Repositories" parsed correctly');
   } else {
     fail('New heading was not parsed', JSON.stringify(repos));

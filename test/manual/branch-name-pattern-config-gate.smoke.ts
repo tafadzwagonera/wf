@@ -56,7 +56,7 @@ function checkInvalidPatternExit(tmpDir: string): void {
     path.join(tmpDir, 'wf.config.js'),
     "module.exports = { git: { branchNamePattern: '[' } };\n"
   );
-  const result = runCli('issue:implement -k WBP-1 --dry-run', tmpDir);
+  const result = runCli('issue:implement -k PROJ-1 --dry-run', tmpDir);
   assertInvalidPatternResult(result);
 }
 
@@ -73,7 +73,7 @@ function checkValidPatternPasses(tmpDir: string): void {
     path.join(tmpDir, 'wf.config.js'),
     "module.exports = { git: { branchNamePattern: '^team\\\\/[a-z-]+$' } };\n"
   );
-  const validResult = runCli('issue:implement -k WBP-1 --dry-run', tmpDir);
+  const validResult = runCli('issue:implement -k PROJ-1 --dry-run', tmpDir);
   if (validResult.output.includes('Invalid wf config')) {
     fail('a valid pattern should pass the config gate', validResult.output.slice(0, 500));
   } else {

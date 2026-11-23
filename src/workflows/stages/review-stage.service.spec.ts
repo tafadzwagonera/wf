@@ -204,7 +204,7 @@ describe('ReviewStageService', () => {
     const { service, aiService } = await buildService();
 
     await service.reviewDiff('diff --git a/file b/file', {
-      context: 'ticket WBP-123: Fix auth callback',
+      context: 'ticket PROJ-123: Fix auth callback',
       extraCriteria: ['Accessibility: keyboard flow still works'],
     });
 
@@ -213,7 +213,7 @@ describe('ReviewStageService', () => {
       expect.arrayContaining([
         expect.stringContaining('Clarity'),
         expect.stringContaining('Scope & necessity'),
-        expect.stringContaining('ticket WBP-123: Fix auth callback'),
+        expect.stringContaining('ticket PROJ-123: Fix auth callback'),
         'Accessibility: keyboard flow still works',
       ]),
       undefined
@@ -226,7 +226,7 @@ describe('ReviewStageService', () => {
       const { service, aiService } = await buildService();
 
       await service.reviewDiff('diff --git a/file b/file', {
-        context: 'ticket WBP-200: Smoke test',
+        context: 'ticket PROJ-200: Smoke test',
       });
 
       expect(aiService.reviewCode).toHaveBeenCalledWith(
@@ -241,7 +241,7 @@ describe('ReviewStageService', () => {
     const { service, aiService } = await buildService();
 
     await service.reviewDiff('diff --git a/file b/file', {
-      context: 'ticket WBP-200: Smoke test',
+      context: 'ticket PROJ-200: Smoke test',
       additionalContextSections: ['SonarQube analyze findings:\nRule hit'],
       extraCriteria: ['Only check this'],
       replaceCriteria: true,
@@ -250,7 +250,7 @@ describe('ReviewStageService', () => {
     expect(aiService.reviewCode).toHaveBeenCalledWith(
       'diff --git a/file b/file',
       expect.arrayContaining([
-        expect.stringContaining('ticket WBP-200: Smoke test'),
+        expect.stringContaining('ticket PROJ-200: Smoke test'),
         expect.stringContaining('SonarQube analyze findings'),
         'Only check this',
       ]),
@@ -261,21 +261,21 @@ describe('ReviewStageService', () => {
   it('writes a markdown review artifact for workflow review stage consumers', async () => {
     const { service } = await buildService();
     const tempDir = createManagedTempDir('review');
-    const ticketPath = path.join(tempDir, 'WBP-123.md');
-    fs.writeFileSync(ticketPath, '# WBP-123: Fix auth callback');
+    const ticketPath = path.join(tempDir, 'PROJ-123.md');
+    fs.writeFileSync(ticketPath, '# PROJ-123: Fix auth callback');
 
     const artifact = service.createReviewArtifact(
       {
-        ticketKey: 'WBP-123',
-        content: '# WBP-123: Fix auth callback',
+        ticketKey: 'PROJ-123',
+        content: '# PROJ-123: Fix auth callback',
         path: ticketPath,
       },
       mockReview as any
     );
 
-    expect(fs.readFileSync(path.join(tempDir, 'WBP-123-review.md'), 'utf-8')).toContain('# Code Review: WBP-123');
+    expect(fs.readFileSync(path.join(tempDir, 'PROJ-123-review.md'), 'utf-8')).toContain('# Code Review: PROJ-123');
 
-    const reviewMarkdown = fs.readFileSync(path.join(tempDir, 'WBP-123-review.md'), 'utf-8');
+    const reviewMarkdown = fs.readFileSync(path.join(tempDir, 'PROJ-123-review.md'), 'utf-8');
     expect(reviewMarkdown.indexOf('## Summary')).toBeLessThan(reviewMarkdown.indexOf('## Issues'));
     expect(reviewMarkdown.indexOf('## Issues')).toBeLessThan(reviewMarkdown.indexOf('## Call Stack'));
     expect(reviewMarkdown).toContain('Provenance: best-effort');
@@ -288,20 +288,20 @@ describe('ReviewStageService', () => {
     expect(reviewMarkdown.indexOf('## State Transition')).toBeLessThan(reviewMarkdown.indexOf('## Suggestions'));
     expect(reviewMarkdown.indexOf('## Suggestions')).toBeLessThan(reviewMarkdown.indexOf('## Approval Status'));
     expect(reviewMarkdown).toContain('Provenance: best-effort');
-    expect(artifact.path).toBe(path.join(tempDir, 'WBP-123-review.md'));
+    expect(artifact.path).toBe(path.join(tempDir, 'PROJ-123-review.md'));
     expect(artifact.approved).toBe(true);
   });
 
   it('renders issue-local suggestions and leaves unmatched extras in a trailing section', async () => {
     const { service } = await buildService();
     const tempDir = createManagedTempDir('review');
-    const ticketPath = path.join(tempDir, 'WBP-125.md');
-    fs.writeFileSync(ticketPath, '# WBP-125: Review formatting');
+    const ticketPath = path.join(tempDir, 'PROJ-125.md');
+    fs.writeFileSync(ticketPath, '# PROJ-125: Review formatting');
 
     const artifact = service.createReviewArtifact(
       {
-        ticketKey: 'WBP-125',
-        content: '# WBP-125: Review formatting',
+        ticketKey: 'PROJ-125',
+        content: '# PROJ-125: Review formatting',
         path: ticketPath,
       },
       {
@@ -338,13 +338,13 @@ describe('ReviewStageService', () => {
   it('renders the risk and risk-adjusted severity on persisted issue rows', async () => {
     const { service } = await buildService();
     const tempDir = createManagedTempDir('review');
-    const ticketPath = path.join(tempDir, 'WBP-126.md');
-    fs.writeFileSync(ticketPath, '# WBP-126: Risk-adjusted rows');
+    const ticketPath = path.join(tempDir, 'PROJ-126.md');
+    fs.writeFileSync(ticketPath, '# PROJ-126: Risk-adjusted rows');
 
     const artifact = service.createReviewArtifact(
       {
-        ticketKey: 'WBP-126',
-        content: '# WBP-126: Risk-adjusted rows',
+        ticketKey: 'PROJ-126',
+        content: '# PROJ-126: Risk-adjusted rows',
         path: ticketPath,
       },
       {
@@ -365,18 +365,18 @@ describe('ReviewStageService', () => {
       reviewBackend: 'agent',
     });
     const { review } = await service.reviewDiff('diff --git a/file b/file', {
-      context: 'ticket WBP-124: Agent-backed review',
+      context: 'ticket PROJ-124: Agent-backed review',
       repoDir: '/tmp/repo',
     });
 
     const tempDir = createManagedTempDir('review-agent');
-    const ticketPath = path.join(tempDir, 'WBP-124.md');
-    fs.writeFileSync(ticketPath, '# WBP-124: Agent-backed review');
+    const ticketPath = path.join(tempDir, 'PROJ-124.md');
+    fs.writeFileSync(ticketPath, '# PROJ-124: Agent-backed review');
 
     const artifact = service.createReviewArtifact(
       {
-        ticketKey: 'WBP-124',
-        content: '# WBP-124: Agent-backed review',
+        ticketKey: 'PROJ-124',
+        content: '# PROJ-124: Agent-backed review',
         path: ticketPath,
       },
       review
@@ -406,18 +406,18 @@ describe('ReviewStageService', () => {
       mockStageExecutionMode: 'cli',
     });
     const { review } = await service.reviewDiff('diff --git a/file b/file', {
-      context: 'ticket WBP-129: CLI-backed review',
+      context: 'ticket PROJ-129: CLI-backed review',
       repoDir: '/tmp/repo',
     });
 
     const tempDir = createManagedTempDir('review-cli');
-    const ticketPath = path.join(tempDir, 'WBP-129.md');
-    fs.writeFileSync(ticketPath, '# WBP-129: CLI-backed review');
+    const ticketPath = path.join(tempDir, 'PROJ-129.md');
+    fs.writeFileSync(ticketPath, '# PROJ-129: CLI-backed review');
 
     const artifact = service.createReviewArtifact(
       {
-        ticketKey: 'WBP-129',
-        content: '# WBP-129: CLI-backed review',
+        ticketKey: 'PROJ-129',
+        content: '# PROJ-129: CLI-backed review',
         path: ticketPath,
       },
       review
@@ -446,18 +446,18 @@ describe('ReviewStageService', () => {
     });
 
     const { review } = await service.reviewDiff('diff --git a/file b/file', {
-      context: 'ticket WBP-127: Inferred agent review',
+      context: 'ticket PROJ-127: Inferred agent review',
       repoDir: '/tmp/repo',
     });
 
     const tempDir = createManagedTempDir('review-agent-default');
-    const ticketPath = path.join(tempDir, 'WBP-127.md');
-    fs.writeFileSync(ticketPath, '# WBP-127: Inferred agent review');
+    const ticketPath = path.join(tempDir, 'PROJ-127.md');
+    fs.writeFileSync(ticketPath, '# PROJ-127: Inferred agent review');
 
     const artifact = service.createReviewArtifact(
       {
-        ticketKey: 'WBP-127',
-        content: '# WBP-127: Inferred agent review',
+        ticketKey: 'PROJ-127',
+        content: '# PROJ-127: Inferred agent review',
         path: ticketPath,
       },
       review
@@ -504,7 +504,7 @@ describe('ReviewStageService', () => {
 
     await expect(
       service.reviewDiff('diff --git a/file b/file', {
-        context: 'ticket WBP-126: Empty AI review response',
+        context: 'ticket PROJ-126: Empty AI review response',
       })
     ).rejects.toMatchObject({
       message: 'AI provider returned an empty review response',
@@ -794,7 +794,7 @@ describe('ReviewStageService', () => {
       svc.validateReviewJson = jest.fn().mockResolvedValue(recoveredReview);
 
       const { review } = await service.reviewDiff('diff --git a/file b/file', {
-        context: 'ticket WBP-REC: Recovery test',
+        context: 'ticket PROJ-REC: Recovery test',
         repoDir: '/tmp/repo',
       });
 
@@ -817,7 +817,7 @@ describe('ReviewStageService', () => {
 
       await expect(
         service.reviewDiff('diff --git a/file b/file', {
-          context: 'ticket WBP-NREC: Non-recoverable',
+          context: 'ticket PROJ-NREC: Non-recoverable',
           repoDir: '/tmp/repo',
         })
       ).rejects.toMatchObject({ message: 'API rate limit exceeded' });
@@ -832,7 +832,7 @@ describe('ReviewStageService', () => {
         sessionId: 'review-sess-1',
       });
 
-      const result = await service.reviewDiff('diff', { context: 'ticket WBP-SID: Session ID test' });
+      const result = await service.reviewDiff('diff', { context: 'ticket PROJ-SID: Session ID test' });
 
       expect(result.sessionId).toBe('review-sess-1');
     });
@@ -851,7 +851,7 @@ describe('ReviewStageService', () => {
       const svc = aiService as unknown as Record<string, unknown>;
       svc.validateReviewJson = jest.fn().mockResolvedValue({ ...mockReview, executionMode: 'standard' as const });
 
-      const result = await service.reviewDiff('diff', { context: 'ticket WBP-SID2: Session ID recovery' });
+      const result = await service.reviewDiff('diff', { context: 'ticket PROJ-SID2: Session ID recovery' });
 
       expect(result.sessionId).toBe('review-sess-2');
     });
@@ -900,23 +900,23 @@ describe('ReviewStageService', () => {
     it('includes repoScope in the artifact path when provided', async () => {
       const { service } = await buildService();
       const artifact = service.buildReviewArtifact(
-        { ticketKey: 'WBP-300', content: '# WBP-300', path: '/tmp/.wf/WBP-300.md' },
+        { ticketKey: 'PROJ-300', content: '# PROJ-300', path: '/tmp/.wf/PROJ-300.md' },
         { summary: 'ok', issues: [], suggestions: [], approved: true } as any,
         undefined,
-        'api-gateway-v1',
+        'repo-a',
       );
 
-      expect(artifact.path).toBe('/tmp/.wf/WBP-300-api-gateway-v1-review.md');
+      expect(artifact.path).toBe('/tmp/.wf/PROJ-300-repo-a-review.md');
     });
 
     it('omits repoScope suffix when repoScope is absent', async () => {
       const { service } = await buildService();
       const artifact = service.buildReviewArtifact(
-        { ticketKey: 'WBP-301', content: '# WBP-301', path: '/tmp/.wf/WBP-301.md' },
+        { ticketKey: 'PROJ-301', content: '# PROJ-301', path: '/tmp/.wf/PROJ-301.md' },
         { summary: 'ok', issues: [], suggestions: [], approved: true } as any,
       );
 
-      expect(artifact.path).toBe('/tmp/.wf/WBP-301-review.md');
+      expect(artifact.path).toBe('/tmp/.wf/PROJ-301-review.md');
     });
   });
 });

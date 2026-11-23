@@ -43,7 +43,7 @@ function setupRepo(tmpDir: string): void {
   fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'export const x = 1;\n');
   git('add .');
   git('commit -m init');
-  git('checkout -b feature/WBP-1__add-thing');
+  git('checkout -b feature/PROJ-1__add-thing');
   fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'export const x = 2;\n');
   git('add .');
 }
@@ -57,7 +57,7 @@ function checkExitCode(result: CliResult): void {
 }
 
 function checkWarningKeys(output: string): void {
-  if (output.includes('WBP-2') && output.includes('WBP-1')) {
+  if (output.includes('PROJ-2') && output.includes('PROJ-1')) {
     pass('--dry-run warning names both the explicit key and the branch key');
   } else {
     fail('--dry-run warning is missing one of the ticket keys', output.slice(0, 500));
@@ -73,7 +73,7 @@ function checkDryRunMention(output: string): void {
 }
 
 function checkNoCommitCreated(log: string): void {
-  if (log.includes('WBP-2')) {
+  if (log.includes('PROJ-2')) {
     fail('a commit was unexpectedly created during --dry-run', log);
   } else {
     pass('no commit was created by the --dry-run invocation');
@@ -84,7 +84,7 @@ function runScenario(): { dryRunResult: CliResult; logAfterDryRun: string } {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-dryrun-mismatch-'));
   try {
     setupRepo(tmpDir);
-    const dryRunResult = runCli('issue:commit -k WBP-2 --dry-run', tmpDir);
+    const dryRunResult = runCli('issue:commit -k PROJ-2 --dry-run', tmpDir);
     const logAfterDryRun = execSync('git log --oneline', { cwd: tmpDir, encoding: 'utf-8' });
     return { dryRunResult, logAfterDryRun };
   } finally {

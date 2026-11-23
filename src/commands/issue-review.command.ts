@@ -1120,7 +1120,7 @@ export class IssueReviewCommand extends CommandRunner {
 
   @Option({
     flags: '-k, --ticket-key <key>',
-    description: 'Ticket key to review (e.g. WBP-2971)',
+    description: 'Ticket key to review (e.g. PROJ-2971)',
   })
   parseTicketKey(val: string): string {
     return val;

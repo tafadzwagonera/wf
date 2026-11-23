@@ -71,7 +71,7 @@ function runLockedScenario(
   repoDir: string, wfHome: string, holder: ChildProcess,
 ): { lockPath: string; combined: string; status: number } {
   const lockPath = writeLockFile(wfHome, repoDir, holder.pid);
-  const result = runCli(['issue:commit', '-k', 'WBP-1', '-m', 'test', '--repos', repoDir], wfHome);
+  const result = runCli(['issue:commit', '-k', 'PROJ-1', '-m', 'test', '--repos', repoDir], wfHome);
   return { lockPath, combined: result.stdout + result.stderr, status: result.status };
 }
 

@@ -75,7 +75,7 @@ const EMPTY_AFTER_STRIP_CONTENT = [
   '- service-auth v2',
   '',
   '### Affected Repositories',
-  '- service-document-v1',
+  '- service-a',
   '',
   '#### References',
   '- https://example.com/doc',

@@ -3,18 +3,18 @@
  *
  * Run: nr test:manual issue-ticket-run-commit-key-unchanged.smoke
  *
- * Scenario: `wf issue -k WBP-4220 -t jira --action fix --from plan --to implement` runs with a saved ticket, a fake
+ * Scenario: `wf issue -k PROJ-4220 -t jira --action fix --from plan --to implement` runs with a saved ticket, a fake
  * agent that plans and implements, and a local stub of the AI provider that answers
  * `fix(checkout): Validate country code`. The custom-plan rules (no plan-name prefix, `git.commitFormat`) must not
  * apply to a ticket run.
  *
  * Verifies:
- *   1. With `git.commitFormat: freeform`: exit 0, clean tree, and the subject is `WBP-4220: Validate country code`,
+ *   1. With `git.commitFormat: freeform`: exit 0, clean tree, and the subject is `PROJ-4220: Validate country code`,
  *      which the commit-msg hook (`^[A-Z]+-[0-9]+: .+$`) accepted.
  *   2. With `git.commitFormat: conventional`: the same subject (the setting does not change tracker runs).
  *
  * Wire up: compiled CLI (`dist/main.js issue -k`), fake claude plans and implements, HTTP stub answers the
- * commit-message call, ticket fixture under ~/.wf/<repo>/jira/WBP-4220.md.
+ * commit-message call, ticket fixture under ~/.wf/<repo>/jira/PROJ-4220.md.
  * Teardown: temp repo, fake CLI and stub server removed.
  */
 
@@ -29,7 +29,7 @@ import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();
 
-const TICKET_KEY = 'WBP-4220';
+const TICKET_KEY = 'PROJ-4220';
 const MODEL_MESSAGE = `fix(checkout): ${GENERATED_SUBJECT}`;
 
 const git = (scenario: CommitScenario, ...args: string[]): string =>

@@ -27,7 +27,7 @@ jest.mock('./plan-artifact', () => {
   };
 });
 
-const REPO_NAME = 'service-tourv3';
+const REPO_NAME = 'repo';
 const REPO_DIR = `/fake/.wf/${REPO_NAME}`;
 const JIRA_DIR = path.join(REPO_DIR, 'jira');
 const ARCHIVE_DIR = path.join(REPO_DIR, 'history');
@@ -59,7 +59,7 @@ const createMockPriorPlanSummary = (overrides: Partial<PriorPlanSummary> = {}): 
   steps: ['Inspect PricingService'],
   action: 'fix',
   estimatedComplexity: 'medium',
-  ticketKey: 'WBP-123',
+  ticketKey: 'PROJ-123',
   ...overrides,
 });
 
@@ -186,8 +186,8 @@ describe('detectPriorPlans', () => {
       format: 'json',
       hash: 'abc123',
       sourceKind: 'ticket',
-      sourceName: 'WBP-123',
-      ticketKey: 'WBP-123',
+      sourceName: 'PROJ-123',
+      ticketKey: 'PROJ-123',
     });
 
     const result = detectPriorPlans(REPO_NAME);
@@ -197,7 +197,7 @@ describe('detectPriorPlans', () => {
     expect(result.plans[0]).toEqual(
       expect.objectContaining({
         filename: '2026-07-01-abc123-fix-plan.json',
-        ticketKey: 'WBP-123',
+        ticketKey: 'PROJ-123',
         steps: ['Inspect PricingService', 'Patch BookingController timeout handling'],
         artifactPath: expect.any(String),
       })
@@ -534,7 +534,7 @@ describe('formatPriorPlansPromptSection', () => {
       })
     );
 
-    expect(result).toContain('Related prior plans (service-tourv3):');
+    expect(result).toContain('Related prior plans (repo):');
     expect(result).toContain(
       '[fix] Fix PricingService timeout (complexity: medium, keywords: PricingService, timeout)'
     );

@@ -17,13 +17,13 @@ function writeArtifacts(
   planManifestPath: string,
   reviewPath: string,
 ): void {
-  fs.writeFileSync(ticketPath, '# WBP-999: test ticket');
+  fs.writeFileSync(ticketPath, '# PROJ-999: test ticket');
   fs.writeFileSync(planPath, JSON.stringify({ action: 'fix', summary: 'test', estimatedComplexity: 'low', steps: ['test'] }, null, 2));
   fs.writeFileSync(
     planManifestPath,
-    JSON.stringify({ artifactPath: planPath, action: 'fix', createdAt: '2026-05-04T00:00:00.000Z', format: 'json', hash: 'deadbeef', sourceKind: 'ticket', sourceName: 'WBP-999', ticketKey: 'WBP-999' }, null, 2)
+    JSON.stringify({ artifactPath: planPath, action: 'fix', createdAt: '2026-05-04T00:00:00.000Z', format: 'json', hash: 'deadbeef', sourceKind: 'ticket', sourceName: 'PROJ-999', ticketKey: 'PROJ-999' }, null, 2)
   );
-  fs.writeFileSync(reviewPath, '# Code Review: WBP-999\n\n## Approval Status\n✓ Approved\n');
+  fs.writeFileSync(reviewPath, '# Code Review: PROJ-999\n\n## Approval Status\n✓ Approved\n');
 }
 
 function checkWithoutForce(withoutForce: string): void {
@@ -52,10 +52,10 @@ function prepareArtifactDir(): ArtifactPaths {
   fs.mkdirSync(artifactDir, { recursive: true });
   return {
     artifactDir,
-    ticketPath: path.join(artifactDir, 'WBP-999.md'),
+    ticketPath: path.join(artifactDir, 'PROJ-999.md'),
     planPath: path.join(artifactDir, '2026-05-04-deadbeef-fix-plan.json'),
     planManifestPath: path.join(artifactDir, '2026-05-04-deadbeef-fix-plan.sources.json'),
-    reviewPath: path.join(artifactDir, 'WBP-999-review.md'),
+    reviewPath: path.join(artifactDir, 'PROJ-999-review.md'),
   };
 }
 
@@ -63,8 +63,8 @@ function main(): void {
   console.log('Manual: issue force artifact behavior');
   const { artifactDir, ticketPath, planPath, planManifestPath, reviewPath } = prepareArtifactDir();
   writeArtifacts(artifactDir, ticketPath, planPath, planManifestPath, reviewPath);
-  const withoutForce = runCommand('yarn -s start -- issue --ticket-key WBP-999 --from fetch --to review --action fix --dry-run');
-  const withForce = runCommand('yarn -s start -- issue --ticket-key WBP-999 --from fetch --to review --action fix --dry-run --force');
+  const withoutForce = runCommand('yarn -s start -- issue --ticket-key PROJ-999 --from fetch --to review --action fix --dry-run');
+  const withForce = runCommand('yarn -s start -- issue --ticket-key PROJ-999 --from fetch --to review --action fix --dry-run --force');
   checkWithoutForce(withoutForce);
   checkWithForce(withForce);
   console.log('PASS');

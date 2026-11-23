@@ -30,7 +30,7 @@ import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();
 
-const MOCK_TICKET_CONTENT = '# WBP-TEST: Silent mode test\n\nDescription here.';
+const MOCK_TICKET_CONTENT = '# PROJ-TEST: Silent mode test\n\nDescription here.';
 const mockPlan = {
   action: 'fix',
   summary: 'Fix the silent mode',
@@ -80,9 +80,9 @@ async function setupTestEnv(): Promise<TestEnv> {
   const wfDir = path.join(os.homedir(), '.wf', tmpBaseName);
   const platformDir = path.join(wfDir, 'jira');
   fs.mkdirSync(platformDir, { recursive: true });
-  const ticketPath = path.join(platformDir, 'WBP-TEST.md');
+  const ticketPath = path.join(platformDir, 'PROJ-TEST.md');
   fs.writeFileSync(ticketPath, MOCK_TICKET_CONTENT, 'utf-8');
-  const planPath = path.join(platformDir, 'WBP-TEST-plan-fix.json');
+  const planPath = path.join(platformDir, 'PROJ-TEST-plan-fix.json');
   fs.writeFileSync(planPath, JSON.stringify(mockPlan), 'utf-8');
   return { app, tmpDir, wfDir, ticketPath, planPath };
 }
@@ -91,10 +91,10 @@ async function checkFetcherExecuteSilent(app: any, ticketPath: string, tmpDir: s
   const fetcher = app.get(FetcherAgent);
   const origFetch = FetchStageService.prototype.fetchArtifact;
   (FetchStageService.prototype as any).fetchArtifact
-    = async () => ({ ticketKey: 'WBP-TEST', content: MOCK_TICKET_CONTENT, path: ticketPath, fromCache: false });
+    = async () => ({ ticketKey: 'PROJ-TEST', content: MOCK_TICKET_CONTENT, path: ticketPath, fromCache: false });
   const cap = captureConsole();
   try {
-    await fetcher.execute('WBP-TEST', { trackerName: 'jira', silent: true, baseDir: tmpDir });
+    await fetcher.execute('PROJ-TEST', { trackerName: 'jira', silent: true, baseDir: tmpDir });
   } finally {
     cap.restore();
   }
@@ -106,7 +106,7 @@ async function checkFetcherLoadFromDiskSilent(app: any, tmpDir: string): Promise
   const fetcher = app.get(FetcherAgent);
   const cap = captureConsole();
   try {
-    fetcher.loadFromDisk('WBP-TEST', 'jira', tmpDir, true);
+    fetcher.loadFromDisk('PROJ-TEST', 'jira', tmpDir, true);
   } finally {
     cap.restore();
   }
@@ -118,7 +118,7 @@ async function checkPlannerExecuteSilent(app: any, ticketPath: string, planPath:
   const origCreate = PlanStageService.prototype.createPlanArtifact;
   (PlanStageService.prototype as any).createPlanArtifact
     = async () => ({ plan: mockPlan, action: 'fix', path: planPath, fromCache: false });
-  const ticket = { ticketKey: 'WBP-TEST', content: MOCK_TICKET_CONTENT, path: ticketPath };
+  const ticket = { ticketKey: 'PROJ-TEST', content: MOCK_TICKET_CONTENT, path: ticketPath };
   const cap = captureConsole();
   try {
     await planner.execute(ticket, { action: 'fix', silent: true });
@@ -150,7 +150,7 @@ async function checkReviewerExecuteSilent(app: any, ticketPath: string): Promise
   (GitService.prototype as any).getStatus = async () => ({ files: [] });
   const cap = captureConsole();
   try {
-    await reviewer.execute({ ticketKey: 'WBP-TEST', content: MOCK_TICKET_CONTENT, path: ticketPath }, { silent: true, repoDir: path.dirname(ticketPath) });
+    await reviewer.execute({ ticketKey: 'PROJ-TEST', content: MOCK_TICKET_CONTENT, path: ticketPath }, { silent: true, repoDir: path.dirname(ticketPath) });
   } finally {
     cap.restore();
   }
@@ -164,7 +164,7 @@ async function checkCommitterExecuteSilent(app: any, tmpDir: string): Promise<vo
   (GitService.prototype as any).getStatus = async () => ({ files: [] });
   const cap = captureConsole();
   try {
-    await committer.execute({ repoDir: tmpDir, silent: true, suppressHeader: false, ticketKey: 'WBP-TEST' });
+    await committer.execute({ repoDir: tmpDir, silent: true, suppressHeader: false, ticketKey: 'PROJ-TEST' });
   } finally {
     cap.restore();
   }
@@ -176,10 +176,10 @@ async function checkFetcherExecuteNonSilent(app: any, ticketPath: string, tmpDir
   const fetcher = app.get(FetcherAgent);
   const origFetch = FetchStageService.prototype.fetchArtifact;
   (FetchStageService.prototype as any).fetchArtifact
-    = async () => ({ ticketKey: 'WBP-TEST', content: MOCK_TICKET_CONTENT, path: ticketPath, fromCache: false });
+    = async () => ({ ticketKey: 'PROJ-TEST', content: MOCK_TICKET_CONTENT, path: ticketPath, fromCache: false });
   const cap = captureConsole();
   try {
-    await fetcher.execute('WBP-TEST', { trackerName: 'jira', silent: false, baseDir: tmpDir });
+    await fetcher.execute('PROJ-TEST', { trackerName: 'jira', silent: false, baseDir: tmpDir });
   } finally {
     cap.restore();
   }

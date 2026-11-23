@@ -179,7 +179,7 @@ describe('implement verification helpers', () => {
   describe('writeImplementVerificationRunFile', () => {
     it('writes an empty attempt list for a new run file', () => {
       const run: ImplementRunArtifact = {
-        ticketKey: 'WBP-1000',
+        ticketKey: 'PROJ-1000',
         repoDir: '/tmp/repo-a',
         backendConfigured: 'anthropic-agent',
         backendSelected: 'anthropic-agent',
@@ -204,7 +204,7 @@ describe('implement verification helpers', () => {
       mockFs.readFileSync.mockReturnValue(
         JSON.stringify({
           run: {
-            ticketKey: 'WBP-1000',
+            ticketKey: 'PROJ-1000',
             repoDir: '/tmp/repo-a',
             backendConfigured: 'anthropic-agent',
             backendSelected: 'anthropic-agent',
@@ -217,7 +217,7 @@ describe('implement verification helpers', () => {
       );
 
       const attempt: VerificationAttemptArtifact = {
-        ticketKey: 'WBP-1000',
+        ticketKey: 'PROJ-1000',
         attemptNumber: 1,
         backend: 'anthropic-agent',
         command: 'yarn lint',
@@ -254,7 +254,7 @@ describe('implement verification helpers', () => {
   describe('appendPlanProblemsToRunFile', () => {
     const storedRun = {
       run: {
-        ticketKey: 'WBP-1000',
+        ticketKey: 'PROJ-1000',
         repoDir: '/tmp/repo-a',
         backendConfigured: 'anthropic-agent',
         backendSelected: 'anthropic-agent',
@@ -262,7 +262,7 @@ describe('implement verification helpers', () => {
         verificationScripts: [{ id: 'lint', command: 'yarn lint' }],
         startedAt: '2026-04-09T00:00:00.000Z',
       },
-      attempts: [{ ticketKey: 'WBP-1000', attemptNumber: 1 }],
+      attempts: [{ ticketKey: 'PROJ-1000', attemptNumber: 1 }],
     };
     const problems = [{ step: 2, reason: 'resolver differs', instead: 'used runtime resolver' }];
 
@@ -298,7 +298,7 @@ describe('implement verification helpers', () => {
 
   describe('resolveVerificationSummary', () => {
     const repoDir = '/projects/my-repo';
-    const ticket = 'WBP-99';
+    const ticket = 'PROJ-99';
 
     const validRunFile = JSON.stringify({
       run: {

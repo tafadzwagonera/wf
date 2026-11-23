@@ -52,7 +52,7 @@ const stubStages = (internals: Internals, repoDir: string): void => {
   internals['executeImplementStage'] = stubImplementStage(repoDir);
   internals['executeReviewStage'] = async () => ({ sessionState: undefined });
   internals['executeCommitStage'] = async (_ticketKey: unknown, _plan: unknown, repos: unknown) => {
-    for (const repo of repos as string[]) git(repo, 'commit', '-q', '-m', 'WBP-SMOKE: enforced commit');
+    for (const repo of repos as string[]) git(repo, 'commit', '-q', '-m', 'PROJ-SMOKE: enforced commit');
   };
 };
 
@@ -66,7 +66,7 @@ const buildContext = (repoDir: string) => ({
   toStage: 'review',
   options: { silent: true },
   repos: [repoDir],
-  ticketKey: 'WBP-SMOKE',
+  ticketKey: 'PROJ-SMOKE',
   trackerName: 'jira',
 });
 

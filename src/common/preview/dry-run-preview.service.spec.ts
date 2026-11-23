@@ -60,14 +60,14 @@ describe('DryRunPreviewService', () => {
     it('renders method, endpoint, platform, and description', () => {
       service.previewApiCall({
         method: 'GET',
-        endpoint: '/jira/issues/WBP-1',
+        endpoint: '/jira/issues/PROJ-1',
         platform: 'jira',
         description: 'Fetch ticket',
       });
       expect(mockConsoleLog).toHaveBeenCalledTimes(2);
       const firstCall = mockConsoleLog.mock.calls[0][0] as string;
       expect(firstCall).toContain('GET');
-      expect(firstCall).toContain('/jira/issues/WBP-1');
+      expect(firstCall).toContain('/jira/issues/PROJ-1');
     });
 
     it('renders estimatedResponse when provided', () => {

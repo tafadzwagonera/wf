@@ -50,7 +50,7 @@ function countLockFiles(wfHome: string): number {
 }
 
 function runCommit(repoPath: string, wfHome: string) {
-  return spawnSync('node', [DIST_MAIN, 'issue:commit', '-k', 'WBP-1', '-m', 'test', '--repos', repoPath], { encoding: 'utf-8', env: { ...process.env, WF_HOME: wfHome } });
+  return spawnSync('node', [DIST_MAIN, 'issue:commit', '-k', 'PROJ-1', '-m', 'test', '--repos', repoPath], { encoding: 'utf-8', env: { ...process.env, WF_HOME: wfHome } });
 }
 
 function checkSuccessCommit(result: ReturnType<typeof runCommit>, wfHome: string): void {

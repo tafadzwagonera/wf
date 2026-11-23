@@ -19,7 +19,7 @@ import { createReporter } from './support/reporter';
 const { counts, pass, fail } = createReporter();
 
 const FIGMA_URL = 'https://figma.com/design/ABC123/Page?node-id=1-1';
-const TICKET_CONTENT = `# WBP-100: Style the modal\n\nSee ${FIGMA_URL} for the design.`;
+const TICKET_CONTENT = `# PROJ-100: Style the modal\n\nSee ${FIGMA_URL} for the design.`;
 
 const cannedPlan = {
   action: 'fix' as const,
@@ -35,7 +35,7 @@ type ArtifactOptions = Parameters<PlanStageService['createPlanArtifact']>[1];
 
 function setupTicketDir(): { tempDir: string; ticketPath: string } {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-figma-gate-'));
-  const ticketPath = path.join(tempDir, 'WBP-100.md');
+  const ticketPath = path.join(tempDir, 'PROJ-100.md');
   fs.writeFileSync(ticketPath, TICKET_CONTENT);
   return { tempDir, ticketPath };
 }
@@ -76,7 +76,7 @@ function assertFigmaGateClosed(label: string, plan: any, manifest: any): void {
 async function runCase(label: string, service: PlanStageService, options: ArtifactOptions): Promise<void> {
   const { tempDir, ticketPath } = setupTicketDir();
   try {
-    const ticket = { ticketKey: 'WBP-100', content: TICKET_CONTENT, path: ticketPath };
+    const ticket = { ticketKey: 'PROJ-100', content: TICKET_CONTENT, path: ticketPath };
     const artifact = await service.createPlanArtifact(ticket, options);
     const { plan, manifest } = readArtifactOutputs(artifact.path);
     if (options.figma) {

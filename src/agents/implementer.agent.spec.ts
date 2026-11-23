@@ -64,14 +64,14 @@ describe('ImplementerAgent', () => {
   let mockIsRepoResolvable: jest.MockedFunction<typeof isRepoResolvable>;
 
   const ticketArtifact: TicketArtifact = {
-    ticketKey: 'WBP-1000',
-    content: '# WBP-1000: Fix build verification\n',
-    path: '/tmp/.wf/repo-a/jira/WBP-1000.md',
+    ticketKey: 'PROJ-1000',
+    content: '# PROJ-1000: Fix build verification\n',
+    path: '/tmp/.wf/repo-a/jira/PROJ-1000.md',
   };
 
   const buildPlan = (overrides?: Partial<PlanArtifact['plan']>): PlanArtifact => ({
     action: 'feature',
-    path: '/tmp/.wf/repo-a/jira/WBP-1000-plan-feature.json',
+    path: '/tmp/.wf/repo-a/jira/PROJ-1000-plan-feature.json',
     plan: {
       action: 'feature',
       summary: 'Implement verification',
@@ -233,7 +233,7 @@ describe('ImplementerAgent', () => {
         provider: 'anthropic',
       };
       const mockRunArtifact: ImplementRunArtifact = {
-        ticketKey: 'WBP-1000',
+        ticketKey: 'PROJ-1000',
         repoDir: '/tmp/repo-a',
         backendConfigured: mockBackendSelection.configured,
         backendSelected: mockBackendSelection.selected,
@@ -413,11 +413,11 @@ describe('ImplementerAgent', () => {
       await agent.execute(ticketArtifact, buildPlan({ affectedFiles: [] }), {
         trackerName: 'jira',
         repoDir: '/tmp/repo-a',
-        customBranchSlug: 'dark-building-creek',
+        customBranchSlug: 'dummy-plan-1',
       });
 
       expect(gitService.createBranch).toHaveBeenCalledWith(
-        'feature/dark-building-creek',
+        'feature/dummy-plan-1',
         expect.objectContaining({ baseBranch: 'develop', cwd: '/tmp/repo-a' })
       );
     });
@@ -429,29 +429,29 @@ describe('ImplementerAgent', () => {
       await agent.execute(ticketArtifact, plan, {
         trackerName: 'jira',
         repoDir: '/tmp/repo-a',
-        customBranchSlug: 'dark-building-creek',
+        customBranchSlug: 'dummy-plan-1',
       });
 
       expect(updatePlanArtifactManifestSourceBranch).toHaveBeenCalledWith(
-        plan.path, 'develop', 'feature/dark-building-creek'
+        plan.path, 'develop', 'feature/dummy-plan-1'
       );
     });
 
     it('also records the source branch when reusing an already-checked-out branch', async () => {
       jest.spyOn(console, 'log').mockImplementation(() => {});
       jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({ sessionId: undefined, verificationOutcomes: [] });
-      gitService.getCurrentBranch.mockResolvedValue('feature/dark-building-creek');
+      gitService.getCurrentBranch.mockResolvedValue('feature/dummy-plan-1');
       const plan = buildPlan({ affectedFiles: [] });
 
       await agent.execute(ticketArtifact, plan, {
         trackerName: 'jira',
         repoDir: '/tmp/repo-a',
-        customBranchSlug: 'dark-building-creek',
+        customBranchSlug: 'dummy-plan-1',
       });
 
       expect(gitService.createBranch).not.toHaveBeenCalled();
       expect(updatePlanArtifactManifestSourceBranch).toHaveBeenCalledWith(
-        plan.path, 'develop', 'feature/dark-building-creek'
+        plan.path, 'develop', 'feature/dummy-plan-1'
       );
     });
   });
@@ -1502,7 +1502,7 @@ describe('ImplementerAgent', () => {
     });
 
     describe('custom branch name entry', () => {
-      const pastedCommand = 'git checkout -b fix/WBP-4015__reviews-feed-tour-name-tag-missing-on-some-review-cards';
+      const pastedCommand = 'git checkout -b fix/PROJ-4015__reviews-feed-tour-name-tag-missing-on-some-review-cards';
 
       it('sanitizes a pasted git checkout command into the bare branch name', async () => {
         const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
@@ -1511,11 +1511,11 @@ describe('ImplementerAgent', () => {
           .mockResolvedValueOnce({ customName: `  ${pastedCommand} ` } as any);
 
         const branchName = await (agent as any).promptBranchName({
-          generatedName: 'fix/WBP-4015__generated',
+          generatedName: 'fix/PROJ-4015__generated',
           interactive: true,
         });
 
-        expect(branchName).toBe('fix/WBP-4015__reviews-feed-tour-name-tag-missing-on-some-review-cards');
+        expect(branchName).toBe('fix/PROJ-4015__reviews-feed-tour-name-tag-missing-on-some-review-cards');
       });
 
       it('re-prompts after an invalid branch name error, logging the failure', async () => {
@@ -1524,7 +1524,7 @@ describe('ImplementerAgent', () => {
         mockPrompt
           .mockResolvedValueOnce({ branchAction: 'create' } as any)
           .mockResolvedValueOnce({ choice: 'accept' } as any)
-          .mockResolvedValueOnce({ customName: 'fix/WBP-4015__corrected' } as any);
+          .mockResolvedValueOnce({ customName: 'fix/PROJ-4015__corrected' } as any);
         gitService.createBranch
           .mockRejectedValueOnce(new InvalidBranchNameError('Invalid branch name: bad. Branch names cannot contain spaces'))
           .mockResolvedValueOnce(undefined);
@@ -1537,7 +1537,7 @@ describe('ImplementerAgent', () => {
 
         expect(gitService.createBranch).toHaveBeenCalledTimes(2);
         expect(gitService.createBranch).toHaveBeenLastCalledWith(
-          'fix/WBP-4015__corrected',
+          'fix/PROJ-4015__corrected',
           expect.objectContaining({ baseBranch: 'develop', cwd: '/tmp/repo-a' })
         );
         expect(appendToLogFile).toHaveBeenCalledWith(
@@ -1610,9 +1610,9 @@ describe('ImplementerAgent', () => {
         const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
         mockPrompt
           .mockResolvedValueOnce({ choice: 'edit' } as any)
-          .mockResolvedValueOnce({ customName: 'fix/WBP-4015__generated' } as any);
+          .mockResolvedValueOnce({ customName: 'fix/PROJ-4015__generated' } as any);
 
-        await (agent as any).promptBranchName({ generatedName: 'fix/WBP-4015__generated', interactive: true });
+        await (agent as any).promptBranchName({ generatedName: 'fix/PROJ-4015__generated', interactive: true });
 
         const [inputQuestion] = mockPrompt.mock.calls[1][0] as any[];
         expect(inputQuestion.validate(pastedCommand)).toBe(true);
@@ -1622,9 +1622,9 @@ describe('ImplementerAgent', () => {
     });
 
     it('truncates branch name at word boundary when exceeding max length', async () => {
-      // 9 words × 10 chars + 8 hyphens = 98-char slug; prefix 'feature/WBP-1000__' = 18 chars; total 116 > 100
+      // 9 words × 10 chars + 8 hyphens = 98-char slug; prefix 'feature/PROJ-1000__' = 18 chars; total 116 > 100
       const longSummary = Array.from({ length: 9 }, (_, i) => String.fromCharCode(65 + i).repeat(10)).join(' ');
-      const longTicket = { ...ticketArtifact, content: `# WBP-1000: ${longSummary}` };
+      const longTicket = { ...ticketArtifact, content: `# PROJ-1000: ${longSummary}` };
       const consoleSpy = jest.spyOn(console, 'log');
 
       await agent.execute(longTicket, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
@@ -2175,7 +2175,7 @@ describe('ImplementerAgent', () => {
       });
 
       expect(figmaStageService.resolveIfEnabled).toHaveBeenCalledWith(
-        expect.objectContaining({ configKey: 'stages.implement.figma', artifactPath: '/tmp/.wf/repo-a/jira/WBP-1000-plan-feature.json' })
+        expect.objectContaining({ configKey: 'stages.implement.figma', artifactPath: '/tmp/.wf/repo-a/jira/PROJ-1000-plan-feature.json' })
       );
     });
 
@@ -2262,10 +2262,10 @@ describe('ImplementerAgent', () => {
         ticketArtifact,
         buildPlan({
           affectedFiles: ['repo-a/src/example.ts'],
-          affectedRepositories: ['repo-a', 'shop-v1.1'],
+          affectedRepositories: ['repo-a', 'repo-b'],
           verification: {
             targeted: [
-              { id: 'typecheck-shop', run: 'yarn typecheck', policy: 'enforced', repo: 'shop-v1.1' },
+              { id: 'typecheck-shop', run: 'yarn typecheck', policy: 'enforced', repo: 'repo-b' },
               {
                 id: 'test-repo-a', run: 'yarn test -- src/example.spec.ts', policy: 'enforced',
                 repo: 'repo-a', earlyExitPattern: 'Tests passed',
@@ -2324,10 +2324,10 @@ describe('ImplementerAgent', () => {
         ticketArtifact,
         buildPlan({
           affectedFiles: ['repo-a/src/example.ts'],
-          affectedRepositories: ['repo-a', 'shop-v1.1'],
+          affectedRepositories: ['repo-a', 'repo-b'],
           verification: {
             targeted: [
-              { id: 'typecheck-shop', run: 'yarn typecheck', policy: 'enforced', repo: 'shop-v1.1' },
+              { id: 'typecheck-shop', run: 'yarn typecheck', policy: 'enforced', repo: 'repo-b' },
             ],
           },
         }),
@@ -2437,16 +2437,16 @@ describe('ImplementerAgent', () => {
       await agent.execute(
         ticketArtifact,
         buildPlan({
-          steps: [{ description: 'api-gateway-v1 — in src/reviews/reviews.controller.ts add endpoint' }],
-          affectedFiles: ['api-gateway-v1/src/reviews/reviews.controller.ts'],
-          affectedRepositories: ['api-gateway-v1'],
+          steps: [{ description: 'repo-a — in src/reviews/reviews.controller.ts add endpoint' }],
+          affectedFiles: ['repo-a/src/reviews/reviews.controller.ts'],
+          affectedRepositories: ['repo-a'],
         }),
-        { trackerName: 'jira', repoDir: '/tmp/api-gateway-v1', silent: true },
+        { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true },
       );
 
       const passedPlan = adapterSpy.mock.calls[0][0].planArtifact.plan;
       expect(passedPlan.steps).toContainEqual(
-        { description: 'api-gateway-v1 — in src/reviews/reviews.controller.ts add endpoint' },
+        { description: 'repo-a — in src/reviews/reviews.controller.ts add endpoint' },
       );
     });
 
@@ -2620,7 +2620,7 @@ describe('ImplementerAgent', () => {
         ticketArtifact,
         {
           action: 'investigate',
-          path: '/tmp/.wf/repo-a/jira/WBP-1000-plan-investigate.json',
+          path: '/tmp/.wf/repo-a/jira/PROJ-1000-plan-investigate.json',
           plan: { action: 'investigate', summary: 'check auth', steps: [{ description: 'check' }], estimatedComplexity: 'low', affectedFiles: [], affectedRepositories: [] },
         }
       );
@@ -2640,7 +2640,7 @@ describe('ImplementerAgent', () => {
         ticketArtifact,
         {
           action: 'investigate',
-          path: '/tmp/.wf/repo-a/jira/WBP-1000-plan-investigate.json',
+          path: '/tmp/.wf/repo-a/jira/PROJ-1000-plan-investigate.json',
           plan: { action: 'investigate', summary: 'check auth', steps: [{ description: 'check' }], estimatedComplexity: 'low', affectedFiles: [], affectedRepositories: [] },
         }
       );
@@ -3591,7 +3591,7 @@ describe('ImplementerAgent', () => {
         ticketArtifact,
         buildPlan({
           affectedFiles: ['repo-a/src/example.ts'],
-          steps: [{ description: 'api-gateway-v1 — in src/example.ts add endpoint' }],
+          steps: [{ description: 'repo-a — in src/example.ts add endpoint' }],
           estimatedComplexity: 'high',
         }),
         { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true, additionalRepoDirs: ['/tmp/repo-b'] },
@@ -4203,8 +4203,8 @@ describe('ImplementerAgent', () => {
       const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify');
 
       await testAgent.execute(
-        { ticketKey: 'WBP-1000', content: '# T', path: '/tmp/.wf/repo-a/jira/WBP-1000.md' },
-        { action: 'feature', path: '/tmp/.wf/repo-a/jira/WBP-1000-plan-feature.json', plan: { action: 'feature', summary: 'Test', steps: [{ description: 'Update src' }], estimatedComplexity: 'medium', affectedFiles: ['repo-a/src/example.ts'], affectedRepositories: ['repo-a'] } },
+        { ticketKey: 'PROJ-1000', content: '# T', path: '/tmp/.wf/repo-a/jira/PROJ-1000.md' },
+        { action: 'feature', path: '/tmp/.wf/repo-a/jira/PROJ-1000-plan-feature.json', plan: { action: 'feature', summary: 'Test', steps: [{ description: 'Update src' }], estimatedComplexity: 'medium', affectedFiles: ['repo-a/src/example.ts'], affectedRepositories: ['repo-a'] } },
         { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true },
       );
 

@@ -65,7 +65,7 @@ const mockTicket = {
   title: 'Generated ticket',
   type: 'story',
   priority: 'medium',
-  project: 'WBP',
+  project: 'PROJ',
   description: [
     '### Summary',
     'Generated summary',
@@ -85,9 +85,9 @@ async function buildCommand(): Promise<IssueCreateCommand> {
   const mockIssueTrackerAdapter = {
     createTicket: jest.fn().mockResolvedValue({
       tracker: 'jira',
-      key: 'WBP-123',
-      id: 'WBP-123',
-      url: 'https://test.atlassian.net/browse/WBP-123',
+      key: 'PROJ-123',
+      id: 'PROJ-123',
+      url: 'https://test.atlassian.net/browse/PROJ-123',
     }),
   };
   const mockIssueTrackerService = {
@@ -103,7 +103,7 @@ async function buildCommand(): Promise<IssueCreateCommand> {
         useValue: {
           buildCreatePayload: jest.fn(ticket => ({
             fields: {
-              project: { key: ticket.project || 'WBP' },
+              project: { key: ticket.project || 'PROJ' },
               summary: ticket.title,
               description: {
                 type: 'doc',
@@ -333,7 +333,7 @@ describe('IssueCreateCommand', () => {
     const command = await buildCommand();
     const issueTrackerService = (command as any).issueTrackerService as jest.Mocked<IssueTrackerService>;
     const artifactPath = path.join(
-      getWfHomeDir(), 'service-document-v1',
+      getWfHomeDir(), 'service-a',
       'jira',
       '2026-05-05-d22a1c03-ticket-description.md',
     );
@@ -364,8 +364,8 @@ describe('IssueCreateCommand', () => {
     mockReadFileSync.mockReturnValue(artifactContent);
 
     await command.run(['2026-05-05-d22a1c03-ticket-description.md'], {
-      repos: ['service-document-v1'],
-      ticketProject: 'WBP',
+      repos: ['service-a'],
+      ticketProject: 'PROJ',
     });
 
     expect(mockReadFileSync).toHaveBeenCalledWith(artifactPath, 'utf-8');
@@ -376,7 +376,7 @@ describe('IssueCreateCommand', () => {
     expect(mockAdapter.createTicket).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Create service document storage',
-        project: 'WBP',
+        project: 'PROJ',
         description: expect.stringContaining('- **Storage selection:** Persist documents'),
       }),
     );
@@ -389,12 +389,12 @@ describe('IssueCreateCommand', () => {
       buildCreatePayload: jest.Mock;
     };
     const artifactPath = path.join(
-      getWfHomeDir(), 'terraform-aws',
+      getWfHomeDir(), 'service-b',
       'jira',
       '2026-05-12-d38b5be9-ticket-description.md',
     );
     const artifactContent = [
-      '# Fix `service-document` startup failures',
+      '# Fix `service-a` startup failures',
       '',
       '**Type:** bug',
       '**Priority:** low',
@@ -402,7 +402,7 @@ describe('IssueCreateCommand', () => {
       '## Description',
       '### Summary',
       '',
-      'The `service-document` ECS task fails during startup.',
+      'The `service-a` ECS task fails during startup.',
       '',
       '#### Technical Details',
       '',
@@ -447,7 +447,7 @@ describe('IssueCreateCommand', () => {
     });
 
     await command.run(['2026-05-12-d38b5be9-ticket-description.md'], {
-      repos: ['terraform-aws'],
+      repos: ['service-b'],
       dryRun: true,
     });
 
@@ -466,7 +466,7 @@ describe('IssueCreateCommand', () => {
   it('strips removed sections from the ticket description before creating', async () => {
     const command = await buildCommand();
     const issueTrackerService = (command as any).issueTrackerService as jest.Mocked<IssueTrackerService>;
-    const artifactPath = path.join(getWfHomeDir(), 'service-document-v1', 'jira', '2026-06-19-strip-test.md');
+    const artifactPath = path.join(getWfHomeDir(), 'service-a', 'jira', '2026-06-19-strip-test.md');
     const artifactContent = [
       '# Strip sections test',
       '',
@@ -490,7 +490,7 @@ describe('IssueCreateCommand', () => {
       '- None',
       '',
       '### Affected Repositories',
-      '- service-document-v1',
+      '- service-a',
       '',
       '#### References',
       '- https://example.com/doc',
@@ -504,8 +504,8 @@ describe('IssueCreateCommand', () => {
     mockReadFileSync.mockReturnValue(artifactContent);
 
     await command.run(['2026-06-19-strip-test.md'], {
-      repos: ['service-document-v1'],
-      ticketProject: 'WBP',
+      repos: ['service-a'],
+      ticketProject: 'PROJ',
     });
 
     const mockAdapter = (issueTrackerService.getAdapter as jest.Mock).mock.results[0].value as {
@@ -531,7 +531,7 @@ describe('IssueCreateCommand', () => {
 
     await command.run(['2026-04-01-46ac9014-ticket-description.md'], {
       priority: 'medium',
-      ticketProject: 'WBP',
+      ticketProject: 'PROJ',
       tracker: 'jira',
     });
 
@@ -541,7 +541,7 @@ describe('IssueCreateCommand', () => {
     expect(mockAdapter.createTicket).toHaveBeenCalledWith(
       expect.objectContaining({
         priority: 'medium',
-        project: 'WBP',
+        project: 'PROJ',
       }),
     );
   });
@@ -564,7 +564,7 @@ describe('IssueCreateCommand', () => {
       '- service-auth v2',
       '',
       '### Affected Repositories',
-      '- service-document-v1',
+      '- service-a',
       '',
       '#### References',
       '- https://example.com/doc',

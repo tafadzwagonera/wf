@@ -34,7 +34,7 @@ export interface ResolveCommitScopeSummaryOptions {
  *
  * @param options.repoBaseDir - Base directory of the repository
  * @param options.trackerName - Tracker namespace (e.g., 'jira', 'bitbucket')
- * @param options.ticketKey - Ticket identifier (e.g., 'WBP-123'), or null/empty for no lookup
+ * @param options.ticketKey - Ticket identifier (e.g., 'PROJ-123'), or null/empty for no lookup
  * @param options.knownPlanSummary - Summary of the plan artifact already resolved for this run, if any
  * @param options.stagedDiff - Staged diff the commit will be generated from; enables Tier 0
  * @param options.reviewArtifactPath - Explicit review artifact path that overrides the tracker-derived one

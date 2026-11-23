@@ -48,7 +48,7 @@ async function runCaseA(
   );
   git('add .');
   const diffA = await gitService.getDiff(true, tmpDir);
-  return commitStageService.generateCommitMessage({ diff: diffA, ticketKey: 'WBP-9999', conventional: false });
+  return commitStageService.generateCommitMessage({ diff: diffA, ticketKey: 'PROJ-9999', conventional: false });
 }
 
 async function runCaseB(
@@ -65,11 +65,11 @@ async function runCaseB(
   );
   git('add .');
   const diffB = await gitService.getDiff(true, tmpDir);
-  return commitStageService.generateCommitMessage({ diff: diffB, ticketKey: 'WBP-9998', conventional: true });
+  return commitStageService.generateCommitMessage({ diff: diffB, ticketKey: 'PROJ-9998', conventional: true });
 }
 
 function checkFreeformHasNoConventionalType(message: string): void {
-  const withoutTicket = message.replace(/^WBP-9999:\s*/, '');
+  const withoutTicket = message.replace(/^PROJ-9999:\s*/, '');
   if (CONVENTIONAL_TYPE_PATTERN.test(withoutTicket)) {
     fail('freeform message unexpectedly contains a conventional type prefix', message);
   } else {
@@ -78,7 +78,7 @@ function checkFreeformHasNoConventionalType(message: string): void {
 }
 
 function checkFreeformHasTicketKeyPrefix(message: string): void {
-  if (message.startsWith('WBP-9999:')) {
+  if (message.startsWith('PROJ-9999:')) {
     pass('freeform message is prefixed with the ticket key exactly once');
   } else {
     fail('freeform message missing ticket key prefix', message);
@@ -86,7 +86,7 @@ function checkFreeformHasTicketKeyPrefix(message: string): void {
 }
 
 function checkConventionalHasTypePrefix(message: string): void {
-  const withoutTicket = message.replace(/^WBP-9998:\s*/, '');
+  const withoutTicket = message.replace(/^PROJ-9998:\s*/, '');
   if (CONVENTIONAL_TYPE_PATTERN.test(withoutTicket)) {
     pass(`conventional=true message has a type prefix: "${message}"`);
   } else {

@@ -79,9 +79,9 @@ async function handleTicketFail(error: any): Promise<void> {
 }
 
 async function testAccessTicket(baseUrl: string, headers: any): Promise<void> {
-  console.log(chalk.bold('Test 3: Access WBP-2971 directly'));
+  console.log(chalk.bold('Test 3: Access PROJ-2971 directly'));
   try {
-    const response = await axios.get(`${baseUrl}/rest/api/3/issue/WBP-2971`, { headers });
+    const response = await axios.get(`${baseUrl}/rest/api/3/issue/PROJ-2971`, { headers });
     await handleTicketSuccess(response);
   } catch (error: any) {
     await handleTicketFail(error);
@@ -107,11 +107,11 @@ async function handleJqlFail(error: any): Promise<void> {
 }
 
 async function testJqlSearch(baseUrl: string, headers: any): Promise<void> {
-  console.log(chalk.bold('Test 4: Search with simple JQL (key = WBP-2971)'));
+  console.log(chalk.bold('Test 4: Search with simple JQL (key = PROJ-2971)'));
   try {
     const response = await axios.post(
       `${baseUrl}/rest/api/3/search/jql`,
-      { jql: 'key = WBP-2971', maxResults: 1, fields: ['summary', 'status'] },
+      { jql: 'key = PROJ-2971', maxResults: 1, fields: ['summary', 'status'] },
       { headers }
     );
     console.log(chalk.green('✓ Success'));
