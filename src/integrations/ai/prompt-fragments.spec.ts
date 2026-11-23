@@ -324,7 +324,9 @@ describe('buildUiDesignComplianceSystemPromptSection', () => {
 
 describe('planFileListingInstructions', () => {
   it('asks for risk severity and does not ask the model to estimate complexity', () => {
-    expect(planFileListingInstructions).toContain('"severity" (low/medium/high)');
+    expect(planFileListingInstructions).toContain('"severity" (impact: low/medium/high)');
+    expect(planFileListingInstructions).toContain('"risk" (0 to 1 probability');
+    expect(planFileListingInstructions).toContain('do not pre-discount severity by risk');
     expect(planFileListingInstructions).toContain('do not estimate complexity yourself');
     expect(planFileListingInstructions).not.toContain('Estimated complexity');
   });

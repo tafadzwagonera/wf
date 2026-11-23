@@ -18,11 +18,19 @@ describe('formatPlanRisksSection', () => {
   });
 
   it('returns a section with heading and one risk', () => {
-    const risks = [{ description: 'Database migration might fail', severity: 'high' }];
+    const risks = [{ description: 'Database migration might fail', severity: 'high' as const }];
     const result = formatPlanRisksSection(risks);
     expect(result).toContain('Known plan risks');
     expect(result).toContain('[high]');
     expect(result).toContain('Database migration might fail');
+  });
+
+  it('renders the risk probability when present', () => {
+    expect(formatPlanRisksSection([{ description: 'd', severity: 'high', risk: 0.5 }])).toContain('- [high, risk 0.5] d');
+  });
+
+  it('renders a risk-less entry without probability', () => {
+    expect(formatPlanRisksSection([{ description: 'd', severity: 'high' }])).toContain('- [high] d');
   });
 
   it('lists multiple risks up to the cap', () => {

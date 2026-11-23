@@ -1,4 +1,4 @@
-import { fileStatusSchema, planModelOutputSchema, resolutionPlanSchema } from './ai.schema';
+import { fileStatusSchema, planModelOutputSchema, planRiskSchema, resolutionPlanSchema } from './ai.schema';
 
 const createMockStructuredPlanOutput = () => ({
   action: 'feature',
@@ -108,5 +108,15 @@ describe('planModelOutputSchema steps', () => {
 describe('fileStatusSchema', () => {
   it('accepts to-delete', () => {
     expect(fileStatusSchema.parse('to-delete')).toBe('to-delete');
+  });
+});
+
+describe('planRiskSchema risk', () => {
+  it.each([[0.5], [undefined], [null]])('accepts risk %s', risk => {
+    expect(planRiskSchema.safeParse({ description: 'd', severity: 'high', risk }).success).toBe(true);
+  });
+
+  it('rejects risk above 1', () => {
+    expect(planRiskSchema.safeParse({ description: 'd', severity: 'high', risk: 1.5 }).success).toBe(false);
   });
 });

@@ -164,7 +164,7 @@ Commands:
                          constraints survive context compaction. Plan complexity
                          is computed deterministically from plan size (targeted
                          writes, steps, phases, new repositories) combined with
-                         the highest model-assessed risk severity; the model
+                         the highest risk-adjusted risk tier; the model
                          does not estimate it. A complexity-gated commit policy
                          controls whether the backend may self-commit:
                          low-complexity plans permit a single commit; medium and

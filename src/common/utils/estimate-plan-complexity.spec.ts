@@ -52,6 +52,16 @@ describe('estimatePlanComplexity', () => {
       expect(estimatePlanComplexity({ steps: [], risks: [{ description: 'r', severity: 'medium' }] })).toBe('medium');
     });
 
+    it('does not force high for a high impact risk with low probability', () => {
+      const risks = [{ description: 'r', severity: 'high' as const, risk: 0.3 }];
+      expect(estimatePlanComplexity({ steps: [], risks })).toBe('low');
+    });
+
+    it('keeps high for a high impact risk with high probability', () => {
+      const risks = [{ description: 'r', severity: 'high' as const, risk: 0.9 }];
+      expect(estimatePlanComplexity({ steps: [], risks })).toBe('high');
+    });
+
     it('scores a high risk high', () => {
       expect(estimatePlanComplexity({ steps: [], risks: [{ description: 'r', severity: 'high' }] })).toBe('high');
     });

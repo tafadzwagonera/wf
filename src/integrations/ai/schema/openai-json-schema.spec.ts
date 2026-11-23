@@ -1,4 +1,6 @@
 import { denormalizeOpenAiStructuredOutput, normalizeOpenAiJsonSchema, serializeOpenAiJsonSchema } from './openai-json-schema';
+import { z } from 'zod';
+import { planRiskSchema } from '../../../common/types/ai.schema';
 import { stepAssessmentResponseJsonSchema, stepAssessmentResponseSchema } from '../../../common/types/step-verification.schema';
 import { stepFidelityResponseJsonSchema } from '../../../common/types/step-spec-fidelity.schema';
 
@@ -241,4 +243,16 @@ describe('OpenAI structured output denormalization', () => {
       expect(JSON.stringify(result.error?.issues)).toContain(`'missing' is required when status is '${status}'`);
     },
   );
+
+  it('emits the plan risk probability as a required nullable number', () => {
+    const normalized = normalizeOpenAiJsonSchema(z.toJSONSchema(planRiskSchema, { io: 'input' })) as {
+      required: string[];
+      properties: { risk: { anyOf: { type: string }[] } };
+    };
+
+    expect(normalized.required).toContain('risk');
+    expect(normalized.properties.risk.anyOf).toEqual(
+      expect.arrayContaining([expect.objectContaining({ type: 'number' }), { type: 'null' }])
+    );
+  });
 });

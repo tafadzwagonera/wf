@@ -149,7 +149,7 @@ describe('IssueImplementCommand', () => {
     const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf-8')) as Record<string, { description: string }>;
 
     expect(catalog['issue:implement'].description).toContain('Plan complexity is computed deterministically');
-    expect(catalog['issue:implement'].description).toContain('highest model-assessed risk severity');
+    expect(catalog['issue:implement'].description).toContain('highest risk-adjusted risk tier');
   });
 
   it('prints the command header when --silent is not set', async () => {

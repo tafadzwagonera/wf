@@ -940,6 +940,9 @@ describe('StageAgentService', () => {
     expect(example.steps).toHaveLength(3);
     expect(example.steps[0].description).toMatch(/failing spec/i);
     expect(example.steps[1].intent).toMatch(/declares SharedAuthGuard/);
+    expect(example.risks?.[0]?.risk).toBe(0.4);
+    expect(prompt).toContain('"risk" (0 to 1 probability');
+    expect(prompt).toContain('do not pre-discount severity by risk');
   });
 
   it('includes prior plan context in the generated plan prompt when provided', async () => {

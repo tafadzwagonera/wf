@@ -390,7 +390,7 @@ describe('AiService', () => {
         '"affectedFilesContext":[{"filePath":"repo-a/package.json","status":"found"}],',
         '"affectedRepositories":["repo-a"],',
         '"newRepositories":[],',
-        '"risks":[{"description":"Renaming may break downstream consumers","severity":"medium"}],',
+        '"risks":[{"description":"Renaming may break downstream consumers","severity":"medium","risk":0.4}],',
         '"verification":{"targeted":[{"id":"manual-review","run":"npm run test:manual -- test-auth-guard","policy":"enforced","reason":"Verify guard behaviour after rename"}]}}',
       ].join('');
 
@@ -399,6 +399,21 @@ describe('AiService', () => {
           prompt: expect.stringContaining(
             expectedPlanSchema
           ),
+        })
+      );
+      expect(adapter.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: expect.stringContaining('"risk" (0 to 1 probability that the risk manifests)'),
+        })
+      );
+      expect(adapter.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: expect.stringContaining('do not pre-discount severity by risk'),
+        })
+      );
+      expect(adapter.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: expect.stringContaining('"severity":"medium","risk":0.4}]'),
         })
       );
       expect(adapter.execute).toHaveBeenCalledWith(

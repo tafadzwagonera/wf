@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { planVerificationConfigSchema } from './verification.schema';
 import { nullableOptional } from './review.schema';
+import { riskProbabilitySchema } from './risk.schema';
 
 export const aiStageName = z.enum(['plan', 'implement', 'review', 'generate', 'commit', 'create']);
 
@@ -80,6 +81,7 @@ export const planComplexitySchema = z.enum(['low', 'medium', 'high']);
 export const planRiskSchema = z.object({
   description: z.string(),
   severity: planComplexitySchema,
+  risk: nullableOptional(riskProbabilitySchema),
 });
 
 export const planStepSchema = z.object({

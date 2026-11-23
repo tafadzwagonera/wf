@@ -102,7 +102,7 @@ export const planFileListingInstructions = `3. Files that will be **modified** �
    Verify each path exists with tools before listing it — hallucinated paths cause the implementer to stall.
 4. Files needed for **context only** (read, not edit) — same object shape as affectedFiles.
    All context files must have status "found". Verify each path exists before listing it.
-5. Potential risks or considerations — objects with "description" and "severity" (low/medium/high). Judge severity by blast radius: shared modules, nullable fields, config surfaces, and migration danger. The tool computes the final plan complexity from the highest risk severity plus plan size, so do not estimate complexity yourself.
+5. Potential risks or considerations — objects with "description", "severity" (impact: low/medium/high) and "risk" (0 to 1 probability that the risk manifests). Judge severity by blast radius: shared modules, nullable fields, config surfaces, and migration danger. Report honest severity and risk separately; do not pre-discount severity by risk. The tool computes the final plan complexity from the risk-adjusted severity plus plan size, so do not estimate complexity yourself.
 6. Repositories that will be affected (if known)
 7. New repositories that must be created (not yet existing locally) — a subset of affectedRepositories. Omit or leave empty when the plan only touches existing repos`;
 

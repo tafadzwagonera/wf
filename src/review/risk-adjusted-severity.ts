@@ -1,9 +1,10 @@
 import type { CodeIssue, CodeIssueSeverity } from '../common/types/review.schema';
+import type { RiskTier } from '../common/types/risk.schema';
+import { assessRiskTier } from '../common/utils/risk-assessment';
 
-const ERROR_SCORE_THRESHOLD = 2;
-const WARNING_SCORE_THRESHOLD = 1;
+const tierBySeverity: Record<CodeIssueSeverity, RiskTier> = { error: 'high', warning: 'medium', info: 'low' };
 
-const severityWeights: Record<CodeIssueSeverity, number> = { error: 3, warning: 2, info: 1 };
+const severityByTier: Record<RiskTier, CodeIssueSeverity> = { high: 'error', medium: 'warning', low: 'info' };
 
 type RiskAssessedIssue = Pick<CodeIssue, 'severity' | 'risk' | 'origin' | 'file'>;
 
@@ -22,10 +23,7 @@ export const isDocumentationIssue = (issue: Pick<CodeIssue, 'origin' | 'file'>):
  */
 export const deriveRiskAdjustedSeverity = (issue: RiskAssessedIssue): CodeIssueSeverity => {
   if (isDocumentationIssue(issue)) return issue.severity;
-  const score = severityWeights[issue.severity] * (issue.risk ?? 1);
-  if (score > ERROR_SCORE_THRESHOLD) return 'error';
-  if (score > WARNING_SCORE_THRESHOLD) return 'warning';
-  return 'info';
+  return severityByTier[assessRiskTier({ impact: tierBySeverity[issue.severity], risk: issue.risk })];
 };
 
 /**

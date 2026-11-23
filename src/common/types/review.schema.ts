@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { riskProbabilitySchema } from './risk.schema';
 
 export const nullableOptional = <T extends z.ZodTypeAny>(schema: T) =>
   z.preprocess(v => (v === null ? undefined : v), schema.optional());
@@ -92,7 +93,7 @@ export const formatIssueFileLocation = (issue: { file?: string; line?: number; e
   return issue.file + lineRange;
 };
 
-export const codeIssueRiskSchema = z.number().min(0).max(1);
+export const codeIssueRiskSchema = riskProbabilitySchema;
 
 export const codeIssueSchema = z.object({
   severity: codeIssueSeveritySchema,
