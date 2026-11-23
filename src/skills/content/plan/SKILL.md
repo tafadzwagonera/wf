@@ -9,7 +9,7 @@ Verify every line reference, return type, and call chain claim against actual so
 
 Have sub-agents adversarially review the plan for accuracy and design consistency before presenting it.
 
-A hook deterministically blocks plan submission until this review is recorded: in Claude Code a PreToolUse hook denies ExitPlanMode, and in Codex a Stop hook blocks any turn whose final message contains a `<proposed_plan>` block. Once the verification and adversarial review above pass, run `~/Projects/wf/src/hooks/plan-review-gate.sh mark` from the project directory, then present the plan. The marker is consumed when the plan goes through and expires after 60 minutes, so re-run it after revising a plan.
+A hook deterministically blocks plan submission until this review is recorded: depending on the CLI, either a PreToolUse hook denies ExitPlanMode, or a Stop hook blocks any turn whose final message contains a `<proposed_plan>` block. Once the verification and adversarial review above pass, run `~/Projects/wf/src/hooks/plan-review-gate.sh mark` from the project directory, then present the plan. The marker is consumed when the plan goes through and expires after 60 minutes, so re-run it after revising a plan.
 
 ## After approval
 

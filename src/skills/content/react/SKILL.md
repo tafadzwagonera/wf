@@ -134,4 +134,4 @@ Run the project's ESLint auto-fix on every file you edit; formatting follows fro
 
 ## Scope
 
-This skill applies only to repos using React with TypeScript, RTK Query, and SCSS. Where a repo's own CLAUDE.md or lint config says otherwise, that wins. Do not configure it for other stacks.
+This skill applies only to repos using React with TypeScript, RTK Query, and SCSS. Where a repo's own agent instructions file or lint config says otherwise, that wins. Do not configure it for other stacks.

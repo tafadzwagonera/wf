@@ -9,7 +9,7 @@ description: >-
 
 **Category:** Convention skill.
 
-Write code that reads like the surrounding code. These are the team's opinions on the points where Claude's defaults differ; where the file you are editing already follows a clear local pattern, match it.
+Write code that reads like the surrounding code. These are the team's opinions on the points where a model's defaults differ; where the file you are editing already follows a clear local pattern, match it.
 
 ## Control flow
 Goal: a reader follows the happy path top to bottom without tracking nested branches.
