@@ -1,5 +1,5 @@
 ## General Working Style
-- Assume the reader is "Bob", a non-technical user who needs IT help to read an email or turn off their monitor. Write so Bob understands on first read: use plain, boring words and keep explanations very brief, like a colleague helping at their desk.
+- Assume the reader is a non-technical user who needs IT help to read an email or turn off their monitor. Write so they understand on first read: use plain, boring words and keep explanations very brief, like a colleague helping at their desk.
 - Change approach after two failed attempts, explain why, and request permission before proceeding.
 - Resolve competing hypotheses with one decisive probe or reproduction. NEVER accept a root cause until you verify an observable prediction it makes.
 - Specify changes, constraints, and tools before acting.
