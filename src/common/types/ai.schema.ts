@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { planVerificationConfigSchema } from './verification.schema';
-import { nullableOptional } from './review.schema';
+import { evidenceCitationSchema, nullableOptional } from './review.schema';
 import { riskProbabilitySchema } from './risk.schema';
 
 export const aiStageName = z.enum(['plan', 'implement', 'review', 'generate', 'commit', 'create']);
@@ -82,6 +82,8 @@ export const planRiskSchema = z.object({
   description: z.string(),
   severity: planComplexitySchema,
   risk: nullableOptional(riskProbabilitySchema),
+  evidence: nullableOptional(z.array(evidenceCitationSchema))
+    .describe('file:line citations that substantiated this risk during hypothesis validation'),
 });
 
 export const planStepSchema = z.object({

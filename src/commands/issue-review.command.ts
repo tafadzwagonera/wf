@@ -32,6 +32,7 @@ import { printCommandHeader } from '../common/utils/command-header.helper';
 import { ReviewStageService } from '../workflows/stages/review-stage.service';
 import { ConversationService } from '../integrations/ai/conversation/conversation.service';
 import { ConversationContext } from '../common/types/conversation.schema';
+import { formatEvidenceCitation } from '../common/types/review.schema';
 import { SessionService } from '../common/session/session.service';
 import { deriveReviewArtifactPath } from '../common/utils/plan-artifact';
 import { retryOnTransient } from '../common/utils/retry-on-transient';
@@ -1864,6 +1865,7 @@ export class IssueReviewCommand extends CommandRunner {
       const lineRef = issue.line ? ':' + issue.line : '';
       lines.push('', (i + 1) + '. [' + formatIssueSeverityLabel(issue) + '] ' + issue.message);
       if (issue.file) lines.push('   File: ' + issue.file + lineRef);
+      if (issue.evidence?.length) lines.push('   Evidence: ' + issue.evidence.map(formatEvidenceCitation).join('; '));
       if (suggestion) lines.push('   Suggestion: ' + suggestion);
     }
     return lines.join('\n') + '\n';

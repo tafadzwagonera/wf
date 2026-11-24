@@ -1,5 +1,7 @@
+import { z } from 'zod';
 import { planComplexitySchema } from '../types/ai.schema';
 import type { PlanRisk } from '../types/ai.schema';
+import { evidenceCitationSchema, formatEvidenceCitation } from '../types/review.schema';
 import { riskProbabilitySchema } from '../types/risk.schema';
 import type { RiskTier } from '../types/risk.schema';
 import { assessRiskTier } from './risk-assessment';
@@ -21,6 +23,15 @@ const parseRiskProbability = (value: unknown): { risk?: number } => {
   return parsed.success ? { risk: parsed.data } : {};
 };
 
+const parseEvidence = (value: unknown): Pick<PlanRisk, 'evidence'> => {
+  const parsed = z.array(evidenceCitationSchema).safeParse(value);
+  return parsed.success && parsed.data.length > 0 ? { evidence: parsed.data } : {};
+};
+
+export const formatPlanRiskWithEvidence = (risk: PlanRisk): string =>
+  [formatPlanRisk(risk), ...(risk.evidence ?? []).map(citation => '  - Evidence: ' + formatEvidenceCitation(citation))]
+    .join('\n');
+
 export const formatPlanRisks = (risks: PlanRisk[] | null | undefined): string[] => (risks ?? []).map(formatPlanRisk);
 
 export const parsePlanRiskLine = (line: string): PlanRisk => {
@@ -35,12 +46,18 @@ export const parsePlanRiskLine = (line: string): PlanRisk => {
   };
 };
 
-const normalizePlanRiskObject = (value: { description: unknown; severity?: unknown; risk?: unknown }): PlanRisk => {
+const normalizePlanRiskObject = (value: {
+  description: unknown;
+  severity?: unknown;
+  risk?: unknown;
+  evidence?: unknown;
+}): PlanRisk => {
   const parsedSeverity = planComplexitySchema.safeParse(value.severity);
   return {
     description: String(value.description),
     severity: parsedSeverity.success ? parsedSeverity.data : 'medium',
     ...parseRiskProbability(value.risk),
+    ...parseEvidence(value.evidence),
   };
 };
 

@@ -272,6 +272,34 @@ describe('IssuePlanCommand', () => {
     });
   });
 
+  describe('formatPlanAsMarkdown risk evidence', () => {
+    const plan = {
+      action: 'fix', estimatedComplexity: 'low', summary: 'S',
+      steps: [{ description: 'First' }],
+      risks: [{
+        description: 'Breaks consumers', severity: 'high', risk: 0.5,
+        evidence: [{ file: 'src/a.ts', line: 3, note: 'imports guard' }],
+      }],
+    };
+
+    it('renders evidence as indented sub-lines under the risk', async () => {
+      const { command } = await buildCommand();
+
+      const md = (command as any).formatPlanAsMarkdown(plan);
+
+      expect(md).toContain('- [high, risk 0.5] Breaks consumers\n  - Evidence: src/a.ts:3 \u2014 imports guard\n');
+    });
+
+    it('re-parses to the same description and severity and drops the evidence', async () => {
+      const { command } = await buildCommand();
+      const md = (command as any).formatPlanAsMarkdown(plan);
+
+      const parsed = require('../common/utils/plan-artifact').parsePlanArtifact(md, '/tmp/plan.md');
+
+      expect(parsed.risks).toEqual([{ description: 'Breaks consumers', severity: 'high', risk: 0.5 }]);
+    });
+  });
+
   it('stores custom-mode plans under the artifact repo namespace when --repos is absent', async () => {
     const { command } = await buildCommand();
     const dryRunPreview = (command as any).dryRunPreview as jest.Mocked<DryRunPreviewService>;

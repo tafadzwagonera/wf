@@ -16,6 +16,7 @@ import {
   reviewSubAgentGuidance,
   reviewOutputSchema,
 } from './prompt-fragments';
+import { codeReviewSchema } from '../../common/types/review.schema';
 
 describe('headlessPipelineInstruction', () => {
   it('frames headless operation: decide from guidance, no final questions', () => {
@@ -190,6 +191,11 @@ describe('reviewSubAgentGuidance', () => {
 
   it('falls back to inline tracing when no sub-agent tool is available', () => {
     expect(reviewSubAgentGuidance).toContain('Without a sub-agent tool');
+    expect(reviewSubAgentGuidance).toContain('working hypothesis');
+    expect(reviewSubAgentGuidance).toContain('"evidence"');
+    expect(reviewSubAgentGuidance).toContain('downgrade');
+    expect(reviewSubAgentGuidance).toContain('"quote"');
+    expect(reviewSubAgentGuidance).toContain('Report one issue per location');
   });
 });
 
@@ -217,6 +223,35 @@ describe('planSubAgentGuidance', () => {
 
   it('falls back to inline verification for single-repo, single-area tickets', () => {
     expect(planSubAgentGuidance).toContain('single-repo, single-area ticket');
+    expect(planSubAgentGuidance).toContain('working hypothesis');
+    expect(planSubAgentGuidance).toContain('"evidence"');
+    expect(planSubAgentGuidance).toContain('A failed assumption is itself a risk');
+  });
+});
+
+describe('planFileListingInstructions evidence', () => {
+  it('asks for evidence and hypothesis validation on a single line', () => {
+    expect(planFileListingInstructions).toContain('"evidence"');
+    expect(planFileListingInstructions).toContain('Treat each candidate risk as a working hypothesis');
+    expect(planFileListingInstructions).toContain('do not pre-discount severity by risk');
+  });
+});
+
+describe('reviewOutputSchema evidence', () => {
+  it('shows a parseable first issue carrying an evidence citation', () => {
+    const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
+    const schemaLineStart = prompt.indexOf('{"summary"');
+    const schemaLineEnd = prompt.indexOf('\n', schemaLineStart);
+    const parsed = JSON.parse(prompt.substring(schemaLineStart, schemaLineEnd));
+    expect(typeof parsed.issues[0].evidence[0].file).toBe('string');
+    expect(typeof parsed.issues[0].evidence[0].line).toBe('number');
+    expect(parsed.issues[0].evidence[0].quote).toBe('return rows.find(row => row.id === id);');
+    expect(codeReviewSchema.parse(parsed).issues[0].evidence).toHaveLength(1);
+    expect(parsed.issues[0].quote).toBe('const user = await repository.find(id);');
+    expect(prompt).toContain('Give every citation a "quote"');
+    expect(prompt).toContain('Give every issue a "quote"');
+    expect(prompt).toContain('Report one issue per location');
+    expect(prompt).toContain('Populate each issue\'s "evidence" array');
   });
 });
 

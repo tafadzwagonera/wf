@@ -200,6 +200,49 @@ describe('ReviewStageService', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
+  describe('issue evidence verification', () => {
+    const evidenceReview = (evidence: unknown[]) => ({
+      ...mockReview,
+      issues: [{ severity: 'warning', message: 'm', file: 'src/a.ts', line: 2, evidence }],
+    });
+
+    const buildRepo = (): string => {
+      const repoDir = createManagedTempDir('review-evidence');
+      fs.mkdirSync(path.join(repoDir, 'src'));
+      fs.writeFileSync(path.join(repoDir, 'src', 'a.ts'), 'const a = 1;\n// Equality, not the bucket compiler\n');
+      return repoDir;
+    };
+
+    it('corrects the line of a quoted citation and drops citations whose quote is absent', async () => {
+      const { service, aiService } = await buildService();
+      (aiService.reviewCode as jest.Mock).mockResolvedValue(evidenceReview([
+        { file: 'src/a.ts', line: 1, quote: '// Equality, not the bucket compiler' },
+        { file: 'src/a.ts', line: 1, quote: 'never written' },
+        { file: 'src/missing.ts', line: 1, quote: 'const a' },
+        { file: '../outside.ts', line: 1, quote: 'const a' },
+      ]));
+
+      const { review } = await service.reviewDiff('diff --git a/file b/file', {
+        context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
+      });
+
+      expect(review.issues[0].evidence).toEqual([
+        { file: 'src/a.ts', line: 2, quote: '// Equality, not the bucket compiler' },
+      ]);
+    });
+
+    it('drops all evidence when no repository directory is known', async () => {
+      const { service, aiService } = await buildService();
+      (aiService.reviewCode as jest.Mock).mockResolvedValue(
+        evidenceReview([{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }])
+      );
+
+      const { review } = await service.reviewDiff('diff --git a/file b/file', { context: 'ticket PROJ-1: Evidence' });
+
+      expect(review.issues[0].evidence).toBeUndefined();
+    });
+  });
+
   it('builds default review guidelines around the provided context', async () => {
     const { service, aiService } = await buildService();
 
@@ -313,6 +356,7 @@ describe('ReviewStageService', () => {
             file: 'src/first.ts',
             line: 10,
             suggestion: 'First suggestion',
+            evidence: [{ file: 'src/repository.ts', line: 88 }],
           },
           {
             severity: 'error',
@@ -331,6 +375,8 @@ describe('ReviewStageService', () => {
     expect(reviewMarkdown).toContain('  - Suggestion: First suggestion');
     expect(reviewMarkdown.indexOf('First issue')).toBeLessThan(reviewMarkdown.indexOf('Suggestion: First suggestion'));
     expect(reviewMarkdown.indexOf('Suggestion: First suggestion')).toBeLessThan(reviewMarkdown.indexOf('Second issue'));
+    expect(reviewMarkdown).toContain('  - Evidence: src/repository.ts:88');
+    expect(reviewMarkdown.match(/Evidence:/g)).toHaveLength(1);
     expect(reviewMarkdown).toContain('## Suggestions');
     expect(reviewMarkdown).toContain('- Trailing idea');
   });

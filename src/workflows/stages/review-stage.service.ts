@@ -14,8 +14,10 @@ import { formatReviewCallStack, formatReviewStateTransition } from '../../integr
 import { ReviewArtifact, TicketArtifact } from '../../agents/interfaces';
 import { StageAgentService, buildSanitisedJsonSchema } from '../../integrations/ai/stage-agent.service';
 import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
+import { verifyReviewEvidence } from '../../review/verify-review-evidence';
+import type { ReadFileLines } from '../../review/verify-review-evidence';
 import { batchSummarySchema } from '../../common/types/batch-summary.schema';
-import { formatIssueFileLocation } from '../../common/types/review.schema';
+import { formatEvidenceCitation, formatIssueFileLocation } from '../../common/types/review.schema';
 import { formatIssueSeverityLabel } from '../../review/risk-adjusted-severity';
 import {
   splitDiffByFile,
@@ -238,7 +240,30 @@ export class ReviewStageService {
     options: ReviewDiffOptions
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
     const { review, sessionId, modelUsed } = await this.performReview(diff, guidelines, options);
-    return { review: this.ensureExecutionModeSet(review), sessionId, modelUsed };
+    const verifiedReview = this.verifyIssueEvidence(review, options.repoDir);
+    return { review: this.ensureExecutionModeSet(verifiedReview), sessionId, modelUsed };
+  }
+
+  private verifyIssueEvidence(review: CodeReview, repoDir: string | undefined): CodeReview {
+    const readFileLines = repoDir ? this.buildRepoFileReader(repoDir) : () => undefined;
+    const { review: verifiedReview, droppedCount } = verifyReviewEvidence(review, readFileLines);
+    if (droppedCount > 0) {
+      appendToLogFile('WARN', `review-stage.evidence_dropped count=${droppedCount} repoDir=${repoDir}`, 'review-stage');
+    }
+    return verifiedReview;
+  }
+
+  private buildRepoFileReader(repoDir: string): ReadFileLines {
+    const root = path.resolve(repoDir);
+    return file => {
+      const absolutePath = path.resolve(root, file);
+      if (!absolutePath.startsWith(root + path.sep)) return undefined;
+      try {
+        return fs.readFileSync(absolutePath, 'utf-8').split('\n');
+      } catch {
+        return undefined;
+      }
+    };
   }
 
   private async performReview(
@@ -376,6 +401,7 @@ export class ReviewStageService {
     const lines = [
       `- [${formatIssueSeverityLabel(issue)}] ${issue.message}${location}`,
       suggestion ? `  - Suggestion: ${suggestion}` : null,
+      issue.evidence?.length ? '  - Evidence: ' + issue.evidence.map(formatEvidenceCitation).join('; ') : null,
     ];
     return lines.filter((line): line is string => line != null).join('\n');
   }

@@ -29,6 +29,22 @@ import { createTempDir as createManagedTempDir } from '../testing/temp-dir';
 describe('parsePlanArtifact', () => {
   afterEach(() => jest.restoreAllMocks());
 
+  it('keeps risk evidence when loading a JSON plan', () => {
+    const evidence = [{ file: 'src/a.ts', line: 3, note: 'n' }];
+    const plan = parsePlanArtifact(
+      JSON.stringify({
+        action: 'fix',
+        summary: 's',
+        steps: ['x'],
+        estimatedComplexity: 'medium',
+        risks: [{ description: 'r', severity: 'high', risk: 0.5, evidence }],
+      }),
+      '/tmp/plan.json'
+    ) as any;
+
+    expect(plan.risks).toEqual([{ description: 'r', severity: 'high', risk: 0.5, evidence }]);
+  });
+
   it('parses plan verification targeted checks and waivers from JSON artifacts', () => {
     const plan = parsePlanArtifact(
       JSON.stringify({

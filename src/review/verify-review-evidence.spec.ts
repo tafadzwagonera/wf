@@ -1,0 +1,146 @@
+import { verifyReviewEvidence } from './verify-review-evidence';
+import type { CodeReview } from '../common/types/review.schema';
+
+const fileLines = [
+  'const a = 1;',
+  '// Equality, not the bucket compiler: min = max would distribute.',
+  'export const compile = () => {',
+  '  return a;',
+  '};',
+];
+
+const readLines = (file: string): string[] | undefined => (file === 'src/a.ts' ? fileLines : undefined);
+
+const buildReview = (evidence: unknown[]): CodeReview => ({
+  summary: 's',
+  issues: [{ severity: 'warning', message: 'm', evidence } as never],
+  suggestions: [],
+  approved: true,
+});
+
+describe('verifyReviewEvidence', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('keeps a citation whose quote is on the cited line', () => {
+    const citation = { file: 'src/a.ts', line: 3, quote: 'export const compile', note: 'n' };
+
+    const { review, droppedCount } = verifyReviewEvidence(buildReview([citation]), readLines);
+
+    expect(review.issues[0].evidence).toEqual([citation]);
+    expect(droppedCount).toBe(0);
+  });
+
+  it('moves the line to the nearest line holding the quote', () => {
+    const { review, droppedCount } = verifyReviewEvidence(
+      buildReview([{ file: 'src/a.ts', line: 5, quote: '// Equality, not the bucket compiler' }]), readLines,
+    );
+
+    expect(review.issues[0].evidence).toEqual([
+      { file: 'src/a.ts', line: 2, quote: '// Equality, not the bucket compiler' },
+    ]);
+    expect(droppedCount).toBe(0);
+  });
+
+  it('matches the quote ignoring whitespace differences', () => {
+    const { review } = verifyReviewEvidence(
+      buildReview([{ file: 'src/a.ts', line: 4, quote: 'return   a;' }]), readLines,
+    );
+
+    expect(review.issues[0].evidence?.[0].line).toBe(4);
+  });
+
+  it.each([
+    ['a quote that is not near the cited line', { file: 'src/a.ts', line: 1, quote: 'nowhere to be found' }],
+    ['a citation without a quote', { file: 'src/a.ts', line: 3 }],
+    ['an empty quote', { file: 'src/a.ts', line: 3, quote: '   ' }],
+    ['an unreadable file', { file: 'src/missing.ts', line: 1, quote: 'const a' }],
+    ['a line past the end of the file', { file: 'src/a.ts', line: 99, quote: 'const a = 1;' }],
+  ])('drops %s', (_label, citation) => {
+    const { review, droppedCount } = verifyReviewEvidence(buildReview([citation]), readLines);
+
+    expect(review.issues[0].evidence).toBeUndefined();
+    expect(droppedCount).toBe(1);
+  });
+
+  it('keeps verified citations and drops the rest of the same issue', () => {
+    const good = { file: 'src/a.ts', line: 4, quote: 'return a;' };
+
+    const { review, droppedCount } = verifyReviewEvidence(
+      buildReview([good, { file: 'src/a.ts', line: 4, quote: 'bogus' }]), readLines,
+    );
+
+    expect(review.issues[0].evidence).toEqual([good]);
+    expect(droppedCount).toBe(1);
+  });
+
+  it('reads each file once per review', () => {
+    const mockRead = jest.fn(readLines);
+
+    verifyReviewEvidence(
+      buildReview([{ file: 'src/a.ts', line: 1, quote: 'const a' }, { file: 'src/a.ts', line: 4, quote: 'return a' }]),
+      mockRead,
+    );
+
+    expect(mockRead).toHaveBeenCalledTimes(1);
+    expect(mockRead).toHaveBeenCalledWith('src/a.ts');
+  });
+
+  it('leaves issues without evidence untouched', () => {
+    const review: CodeReview = {
+      summary: 's', issues: [{ severity: 'info', message: 'm' }], suggestions: [], approved: true,
+    };
+
+    const result = verifyReviewEvidence(review, readLines);
+
+    expect(result.review.issues).toEqual(review.issues);
+    expect(result.droppedCount).toBe(0);
+  });
+
+  describe('issue line', () => {
+    const buildIssueReview = (issue: Record<string, unknown>): CodeReview => ({
+      summary: 's',
+      issues: [{ severity: 'warning', message: 'm', ...issue } as never],
+      suggestions: [],
+      approved: true,
+    });
+
+    it('moves the issue line to the line holding its quote', () => {
+      const { review, droppedCount } = verifyReviewEvidence(
+        buildIssueReview({ file: 'src/a.ts', line: 1, quote: '// Equality, not the bucket compiler' }), readLines,
+      );
+
+      expect(review.issues[0].line).toBe(2);
+      expect(droppedCount).toBe(0);
+    });
+
+    it('drops the line and end line when the quote is not near the issue line', () => {
+      const { review, droppedCount } = verifyReviewEvidence(
+        buildIssueReview({ file: 'src/a.ts', line: 3, endLine: 4, quote: 'nowhere to be found' }), readLines,
+      );
+
+      expect(review.issues[0].line).toBeUndefined();
+      expect(review.issues[0].endLine).toBeUndefined();
+      expect(droppedCount).toBe(1);
+    });
+
+    it('shifts the end line by the same amount as the line', () => {
+      const { review } = verifyReviewEvidence(
+        buildIssueReview({ file: 'src/a.ts', line: 1, endLine: 2, quote: 'export const compile' }), readLines,
+      );
+
+      expect(review.issues[0].line).toBe(3);
+      expect(review.issues[0].endLine).toBe(4);
+    });
+
+    it.each([
+      ['has no quote', { file: 'src/a.ts', line: 1 }],
+      ['is in an unreadable file', { file: 'src/missing.ts', line: 1, quote: 'const a' }],
+      ['has no line', { file: 'src/a.ts', quote: 'const a' }],
+    ])('leaves an issue alone when it %s', (_label, issue) => {
+      const { review, droppedCount } = verifyReviewEvidence(buildIssueReview(issue), readLines);
+
+      expect(review.issues[0]).toEqual(expect.objectContaining(issue));
+      expect(droppedCount).toBe(0);
+    });
+  });
+});

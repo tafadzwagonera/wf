@@ -9,7 +9,7 @@ import { buildTicketMarkdownPreview } from '../common/preview/preview.helpers';
 import { ValidationError } from '../common/utils/errors';
 import type { PlanComplexity, PlanModelOutput, PlanRisk, PlanStep } from '../common/types/ai.schema';
 import { estimatePlanComplexity } from '../common/utils/estimate-plan-complexity';
-import { formatPlanRisks } from '../common/utils/plan-risk';
+import { formatPlanRiskWithEvidence } from '../common/utils/plan-risk';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import type { planVerificationConfigSchema } from '../common/types/verification.schema';
 import type { z } from 'zod';
@@ -702,7 +702,7 @@ export class IssuePlanCommand extends CommandRunner {
     md += this.formatBulletSection('## Files for Context (Read-Only)', plan.affectedFilesContext?.map(resolveFileLabel));
     md += this.formatBulletSection('## Affected Repositories', plan.affectedRepositories);
     md += this.formatVerificationSection(plan.verification);
-    md += this.formatBulletSection('## Risks', formatPlanRisks(plan.risks));
+    md += this.formatBulletSection('## Risks', plan.risks?.map(formatPlanRiskWithEvidence));
     return md;
   }
 

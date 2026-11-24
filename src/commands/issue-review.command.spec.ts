@@ -1358,6 +1358,24 @@ describe('IssueReviewCommand', () => {
       expect(consoleLogSpy).toHaveBeenCalledWith(path.join(wfHome, cwdBase, 'review.txt'));
     });
 
+    it('writes an Evidence line under an evidenced issue and none under an issue without evidence', async () => {
+      const { command } = await buildCommand();
+      const rows = [
+        {
+          issue: {
+            severity: 'warning', message: 'WITH', file: 'a.ts', line: 1,
+            evidence: [{ file: 'b.ts', line: 7, note: 'returns undefined' }, { file: 'c.ts', line: 2 }],
+          },
+        },
+        { issue: { severity: 'info', message: 'WITHOUT', file: 'a.ts', line: 2 } },
+      ];
+
+      const block = (command as any).formatBlockIssues(rows) as string;
+
+      expect(block).toContain('   File: a.ts:1\n   Evidence: b.ts:7 \u2014 returns undefined; c.ts:2\n');
+      expect(block.match(/Evidence:/g)).toHaveLength(1);
+    });
+
     it('writes the new review sections in the expected order', async () => {
       const { command } = await buildCommand();
       const reviewRepoSetSpy = jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('diff content');

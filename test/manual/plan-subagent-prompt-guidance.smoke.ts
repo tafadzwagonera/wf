@@ -57,6 +57,8 @@ function verifyGuidanceContent(prompt: string): void {
   assert('prompt requires file:line evidence', prompt.includes('file:line'));
   assert('prompt discards unevidenced claims', prompt.includes('discard unevidenced claims'));
   assert('prompt carries the single-repo fallback clause', prompt.includes('single-repo, single-area ticket'));
+  assert('prompt treats risks as working hypotheses', prompt.includes('working hypothesis'));
+  assert('prompt asks for an evidence array', prompt.includes('"evidence"'));
 }
 
 function verifyGuidancePosition(prompt: string): void {

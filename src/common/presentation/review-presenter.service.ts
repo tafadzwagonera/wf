@@ -2,13 +2,13 @@ import { Injectable } from '@nestjs/common';
 import chalk from 'chalk';
 import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
 import { deriveRiskAdjustedSeverity, formatIssueSeverityLabel } from '../../review/risk-adjusted-severity';
-import { formatIssueFileLocation } from '../types/review.schema';
+import { formatEvidenceCitation, formatIssueFileLocation } from '../types/review.schema';
 import { formatReviewCallStack, formatReviewStateTransition } from '../../integrations/ai/review-trace';
 import {
   REVIEW_VERDICT_APPROVED,
   REVIEW_VERDICT_CHANGES_REQUESTED,
 } from '../types/review.schema';
-import type { CodeReview } from '../types/review.schema';
+import type { CodeIssue, CodeReview } from '../types/review.schema';
 import {
   BEST_EFFORT_TEXT,
   HINDRANCE_TEXT,
@@ -97,6 +97,11 @@ export class ReviewPresenter {
     return [...baseNotes, this.formatTraceDetailNote(provenance, sectionLabel, colorized)];
   }
 
+  private displayEvidence(evidence: CodeIssue['evidence']): void {
+    if (!evidence?.length) return;
+    console.log(chalk.gray('    Evidence: ' + evidence.map(formatEvidenceCitation).join('; ')));
+  }
+
   private displayIssueRows(rows: ReturnType<typeof buildCodeReviewPresentation>['issueRows']): void {
     if (rows.length === 0) {
       console.log(chalk.green('\n✔ No issues found'));
@@ -107,6 +112,7 @@ export class ReviewPresenter {
       const color = this.resolveSeverityColor(deriveRiskAdjustedSeverity(issue));
       console.log(color('  [' + formatIssueSeverityLabel(issue) + '] ' + issue.message));
       if (issue.file) console.log(chalk.gray('    File: ' + formatIssueFileLocation(issue)));
+      this.displayEvidence(issue.evidence);
       if (suggestion) console.log(chalk.cyan('    Suggestion: ' + suggestion));
     }
   }

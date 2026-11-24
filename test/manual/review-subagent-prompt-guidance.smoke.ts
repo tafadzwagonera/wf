@@ -50,6 +50,9 @@ function verifyGuidanceContent(prompt: string): void {
   assert('prompt hunts dead or unreachable code', prompt.includes('dead or unreachable code'));
   assert('prompt hunts impossible states', prompt.includes('impossible states'));
   assert('prompt carries the inline fallback clause', prompt.includes('Without a sub-agent tool'));
+  assert('prompt treats issues as working hypotheses', prompt.includes('working hypothesis'));
+  assert('prompt asks for an evidence array', prompt.includes('"evidence"'));
+  assert('prompt asks for a quote on every issue', prompt.includes('Give every issue a "quote"'));
 }
 
 function verifyGuidancePosition(prompt: string): void {

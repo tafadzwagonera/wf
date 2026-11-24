@@ -390,7 +390,7 @@ describe('AiService', () => {
         '"affectedFilesContext":[{"filePath":"repo-a/package.json","status":"found"}],',
         '"affectedRepositories":["repo-a"],',
         '"newRepositories":[],',
-        '"risks":[{"description":"Renaming may break downstream consumers","severity":"medium","risk":0.4}],',
+        '"risks":[{"description":"Renaming may break downstream consumers","severity":"medium","risk":0.4,"evidence":[{"file":"repo-a/src/controllers/user.controller.ts","line":12,"note":"imports AuthGuard from ../auth/guard"}]}],',
         '"verification":{"targeted":[{"id":"manual-review","run":"npm run test:manual -- test-auth-guard","policy":"enforced","reason":"Verify guard behaviour after rename"}]}}',
       ].join('');
 
@@ -413,7 +413,7 @@ describe('AiService', () => {
       );
       expect(adapter.execute).toHaveBeenCalledWith(
         expect.objectContaining({
-          prompt: expect.stringContaining('"severity":"medium","risk":0.4}]'),
+          prompt: expect.stringContaining('"risk":0.4,"evidence"'),
         })
       );
       expect(adapter.execute).toHaveBeenCalledWith(

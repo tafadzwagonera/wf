@@ -289,6 +289,55 @@ describe('codeIssueSchema', () => {
     });
   });
 
+  describe('evidence field', () => {
+    it('accepts citations with and without a note', () => {
+      const result = codeIssueSchema.parse({
+        severity: 'error',
+        message: 'msg',
+        evidence: [{ file: 'src/a.ts', line: 3, note: 'returns undefined' }, { file: 'src/b.ts', line: 7 }],
+      });
+
+      expect(result.evidence).toEqual([
+        { file: 'src/a.ts', line: 3, note: 'returns undefined' },
+        { file: 'src/b.ts', line: 7 },
+      ]);
+    });
+
+    it('keeps the quote and treats a null quote as absent', () => {
+      const result = codeIssueSchema.parse({
+        severity: 'error',
+        message: 'msg',
+        evidence: [{ file: 'src/a.ts', line: 3, quote: 'const a = 1;' }, { file: 'src/b.ts', line: 7, quote: null }],
+      });
+
+      expect(result.evidence?.[0].quote).toBe('const a = 1;');
+      expect(result.evidence?.[1].quote).toBeUndefined();
+    });
+
+    it('keeps the issue quote and treats a null quote as absent', () => {
+      expect(codeIssueSchema.parse({ severity: 'info', message: 'm', quote: 'const a = 1;' }).quote).toBe('const a = 1;');
+      expect(codeIssueSchema.parse({ severity: 'info', message: 'm', quote: null }).quote).toBeUndefined();
+    });
+
+    it('treats null evidence as undefined', () => {
+      const result = codeIssueSchema.parse({ severity: 'error', message: 'msg', evidence: null });
+
+      expect(result.evidence).toBeUndefined();
+    });
+
+    it.each([[0], [-3], [12.5]])('rejects non-positive-integer line %s', line => {
+      expect(() =>
+        codeIssueSchema.parse({ severity: 'error', message: 'msg', evidence: [{ file: 'src/a.ts', line }] })
+      ).toThrow();
+    });
+
+    it('rejects a citation missing line', () => {
+      expect(() =>
+        codeIssueSchema.parse({ severity: 'error', message: 'msg', evidence: [{ file: 'src/a.ts' }] })
+      ).toThrow();
+    });
+  });
+
   describe('review repair metadata', () => {
     it('accepts repairStrategy "validation" on a review payload', () => {
       const result = codeReviewSchema.safeParse({

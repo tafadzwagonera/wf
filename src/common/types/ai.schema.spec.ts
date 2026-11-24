@@ -120,3 +120,36 @@ describe('planRiskSchema risk', () => {
     expect(planRiskSchema.safeParse({ description: 'd', severity: 'high', risk: 1.5 }).success).toBe(false);
   });
 });
+
+describe('planRiskSchema evidence', () => {
+  it('accepts citations with and without a note', () => {
+    const result = planRiskSchema.parse({
+      description: 'd',
+      severity: 'high',
+      evidence: [{ file: 'src/a.ts', line: 3, note: 'n' }, { file: 'src/b.ts', line: 4 }],
+    });
+
+    expect(result.evidence).toEqual([{ file: 'src/a.ts', line: 3, note: 'n' }, { file: 'src/b.ts', line: 4 }]);
+  });
+
+  it('treats null evidence as undefined', () => {
+    expect(planRiskSchema.parse({ description: 'd', severity: 'high', evidence: null }).evidence).toBeUndefined();
+  });
+
+  it('rejects a citation missing line', () => {
+    expect(
+      planRiskSchema.safeParse({ description: 'd', severity: 'high', evidence: [{ file: 'src/a.ts' }] }).success
+    ).toBe(false);
+  });
+
+  it('still accepts plan output with risks carrying no evidence', () => {
+    const plan = planModelOutputSchema.parse({
+      action: 'fix',
+      summary: 's',
+      steps: [{ description: 'x' }],
+      risks: [{ description: 'd', severity: 'low' }],
+    });
+
+    expect(plan.risks?.[0].evidence).toBeUndefined();
+  });
+});

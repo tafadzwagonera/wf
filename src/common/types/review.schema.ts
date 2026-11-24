@@ -93,6 +93,18 @@ export const formatIssueFileLocation = (issue: { file?: string; line?: number; e
   return issue.file + lineRange;
 };
 
+export const evidenceCitationSchema = z.object({
+  file: z.string(),
+  line: z.number().int().positive(),
+  quote: nullableOptional(z.string()).describe('exact text of the cited line, used to verify the citation'),
+  note: nullableOptional(z.string()),
+});
+
+export type EvidenceCitation = z.infer<typeof evidenceCitationSchema>;
+
+export const formatEvidenceCitation = (citation: EvidenceCitation): string =>
+  citation.file + ':' + citation.line + (citation.note ? ' — ' + citation.note : '');
+
 export const codeIssueRiskSchema = riskProbabilitySchema;
 
 export const codeIssueSchema = z.object({
@@ -103,9 +115,13 @@ export const codeIssueSchema = z.object({
   file: nullableOptional(z.string()),
   line: nullableOptional(z.number()),
   endLine: nullableOptional(z.number()),
+  quote: nullableOptional(z.string())
+    .describe('exact text of the issue line, used to verify the line number'),
   origin: nullableOptional(z.enum(['comment-policy', 'documentation']))
     .describe('comment, JSDoc, README and Markdown findings must be "documentation" and carry no risk'),
   suggestion: nullableOptional(z.string()),
+  evidence: nullableOptional(z.array(evidenceCitationSchema))
+    .describe('file:line citations that substantiated this issue during hypothesis validation'),
 });
 
 export const reviewPresentationIssueRowSchema = z.object({

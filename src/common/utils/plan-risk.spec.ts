@@ -1,6 +1,7 @@
 import {
   derivePlanRiskSeverity,
   formatPlanRisk,
+  formatPlanRiskWithEvidence,
   formatPlanRisks,
   normalizePlanRisk,
   normalizePlanRisks,
@@ -113,6 +114,36 @@ describe('plan-risk', () => {
 
     it('returns the stated severity when risk is missing', () => {
       expect(derivePlanRiskSeverity({ severity: 'high' })).toBe('high');
+    });
+  });
+
+  describe('risk evidence', () => {
+    const citation = { file: 'src/a.ts', line: 3, note: 'n' };
+
+    it('keeps a valid evidence array', () => {
+      expect(normalizePlanRisk({ description: 'x', severity: 'high', evidence: [citation] }).evidence).toEqual([
+        citation,
+      ]);
+    });
+
+    it.each([[[{ file: 'x' }]], [[]]])('drops evidence %j', evidence => {
+      expect(normalizePlanRisk({ description: 'x', severity: 'high', evidence })).not.toHaveProperty('evidence');
+    });
+
+    it('renders each citation as an indented Evidence sub-line under the risk', () => {
+      expect(formatPlanRiskWithEvidence({ description: 'x', severity: 'high', risk: 0.5, evidence: [citation] })).toBe(
+        '[high, risk 0.5] x\n  - Evidence: src/a.ts:3 \u2014 n',
+      );
+    });
+
+    it('renders a risk without evidence as the plain risk string', () => {
+      expect(formatPlanRiskWithEvidence({ description: 'x', severity: 'low' })).toBe('[low] x');
+    });
+
+    it('formats an evidenced risk like one without evidence', () => {
+      expect(formatPlanRisk({ description: 'x', severity: 'high', risk: 0.5, evidence: [citation] })).toBe(
+        formatPlanRisk({ description: 'x', severity: 'high', risk: 0.5 }),
+      );
     });
   });
 });

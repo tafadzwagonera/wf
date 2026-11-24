@@ -91,6 +91,26 @@ describe('ReviewPresenter', () => {
     expect(output).toContain('No suggestions');
   });
 
+  it('renders an Evidence line for an issue carrying citations', () => {
+    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const presenter = new ReviewPresenter();
+
+    presenter.displayReview({
+      ...mockReview,
+      issues: [{
+        severity: 'warning',
+        message: 'Missing null check',
+        evidence: [{ file: 'src/repository.ts', line: 88, note: 'find() returns undefined' }],
+      }],
+    });
+
+    const evidenceCalls = consoleLogSpy.mock.calls.filter(([line]) => String(line).includes('Evidence:'));
+    expect(evidenceCalls).toHaveLength(1);
+    expect(consoleLogSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Evidence: src/repository.ts:88 \u2014 find() returns undefined')
+    );
+  });
+
   it('renders colorized call stack tree when call stack has nodes', () => {
     const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
