@@ -16,6 +16,7 @@ import { runPostPullDependencyInstall } from '../common/utils/post-pull-install'
 import { resolveVerificationSummary } from '../common/utils/implement-verification';
 import { detectRepoConventions, formatRepoConventionsPromptSection } from '../common/utils/detect-repo-conventions';
 import { appendToLogFile } from '../common/logger/log-file-writer';
+import { restoreEnv, withEnv } from '../common/testing/env';
 
 jest.mock('../common/utils/post-pull-install');
 jest.mock('../common/utils/implement-verification');
@@ -871,8 +872,7 @@ describe('ReviewerAgent', () => {
 
     it('includes the implementer plan-problem lines from the newest run artifact in the reviewDiff context', async () => {
       const wfHome = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-reviewer-plan-problem-'));
-      const previousWfHome = process.env.WF_HOME;
-      process.env.WF_HOME = wfHome;
+      withEnv({ WF_HOME: wfHome });
       try {
         const runDir = path.join(wfHome, 'state', 'implement-verification', 'repo');
         fs.mkdirSync(runDir, { recursive: true });
@@ -902,8 +902,7 @@ describe('ReviewerAgent', () => {
           }),
         );
       } finally {
-        if (previousWfHome === undefined) delete process.env.WF_HOME;
-        else process.env.WF_HOME = previousWfHome;
+        restoreEnv();
         fs.rmSync(wfHome, { recursive: true, force: true });
       }
     });

@@ -81,6 +81,7 @@ import * as path from 'node:path';
 import { getWfHomeDir } from '../common/utils/wf-paths';
 import { initializeWfConfig } from '../config/wf-config-loader';
 import { appendToLogFile } from '../common/logger/log-file-writer';
+import { restoreEnv, withEnv } from '../common/testing/env';
 
 async function buildCommand(): Promise<IssueImplementCommand> {
   const module = await Test.createTestingModule({
@@ -704,14 +705,12 @@ describe('IssueImplementCommand', () => {
       '1. Update the filter',
       '',
     ].join('\n');
-    let priorWfHome: string | undefined;
     let wfHome: string;
     let planPath: string;
 
     beforeEach(() => {
-      priorWfHome = process.env.WF_HOME;
       wfHome = fs.mkdtempSync(path.join(os.tmpdir(), 'implement-manifest-'));
-      process.env.WF_HOME = wfHome;
+      withEnv({ WF_HOME: wfHome });
       fs.mkdirSync(path.join(wfHome, 'repo-a'), { recursive: true });
       planPath = path.join(wfHome, 'repo-a', planName);
       fs.writeFileSync(planPath, planContent);
@@ -719,8 +718,7 @@ describe('IssueImplementCommand', () => {
     });
 
     afterEach(() => {
-      if (priorWfHome === undefined) delete process.env.WF_HOME;
-      else process.env.WF_HOME = priorWfHome;
+      restoreEnv();
       fs.rmSync(wfHome, { recursive: true, force: true });
     });
 

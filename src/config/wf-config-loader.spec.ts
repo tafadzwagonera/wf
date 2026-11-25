@@ -5,6 +5,7 @@ import { collectDroppedStageFields, discoverWfConfigPath, getLoadedWfConfig, ini
 import { ValidationError } from '../common/utils/errors';
 import { DEFAULT_OPENAI_MODEL } from '../common/constant';
 import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
+import { restoreEnv, withEnv } from '../common/testing/env';
 
 describe('wf-config-loader', () => {
   const tempRoots: string[] = [];
@@ -1247,8 +1248,7 @@ describe('wf-config-loader', () => {
 
     it('exposes process.env to ESM-style JavaScript configs that read environment variables', async () => {
       const projectRoot = createProjectRoot();
-      const previousKey = process.env.WF_TEST_ESM_API_KEY;
-      process.env.WF_TEST_ESM_API_KEY = 'env-openai-key';
+      withEnv({ WF_TEST_ESM_API_KEY: 'env-openai-key' });
 
       fs.writeFileSync(path.join(projectRoot, 'package.json'), JSON.stringify({ type: 'module' }, null, 2));
       fs.writeFileSync(
@@ -1266,8 +1266,7 @@ describe('wf-config-loader', () => {
 
         expect(config.ai.openaiApiKey).toBe('env-openai-key');
       } finally {
-        if (previousKey === undefined) delete process.env.WF_TEST_ESM_API_KEY;
-        else process.env.WF_TEST_ESM_API_KEY = previousKey;
+        restoreEnv();
       }
     });
 

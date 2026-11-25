@@ -4,6 +4,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ChatUIService } from './chat-ui.service';
 import { ConversationMessage } from './interfaces';
 import { AiService, REVIEW_VERDICT_APPROVED } from '../ai.service';
+import { restoreEnv, withEnv } from '../../../common/testing/env';
 
 jest.mock('node:readline', () => ({ createInterface: jest.fn(), cursorTo: jest.fn(), clearLine: jest.fn() }));
 
@@ -344,11 +345,10 @@ describe('ChatUIService', () => {
       });
 
       it('should not install a wrapper when TERM is dumb', async () => {
-        const originalTerm = process.env['TERM'];
-        process.env['TERM'] = 'dumb';
+        withEnv({ TERM: 'dumb' });
 
         const { mockReadline, originalTtyWrite } = await pressBackspace({ line: 'abc', key: { name: 'a' } });
-        process.env['TERM'] = originalTerm;
+        restoreEnv();
 
         expect(mockReadline._ttyWrite).toBe(originalTtyWrite);
         expect(originalTtyWrite).toHaveBeenCalledTimes(1);

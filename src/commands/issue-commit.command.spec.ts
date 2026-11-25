@@ -77,6 +77,7 @@ import {
   buildPlanArtifactManifest, hashPlanArtifactSources, writePlanArtifactManifest,
 } from '../common/utils/plan-artifact';
 import { OptionMeta } from 'nest-commander/src/constants';
+import { restoreEnv, withEnv } from '../common/testing/env';
 
 const setInteractiveSession = (isTTY: boolean): void => {
   Object.defineProperty(process.stdin, 'isTTY', { value: isTTY, configurable: true });
@@ -357,9 +358,8 @@ describe('IssueCommitCommand', () => {
   });
 
   describe('--source artifact locator', () => {
-    const priorWfHome = process.env.WF_HOME;
     const wfHome = fs.mkdtempSync(path.join(os.tmpdir(), 'issue-commit-review-'));
-    process.env.WF_HOME = wfHome;
+    withEnv({ WF_HOME: wfHome });
     const appDir = path.join(wfHome, 'current-app');
     const trackerDir = path.join(appDir, 'jira');
 
@@ -379,8 +379,7 @@ describe('IssueCommitCommand', () => {
     });
 
     afterAll(() => {
-      if (priorWfHome === undefined) delete process.env.WF_HOME;
-      else process.env.WF_HOME = priorWfHome;
+      restoreEnv();
       fs.rmSync(wfHome, { recursive: true, force: true });
     });
 
