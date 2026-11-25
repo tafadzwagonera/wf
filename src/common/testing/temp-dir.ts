@@ -20,7 +20,7 @@ const created: string[] = [];
 const tempRoot = (): string => process.env['WF_TEST_RUN_DIR'] ?? os.tmpdir();
 
 /**
- * Creates a uniquely-named temporary directory that is removed when the spec file ends.
+ * Creates a uniquely-named temporary directory removed when the spec file ends.
  *
  * @param prefix - Short label included in the directory name, to make stray dirs traceable
  * @returns Absolute path to the created directory
