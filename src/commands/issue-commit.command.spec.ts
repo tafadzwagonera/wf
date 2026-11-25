@@ -360,6 +360,9 @@ describe('IssueCommitCommand', () => {
   describe('--source artifact locator', () => {
     const wfHome = fs.mkdtempSync(path.join(os.tmpdir(), 'issue-commit-review-'));
     withEnv({ WF_HOME: wfHome });
+
+    beforeEach(() => withEnv({ WF_HOME: wfHome }));
+
     const appDir = path.join(wfHome, 'current-app');
     const trackerDir = path.join(appDir, 'jira');
 
