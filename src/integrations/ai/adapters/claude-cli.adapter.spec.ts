@@ -1,4 +1,5 @@
 import { Test } from '@nestjs/testing';
+import chalk from 'chalk';
 import { ConfigService } from '@nestjs/config';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -1019,6 +1020,54 @@ describe('ClaudeCliAdapter', () => {
     expect(logCalls.some(l => /Provider session:.*abc-123-session/.test(l))).toBe(true);
 
     consoleSpy.mockRestore();
+  });
+
+  it('logs session ID in the default terminal color', async () => {
+    const originalChalkLevel = chalk.level;
+    chalk.level = 1;
+    const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
+
+    mockSpawnCli.mockReturnValue(
+      (async function* () {
+        yield {
+          type: 'result',
+          result: 'done',
+          session_id: 'abc-123-session',
+          num_turns: 1,
+          total_cost_usd: 0.01,
+        };
+      })()
+    );
+
+    const adapter = await createAdapter();
+    await adapter.generateAndVerify({
+      ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
+      planArtifact: {
+        plan: {
+          action: 'feature',
+          summary: 'test',
+          steps: [{ description: 'step 1' }],
+          estimatedComplexity: 'low',
+          affectedFiles: [],
+          affectedRepositories: [],
+          risks: [],
+        },
+        action: 'feature',
+        path: '/tmp/p.json',
+      },
+      options: { trackerName: 'jira', repoDir: '/repo' },
+      verificationScripts: [],
+      repoFiles: [],
+      repoName: 'repo',
+      trackedFilePaths: [],
+    });
+
+    const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
+    const sessionLine = logCalls.find(l => l.includes('Provider session:'));
+    expect(sessionLine).toBe('  [claude-cli] Provider session: abc-123-session');
+
+    consoleSpy.mockRestore();
+    chalk.level = originalChalkLevel;
   });
 
   it('does not log session ID when absent from result', async () => {
