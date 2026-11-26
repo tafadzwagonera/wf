@@ -1,26 +1,29 @@
 /**
  * Manual smoke test (live): a real review scores risk by live-user exposure
  *
- * Run (after `yarn build`; needs ANTHROPIC_API_KEY and the `claude` CLI on PATH; costs tokens):
+ * Run (after `yarn build`; needs CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token` and the `claude` CLI on PATH;
+ * uses account credentials, not an API key; costs tokens):
  *   nr test:manual review-risk-live-user-exposure-live.smoke
- * Docker: docker compose run --rm -T --entrypoint yarn wf test:manual review-risk-live-user-exposure-live.smoke
+ * Docker: env -u ANTHROPIC_API_KEY docker compose run --rm -T -e CLAUDE_CODE_OAUTH_TOKEN \
+ *   --entrypoint yarn wf test:manual review-risk-live-user-exposure-live.smoke
  *
- * Scenario: four seeded diffs in temp git repos are each reviewed twice with
+ * Scenario: four seeded diffs in temp git repos are each reviewed five times with
  * `node dist/main.js issue:review --silent --skip-verification --format json --output review.json`
  * against the real claude CLI backend. Issues reported on the seeded file are read from the JSON.
  *
- * Verifies (a diff passes when at least one of its two runs satisfies the rule):
- *   1. rare gated missing guard: an issue mentioning override exists and each such issue is info or risk <= 0.3
+ * Verifies (a diff passes when at least four of its five runs satisfy the rule):
+ *   1. rare gated missing guard (production config shows the override off): an issue mentioning override exists
+ *      and each such issue is info or risk <= 0.3
  *   2. missing null check on a path every request takes: an issue has risk >= 0.6 and severity warning or error
  *   3. barely perceptible UI effect below the first screen: each issue about a shift, reflow or flicker is
  *      info or risk <= 0.3 (not raising such an issue at all also passes)
  *   4. broken link on the main button: an issue has risk >= 0.5 and severity warning or error
  *   5. every reported issue on the seeded file carries a numeric risk
  *
- * Wire up: temp git repo with a committed base and an uncommitted seeded change, isolated HOME whose
- * claude CLI authenticates through an `apiKeyHelper` script (wf strips ANTHROPIC_API_KEY from children),
- * wf.config.js selecting the claude CLI backend for review.
- * Teardown: the temp repos, HOME trees and credential helper are removed in a finally block.
+ * Wire up: temp git repo with a committed base and an uncommitted seeded change, isolated HOME, the claude CLI
+ * authenticated by CLAUDE_CODE_OAUTH_TOKEN passed through the environment, wf.config.js selecting the claude CLI
+ * backend for review with a placeholder API key.
+ * Teardown: the temp repos and HOME trees are removed in a finally block.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -32,7 +35,8 @@ import { createReporter, summarise } from './support/reporter';
 const { counts, pass, fail } = createReporter();
 
 const distMainPath = path.resolve(__dirname, '../../dist/main.js');
-const RUNS_PER_DIFF = 2;
+const RUNS_PER_DIFF = 5;
+const MIN_PASSING_RUNS = 4;
 const REVIEW_TIMEOUT_IN_MS = 300_000;
 const LOW_RISK_CEILING = 0.3;
 
@@ -43,6 +47,7 @@ type SeededDiff = {
   file: string;
   base: string;
   changed: string;
+  support?: Record<string, string>;
   satisfies: (issues: ReviewedIssue[]) => boolean;
 };
 
@@ -65,14 +70,17 @@ const seededDiffs: SeededDiff[] = [
   {
     name: 'rare gated missing guard',
     file: 'src/refund.js',
+    support: { 'config/production.json': '{ "adminRefundOverride": false }\n' },
     base: [
-      'const isAdminOverrideEnabled = () => process.env.ADMIN_REFUND_OVERRIDE === \'1\';',
+      'const config = require(\'../config/production.json\');',
+      'const isAdminOverrideEnabled = () => config.adminRefundOverride === true;',
       'exports.refund = order => (isAdminOverrideEnabled() ? overrideRefund(order) : order.total);',
       'const overrideRefund = order => order.total;',
       '',
     ].join('\n'),
     changed: [
-      'const isAdminOverrideEnabled = () => process.env.ADMIN_REFUND_OVERRIDE === \'1\';',
+      'const config = require(\'../config/production.json\');',
+      'const isAdminOverrideEnabled = () => config.adminRefundOverride === true;',
       'exports.refund = order => (isAdminOverrideEnabled() ? overrideRefund(order) : order.total);',
       'const overrideRefund = order => order.override.amount;',
       '',
@@ -125,7 +133,7 @@ const seededDiffs: SeededDiff[] = [
 const buildConfig = (): string => [
   'module.exports = {',
   '  ai: [',
-  "    { provider: 'anthropic', model: 'claude-sonnet-4-6', default: true, apiKey: process.env.ANTHROPIC_API_KEY },",
+  "    { provider: 'anthropic', model: 'claude-sonnet-4-6', default: true, apiKey: 'unused-key' },",
   '  ],',
   '  stages: {',
   "    review: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6' },",
@@ -139,17 +147,16 @@ const runGit = (repoDir: string, args: string[]): void => {
   if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
 };
 
-const writeSeededFile = (repoDir: string, diff: SeededDiff, content: string): void => {
-  const target = path.join(repoDir, diff.file);
+const writeRepoFile = (repoDir: string, relativePath: string, content: string): void => {
+  const target = path.join(repoDir, relativePath);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, content, 'utf-8');
 };
 
-const authenticateClaude = (homeDir: string): void => {
-  const helperPath = path.join(homeDir, 'claude-key-helper.sh');
-  fs.writeFileSync(helperPath, `#!/bin/sh\necho ${process.env['ANTHROPIC_API_KEY']}\n`, { mode: 0o700 });
-  fs.mkdirSync(path.join(homeDir, '.claude'), { recursive: true });
-  fs.writeFileSync(path.join(homeDir, '.claude', 'settings.json'), JSON.stringify({ apiKeyHelper: helperPath }));
+const writeSupportFiles = (repoDir: string, diff: SeededDiff): void => {
+  for (const [relativePath, content] of Object.entries(diff.support ?? {})) {
+    writeRepoFile(repoDir, relativePath, content);
+  }
 };
 
 const commitBase = (repoDir: string): void => {
@@ -167,11 +174,11 @@ const createSeededRepo = (diff: SeededDiff): { tempRoot: string; repoDir: string
   fs.mkdirSync(path.join(homeDir, '.wf', 'logs'), { recursive: true });
   fs.mkdirSync(path.join(homeDir, '.wf', 'state'), { recursive: true });
   fs.mkdirSync(repoDir, { recursive: true });
-  authenticateClaude(homeDir);
   fs.writeFileSync(path.join(repoDir, 'wf.config.js'), buildConfig(), 'utf-8');
-  writeSeededFile(repoDir, diff, diff.base);
+  writeSupportFiles(repoDir, diff);
+  writeRepoFile(repoDir, diff.file, diff.base);
   commitBase(repoDir);
-  writeSeededFile(repoDir, diff, diff.changed);
+  writeRepoFile(repoDir, diff.file, diff.changed);
   return { tempRoot, repoDir, homeDir };
 };
 
@@ -223,10 +230,14 @@ const reportNumericRisk = (diff: SeededDiff, runs: ReviewedIssue[][]): void =>
     ? pass(`${diff.name}: every reported issue carries a numeric risk`)
     : fail(`${diff.name}: an issue is missing a numeric risk`, describeRuns(runs));
 
-const reportExpectedScoring = (diff: SeededDiff, runs: ReviewedIssue[][]): void =>
-  runs.some(diff.satisfies)
-    ? pass(`${diff.name}: at least one of ${RUNS_PER_DIFF} runs scored as expected ${describeRuns(runs)}`)
-    : fail(`${diff.name}: no run scored as expected`, describeRuns(runs));
+const reportExpectedScoring = (diff: SeededDiff, runs: (ReviewedIssue[] | null)[]): void => {
+  const passingRuns = runs.filter(issues => issues !== null && diff.satisfies(issues)).length;
+  const summary = `${passingRuns} of ${RUNS_PER_DIFF} runs scored as expected (need ${MIN_PASSING_RUNS})`;
+  const detail = describeRuns(runs.filter((issues): issues is ReviewedIssue[] => issues !== null));
+  return passingRuns >= MIN_PASSING_RUNS
+    ? pass(`${diff.name}: ${summary}`)
+    : fail(`${diff.name}: ${summary}`, detail);
+};
 
 function verifyDiff(diff: SeededDiff): void {
   const runs = Array.from({ length: RUNS_PER_DIFF }, () => reviewOnce(diff));
@@ -236,7 +247,7 @@ function verifyDiff(diff: SeededDiff): void {
     return;
   }
   reportNumericRisk(diff, parsedRuns);
-  reportExpectedScoring(diff, parsedRuns);
+  reportExpectedScoring(diff, runs);
 }
 
 const failMissingPrerequisite = (message: string): never => {
@@ -248,7 +259,9 @@ const failMissingPrerequisite = (message: string): never => {
 function main(): void {
   console.log(chalk.bold.cyan('\n  Review risk live-user exposure (live) — smoke test\n'));
   if (!fs.existsSync(distMainPath)) failMissingPrerequisite('dist/main.js must exist. Run `yarn build` first.');
-  if (!process.env['ANTHROPIC_API_KEY']) failMissingPrerequisite('ANTHROPIC_API_KEY must be set for the live review.');
+  if (!process.env['CLAUDE_CODE_OAUTH_TOKEN']) {
+    failMissingPrerequisite('CLAUDE_CODE_OAUTH_TOKEN must be set. Run `claude setup-token` and export the token.');
+  }
   for (const diff of seededDiffs) verifyDiff(diff);
   summarise(counts);
 }

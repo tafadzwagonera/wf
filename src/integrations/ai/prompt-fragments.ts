@@ -182,6 +182,9 @@ export const reviewInstructions = `   Review principles — apply judgment to ea
    upstream make it rare or unreachable. Score low (<= 0.3) when only a rare path reaches it; score high
    only when the common path does. A path gated behind a feature flag, environment variable, role or config that is
    off or restricted in production is rare: score it at or below 0.3 unless the diff shows it is common.
+   Score risk in two steps: estimate how likely the path is reached in production, then how likely the triggering
+   input occurs once it is reached; risk is the product, so it never exceeds the chance the path is reached. When a
+   gate bounds the path, state the gate, flag or config that bounds the path in the issue message.
    Judge severity by what the person who hits it perceives. For UI, layout, timing and performance issues,
    state who sees it, when, and for how long; use info when the effect is off-screen, brief, or barely
    perceptible, and treat a layout shift below the first screen as off-screen.

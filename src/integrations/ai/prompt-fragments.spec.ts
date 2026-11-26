@@ -110,6 +110,11 @@ describe('buildReviewPrompt', () => {
       + 'in production is rare: score it at or below 0.3 unless the diff shows it is common',
     );
     expect(flattened).toContain('treat a layout shift below the first screen as off-screen');
+    expect(flattened).toContain(
+      'estimate how likely the path is reached in production, then how likely the triggering input occurs once it is '
+      + 'reached; risk is the product, so it never exceeds the chance the path is reached',
+    );
+    expect(flattened).toContain('state the gate, flag or config that bounds the path in the issue message');
     expect(flattened).toContain('what the person who hits it perceives');
   });
 

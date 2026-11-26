@@ -57,6 +57,8 @@ const estimationPhrases = [
   'what the person who hits it perceives',
   'is rare: score it at or below 0.3 unless the diff shows it is common',
   'treat a layout shift below the first screen as off-screen',
+  'risk is the product, so it never exceeds the chance the path is reached',
+  'state the gate, flag or config that bounds the path in the issue message',
 ];
 
 const subAgentPhrases = [
