@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import chalk from 'chalk';
 import { existsSync } from 'node:fs';
 import { buildAnthropicBaseOptions, buildRipgrepCommand, StageAgentService, buildSanitisedJsonSchema, extractCliResultContent } from './stage-agent.service';
 import { AiProviderError, ExecutionError } from '../../common/utils/errors';
@@ -1084,6 +1085,29 @@ describe('StageAgentService', () => {
       expect(String(sessionLogs[0][0])).toContain(sessionId);
 
       logSpy.mockRestore();
+    });
+
+    it('prints the provider session line in the same gray as other progress lines', async () => {
+      const originalChalkLevel = chalk.level;
+      chalk.level = 1;
+      const sessionId = 'sess_gray123';
+      const validResult = JSON.stringify({ action: 'fix', summary: 'Test', steps: ['Step 1'], estimatedComplexity: 'low' });
+      async function* fakeSpawn() {
+        yield { type: 'result', subtype: 'success', result: validResult, session_id: sessionId };
+      }
+      spawnCli.mockReturnValue(fakeSpawn());
+
+      const service = new StageAgentService(createCliConfigService());
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
+
+      const sessionLine = logSpy.mock.calls.map(call => String(call[0])).find(line => line.includes('Provider session:'));
+      expect(sessionLine).toBe(chalk.gray(`  [claude-cli] Provider session: ${sessionId}`));
+
+      logSpy.mockRestore();
+      chalk.level = originalChalkLevel;
     });
 
     it('does not log provider session when sessionId is undefined', async () => {

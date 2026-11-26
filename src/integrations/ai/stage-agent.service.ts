@@ -1956,7 +1956,7 @@ export class StageAgentService {
 
   private logCliPassCompletion(passResult: CliPassResult, passNumber: number, sessionId?: string): void {
     console.log(chalk.cyan(`  [${CLI_STAGE_LABEL}] Result extracted via ${passResult.source} (pass ${passNumber})`));
-    if (sessionId) console.log(chalk.cyan(`  [${CLI_STAGE_LABEL}] Provider session: ${sessionId}`));
+    if (sessionId) console.log(chalk.gray(`  [${CLI_STAGE_LABEL}] Provider session: ${sessionId}`));
   }
 
   private resolveCliSchemaRetry(

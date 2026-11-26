@@ -218,7 +218,7 @@ const logCliResult = (message: ClaudeCliMessage, sessionId: string | undefined):
     console.log(chalk.cyan(`  [${CLI_ADAPTER_LABEL}] Cost: $${message.total_cost_usd.toFixed(4)} USD`));
   }
   if (sessionId) {
-    console.log(`  [${CLI_ADAPTER_LABEL}] Provider session: ${sessionId}`);
+    console.log(chalk.gray(`  [${CLI_ADAPTER_LABEL}] Provider session: ${sessionId}`));
   }
 };
 
