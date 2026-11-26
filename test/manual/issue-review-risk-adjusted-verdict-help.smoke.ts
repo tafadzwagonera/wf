@@ -7,7 +7,8 @@
  *   1. `issue:review --help` describes the verdict as following risk-adjusted severity
  *   2. `issue:review --help` defines risk as a probability from 0 to 1
  *   3. `issue:review --help` no longer contains the stale severity-only verdict sentence
- *   4. docs/commands-help.catalog.json carries the same risk-adjusted wording for issue:review
+ *   4. `issue:review --help` carries the full live-user risk definition and no longer says "manifests in reality"
+ *   5. docs/commands-help.catalog.json carries the same risk-adjusted wording for issue:review
  *
  * Wire up: runs the compiled CLI (`dist/main.js`) with cwd set to os.tmpdir()
  * to prove no repo-local state is required. Build first (`yarn build`) so the
@@ -48,10 +49,22 @@ function checkHelpMentionsRiskAdjustedVerdict(help: string): void {
 }
 
 function checkHelpDefinesRiskProbability(help: string): void {
-  if (help.includes('the probability, 0 to 1, that it manifests in reality')) {
+  if (help.includes('the probability, 0 to 1, that a real user of the live system encounters the issue')) {
     pass('issue:review --help defines risk as a probability from 0 to 1');
   } else {
     fail('issue:review --help does NOT define risk as a probability from 0 to 1');
+  }
+}
+
+const FULL_RISK_DEFINITION_TAIL = 'given how often the triggering input or state occurs in production, '
+  + 'how many users reach it, and whether guards, gating or config make it rare or unreachable';
+
+function checkHelpCarriesFullRiskDefinition(help: string): void {
+  const flattened = normalizeWhitespace(help);
+  if (flattened.includes(FULL_RISK_DEFINITION_TAIL) && !flattened.includes('manifests in reality')) {
+    pass('issue:review --help carries the full live-user risk definition');
+  } else {
+    fail('issue:review --help does NOT carry the full live-user risk definition', flattened.slice(0, 300));
   }
 }
 
@@ -105,6 +118,7 @@ async function main(): Promise<void> {
   const help = normalizeWhitespace(getHelpOutput());
   checkHelpMentionsRiskAdjustedVerdict(help);
   checkHelpDefinesRiskProbability(help);
+  checkHelpCarriesFullRiskDefinition(help);
   checkHelpDropsStaleSentence(help);
   checkCatalogMatchesHelp();
   summarise(counts);

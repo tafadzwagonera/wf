@@ -2,7 +2,8 @@
  * Manual smoke test: commit AI request stays within the diff-excerpt budget
  * even with a hugely lopsided diff, through the real command pipeline
  *
- * Run: nr test:manual issue-commit-diff-excerpt-budget-live.smoke.ts
+ * Run: nr test:manual issue-commit-diff-excerpt-budget-live.smoke
+ * Docker: docker compose run --rm -T --entrypoint yarn wf test:manual issue-commit-diff-excerpt-budget-live.smoke
  *
  * Spins up the real NestJS app context and drives IssueCommitCommand's real
  * `.run()` against a real git repo containing a 1-line change to one file and

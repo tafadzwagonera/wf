@@ -1,4 +1,5 @@
 import * as path from 'node:path';
+import { REVIEW_RISK_EXPOSURE } from '../../common/constant';
 import { JSON_OUTPUT_RULES } from './json-output-rules';
 import { FigmaFrameContext, FigmaNodeLayout } from '../figma/figma-rest.client';
 
@@ -175,7 +176,15 @@ export const buildPlanTestConventionsBlock = (hasTestInfra: boolean): string => 
 export const reviewInstructions = `   Review principles — apply judgment to each area:
 1. Summarize the intent and scope of the changes
 2. Surface issues by severity (error, warning, info) — flag what matters, skip noise
-   For each issue also estimate "risk": the probability (0 to 1) that the issue manifests in reality.
+   For each issue also estimate "risk": the probability (0 to 1) that ${REVIEW_RISK_EXPOSURE}.
+   Estimate risk by asking: how often does the triggering input or state occur in real use; how many users
+   are exposed (everyone, one market, an admin only); do guards, validation, feature gating or config
+   upstream make it rare or unreachable. Score low (<= 0.3) when only a rare path reaches it; score high
+   only when the common path does. A path gated behind a feature flag, environment variable, role or config that is
+   off or restricted in production is rare: score it at or below 0.3 unless the diff shows it is common.
+   Judge severity by what the person who hits it perceives. For UI, layout, timing and performance issues,
+   state who sees it, when, and for how long; use info when the effect is off-screen, brief, or barely
+   perceptible, and treat a layout shift below the first screen as off-screen.
    The tool computes the verdict from risk-adjusted severity (severity weighted by risk), so report
    honest severity and risk separately — do not pre-discount severity for unlikely issues.
    Still report documentation issues — code comments, README.md, and Markdown specs — but
@@ -218,7 +227,11 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — apply when a 
      contradictory guards, and other subtle bugs the diff introduces or exposes.
    - Treat every candidate issue as a working hypothesis, not a finding: before it may appear
      under "issues", dispatch a read-only sub-agent to validate it against the actual code and
-     report the file:line evidence that confirms or refutes it.
+     report the file:line evidence that confirms or refutes it, including the evidence that bounds
+     frequency: the callers or entry points, and the guard, gate or config that decides how often the
+     path runs; for UI claims, the viewport position and timing. Downgrade risk when that evidence shows
+     the path is rare, downgrade severity when the effect is not perceptible, and
+     discard the issue when the path is unreachable.
    - Require every frame, capture, mutation, and anomaly a sub-agent reports to cite file:line
      evidence it actually read; discard unevidenced claims and re-read the cited lines yourself
      before adopting a surprising one.
@@ -236,7 +249,7 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — apply when a 
      validation inline with your read-only tools.`;
 
 export const reviewOutputSchema = `Return ONLY a valid JSON object. Reference:
-{"summary":"Rename display label from X to Y across all user-facing text.","issues":[{"severity":"warning","risk":0.8,"message":"Missing null check on result of repository.find() before property access.","file":"src/service.ts","line":42,"quote":"const user = await repository.find(id);","suggestion":"Guard against an undefined result before reading its fields.","evidence":[{"file":"src/repository.ts","line":88,"quote":"return rows.find(row => row.id === id);","note":"find() returns undefined when no row matches"}]},{"severity":"info","risk":0.4,"message":"Unused import spans multiple lines.","file":"src/utils.ts","line":10,"endLine":14},{"severity":"info","risk":0.2,"message":"Log message change loses diagnostic value."},{"severity":"warning","origin":"documentation","message":"New comment restates the code instead of explaining a non-obvious constraint.","file":"src/service.ts","line":55}],"traceProvenance":"evidence-based","callStack":[{"frame":"Service.method(params)","children":[{"frame":"Helper.transform(input)","children":[]}]}],"stateTransition":{"from":"entry-frame","to":"exit-frame","steps":[{"frame":"Service.method(params)","captured":[{"name":"dep","value":"Dep { ... }"}],"changes":[{"name":"dep","before":"old","after":"new"}],"children":[{"frame":"Helper.transform(input)","captured":[],"changes":[{"name":"result","before":null,"after":"transformed"}],"children":[]}]}]},"suggestions":["Extract predicate into a named helper for readability."],"approved":true}
+{"summary":"Rename display label from X to Y across all user-facing text.","issues":[{"severity":"warning","risk":0.8,"message":"Missing null check on result of repository.find() before property access.","file":"src/service.ts","line":42,"quote":"const user = await repository.find(id);","suggestion":"Guard against an undefined result before reading its fields.","evidence":[{"file":"src/repository.ts","line":88,"quote":"return rows.find(row => row.id === id);","note":"find() returns undefined when no row matches"}]},{"severity":"info","risk":0.4,"message":"Unused import spans multiple lines.","file":"src/utils.ts","line":10,"endLine":14},{"severity":"info","risk":0.2,"message":"Log message change loses diagnostic value."},{"severity":"warning","origin":"documentation","message":"New comment restates the code instead of explaining a non-obvious constraint.","file":"src/service.ts","line":55},{"severity":"warning","risk":0.15,"message":"Retry handler is missing for the payment webhook, which is only reached when the gated legacy-billing flag is enabled for a single market.","file":"src/billing.ts","line":120},{"severity":"info","risk":0.2,"message":"Badge insertion causes a brief layout shift below the first screen, seen only by in-market visitors about a second after load.","file":"src/badge.ts","line":30}],"traceProvenance":"evidence-based","callStack":[{"frame":"Service.method(params)","children":[{"frame":"Helper.transform(input)","children":[]}]}],"stateTransition":{"from":"entry-frame","to":"exit-frame","steps":[{"frame":"Service.method(params)","captured":[{"name":"dep","value":"Dep { ... }"}],"changes":[{"name":"dep","before":"old","after":"new"}],"children":[{"frame":"Helper.transform(input)","captured":[],"changes":[{"name":"result","before":null,"after":"transformed"}],"children":[]}]}]},"suggestions":["Extract predicate into a named helper for readability."],"approved":true}
 
 Prefer an absolute line number. Degrade to a line range (line + endLine) when the issue spans multiple lines. Omit line and endLine entirely when the issue cannot be pinned to specific lines.
 Populate each issue's "evidence" array with the file:line citations that substantiated it during validation; omit it when no citation exists.

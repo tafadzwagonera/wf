@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { REVIEW_RISK_EXPOSURE } from '../constant';
 import { riskProbabilitySchema } from './risk.schema';
 
 export const nullableOptional = <T extends z.ZodTypeAny>(schema: T) =>
@@ -110,7 +111,7 @@ export const codeIssueRiskSchema = riskProbabilitySchema;
 export const codeIssueSchema = z.object({
   severity: codeIssueSeveritySchema,
   risk: nullableOptional(codeIssueRiskSchema)
-    .describe('probability (0 to 1) that the issue manifests in reality'),
+    .describe(`probability (0 to 1) that ${REVIEW_RISK_EXPOSURE}`),
   message: z.string(),
   file: nullableOptional(z.string()),
   line: nullableOptional(z.number()),

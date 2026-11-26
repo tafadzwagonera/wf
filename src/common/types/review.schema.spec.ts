@@ -46,6 +46,19 @@ describe('codeReviewSchema sanitised serialization', () => {
     expect(parsed).toHaveProperty('$defs');
   });
 
+  it('describes risk as the probability a real user of the live system encounters the issue', () => {
+    const jsonSchema = z.toJSONSchema(codeReviewSchema);
+    const sanitised = buildSanitisedJsonSchema(jsonSchema);
+    if (sanitised === undefined) {
+      throw new Error('sanitised should not be undefined');
+    }
+    expect(collectDescriptions(JSON.parse(sanitised))).toContain(
+      'probability (0 to 1) that a real user of the live system encounters the issue, '
+      + 'given how often the triggering input or state occurs in production, how many users reach it, '
+      + 'and whether guards, gating or config make it rare or unreachable',
+    );
+  });
+
   it('keeps the origin description telling the model documentation findings carry no risk', () => {
     const jsonSchema = z.toJSONSchema(codeReviewSchema);
     const sanitised = buildSanitisedJsonSchema(jsonSchema);

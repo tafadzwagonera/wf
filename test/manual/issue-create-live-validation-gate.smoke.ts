@@ -1,3 +1,9 @@
+/**
+ * Manual smoke test: issue:create validation gate through the compiled CLI
+ *
+ * Run: nr test:manual issue-create-live-validation-gate.smoke
+ * Docker: docker compose run --rm -T --entrypoint yarn wf test:manual issue-create-live-validation-gate.smoke
+ */
 import assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';

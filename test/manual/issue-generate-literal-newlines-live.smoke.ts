@@ -2,6 +2,7 @@
  * Manual Test: issue:generate output piped to issue:create --dry-run keeps real structure (live AI)
  *
  * Run: nr test:manual issue-generate-literal-newlines-live.smoke
+ * Docker: docker compose run --rm -T --entrypoint yarn wf test:manual issue-generate-literal-newlines-live.smoke
  *
  * Verifies:
  *   1. issue:generate -s and issue:create --dry-run both exit 0

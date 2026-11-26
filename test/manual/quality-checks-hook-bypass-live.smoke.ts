@@ -2,6 +2,7 @@
  * Manual smoke test: quality-checks.sh bypasses itself under WF_MANAGED_SESSION
  *
  * Run: nr test:manual quality-checks-hook-bypass-live.smoke
+ * Docker: docker compose run --rm -T --entrypoint yarn wf test:manual quality-checks-hook-bypass-live.smoke
  *
  * Scenario: quality-checks.sh gates interactive (UI) sessions only — a
  * wf-managed headless run must never be blocked by it, because wf's own

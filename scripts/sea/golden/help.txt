@@ -556,24 +556,28 @@ Commands:
                          patterns against actual codebase conventions before
                          raising an issue) among its default criteria. The
                          verdict follows risk-adjusted severity: each issue
-                         carries a `risk` (the probability, 0 to 1, that it
-                         manifests in reality) that weights its severity, and a
-                         review that contains any issue still at `error` after
-                         risk adjustment is recorded as Changes requested even
-                         when the model returned `approved: true`. Issues at
-                         warning or info after risk adjustment do not block
-                         approval; an issue without a risk keeps its reported
-                         severity. Reviews are enriched with detected repo
-                         conventions (linter, formatter, language, TypeScript
-                         config) and structured verification results; for
-                         eligible PR and single-repository reviews, lint,
-                         typecheck, and test run live in an invocation-scoped
-                         disposable git worktree after the exact reviewed diff
-                         is applied, leaving the target repository untouched.
-                         Verification records passed, failed, or not-run status
-                         and are persisted beside the review in Markdown, JSON,
-                         and YAML output. Use `--skip-verification` to bypass
-                         it. Blank or blocked AI review responses fail fast with
+                         carries a `risk` (the probability, 0 to 1, that a real
+                         user of the live system encounters the issue, given how
+                         often the triggering input or state occurs in
+                         production, how many users reach it, and whether
+                         guards, gating or config make it rare or unreachable)
+                         that weights its severity, and a review that contains
+                         any issue still at `error` after risk adjustment is
+                         recorded as Changes requested even when the model
+                         returned `approved: true`. Issues at warning or info
+                         after risk adjustment do not block approval; an issue
+                         without a risk keeps its reported severity. Reviews are
+                         enriched with detected repo conventions (linter,
+                         formatter, language, TypeScript config) and structured
+                         verification results; for eligible PR and
+                         single-repository reviews, lint, typecheck, and test
+                         run live in an invocation-scoped disposable git
+                         worktree after the exact reviewed diff is applied,
+                         leaving the target repository untouched. Verification
+                         records passed, failed, or not-run status and are
+                         persisted beside the review in Markdown, JSON, and YAML
+                         output. Use `--skip-verification` to bypass it. Blank
+                         or blocked AI review responses fail fast with
                          provider-aware diagnostics instead of generic parse
                          errors; Codex CLI schema/configuration rejections
                          preserve the provider detail and are not reported as

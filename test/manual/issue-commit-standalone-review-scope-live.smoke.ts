@@ -2,7 +2,8 @@
  * Manual smoke test: standalone issue:commit resolves scope summary from an
  * on-disk review artifact through the real command pipeline
  *
- * Run: nr test:manual issue-commit-standalone-review-scope-live.smoke.ts
+ * Run: nr test:manual issue-commit-standalone-review-scope-live.smoke
+ * Docker: docker compose run --rm -T --entrypoint yarn wf test:manual issue-commit-standalone-review-scope-live.smoke
  *
  * Spins up the real NestJS app context and drives IssueCommitCommand's real
  * `.run()` against a real git repo with a staged change and a real review

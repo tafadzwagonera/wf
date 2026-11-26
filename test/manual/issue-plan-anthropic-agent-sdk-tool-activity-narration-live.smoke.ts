@@ -2,6 +2,8 @@
  * Manual Test: issue:plan on the Anthropic Agent SDK backend narrates tool activity
  *
  * Run: nr test:manual issue-plan-anthropic-agent-sdk-tool-activity-narration-live.smoke
+ * Docker: docker compose run --rm -T --entrypoint yarn wf \
+ *   test:manual issue-plan-anthropic-agent-sdk-tool-activity-narration-live.smoke
  *
  * Calls the real Anthropic API; requires ANTHROPIC_API_KEY. Skips with exit 0 when it is absent.
  *

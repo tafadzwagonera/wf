@@ -90,6 +90,52 @@ describe('buildReviewPrompt', () => {
     expect(parsed.issues.some((issue: { risk?: number }) => typeof issue.risk === 'number')).toBe(true);
   });
 
+  it('defines risk as live-user exposure and teaches how to estimate it', () => {
+    const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
+    expect(prompt).toContain(
+      'the probability (0 to 1) that a real user of the live system encounters the issue, '
+      + 'given how often the triggering input or state occurs in production, how many users reach it, '
+      + 'and whether guards, gating or config make it rare or unreachable',
+    );
+    const flattened = prompt.replaceAll(/\s+/g, ' ');
+    expect(prompt).not.toContain('manifests in reality');
+    expect(flattened).toContain('how often does the triggering input or state occur in real use');
+    expect(flattened).toContain('how many users are exposed (everyone, one market, an admin only)');
+    expect(flattened).toContain(
+      'do guards, validation, feature gating or config upstream make it rare or unreachable',
+    );
+    expect(flattened).toContain('Score low (<= 0.3) when only a rare path reaches it');
+    expect(flattened).toContain(
+      'A path gated behind a feature flag, environment variable, role or config that is off or restricted '
+      + 'in production is rare: score it at or below 0.3 unless the diff shows it is common',
+    );
+    expect(flattened).toContain('treat a layout shift below the first screen as off-screen');
+    expect(flattened).toContain('what the person who hits it perceives');
+  });
+
+  it('requires the validating sub-agent to report the evidence that bounds frequency', () => {
+    const flattened = reviewSubAgentGuidance.replaceAll(/\s+/g, ' ');
+    expect(flattened).toContain(
+      'the callers or entry points, and the guard, gate or config that decides how often the path runs',
+    );
+    expect(flattened).toContain('the viewport position and timing');
+    expect(flattened).toContain('Downgrade risk when that evidence shows the path is rare');
+    expect(flattened).toContain('discard the issue when the path is unreachable');
+  });
+
+  it('shows a low-risk warning code issue and a low-risk info UI issue in the schema example', () => {
+    const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
+    const schemaLineStart = prompt.indexOf('{"summary"');
+    const schemaLineEnd = prompt.indexOf('\n', schemaLineStart);
+    const parsed = codeReviewSchema.parse(JSON.parse(prompt.substring(schemaLineStart, schemaLineEnd)));
+    const lowRiskWarning = parsed.issues.find(issue => issue.severity === 'warning' && (issue.risk ?? 1) <= 0.2);
+    const lowRiskUiInfo = parsed.issues.find(
+      issue => issue.severity === 'info' && (issue.risk ?? 1) <= 0.3 && issue.message.includes('layout shift'),
+    );
+    expect(lowRiskWarning).toBeDefined();
+    expect(lowRiskUiInfo).toBeDefined();
+  });
+
   it('instructs the model to omit risk entirely for documentation issues and shows a risk-less example', () => {
     const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
     expect(prompt).toContain('never attach a risk score to them');

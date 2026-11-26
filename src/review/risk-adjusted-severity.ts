@@ -15,9 +15,11 @@ export const isDocumentationIssue = (issue: Pick<CodeIssue, 'origin' | 'file'>):
 
 /**
  * Derive the severity of an issue weighted by its risk — the probability (0 to 1)
- * that the issue manifests in reality. A missing risk is treated as certain (1),
- * so risk can only lower a severity, never raise it. Documentation issues carry no
- * runtime probability, so they keep their stated severity.
+ * that a real user of the live system encounters the issue, given how often the
+ * triggering input or state occurs in production, how many users reach it, and
+ * whether guards, gating or config make it rare or unreachable. A missing risk is
+ * treated as certain (1), so risk can only lower a severity, never raise it.
+ * Documentation issues carry no runtime probability, so they keep their stated severity.
  * @param issue Issue carrying the model-reported severity and optional risk
  * @returns Risk-adjusted severity used for verdicts and presentation emphasis
  */

@@ -2,6 +2,10 @@
  * Manual smoke test: issue:implement edits README.md through the real Claude and Codex CLIs
  *
  * Run: nr test:manual implement-readme-edit-live-cli.smoke
+ * Docker: docker compose run --rm -T -e CLAUDE_CODE_OAUTH_TOKEN \
+ *   -e WF_LIVE_CODEX_AUTH_FILE=/codex-auth.json \
+ *   -v "$WF_LIVE_CODEX_AUTH_FILE:/codex-auth.json:ro" --entrypoint yarn wf \
+ *   test:manual implement-readme-edit-live-cli.smoke
  *
  * Scenario: for each CLI, a scratch git repo holds a one-line README.md and a plan that asks for one
  * extra line. issue:implement runs with `implement: { backend: 'cli' }` against the real `claude` or

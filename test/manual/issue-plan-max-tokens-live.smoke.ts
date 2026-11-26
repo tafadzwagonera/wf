@@ -1,7 +1,8 @@
 /**
  * Manual smoke test: issue:plan forwards stage maxTokens in the live OpenAI request
  *
- * Run: yarn test:manual test-issue-plan-max-tokens-live
+ * Run: nr test:manual issue-plan-max-tokens-live.smoke
+ * Docker: docker compose run --rm -T --entrypoint yarn wf test:manual issue-plan-max-tokens-live.smoke
  *
  * Scenario: The user configures `stages.plan.maxTokens` for a provider-backed
  * plan run. The live OpenAI request must carry that exact budget in the body.
