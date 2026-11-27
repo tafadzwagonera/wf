@@ -863,6 +863,7 @@ describe('PlanStageService', () => {
     );
     jest.useRealTimers();
 
+    expect(path.dirname(artifact.path)).toBe(missingDir);
     expect(fs.existsSync(artifact.path)).toBe(true);
     expect(fs.existsSync(buildPlanArtifactManifestPath(artifact.path))).toBe(true);
     expect(artifact.plan).toEqual(mockPlan);
