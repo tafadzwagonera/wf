@@ -203,6 +203,7 @@ export class PlanStageService {
     const { figmaLinks, uiDesignScreenshots } = links;
     const createdAt = new Date();
     const planPath = path.join(artifactDir, buildPlanArtifactFilename({ createdAt, hash: planHash, action, format: 'json' }));
+    if (!fs.existsSync(artifactDir)) fs.mkdirSync(artifactDir, { recursive: true });
     this.writePlanFile(plan, planPath, figmaLinks, uiDesignScreenshots);
     this.writeManifest(planPath, action, planHash, sourceName, sourceKind, createdAt, figmaLinks);
     this.deleteStalePlanArtifacts(artifactDir, planHash, action, planPath);

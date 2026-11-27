@@ -843,6 +843,55 @@ describe('PlanStageService', () => {
     });
   });
 
+  it('creates a missing artifact directory before writing the plan', async () => {
+    const { service } = await buildService();
+    const tempDir = createManagedTempDir('plan-missing-dir');
+    const missingDir = path.join(tempDir, 'missing');
+    const ticketPath = path.join(missingDir, 'PROJ-123.md');
+    jest.useFakeTimers().setSystemTime(new Date('2026-04-16T00:00:00.000Z'));
+
+    const artifact = await service.createPlanArtifact(
+      {
+        ticketKey: 'PROJ-123',
+        content: '# PROJ-123: Fix auth redirect',
+        path: ticketPath,
+      },
+      {
+        action: 'fix',
+        affectedRepositories: ['repo-a'],
+      }
+    );
+    jest.useRealTimers();
+
+    expect(fs.existsSync(artifact.path)).toBe(true);
+    expect(fs.existsSync(buildPlanArtifactManifestPath(artifact.path))).toBe(true);
+    expect(artifact.plan).toEqual(mockPlan);
+  });
+
+  it('does not recreate an existing artifact directory', async () => {
+    const { service } = await buildService();
+    const tempDir = createManagedTempDir('plan-existing-dir');
+    const ticketPath = path.join(tempDir, 'PROJ-456.md');
+    fs.writeFileSync(ticketPath, '# PROJ-456: Existing artifact dir');
+    jest.useFakeTimers().setSystemTime(new Date('2026-04-16T00:00:00.000Z'));
+    const mkdirSpy = jest.spyOn(require('fs'), 'mkdirSync');
+
+    await service.createPlanArtifact(
+      {
+        ticketKey: 'PROJ-456',
+        content: '# PROJ-456: Existing artifact dir',
+        path: ticketPath,
+      },
+      {
+        action: 'fix',
+        affectedRepositories: ['repo-a'],
+      }
+    );
+    jest.useRealTimers();
+
+    expect(mkdirSpy).not.toHaveBeenCalledWith(tempDir, expect.anything());
+  });
+
   it('writes Figma links from post-parse inquirer into manifest when conventions show a design system', async () => {
     const { resolvePostParseFigmaLinks } = jest.requireMock('../../common/utils/extract-figma-links');
     (resolvePostParseFigmaLinks as jest.Mock).mockResolvedValueOnce(['https://figma.com/design/abc123/Card']);
