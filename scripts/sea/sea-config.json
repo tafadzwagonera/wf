@@ -8,6 +8,7 @@
     "no-mcp.json": "src/bootstrap/no-mcp.json",
     "package.json": "package.json",
     "bootstrap/git-shim/git": "src/bootstrap/git-shim/git",
+    "skills/assess-review-issue/SKILL.md": "src/skills/content/assess-review-issue/SKILL.md",
     "skills/coding-style/SKILL.md": "src/skills/content/coding-style/SKILL.md",
     "skills/commit/SKILL.md": "src/skills/content/commit/SKILL.md",
     "skills/conclude-feature/SKILL.md": "src/skills/content/conclude-feature/SKILL.md",

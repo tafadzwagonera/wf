@@ -15,6 +15,7 @@ export const skillTaxonomy: Record<string, SkillAudience> = {
   'draft-manual-tests': { interactive: ['claude', 'codex'], headless: false },
   'run-manual-tests': { interactive: ['claude', 'codex'], headless: false },
   'run-and-prune-manual-tests': { interactive: ['claude', 'codex'], headless: false },
+  'assess-review-issue': { interactive: ['claude', 'codex'], headless: false },
   'conclude-feature-wf': { interactive: ['claude', 'codex'], headless: false },
   'conclude-feature': { interactive: ['claude', 'codex'], headless: false },
   ecs: { interactive: ['claude', 'codex'], headless: true },
