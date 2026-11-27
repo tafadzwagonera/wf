@@ -1,9 +1,25 @@
 ---
 name: wf-worktree
 description: Run a wf plan or ticket in its own git worktree so several `wf issue` runs can proceed in parallel — create the worktree beside the repo with `wf-worktree.sh start`, run `wf issue --no-branch` inside it, commit there, then fold it back with `wf-worktree.sh finish`. Use when asked to work on a plan or ticket in a worktree, run wf issues in parallel, or clean up a finished wf worktree.
+argument-hint: '<start|finish> <plan-stem|ticket-key> [-a feature|fix|investigate] [-r repo] [-b base-branch] [--run]'
 ---
 
 **Category:** Workflow skill (any repository that uses wf).
+
+## Arguments
+
+Invocation: $ARGUMENTS
+
+Parse the invocation as `<command> <name> [flags]`:
+
+- `command` is `start` or `finish`. When it is missing or anything else, ask which one the user wants and stop.
+- `name` is the plan stem or ticket key. A path such as `~/.wf/wf/2026-11-27-foo.md` means the stem `2026-11-27-foo`. When it is missing, ask for it and stop.
+- `-a <action>` is the wf action (`feature`, `fix`, `investigate`). `start` needs it to print a runnable command; when it is missing, ask for it once before running `start`. `finish` ignores it.
+- `-r <repo>` is the repository path or folder name. Default: the repository containing the current directory, from `git rev-parse --show-toplevel`. When the current directory is a `<repo>-<name>` worktree, use the repo it was cut from.
+- `-b <base-branch>` is passed through to `start`. Default: the branch checked out in the main repo.
+- `--run` tells the skill to also run the printed `wf issue` command inside the new worktree after `start`. Without it, `start` only prepares the worktree and reports the command to run.
+
+Free text after the name that is not a flag (for example "in the wf repo as a fix") maps onto the same values: a repository name fills `-r`, and one of the three action words fills `-a`.
 
 ## Purpose
 
@@ -18,7 +34,7 @@ The script needs four things that a bare `git worktree add` does not give you:
 
 ## Step 1 — Start
 
-Pick `<name>`: the plan stem for a custom plan (`~/.wf/<repo>/<name>.md`) or the ticket key for a tracker ticket. Then, with `<skill-dir>` being this skill's base directory:
+With the parsed arguments and `<skill-dir>` being this skill's base directory:
 
 ```bash
 sh <skill-dir>/wf-worktree.sh start -a <action> [-b <base-branch>] <repo> <name>
@@ -36,9 +52,11 @@ wf issue -c ~/.wf/<repo>/<name>.md -a <action> --no-branch --to review   # or -k
 git add -A && wf issue:commit
 ```
 
-Answer no when wf asks whether to pull; the branch was just cut from the base. Commit from inside the worktree so `issue:commit` finds the review artifact in `~/.wf/<repo>-<name>/`. Follow the `conclude-feature` or `conclude-feature-wf` skill for the commit message.
+Run the `wf issue` line yourself only when the invocation carried `--run`; otherwise report it and stop after Step 1. Answer no when wf asks whether to pull; the branch was just cut from the base. Commit from inside the worktree so `issue:commit` finds the review artifact in `~/.wf/<repo>-<name>/`. Follow the `conclude-feature` or `conclude-feature-wf` skill for the commit message.
 
 ## Step 3 — Finish
+
+Invoked as `finish <name> [-r repo]`:
 
 ```bash
 sh <skill-dir>/wf-worktree.sh finish <repo> <name>
