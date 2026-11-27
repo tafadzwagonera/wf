@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { codeIssueSchema, codeReviewSchema, reviewTraceStateNodeSchema } from './review.schema';
+import {
+  codeIssueSchema, codeReviewSchema, formatIssueFileLocation, reviewTraceStateNodeSchema,
+} from './review.schema';
 import { buildSanitisedJsonSchema } from '../../integrations/ai/schema/openai-json-schema';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -381,5 +383,20 @@ describe('codeIssueSchema', () => {
       expect(result.callStack?.[0].children).toBeUndefined();
       expect(result.stateTransition).toBeUndefined();
     });
+  });
+});
+
+describe('formatIssueFileLocation', () => {
+  it.each([
+    [{}, ''],
+    [{ line: 4 }, ''],
+    [{ file: 'a.ts' }, 'a.ts'],
+    [{ file: 'a.ts', endLine: 9 }, 'a.ts'],
+    [{ file: 'a.ts', line: 4 }, 'a.ts:4'],
+    [{ file: 'a.ts', line: 4, endLine: 4 }, 'a.ts:4'],
+    [{ file: 'a.ts', line: 4, endLine: 2 }, 'a.ts:4'],
+    [{ file: 'a.ts', line: 4, endLine: 9 }, 'a.ts:4-9'],
+  ])('formats %j as %j', (issue, expected) => {
+    expect(formatIssueFileLocation(issue)).toBe(expected);
   });
 });

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { REVIEW_RISK_EXPOSURE } from '../constant';
 import { riskProbabilitySchema } from './risk.schema';
 
-export const nullableOptional = <T extends z.ZodTypeAny>(schema: T) =>
+export const nullableOptional = <T extends z.ZodType>(schema: T) =>
   z.preprocess(v => (v === null ? undefined : v), schema.optional());
 
 export const reviewTraceValueChangeSchema = z.object({
@@ -88,10 +88,9 @@ export const codeIssueSeveritySchema = z.enum(['error', 'warning', 'info']);
 
 export const formatIssueFileLocation = (issue: { file?: string; line?: number; endLine?: number }): string => {
   if (!issue.file) return '';
-  const lineRange = issue.line
-    ? ':' + issue.line + (issue.endLine && issue.endLine > issue.line ? '-' + issue.endLine : '')
-    : '';
-  return issue.file + lineRange;
+  if (!issue.line) return issue.file;
+  const endSuffix = issue.endLine && issue.endLine > issue.line ? '-' + issue.endLine : '';
+  return issue.file + ':' + issue.line + endSuffix;
 };
 
 export const evidenceCitationSchema = z.object({
@@ -106,11 +105,9 @@ export type EvidenceCitation = z.infer<typeof evidenceCitationSchema>;
 export const formatEvidenceCitation = (citation: EvidenceCitation): string =>
   citation.file + ':' + citation.line + (citation.note ? ' — ' + citation.note : '');
 
-export const codeIssueRiskSchema = riskProbabilitySchema;
-
 export const codeIssueSchema = z.object({
   severity: codeIssueSeveritySchema,
-  risk: nullableOptional(codeIssueRiskSchema)
+  risk: nullableOptional(riskProbabilitySchema)
     .describe(`probability (0 to 1) that ${REVIEW_RISK_EXPOSURE}`),
   message: z.string(),
   file: nullableOptional(z.string()),
