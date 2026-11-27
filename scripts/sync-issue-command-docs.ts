@@ -8,29 +8,29 @@ import {
 } from '../src/bootstrap/issue-command-docs';
 
 const repoRoot = path.join(__dirname, '..');
-const readmePath = path.join(repoRoot, 'README.md');
+const commandDocsPath = path.join(repoRoot, 'docs', 'commands.md');
 const commandsDir = path.join(repoRoot, 'src', 'commands');
 const checkOnly = process.argv.includes('--check');
 
-const readmeContent = fs.readFileSync(readmePath, 'utf8');
+const readmeContent = fs.readFileSync(commandDocsPath, 'utf8');
 const catalog = getCommandHelpCatalog(commandsDir);
 const nextReadmeContent = synchronizeReadmeCommandDocs(readmeContent, catalog);
 
 if (checkOnly) {
   if (hasReadmeCommandDocDrift(readmeContent, catalog)) {
     console.error(
-      'README command docs are stale. Run `yarn sync:docs` and commit the changes.',
+      'Command docs in docs/commands.md are stale. Run `yarn sync:docs` and commit the changes.',
     );
     process.exit(1);
   }
 
-  console.log('README command docs are in sync.');
+  console.log('Command docs are in sync.');
   process.exit(0);
 }
 
 if (nextReadmeContent !== readmeContent) {
-  fs.writeFileSync(readmePath, nextReadmeContent, 'utf8');
-  console.log(`Synchronized issue command docs in ${readmePath}`);
+  fs.writeFileSync(commandDocsPath, nextReadmeContent, 'utf8');
+  console.log(`Synchronized issue command docs in ${commandDocsPath}`);
 } else {
-  console.log('README command docs already up to date.');
+  console.log('Command docs already up to date.');
 }

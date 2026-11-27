@@ -70,7 +70,7 @@
     "sync:generated-docs": "yarn help:catalog && yarn sync:docs",
     "setup:instructions": "sh scripts/link-global-instructions.sh",
     "setup:ssh": "ts-node -r tsconfig-paths/register scripts/setup-ssh.ts",
-    "generated-docs:check": "yarn sync:generated-docs && git diff --exit-code -- README.md docs/commands-help.catalog.json",
+    "generated-docs:check": "yarn sync:generated-docs && git diff --exit-code -- docs/commands.md docs/commands-help.catalog.json",
     "format": "yarn lint:fix",
     "start": "ts-node -r tsconfig-paths/register src/main.ts",
     "start:dev": "nest start --watch",

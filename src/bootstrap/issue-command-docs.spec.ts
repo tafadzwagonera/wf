@@ -30,13 +30,13 @@ const issueGenerateEntry: CommandHelpEntry = {
 describe('synchronizeReadmeCommandDocs', () => {
   it('replaces generated command blocks without touching surrounding prose', () => {
     const original = [
-      '#### `wf issue:generate <sources...>`',
+      '### `wf issue:generate <sources...>`',
       '',
       '<!-- BEGIN GENERATED COMMAND DOCS: issue:generate -->',
       'stale generated content',
       '<!-- END GENERATED COMMAND DOCS: issue:generate -->',
       '',
-      'Manual prose that must stay in README.',
+      'Manual prose that must stay in the command docs.',
       '',
       '---',
     ].join('\n');
@@ -50,7 +50,7 @@ describe('synchronizeReadmeCommandDocs', () => {
       'Generate ticket descriptions from local files, repo-scoped artifacts via --repos, URLs, or Jira keys. When --repos points to a local checkout, wf bootstraps config from that repo and accepts either module.exports or export default in wf.config.js, including ESM repos. Generated output enforces formal writing conventions (concise prose, no contractions, active voice, British English) before display or save. Can use an agent backend when stages.generate.backend is set to agent'
     );
     expect(updated).toContain('`-f, --format <format>`');
-    expect(updated).toContain('Manual prose that must stay in README.');
+    expect(updated).toContain('Manual prose that must stay in the command docs.');
     expect(updated).not.toContain('stale generated content');
   });
 
@@ -67,9 +67,9 @@ describe('synchronizeReadmeCommandDocs', () => {
     expect(updated).toContain('# Save with overridden title\nwf issue:generate ./requirements.md --title "Add OAuth2" --save');
   });
 
-  it('detects README drift when generated blocks are stale', () => {
+  it('detects command doc drift when generated blocks are stale', () => {
     const staleReadme = [
-      '#### `wf issue:generate <sources...>`',
+      '### `wf issue:generate <sources...>`',
       '',
       '<!-- BEGIN GENERATED COMMAND DOCS: issue:generate -->',
       'stale generated content',

@@ -12,7 +12,7 @@
  *   6. With --force, dry-run shows "overwrite" even when artifact exists
  *   7. issue:plan without --force reuses an existing plan and reports its quality violations
  *   8. issue:plan dry-run shows a ticket "overwrite" only with --force
- *   9. README documents no removed flags and every `wf issue` flag it lists appears in `issue -h`
+ *   9. docs/commands.md documents no removed flags and every `wf issue` flag it lists appears in `issue -h`
  *
  * Tests 1–4 and 9 call `node dist/main.js` — requires a recent `yarn build`.
  * Tests 5–8 call command.run() directly via NestFactory.
@@ -34,7 +34,7 @@ import { restoreEnv, withEnv } from '../../src/common/testing/env';
 const { counts, pass, fail } = createReporter();
 
 const distMain = path.join(__dirname, '../../dist/main.js');
-const readmePath = path.join(__dirname, '../../README.md');
+const readmePath = path.join(__dirname, '../../docs/commands.md');
 
 const cliSandboxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'issue-align-cli-'));
 const cliSandboxEnv = {
@@ -269,7 +269,7 @@ async function checkPlanForceOverwritesTicket(command: IssuePlanCommand): Promis
   }
 }
 
-const issueOptionsHeading = '#### `wf issue [plan-token]`';
+const issueOptionsHeading = '### `wf issue [plan-token]`';
 const issueOptionsEndMarker = '**Stage order and artifacts:**';
 const removedFlags = ['--interactive', '--skip-existing'];
 
@@ -283,14 +283,14 @@ const readDocumentedIssueFlags = (readme: string): string[] =>
     .map(([flag]) => flag);
 
 function checkReadmeMatchesHelp(): void {
-  console.log(chalk.bold('Test 9: README flags for `wf issue` match `issue -h`'));
+  console.log(chalk.bold('Test 9: docs/commands.md flags for `wf issue` match `issue -h`'));
   const readme = fs.readFileSync(readmePath, 'utf-8');
   const documented = readDocumentedIssueFlags(readme);
   const { output } = runCli('-h');
   const missingFromHelp = documented.filter(flag => !output.includes(flag));
   const mentionedRemoved = removedFlags.filter(flag => readme.includes(flag));
   if (documented.length > 0 && missingFromHelp.length === 0 && mentionedRemoved.length === 0) {
-    pass(`All ${documented.length} documented flags appear in help; README mentions no removed flags`);
+    pass(`All ${documented.length} documented flags appear in help; docs/commands.md mentions no removed flags`);
   } else {
     fail(
       `documented=${documented.length} missingFromHelp=[${missingFromHelp}] removedInReadme=[${mentionedRemoved}]`

@@ -7,7 +7,7 @@
  *   1. `issue:generate -h` says "default from config" (not "from env").
  *   2. `issue:create -h` says "default from config" (not "from env").
  *   3. Help catalog JSON contains no "from env" references.
- *   4. README contains no "from env" or "from environment" references in option tables.
+ *   4. README.md and docs/*.md contain no "from env" or "from environment" references in option tables.
  *   5. Error messages reference `wf.config.*` instead of env-var names.
  */
 
@@ -19,7 +19,11 @@ import { createReporter, summarise } from './support/reporter';
 
 const repoRoot = path.join(__dirname, '..', '..');
 const catalogPath = path.join(repoRoot, 'docs', 'commands-help.catalog.json');
-const readmePath = path.join(repoRoot, 'README.md');
+const docsDir = path.join(repoRoot, 'docs');
+const markdownDocPaths = (): string[] => [
+  path.join(repoRoot, 'README.md'),
+  ...fs.readdirSync(docsDir).filter(name => name.endsWith('.md')).map(name => path.join(docsDir, name)),
+];
 
 const run = (command: string): string =>
   execSync(command, {
@@ -76,13 +80,13 @@ function checkCatalogWording(): void {
 
 function checkReadmeWording(): void {
   try {
-    const readme = fs.readFileSync(readmePath, 'utf8');
+    const docs = markdownDocPaths().map(docPath => fs.readFileSync(docPath, 'utf8')).join('\n');
     const stalePatterns = ['default from env', 'from environment'];
-    const found = stalePatterns.filter(pattern => readme.includes(pattern));
-    if (found.length === 0) pass('README is free of stale env-var wording');
-    else fail(`README still contains: ${found.join(', ')}`);
+    const found = stalePatterns.filter(pattern => docs.includes(pattern));
+    if (found.length === 0) pass('README and docs are free of stale env-var wording');
+    else fail(`README or docs still contain: ${found.join(', ')}`);
   } catch (error: any) {
-    fail(`README read failed: ${error.message}`);
+    fail(`Docs read failed: ${error.message}`);
   }
 }
 

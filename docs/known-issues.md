@@ -1,0 +1,107 @@
+# Known Issues
+
+## CLI plan stage JSON output is non-deterministic
+
+**Status**: Mitigated with fallback — monitoring for upstream fix
+
+The Claude CLI implements `--json-schema` via an internal `StructuredOutput` **deferred tool**, not the API's native structured output. The model must call `ToolSearch` then `StructuredOutput` to emit JSON — a tool-call chain that competes with codebase exploration tools and fails non-deterministically.
+
+```
+IssueCommand.run()
+ └─ PlanStageService.generatePlanFromAgent()
+     └─ StageAgentService.generatePlan()
+         └─ runCliStagePrompt()                          ◄── incomplete-work loop
+             ├─ buildCliArgs(--json-schema, --allowedTools, --resume)
+             └─ spawnCli() → NDJSON stream
+                 ├─ 1. structured_output  ◄── --json-schema → ToolSearch → StructuredOutput
+                 ├─ 2. result             ◄── CLI summary field
+                 ├─ 3. assistant_text     ◄── message.content[].text (last turn)
+                 └─ stall detection (2 empty passes) → resume session OR AiProviderError
+                     └─ PlanStageService fallback → AiService.generatePlan()
+```
+
+Each extraction path logs `[claude-cli] Result extracted via <source> (pass N)` so the active path is always visible. When the extracted content still fails stage parsing, the formatted Zod error is printed to the terminal and recorded as a single-line `stage.parse_failure` ERROR entry (with stage and provider session ID) in the daily `~/.wf/logs/agent-YYYY-MM-DD.log`, so parse failures are observable even when a downstream repair or fallback later succeeds. The four observed modes:
+
+| # | `structured_output` | `result` | `assistant_text` | Outcome |
+|---|---------------------|----------|-------------------|---------|
+| 1 | populated | — | — | Primary path extracts JSON |
+| 2 | — | prose | — | `parseJsonResponse` extracts JSON or fallback engages |
+| 3 | — | — | populated | Fallback captures text; `parseJsonResponse` extracts JSON |
+| 4 | — | — | — | Stall detection → AiProviderError → PlanStageService fallback |
+
+**Root cause**: `ToolSearch` → `StructuredOutput` competes with `Read`, `Glob`, `Grep`, `Bash` for the model's tool-call budget. In multi-turn exploration conversations, the model non-deterministically skips the `StructuredOutput` call.
+
+**Strict-output nulls**: strict-mode schema normalization rewrites optional properties as required-but-nullable, so CLI structured output legitimately fills optional fields with `null`. Every plan-facing optional field — including nested `verification` step fields, `phases[].verifyAfter`, and the metadata fields stamped after parsing (`provider`, `source`, `timestamp`) — absorbs those nulls at the Zod boundary via `nullableOptional`, so a null-laden pass 1 parses directly instead of triggering the completions validation-correction fallback (previously one extra billed provider call on every plan generation).
+
+**Monitoring**: When future CLI versions adopt native API structured output (not the deferred tool), `structured_output` should become the consistent primary path and the `result` / `assistant_text` fallbacks should stop appearing in logs.
+
+**Files**: `src/integrations/ai/stage-agent.service.ts`, `src/integrations/ai/adapters/claude-cli-runner.ts`
+
+## node-fetch polyfill required for Node < 18
+
+**Status**: Fixed — permanent workaround
+
+The `@anthropic-ai/sdk` client constructor expects a `fetch` implementation. On Node < 18 (or when `globalThis.fetch` is undefined due to `.nvmrc` version pinning in target repos), the SDK throws at construction time. The Anthropic adapter resolves fetch via `globalThis.fetch ?? require('node-fetch')` and passes it explicitly to `new Anthropic({ fetch })`.
+
+**Workaround for consumers**: Run `nvm use 22` before `wf` when working in repos with older `.nvmrc` files.
+
+**Files**: `src/integrations/ai/adapters/anthropic.adapter.ts`
+
+## `@octokit/rest` pinned to v18 (3 moderate ReDoS advisories)
+
+**Status**: Deferred — tracked, not fixed
+
+`@octokit/rest` is pinned to `^18`. Every version past v18 (19 through the current 22.x) is ESM-only, while `wf` is a pure CommonJS project (`"type": "commonjs"`) that ships as a single-executable binary via esbuild/postject. Upgrading requires converting `GitHubAdapter`'s static `import { Octokit } from '@octokit/rest'` to a dynamic `await import('@octokit/rest')`, plus re-verifying the SEA binary build still bundles an ESM dependency correctly.
+
+`yarn audit` flags 3 moderate ReDoS (catastrophic backtracking) advisories in `@octokit/request-error`, `@octokit/plugin-paginate-rest`, and `@octokit/request`, all bundled transitively by `@octokit/rest@18`. Exploitability is low in practice — triggering them requires a malicious GitHub API response, and GitHub is a trusted, controlled service.
+
+**To fix**: Migrate `GitHubAdapter` to lazy ESM import, bump `@octokit/rest` to `^22`, re-test the GitHub integration end-to-end (create ticket, PR, comments, search), and confirm the esbuild SEA bundle still packages correctly.
+
+**Files**: `src/integrations/issue-trackers/github/github-adapter.ts`, `package.json`
+
+## skill-gate frontend gate covers `.vue`, `.jsx`, and `.tsx`
+
+**Status**: By design — each frontend stack has its own skill
+
+`src/hooks/skill-gate.sh` requires `nuxt` for `.vue` edits and `react` for `.jsx` and `.tsx` edits (and the matching Codex `apply_patch` headers). A session that edits both kinds needs both skills. `.css`, `.html`, `.htm`, `.vue`, `.jsx`, and `.tsx` edits also need `ux`. `.ts` and `.tsx` edits also need `typescript`. Stack gates add `nestjs` (`.ts` in a package depending on `@nestjs/core`), `express` (`express`, or a `.js` or `.ts` edit when `git status` shows both `.js` and `.ts` files changed), `typeorm` (`*.entity.ts`, `migrations/*.ts`, `*data-source*.ts`, or a `typeorm` dependency), `serverless` (`serverless.yml|yaml|ts`, `template.yaml`), and `ecs` (`Dockerfile*`, `task-definition*.json`). Dependency checks read only the nearest `package.json` and fail open when it is missing or unreadable. Commit `6a5dd00e` originally gated `.vue`, `.jsx`, and `.tsx` behind a single skill.
+
+**Files**: `src/hooks/skill-gate.sh`
+
+## Skills re-injected on resumed provider sessions
+
+**Status**: Mitigated for the implement stage — skills the plan stage already injected are skipped on resume
+
+`wf` pastes skill text (for example `test-driven-development` and `coding-style`) into the stage prompt itself. When the implement stage resumes the plan stage's provider session, the session already holds that text, but `wf` pastes it again and logs `Skill('<name>') loaded` a second time. This wastes tokens and repeats instructions. Stage records now store `loadedSkills`, and the implement stage skips those skills when it resumes the session that holds them (logging `Skill('<name>') already loaded in session, skipping`). Skipped skills are still re-sent in full on continuation passes, so a compacted session gets them back. Verification fix rounds, including plan-step verification rounds, send only a one-line reminder to follow the loaded skills (the implement skills plus any the resumed session holds) and do not reload them. Changing the model between stages does not start a fresh session, so skipping applies then too. The plan stage has no earlier session to resume from, so it still injects its skills in full, and a plan-quality retry resumes the supplied session, not its first attempt, so it also gets them in full.
+
+In a multi-repo implement run, each repo gets its own provider session, but only the primary repo's session ID is saved on the stage record. Loaded-skill tracking therefore covers the primary repo only; the other repos keep receiving the full skills. A stale resume ID is rejected by the provider; the implement stage does not retry with a fresh session (see the limits below).
+
+`Skill: <name>` log lines are separate. They are the model's own Skill tool calls, not `wf` injections.
+
+**Workaround**: None needed for the implement stage.
+
+**Files**: `src/skills/skill-content.ts`, `src/common/session/session.service.ts`, `src/commands/issue.command.ts`
+
+## Limits of skill reminders in verification fix rounds
+
+**Status**: Open — accepted trade-off for skipping skill reloads
+
+Verification fix rounds (programmatic checks, plan-step fidelity and design conformance) resume the implement session and send a one-line reminder such as ``Follow the loaded skills: `coding-style` and `test-driven-development`.`` instead of the skill text. This relies on the session still holding that text.
+
+- **Compaction after the last full send**: continuation passes re-send the full skill text, but fix rounds do not. If the provider compacts the session after the last continuation pass (or after the first prompt when no continuation ran), later fix rounds, including repeated plan-step rounds, send the reminder only.
+- **Stale session in implement**: if the recorded session no longer exists, the provider rejects the resume ID (`No conversation found with session ID`). Other stages retry without it, but the implement stage has no such fallback, so the run fails instead of starting a fresh session with the full skills.
+- **Multi-repo runs**: only the primary repo resumes the plan session. Other repos start their own sessions, get the full skills in their first prompt, and their fix rounds are reminded of the implement skills only.
+- **Reminder only**: the reminder names skills but cannot check that the model followed them.
+
+**Workaround**: Keep a skill's key rules in the repo's `CLAUDE.md` or `AGENTS.md` so they survive compaction or a fresh session.
+
+**Files**: `src/agents/implementer.agent.ts`, `src/integrations/ai/adapters/shared-routing.ts`, `src/skills/skill-content.ts`
+
+## `.wf/` directory artifacts in target repos
+
+**Status**: Mitigated — requires consumer `.gitignore`
+
+The `wf` CLI creates `.wf/state/` and `.wf/logs/` directories inside target repositories. These are tooling artifacts and must never be committed. The `CommitterAgent` excludes `.wf/**` from staged diffs, but nothing prevents manual `git add .` from including them.
+
+**Workaround**: Add `.wf/` to the target repo's `.gitignore`.
+
+**Files**: `src/agents/committer.agent.ts`

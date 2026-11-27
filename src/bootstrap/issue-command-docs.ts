@@ -59,7 +59,7 @@ export const renderGeneratedCommandDocs = (commandName: string, entry: CommandHe
   return [generatedBlockStart(commandName), sections, generatedBlockEnd(commandName)].join('\n');
 };
 
-const getHeadingLine = (entry: CommandHelpEntry): string => `#### \`${entry.usage.replace(/ \[options]$/, '')}\``;
+const getHeadingLine = (entry: CommandHelpEntry): string => `### \`${entry.usage.replace(/ \[options]$/, '')}\``;
 
 const insertGeneratedBlockAfterHeading = (
   readmeContent: string,

@@ -9,7 +9,7 @@
  *      overrides apply and relative overrides are ignored.
  *   3. `resolveWfPath` is no longer exported from `wf-paths`.
  *   4. `wf config list` still shows `state.directory` and `logging.directory`.
- *   5. README config example does not mention `state.directory` or `log.directory`.
+ *   5. docs/configuration.md example does not mention `state.directory` or `log.directory`.
  *   6. `ensureWfHome` is a no-op when `~/.wf` exists.
  */
 
@@ -20,7 +20,7 @@ import chalk from 'chalk';
 import { createReporter, summarise } from './support/reporter';
 
 const repoRoot = path.join(__dirname, '..', '..');
-const readmePath = path.join(repoRoot, 'README.md');
+const readmePath = path.join(repoRoot, 'docs', 'configuration.md');
 
 const { counts, pass, fail } = createReporter();
 
@@ -87,13 +87,13 @@ function checkResolveWfPathRemoved(): void {
 }
 
 function checkReadmeOmitsDirectoryConfig(): void {
-  console.log(chalk.bold('Test 4: README omits directory config'));
+  console.log(chalk.bold('Test 4: docs/configuration.md omits directory config'));
   try {
     const readme = fs.readFileSync(readmePath, 'utf8');
-    if (readme.includes('directory: \'.wf/state\'')) fail('README still mentions state directory: \'.wf/state\'');
-    else if (readme.includes('directory: \'.wf/logs\'')) fail('README still mentions log directory: \'.wf/logs\'');
-    else if (readme.includes('directory: .wf/logs')) fail('README YAML example still mentions directory: .wf/logs');
-    else pass('README does not show directory as configurable');
+    if (readme.includes('directory: \'.wf/state\'')) fail('docs/configuration.md still mentions state directory: \'.wf/state\'');
+    else if (readme.includes('directory: \'.wf/logs\'')) fail('docs/configuration.md still mentions log directory: \'.wf/logs\'');
+    else if (readme.includes('directory: .wf/logs')) fail('docs/configuration.md YAML example still mentions directory: .wf/logs');
+    else pass('docs/configuration.md does not show directory as configurable');
   } catch (err: any) {
     fail(`Error: ${err.message}`);
   }

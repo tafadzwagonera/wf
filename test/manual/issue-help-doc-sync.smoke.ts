@@ -7,7 +7,7 @@
  *   1. `issue:generate -h` includes short and long flags.
  *   2. Option descriptions in help output start at the same column.
  *   3. No rendered help line exceeds 80 characters.
- *   4. README generated command-doc blocks exist for issue stage commands.
+ *   4. docs/commands.md generated command-doc blocks exist for issue stage commands.
  *   5. Generated docs sync is idempotent.
  */
 
@@ -18,7 +18,7 @@ import chalk from 'chalk';
 import { createReporter } from './support/reporter';
 
 const repoRoot = path.join(__dirname, '..', '..');
-const readmePath = path.join(repoRoot, 'README.md');
+const readmePath = path.join(repoRoot, 'docs', 'commands.md');
 
 const { counts, pass, fail } = createReporter();
 
@@ -148,19 +148,19 @@ function findMissingMarkers(readme: string, commands: string[]): string[] {
 function verifyReadmeMarkers(readme: string): void {
   const missingBlocks = findMissingMarkers(readme, requiredIssueCommands);
   if (missingBlocks.length === 0) {
-    pass('README contains all generated issue command doc markers');
+    pass('docs/commands.md contains all generated issue command doc markers');
   } else {
-    fail(`README is missing generated markers for: ${missingBlocks.join(', ')}`);
+    fail(`docs/commands.md is missing generated markers for: ${missingBlocks.join(', ')}`);
   }
 }
 
 function runTest4(): void {
-  console.log(chalk.bold('Test 4: README contains generated issue command doc blocks'));
+  console.log(chalk.bold('Test 4: docs/commands.md contains generated issue command doc blocks'));
   try {
     const readme = fs.readFileSync(readmePath, 'utf8');
     verifyReadmeMarkers(readme);
   } catch (error: any) {
-    fail(`README verification failed: ${error.message}`);
+    fail(`docs/commands.md verification failed: ${error.message}`);
   }
 }
 
@@ -169,7 +169,7 @@ function runTest5(): void {
   try {
     const firstSync = run('yarn sync:generated-docs');
     const secondSync = run('yarn sync:generated-docs');
-    if (firstSync.includes('help:catalog') && secondSync.includes('README command docs already up to date.')) {
+    if (firstSync.includes('help:catalog') && secondSync.includes('Command docs already up to date.')) {
       pass('sync:generated-docs runs and becomes stable on the second pass');
     } else {
       fail('sync:generated-docs did not behave idempotently');
