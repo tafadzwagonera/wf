@@ -71,6 +71,8 @@ A **NestJS-based CLI** that orchestrates the `issue:*` pipeline — fetch, plan,
   - [Skills re-injected on resumed provider sessions](#skills-re-injected-on-resumed-provider-sessions)
   - [Limits of skill reminders in verification fix rounds](#limits-of-skill-reminders-in-verification-fix-rounds)
   - [`.wf/` directory artifacts in target repos](#wf-directory-artifacts-in-target-repos)
+- [Contributing](#contributing)
+  - [Running Plans in Git Worktrees](#running-plans-in-git-worktrees)
 
 ## Prerequisites
 
@@ -3274,6 +3276,39 @@ The `wf` CLI creates `.wf/state/` and `.wf/logs/` directories inside target repo
 3. Make your changes
 4. Add tests
 5. Submit a pull request
+
+### Running Plans in Git Worktrees
+
+To work on several plans at once, give each plan its own git worktree and run `wf issue` inside it. Each worktree is a separate folder, so the per-repository run lock, the branch, and the `~/.wf/<folder>/` artifact namespace are all independent.
+
+Four rules make this work:
+
+- Place the worktree beside the repository, as a direct child of the repos directory (for example `~/Projects/wf-<plan-stem>`), never inside it. `issue`, `issue:plan` and `issue:implement` reject a nested folder as the anchor, so a worktree under `~/Projects/wf/.worktrees/` cannot run them.
+- Copy `wf.config.*` and `verification.policy.json` into the worktree. Both are git-ignored, so a fresh worktree has neither, and wf then falls back to defaults with no API key.
+- Create `~/.wf/<worktree-folder>/` before the first run. wf names the artifact folder after the folder it runs from and the plan stage does not create it, so a custom plan passed by absolute path fails with `ENOENT` when the folder is missing.
+- Pass `--no-branch`. The worktree already sits on its own branch, and without the flag wf creates a second one.
+
+The `wf-worktree` skill (`src/skills/content/wf-worktree/`, linked into `~/.claude/skills/` and `~/.codex/skills/` by `nr sync:skills`) ships `wf-worktree.sh`, which applies those rules to any repository under `$WF_REPOS_DIR` or the default repos directories (`~/Apps`, `~/Projects`, `~/apps`, `~/projects`). `<name>` is a custom plan stem or a ticket key:
+
+```bash
+NAME=2026-11-26-plan-risk-live-exposure-and-unverified-assumptions
+
+# Create ~/Projects/wf-$NAME on branch $NAME from the repo's current branch, copy the config
+# files, create ~/.wf/wf-$NAME/, and install dependencies with the detected package manager
+sh ~/.claude/skills/wf-worktree/wf-worktree.sh start wf $NAME
+
+cd ~/Projects/wf-$NAME
+wf issue -c ~/.wf/wf/$NAME.md -a fix --no-branch --to review   # or -k PROJ-123 for a ticket
+git add -A && wf issue:commit
+
+# Move ~/.wf/wf-$NAME/ into ~/.wf/wf/ (tracker subfolders are merged), merge $NAME into the
+# repo's checked-out branch, then remove the worktree and the branch
+sh ~/.claude/skills/wf-worktree/wf-worktree.sh finish wf $NAME
+```
+
+`start` takes an optional third argument for the base branch and prints the `wf issue` command to run next, using `-c` when `~/.wf/<repo>/<name>.md` exists and `-k` otherwise. `finish` refuses to run while the worktree or the main checkout has uncommitted changes, and refuses to overwrite an artifact that already exists in `~/.wf/<repo>/`. Run `wf issue:commit` inside the worktree before `finish`, because it reads the review artifact from the worktree's own artifact folder. In Claude Code or Codex, invoke the `wf-worktree` skill and it runs the same steps.
+
+If `yarn install` fails in the worktree with a lefthook message about `core.hooksPath`, clear that setting in the main checkout once with `git config --unset-all --local core.hooksPath`. Worktrees share the repository config, and git already uses the shared `.git/hooks` folder without it. `start` prints a warning when the setting is present.
 
 ## License
 

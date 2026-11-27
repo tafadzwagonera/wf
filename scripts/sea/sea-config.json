@@ -30,6 +30,7 @@
     "skills/typescript/SKILL.md": "src/skills/content/typescript/SKILL.md",
     "skills/ux/SKILL.md": "src/skills/content/ux/SKILL.md",
     "skills/verify/SKILL.md": "src/skills/content/verify/SKILL.md",
+    "skills/wf-worktree/SKILL.md": "src/skills/content/wf-worktree/SKILL.md",
     "skills/writing-plans/SKILL.md": "src/skills/content/writing-plans/SKILL.md"
   }
 }

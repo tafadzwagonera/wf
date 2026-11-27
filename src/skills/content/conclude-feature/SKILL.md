@@ -54,12 +54,13 @@ Stage with `git add` immediately before committing — the committer reads the *
    ```
 2. From the main checkout, merge each worktree branch back into the active branch; resolve conflicts there and rerun the affected tests after each merge.
 3. Delete the linked worktree branches once merged: `git worktree remove <path>`, `git branch -d <branch>`, then `git worktree prune`. A worktree with no unique commits is removed without merging.
+4. Move wf artifacts left behind by a `wf-worktree` worktree. A worktree folder named `<repo>-<name>` (beside the repo) keeps its run artifacts in `~/.wf/<repo>-<name>/`; when that folder exists, run `sh ~/.claude/skills/wf-worktree/wf-worktree.sh finish <repo> <name>` (from `~/.codex/skills/` under Codex). It moves the plan, review and commit-description artifacts into `~/.wf/<repo>/` and, when the worktree is already gone, skips the merge. Skip this step when no `~/.wf/<repo>-<name>/` folder exists.
 
 **Otherwise**, stage and commit directly on the active branch with the same `wf issue:commit -m "{ticket-key}: {Description}"` command.
 
 ## Step 4 — Final check
 
 - `git log --oneline -3` shows the new commit(s) on the active branch.
-- `git worktree list` shows only the main checkout; no leftover worktree branches in `git branch`.
+- `git worktree list` shows only the main checkout; no leftover worktree branches in `git branch`; no `~/.wf/<repo>-<name>/` folder remains.
 - `git status` is clean of feature-related files; `test/manual/` was never committed (`git log --stat -1` confirms).
 - Type check and the project's standard test command pass after the import cleanup.

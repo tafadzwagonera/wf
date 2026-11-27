@@ -1,0 +1,55 @@
+---
+name: wf-worktree
+description: Run a wf plan or ticket in its own git worktree so several `wf issue` runs can proceed in parallel — create the worktree beside the repo with `wf-worktree.sh start`, run `wf issue --no-branch` inside it, commit there, then fold it back with `wf-worktree.sh finish`. Use when asked to work on a plan or ticket in a worktree, run wf issues in parallel, or clean up a finished wf worktree.
+---
+
+**Category:** Workflow skill (any repository that uses wf).
+
+## Purpose
+
+Give each plan or ticket its own git worktree so `wf issue` runs do not block each other on the per-repository lock, the branch, or the `~/.wf/<folder>/` artifact namespace. The script `wf-worktree.sh` in this skill's directory does the setup and teardown; this skill says when to call it and what to run in between.
+
+The script needs four things that a bare `git worktree add` does not give you:
+
+- The worktree sits beside the repository as a direct child of the repos directory (`~/Projects/<repo>-<name>`). `issue`, `issue:plan` and `issue:implement` refuse a nested folder as the anchor.
+- `wf.config.*` and `verification.policy.json` are copied in. Both are git-ignored, so a fresh worktree has neither and wf falls back to defaults with no API key.
+- `~/.wf/<repo>-<name>/` exists before the first run. wf names the artifact folder after the folder it runs from and the plan stage does not create it.
+- `--no-branch` is passed to `wf issue`. The worktree already sits on branch `<name>`.
+
+## Step 1 — Start
+
+Pick `<name>`: the plan stem for a custom plan (`~/.wf/<repo>/<name>.md`) or the ticket key for a tracker ticket. Then, with `<skill-dir>` being this skill's base directory:
+
+```bash
+sh <skill-dir>/wf-worktree.sh start <repo> <name> [base-branch]
+```
+
+`<repo>` is a path or a folder name under `$WF_REPOS_DIR` or `~/Apps`, `~/Projects`, `~/apps`, `~/projects`. The base branch defaults to the branch checked out in the main repo. The script prints the exact `wf issue` command to run next; it uses `-c` when the plan file exists and `-k` otherwise.
+
+If it warns that `core.hooksPath` is set, clear it once in the main checkout with the command it prints, then rerun `yarn install` (or the detected manager) in the worktree.
+
+## Step 2 — Run and commit inside the worktree
+
+```bash
+cd ~/Projects/<repo>-<name>
+wf issue -c ~/.wf/<repo>/<name>.md -a <action> --no-branch --to review   # or -k <name>
+git add -A && wf issue:commit
+```
+
+Answer no when wf asks whether to pull; the branch was just cut from the base. Commit from inside the worktree so `issue:commit` finds the review artifact in `~/.wf/<repo>-<name>/`. Follow the `conclude-feature` or `conclude-feature-wf` skill for the commit message.
+
+## Step 3 — Finish
+
+```bash
+sh <skill-dir>/wf-worktree.sh finish <repo> <name>
+```
+
+This moves everything under `~/.wf/<repo>-<name>/` into `~/.wf/<repo>/` (tracker subfolders are merged file by file), merges `<name>` into the branch checked out in the main repo, removes the worktree and deletes the branch. It refuses to run while the worktree or the main checkout has uncommitted changes, and refuses to overwrite an artifact that already exists in `~/.wf/<repo>/`. Resolve merge conflicts in the main checkout and rerun the affected tests.
+
+When the worktree was already merged and removed by another step (for example the `conclude-feature` skills), `finish` skips the merge and removal, moves the artifacts, prunes stale worktree entries, and reports a branch that still needs deleting. Run it in that case too, so no `~/.wf/<repo>-<name>/` folder is left behind.
+
+## Checks before reporting done
+
+- `git -C <repo> worktree list` shows only the main checkout.
+- `git -C <repo> branch --list <name>` prints nothing.
+- The review and plan artifacts for `<name>` are under `~/.wf/<repo>/`.
