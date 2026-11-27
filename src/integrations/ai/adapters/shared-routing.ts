@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import { exec } from 'node:child_process';
 import { appendToLogFile } from '../../../common/logger/log-file-writer';
 import { ConfigurationError } from '../../../common/utils/errors';
+import { parsePlanRiskLine } from '../../../common/utils/plan-risk';
 import { planStepDescriptions } from '../../../common/utils/plan-steps';
 import {
   buildSkillPromptFragmentQuietly, buildSkillReminder, fragmentIncludesSkill, TDD_SKILL_ID,
@@ -376,10 +377,23 @@ Do not modify, abbreviate, or pipe the commands — run each one verbatim using 
 If a command fails, fix the code and re-run that same command until it passes before moving to the next one.`;
 };
 
-export const formatRisksSection = (planRisks?: string[]): string =>
-  planRisks && planRisks.length > 0
-    ? '\n\nRisks and considerations:\n' + planRisks.map((r, i) => `  ${i + 1}. ${r}`).join('\n')
-    : '';
+const UNVERIFIED_ASSUMPTION_MARKER = 'Unverified assumption:';
+
+const isUnverifiedAssumption = (risk: string): boolean =>
+  parsePlanRiskLine(risk).description.startsWith(UNVERIFIED_ASSUMPTION_MARKER);
+
+const unverifiedAssumptionInstruction
+  = `Lines starting with "${UNVERIFIED_ASSUMPTION_MARKER}" were not confirmed during planning; check each against the code `
+    + 'before relying on it, and state the outcome (confirmed or wrong, with file:line) in your final summary. '
+    + `If one is wrong and a step cannot or should not be done as written: ${planProblemInstruction}`;
+
+export const formatRisksSection = (planRisks?: string[]): string => {
+  if (!planRisks || planRisks.length === 0) return '';
+  const list = '\n\nRisks and considerations:\n' + planRisks.map((r, i) => `  ${i + 1}. ${r}`).join('\n');
+  return planRisks.some(r => isUnverifiedAssumption(r))
+    ? `${list}\n${unverifiedAssumptionInstruction}`
+    : list;
+};
 
 const describeAction = (planAction: 'fix' | 'feature' | 'investigate' | undefined): string => {
   switch (planAction) {

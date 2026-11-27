@@ -81,7 +81,8 @@ export const planComplexitySchema = z.enum(['low', 'medium', 'high']);
 export const planRiskSchema = z.object({
   description: z.string(),
   severity: planComplexitySchema,
-  risk: nullableOptional(riskProbabilitySchema),
+  risk: nullableOptional(riskProbabilitySchema)
+    .describe('probability (0 to 1) that the hazard occurs if the plan is carried out as written'),
   evidence: nullableOptional(z.array(evidenceCitationSchema))
     .describe('file:line citations that substantiated this risk during hypothesis validation'),
 });

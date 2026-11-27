@@ -408,12 +408,41 @@ describe('buildUiDesignComplianceSystemPromptSection', () => {
   });
 });
 
+describe('planFileListingInstructions unverified assumptions', () => {
+  it('reports unverifiable assumptions as risks with a description marker', () => {
+    expect(planFileListingInstructions).toContain('cannot be confirmed or refuted from the code');
+    expect(planFileListingInstructions).toContain('start the risk\'s "description" with `Unverified assumption:`');
+    expect(planFileListingInstructions).toContain('always give such a risk an explicit "risk" value');
+    expect(planFileListingInstructions).toContain('whose failure would break a step');
+  });
+
+  it('states the three outcomes', () => {
+    expect(planFileListingInstructions).toContain('confirmed with file:line evidence is not a risk');
+    expect(planFileListingInstructions).toContain('refuted by the code is reported as a risk');
+    expect(planFileListingInstructions).toContain('that the code refutes or that cannot be confirmed is discarded');
+  });
+
+  it('asks sub-agents for frequency and exposure evidence', () => {
+    expect(planSubAgentGuidance).toContain('call sites traced, consumers found, and tests covering them');
+    expect(planSubAgentGuidance).toContain('discard');
+    expect(planSubAgentGuidance).toContain('working hypothesis');
+  });
+});
+
 describe('planFileListingInstructions', () => {
   it('asks for risk severity and does not ask the model to estimate complexity', () => {
     expect(planFileListingInstructions).toContain('"severity" (impact: low/medium/high)');
     expect(planFileListingInstructions).toContain('"risk" (0 to 1 probability');
     expect(planFileListingInstructions).toContain('do not pre-discount severity by risk');
     expect(planFileListingInstructions).toContain('do not estimate complexity yourself');
+    expect(planFileListingInstructions).toContain(
+      '"risk" (0 to 1 probability that the hazard actually occurs if the plan is carried out as written'
+    );
+    expect(planFileListingInstructions).toContain('how often the affected path is exercised');
+    expect(planFileListingInstructions).toContain('feature gating would contain it');
+    expect(planFileListingInstructions).toContain('call sites and consumers you traced');
+    expect(planFileListingInstructions).toContain('<= 0.3');
+    expect(planFileListingInstructions).toContain('many dependents on a common path');
     expect(planFileListingInstructions).not.toContain('Estimated complexity');
   });
 });

@@ -8,11 +8,15 @@
  *
  * Verify:
  *   1. The command exits 0 and writes a plan artifact under the isolated HOME.
- *   2. The prompt contains `"risk" (0 to 1 probability that the risk manifests)`.
+ *   2. The prompt contains `"risk" (0 to 1 probability that the hazard actually occurs`.
  *   3. The prompt contains `do not pre-discount severity by risk`.
  *   4. The JSON example after `Return ONLY a valid JSON object. Reference:` parses and its first risk has a
  *      numeric `risk`.
  *   5. The saved plan artifact keeps `risk: 0.4`.
+ *   6. The prompt tells the planner to start an unverifiable assumption's description with
+ *      `Unverified assumption:`, to give it an explicit `risk`, and states the three outcomes.
+ *   7. The prompt carries the estimation guidance (`call sites and consumers you traced`, `<= 0.3`) and still says
+ *      `do not estimate complexity yourself`.
  *
  * Wire up: support/plan-cli-harness.ts (temp repo, fake `claude` on PATH, isolated HOME). Requires `nest build`.
  * Teardown: the temp root (repo, bin, home, prompts) is removed.
@@ -50,14 +54,32 @@ const readExampleRisk = (prompt: string): { risk?: unknown } | undefined => {
   return JSON.parse(exampleLine).risks?.[0];
 };
 
+const assumptionRulePhrases = [
+  'start the risk\'s "description" with `Unverified assumption:`',
+  'always give such a risk an explicit "risk" value',
+  'confirmed with file:line evidence is not a risk',
+  'refuted by the code is reported as a risk',
+  'that the code refutes or that cannot be confirmed is discarded',
+  'call sites and consumers you traced',
+  '<= 0.3',
+  'do not estimate complexity yourself',
+];
+
+function verifyAssumptionRule(prompt: string): void {
+  for (const phrase of assumptionRulePhrases) {
+    assert(`prompt contains: ${phrase}`, prompt.includes(phrase));
+  }
+}
+
 function verifyPrompt(prompt: string): void {
   assert(
     'prompt describes the risk field',
-    prompt.includes('"risk" (0 to 1 probability that the risk manifests)'),
+    prompt.includes('"risk" (0 to 1 probability that the hazard actually occurs if the plan is carried out as written'),
     prompt.slice(0, 400),
   );
   assert('prompt forbids pre-discounting severity', prompt.includes('do not pre-discount severity by risk'));
   assert('JSON example risk has a numeric risk', typeof readExampleRisk(prompt)?.risk === 'number');
+  verifyAssumptionRule(prompt);
 }
 
 function verifyPlanPrompt(): void {

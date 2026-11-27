@@ -403,7 +403,12 @@ describe('AiService', () => {
       );
       expect(adapter.execute).toHaveBeenCalledWith(
         expect.objectContaining({
-          prompt: expect.stringContaining('"risk" (0 to 1 probability that the risk manifests)'),
+          prompt: expect.stringContaining('"risk" (0 to 1 probability that the hazard actually occurs if the plan is carried out as written'),
+        })
+      );
+      expect(adapter.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: expect.stringContaining('start the risk\'s "description" with `Unverified assumption:`'),
         })
       );
       expect(adapter.execute).toHaveBeenCalledWith(

@@ -1,4 +1,4 @@
-import { buildPlanContext, buildImplementerRulesSection, resolveModelRouting, resolveProviderModel, buildTaskBrief, buildBehavioralContext, detectMechanicalTask, buildInitialUserPrompt, buildContinuationTaskBrief, resolveContinuationSkillFragment, resolveInitialUserPrompt, resolveLoadedSkillNames, parseNoChangeDeclarations, acceptNoChangeDeclarations, noChangeInstruction, continuationTail, stripRepoPrefix, isGlobPattern, parsePlanProblems, collectPlanProblems, planProblemInstruction, headlessOperationInstruction } from './shared-routing';
+import { buildPlanContext, buildImplementerRulesSection, resolveModelRouting, resolveProviderModel, buildTaskBrief, buildBehavioralContext, detectMechanicalTask, buildInitialUserPrompt, buildContinuationTaskBrief, resolveContinuationSkillFragment, resolveInitialUserPrompt, resolveLoadedSkillNames, parseNoChangeDeclarations, acceptNoChangeDeclarations, noChangeInstruction, continuationTail, stripRepoPrefix, isGlobPattern, parsePlanProblems, collectPlanProblems, planProblemInstruction, headlessOperationInstruction, formatRisksSection } from './shared-routing';
 import * as logFileWriter from '../../../common/logger/log-file-writer';
 import type { PlanProblem } from '../../../common/types/agent.schema';
 import { implementerDeleteOrphanRule, implementerSearchRule } from '../prompt-fragments';
@@ -460,6 +460,33 @@ describe('buildTaskBrief', () => {
     const result = buildTaskBrief({ ...baseParams, planRisks: ['May break build'] });
     expect(result).toContain('Risks and considerations:');
     expect(result).toContain('May break build');
+  });
+
+  describe('formatRisksSection unverified assumptions', () => {
+    const plainList = '\n\nRisks and considerations:\n  1. [low] Other';
+
+    it.each([
+      ['a bare marker', 'Unverified assumption: the vendor API paginates'],
+      ['a severity-prefixed marker', '[high, risk 0.4] Unverified assumption: the vendor API paginates'],
+    ])('ends with the check instruction for %s', (_label, risk) => {
+      const result = formatRisksSection(['[low] Other', risk]);
+      expect(result.startsWith(`\n\nRisks and considerations:\n  1. [low] Other\n  2. ${risk}\n`)).toBe(true);
+      expect(result.endsWith(
+        'were not confirmed during planning; check each against the code '
+        + 'before relying on it, and state the outcome (confirmed or wrong, with file:line) in your final summary. '
+        + `If one is wrong and a step cannot or should not be done as written: ${planProblemInstruction}`
+      )).toBe(true);
+    });
+
+    it('returns exactly the plain list when no risk starts with the marker', () => {
+      expect(formatRisksSection(['[low] Other'])).toBe(plainList);
+    });
+
+    it('returns exactly the plain list when the marker is not at the start', () => {
+      expect(formatRisksSection(['[low] Note: Unverified assumption: x'])).toBe(
+        '\n\nRisks and considerations:\n  1. [low] Note: Unverified assumption: x'
+      );
+    });
   });
 
   it('omits risks section when planRisks is undefined', () => {
