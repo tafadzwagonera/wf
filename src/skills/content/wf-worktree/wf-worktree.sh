@@ -4,7 +4,7 @@ set -eu
 usage() {
   cat >&2 <<'EOF'
 usage:
-  wf-worktree.sh start  <repo> <name> [base-branch]
+  wf-worktree.sh start [-a <action>] [-b <base-branch>] <repo> <name>
   wf-worktree.sh finish <repo> <name>
 
 <repo> is a path, or a folder name looked up under $WF_REPOS_DIR, then
@@ -14,7 +14,10 @@ branch name and the worktree folder suffix.
 
 start  creates <repo-parent>/<repo-name>-<name> as a worktree on a new branch
        named <name>, copies wf.config.* and verification.policy.json into it,
-       creates the wf artifact folder, and installs dependencies.
+       creates the wf artifact folder, and installs dependencies. -a is the
+       wf action (feature, fix or investigate) filled into the printed
+       `wf issue` command; -b is the branch to cut from (default: the branch
+       checked out in <repo>).
 finish moves the worktree's wf artifacts into the repo's artifact folder,
        merges the branch into the branch checked out in <repo>, and removes
        the worktree and branch. Commit inside the worktree first. When the
@@ -89,6 +92,7 @@ print_next_steps() {
   worktree="$1"
   repo_artifacts="$2"
   name="$3"
+  action="${4:-<action>}"
   if [ -f "$repo_artifacts/$name.md" ]; then
     source_flag="-c $repo_artifacts/$name.md"
   else
@@ -99,15 +103,34 @@ print_next_steps() {
 worktree ready: $worktree
 next:
   cd $worktree
-  wf issue $source_flag -a <action> --no-branch --to review
+  wf issue $source_flag -a $action --no-branch --to review
 EOF
 }
 
+assert_known_action() {
+  case "$1" in
+    "" | feature | fix | investigate) ;;
+    *) fail "unknown action '$1'; use feature, fix or investigate" ;;
+  esac
+}
+
 start() {
+  action=""
+  base=""
+  while getopts "a:b:" option; do
+    case "$option" in
+      a) action="$OPTARG" ;;
+      b) base="$OPTARG" ;;
+      *) usage ;;
+    esac
+  done
+  shift $((OPTIND - 1))
+  [ $# -eq 2 ] || usage
+  assert_known_action "$action"
   repo="$(resolve_repo "$1")"
   name="$2"
-  base="${3:-$(git -C "$repo" branch --show-current)}"
-  [ -n "$base" ] || fail "cannot detect the base branch; pass it as the third argument"
+  [ -n "$base" ] || base="$(git -C "$repo" branch --show-current)"
+  [ -n "$base" ] || fail "cannot detect the base branch; pass it with -b"
   worktree="$(dirname "$repo")/$(basename "$repo")-$name"
   artifacts="$(wf_home)/$(basename "$worktree")"
 
@@ -119,7 +142,7 @@ start() {
   mkdir -p "$artifacts"
   echo "artifact folder: $artifacts"
   install_dependencies "$worktree"
-  print_next_steps "$worktree" "$(wf_home)/$(basename "$repo")" "$name"
+  print_next_steps "$worktree" "$(wf_home)/$(basename "$repo")" "$name" "$action"
 }
 
 assert_no_artifact_collisions() {
@@ -176,7 +199,7 @@ finish() {
 command="$1"
 shift
 case "$command" in
-  start) [ $# -le 3 ] || usage; start "$@" ;;
+  start) start "$@" ;;
   finish) [ $# -eq 2 ] || usage; finish "$@" ;;
   *) usage ;;
 esac

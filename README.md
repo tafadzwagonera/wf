@@ -3294,8 +3294,9 @@ The `wf-worktree` skill (`src/skills/content/wf-worktree/`, linked into `~/.clau
 NAME=2026-11-26-plan-risk-live-exposure-and-unverified-assumptions
 
 # Create ~/Projects/wf-$NAME on branch $NAME from the repo's current branch, copy the config
-# files, create ~/.wf/wf-$NAME/, and install dependencies with the detected package manager
-sh ~/.claude/skills/wf-worktree/wf-worktree.sh start wf $NAME
+# files, create ~/.wf/wf-$NAME/, and install dependencies with the detected package manager;
+# -a fills the action into the printed wf issue command, -b <branch> overrides the base branch
+sh ~/.claude/skills/wf-worktree/wf-worktree.sh start -a fix wf $NAME
 
 cd ~/Projects/wf-$NAME
 wf issue -c ~/.wf/wf/$NAME.md -a fix --no-branch --to review   # or -k PROJ-123 for a ticket
@@ -3306,7 +3307,7 @@ git add -A && wf issue:commit
 sh ~/.claude/skills/wf-worktree/wf-worktree.sh finish wf $NAME
 ```
 
-`start` takes an optional third argument for the base branch and prints the `wf issue` command to run next, using `-c` when `~/.wf/<repo>/<name>.md` exists and `-k` otherwise. `finish` refuses to run while the worktree or the main checkout has uncommitted changes, and refuses to overwrite an artifact that already exists in `~/.wf/<repo>/`. Run `wf issue:commit` inside the worktree before `finish`, because it reads the review artifact from the worktree's own artifact folder. In Claude Code or Codex, invoke the `wf-worktree` skill and it runs the same steps.
+`start` prints the `wf issue` command to run next, using `-c` when `~/.wf/<repo>/<name>.md` exists and `-k` otherwise, and `-a` from its own `-a` flag (`feature`, `fix` or `investigate`; anything else is rejected before the worktree is created). `finish` refuses to run while the worktree or the main checkout has uncommitted changes, and refuses to overwrite an artifact that already exists in `~/.wf/<repo>/`. Run `wf issue:commit` inside the worktree before `finish`, because it reads the review artifact from the worktree's own artifact folder. In Claude Code or Codex, invoke the `wf-worktree` skill and it runs the same steps.
 
 If `yarn install` fails in the worktree with a lefthook message about `core.hooksPath`, clear that setting in the main checkout once with `git config --unset-all --local core.hooksPath`. Worktrees share the repository config, and git already uses the shared `.git/hooks` folder without it. `start` prints a warning when the setting is present.
 

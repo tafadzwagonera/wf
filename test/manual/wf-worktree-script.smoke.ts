@@ -8,7 +8,8 @@
  *   2. `start` copies wf.config.* and verification.policy.json into the worktree
  *   3. `start` creates the worktree's wf artifact folder under WF_HOME
  *   4. `start` resolves a bare repo name through WF_REPOS_DIR
- *   5. `start` prints a `-c` hint when `~/.wf/<repo>/<name>.md` exists, else a `-k` hint
+ *   5. `start` prints a `-c` hint when `~/.wf/<repo>/<name>.md` exists, else a `-k` hint, with `-a` filled in
+ *      from `start -a <action>` and rejected when it is not feature, fix or investigate
  *   6. `finish` refuses while the worktree has uncommitted changes
  *   7. `finish` moves flat and tracker-nested artifacts into the repo's artifact folder
  *   8. `finish` merges the branch, removes the worktree and deletes the branch
@@ -120,8 +121,14 @@ const checkStartProvisionsWorktree = (sandbox: Sandbox): void => {
   check(fs.existsSync(sandbox.worktreeArtifacts), 'start creates the worktree artifact folder under WF_HOME');
 };
 
-const checkStart = (sandbox: Sandbox, expectedHint: string): void => {
-  const { status, output } = runScript(sandbox, 'start', 'sample', sandbox.name);
+const checkStartRejectsUnknownAction = (sandbox: Sandbox): void => {
+  const { status, output } = runScript(sandbox, 'start', '-a', 'bogus', 'sample', sandbox.name);
+  check(status !== 0 && output.includes('action'), 'start rejects an action outside feature|fix|investigate', output);
+  check(!fs.existsSync(sandbox.worktree), 'start creates nothing when the action is rejected');
+};
+
+const checkStart = (sandbox: Sandbox, expectedHint: string, ...startFlags: string[]): void => {
+  const { status, output } = runScript(sandbox, 'start', ...startFlags, 'sample', sandbox.name);
   check(status === 0, 'start exits 0 when given a bare repo name resolved via WF_REPOS_DIR', output);
   check(fs.existsSync(path.join(sandbox.worktree, '.git')), 'start creates the worktree beside the repo', output);
   check(
@@ -191,7 +198,8 @@ const runCustomPlanScenario = (): void => {
   const sandbox = createSandbox(PLAN_STEM);
   try {
     fs.writeFileSync(path.join(sandbox.repoArtifacts, `${PLAN_STEM}.md`), '# plan\n');
-    checkStart(sandbox, `-c ${sandbox.repoArtifacts}/${PLAN_STEM}.md`);
+    checkStartRejectsUnknownAction(sandbox);
+    checkStart(sandbox, `-c ${sandbox.repoArtifacts}/${PLAN_STEM}.md -a fix`, '-a', 'fix', '-b', 'master');
     checkFinishRefusesDirtyWorktree(sandbox);
     checkFinishRefusesArtifactCollision(sandbox);
     checkFinish(sandbox);
@@ -204,7 +212,7 @@ const runTicketScenario = (): void => {
   console.log('\nticket key\n');
   const sandbox = createSandbox(TICKET_KEY);
   try {
-    checkStart(sandbox, `-k ${TICKET_KEY}`);
+    checkStart(sandbox, `-k ${TICKET_KEY} -a <action>`);
     checkFinishRefusesDirtyWorktree(sandbox);
     checkFinishMergesTrackerFolder(sandbox);
   } finally {
