@@ -123,6 +123,37 @@ describe('ChatUIService', () => {
       expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining('Review Summary: Code looks good'));
       expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining(REVIEW_VERDICT_APPROVED));
     });
+
+    it('should show the veto reason for a partial review output without throwing', () => {
+      const context = {
+        ticketKey: 'TEST-123',
+        stage: 'review' as const,
+        stageOutput: {
+          summary: 'Code is unclear',
+          approved: false,
+          modelApproved: false,
+          approvalReason: 'Scope is unclear',
+        },
+        workflowState: { ticketContent: 'Test' },
+      };
+
+      expect(() => service.displayChatIntro('review', context)).not.toThrow();
+
+      expect(consoleLogSpy).toHaveBeenCalledWith('✗ Changes requested: model veto — Scope is unclear');
+    });
+
+    it('should show a bare changes-requested verdict for a legacy partial output', () => {
+      const context = {
+        ticketKey: 'TEST-123',
+        stage: 'review' as const,
+        stageOutput: { summary: 'Old review', approved: false },
+        workflowState: { ticketContent: 'Test' },
+      };
+
+      service.displayChatIntro('review', context);
+
+      expect(consoleLogSpy).toHaveBeenCalledWith('✗ Changes requested');
+    });
   });
 
   describe('promptUserInput', () => {

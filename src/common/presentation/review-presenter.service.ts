@@ -1,13 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import chalk from 'chalk';
 import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
-import { deriveRiskAdjustedSeverity, formatIssueSeverityLabel } from '../../review/risk-adjusted-severity';
+import { formatApprovalVerdict } from '../../review/derive-approval';
+import {
+  deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isBlockingIssue,
+} from '../../review/risk-adjusted-severity';
 import { formatEvidenceCitation, formatIssueFileLocation } from '../types/review.schema';
 import { formatReviewCallStack, formatReviewStateTransition } from '../../integrations/ai/review-trace';
-import {
-  REVIEW_VERDICT_APPROVED,
-  REVIEW_VERDICT_CHANGES_REQUESTED,
-} from '../types/review.schema';
 import type { CodeIssue, CodeReview } from '../types/review.schema';
 import {
   BEST_EFFORT_TEXT,
@@ -37,7 +36,7 @@ export class ReviewPresenter {
     console.log(this.formatStateTransitionInline(review));
 
     this.displaySuggestions(presentation.unmatchedSuggestions);
-    this.displayApprovalStatus(review.approved);
+    this.displayApprovalStatus(review);
     console.log();
   }
 
@@ -109,7 +108,8 @@ export class ReviewPresenter {
     }
     console.log(chalk.bold('\nIssues Found:'));
     for (const { issue, suggestion } of rows) {
-      const color = this.resolveSeverityColor(deriveRiskAdjustedSeverity(issue));
+      const severity = isBlockingIssue(issue) ? issue.severity : deriveRiskAdjustedSeverity(issue);
+      const color = this.resolveSeverityColor(severity);
       console.log(color('  [' + formatIssueSeverityLabel(issue) + '] ' + issue.message));
       if (issue.file) console.log(chalk.gray('    File: ' + formatIssueFileLocation(issue)));
       this.displayEvidence(issue.evidence);
@@ -126,12 +126,16 @@ export class ReviewPresenter {
     for (const s of suggestions) console.log(chalk.cyan('  💡 ' + s));
   }
 
-  private displayApprovalStatus(approved: boolean): void {
-    const verdict = approved
-      ? chalk.green('✔ ' + REVIEW_VERDICT_APPROVED)
-      : chalk.red('✗ ' + REVIEW_VERDICT_CHANGES_REQUESTED);
+  private displayApprovalStatus(review: CodeReview): void {
+    const verdict = review.approved
+      ? chalk.green('✔ ' + formatApprovalVerdict(review))
+      : chalk.red('✗ ' + formatApprovalVerdict(review));
     console.log(chalk.bold('\nApproval Status:'), verdict);
-    if (!approved) console.log(chalk.yellow('\n⚠ Address the issues above before proceeding'));
+    if (review.approved) return;
+    const hasBlockingIssue = review.issues.some(isBlockingIssue);
+    console.log(chalk.yellow(hasBlockingIssue
+      ? '\n⚠ Address the issues above before proceeding'
+      : '\n⚠ The reviewer vetoed approval; see the reason on the verdict line'));
   }
 
   private resolveSeverityColor(severity: string): chalk.Chalk {

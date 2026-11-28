@@ -98,6 +98,44 @@ describe('codeReviewModelOutputSchema', () => {
     expect(contract).not.toContain('"unverified"');
     expect(contract).not.toContain('"modelApproved"');
   });
+
+  it('asks the model for approvalReason in the response contract', () => {
+    expect(JSON.stringify(z.toJSONSchema(codeReviewModelOutputSchema))).toContain('"approvalReason"');
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['blank', '   '],
+  ])('rejects a veto whose approvalReason is %s at the approvalReason path', (_label, approvalReason) => {
+    const result = codeReviewModelOutputSchema.safeParse({ ...modelReview, approved: false, approvalReason });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].path).toEqual(['approvalReason']);
+  });
+
+  it('accepts a veto that carries a reason', () => {
+    const parsed = codeReviewModelOutputSchema.parse({
+      ...modelReview, approved: false, approvalReason: 'Cannot pin the finding to a line',
+    });
+
+    expect(parsed.approvalReason).toBe('Cannot pin the finding to a line');
+  });
+
+  it('accepts an approval without a reason', () => {
+    expect(codeReviewModelOutputSchema.parse(modelReview).approved).toBe(true);
+  });
+});
+
+describe('codeReviewSchema approvalReason', () => {
+  const storedReview = { summary: 's', issues: [], suggestions: [], approved: false };
+
+  it.each([
+    ['absent', undefined],
+    ['null', null],
+  ])('parses an artifact whose approvalReason is %s', (_label, approvalReason) => {
+    expect(codeReviewSchema.parse({ ...storedReview, approvalReason }).approvalReason).toBeUndefined();
+  });
 });
 
 describe('reviewTraceStateNodeSchema', () => {

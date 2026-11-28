@@ -1,4 +1,6 @@
-import { deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isDocumentationIssue } from './risk-adjusted-severity';
+import {
+  deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isBlockingIssue, isDocumentationIssue,
+} from './risk-adjusted-severity';
 
 describe('deriveRiskAdjustedSeverity', () => {
   afterEach(() => {
@@ -34,10 +36,20 @@ describe('formatIssueSeverityLabel', () => {
   });
 
   it.each([
-    ['no risk', undefined],
-    ['risk 0.4', 0.4],
-  ])('labels a demoted issue as unverified with %s', (_label, risk) => {
-    expect(formatIssueSeverityLabel({ severity: 'info', risk, unverified: true })).toBe('info (unverified)');
+    ['warning', 0.5, 'warning → info (unverified, risk 0.5, blocking)'],
+    ['warning', undefined, 'warning → info (unverified, blocking)'],
+    ['warning', 0.1, 'warning → info (unverified, risk 0.1)'],
+    ['error', 0.4, 'error → info (unverified, risk 0.4, blocking)'],
+  ] as const)('labels unverified %s with risk %s as %s', (severity, risk, expected) => {
+    expect(formatIssueSeverityLabel({ severity, risk, unverified: true })).toBe(expected);
+  });
+
+  it('marks a risk-demoted issue that still blocks', () => {
+    expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.3 })).toBe('error → info (risk 0.3, blocking)');
+  });
+
+  it('leaves a demoted issue below the gate without a blocking marker', () => {
+    expect(formatIssueSeverityLabel({ severity: 'warning', risk: 0.1 })).toBe('warning → info (risk 0.1)');
   });
 
   it('keeps the plain severity for an unverified documentation issue', () => {
@@ -88,6 +100,32 @@ describe('deriveRiskAdjustedSeverity for documentation issues', () => {
     [{ file: 'README.md' }],
   ] as const)('returns the stated severity without risk weighting for %j', extra => {
     expect(deriveRiskAdjustedSeverity({ severity: 'error', risk: 0.3, ...extra })).toBe('error');
+  });
+});
+
+describe('deriveRiskAdjustedSeverity for unverified issues', () => {
+  it('returns info for an unverified error', () => {
+    expect(deriveRiskAdjustedSeverity({ severity: 'error', unverified: true })).toBe('info');
+  });
+
+  it('keeps warning for an unverified documentation issue', () => {
+    expect(deriveRiskAdjustedSeverity({ severity: 'warning', origin: 'documentation', unverified: true }))
+      .toBe('warning');
+  });
+});
+
+describe('isBlockingIssue', () => {
+  it.each([
+    [{ severity: 'warning', risk: 0.19 }, false],
+    [{ severity: 'warning', risk: 0.2 }, true],
+    [{ severity: 'warning' }, true],
+    [{ severity: 'error', risk: 1, origin: 'documentation' }, false],
+    [{ severity: 'info', risk: 0.9 }, false],
+    [{ severity: 'warning', risk: 0.2, unverified: true }, true],
+    [{ severity: 'error', risk: 0.5, unverified: true }, true],
+    [{ severity: 'warning', risk: 0.1, unverified: true }, false],
+  ] as const)('classifies %j as blocking=%s', (issue, expected) => {
+    expect(isBlockingIssue(issue)).toBe(expected);
   });
 });
 

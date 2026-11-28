@@ -1959,6 +1959,39 @@ describe('IssueReviewCommand', () => {
       expect(mockAdapter.createInlineComment).toHaveBeenCalledWith('PR-1', 'src/b.ts', 2, 'real issue');
     });
 
+    it('postInlineComments posts an unverified warning at risk 0.5 and skips a warning at risk 0.1', async () => {
+      const { command } = await buildCommand();
+      const mockAdapter = { createInlineComment: jest.fn().mockResolvedValue(undefined) };
+      const review = {
+        issues: [
+          { severity: 'warning', message: 'blocking', file: 'src/a.ts', line: 1, risk: 0.5, unverified: true },
+          { severity: 'warning', message: 'minor', file: 'src/b.ts', line: 2, risk: 0.1 },
+        ],
+        summary: '',
+        suggestions: [],
+        approved: false,
+      };
+
+      await (command as any).postInlineComments(mockAdapter, 'PR-1', 'Title', review);
+
+      expect(mockAdapter.createInlineComment).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.createInlineComment).toHaveBeenCalledWith('PR-1', 'src/a.ts', 1, 'blocking');
+    });
+
+    it('formatReviewAsComment shows the veto reason on the verdict line', async () => {
+      const { command } = await buildCommand();
+
+      const output = (command as any).formatReviewAsComment({
+        ...mockReview,
+        issues: [],
+        approved: false,
+        modelApproved: false,
+        approvalReason: 'Scope is unclear',
+      });
+
+      expect(output).toContain('✗ Changes requested: model veto — Scope is unclear');
+    });
+
     it('formatChatIssueLines excludes origin === "comment-policy" issues', async () => {
       const { command } = await buildCommand();
       const issues = [

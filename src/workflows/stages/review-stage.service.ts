@@ -6,15 +6,13 @@ import { z } from 'zod';
 import {
   AiService,
   CodeReview,
-  REVIEW_VERDICT_APPROVED,
-  REVIEW_VERDICT_CHANGES_REQUESTED,
   requireAiResponseContent,
 } from '../../integrations/ai/ai.service';
 import { formatReviewCallStack, formatReviewStateTransition } from '../../integrations/ai/review-trace';
 import { ReviewArtifact, TicketArtifact } from '../../agents/interfaces';
 import { StageAgentService, buildSanitisedJsonSchema } from '../../integrations/ai/stage-agent.service';
 import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
-import { deriveApproval } from '../../review/derive-approval';
+import { deriveApproval, formatApprovalVerdict } from '../../review/derive-approval';
 import { listDeletedDiffFiles } from '../../common/utils/commit-diff-stat';
 import { verifyReviewEvidence } from '../../review/verify-review-evidence';
 import type { ReadFileLines } from '../../review/verify-review-evidence';
@@ -279,7 +277,7 @@ export class ReviewStageService {
 
   private demoteUnverifiedIssues(review: CodeReview, unverifiedIssueIndexes: number[]): CodeReview {
     const issues = review.issues.map((issue, index) =>
-      unverifiedIssueIndexes.includes(index) ? { ...issue, severity: 'info' as const, unverified: true } : issue
+      unverifiedIssueIndexes.includes(index) ? { ...issue, unverified: true } : issue
     );
     const approved = typeof review.modelApproved === 'boolean'
       ? deriveApproval(issues, review.modelApproved)
@@ -417,8 +415,8 @@ export class ReviewStageService {
   }
 
   private buildApprovalStatusLine(review: CodeReview): string {
-    const status = review.approved ? `✔ ${REVIEW_VERDICT_APPROVED}` : `✗ ${REVIEW_VERDICT_CHANGES_REQUESTED}`;
-    return `## Approval Status\n${status}`;
+    const prefix = review.approved ? '✔ ' : '✗ ';
+    return `## Approval Status\n${prefix}${formatApprovalVerdict(review)}`;
   }
 
   private formatIssuesSection(presentation: ReturnType<typeof buildCodeReviewPresentation>): string {

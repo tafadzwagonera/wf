@@ -1,3 +1,4 @@
+import chalk from 'chalk';
 import { ReviewPresenter } from './review-presenter.service';
 
 const mockReview = {
@@ -63,12 +64,84 @@ describe('ReviewPresenter', () => {
     const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
-    presenter.displayReview({ ...mockReview, approved: false });
+    presenter.displayReview({
+      ...mockReview,
+      approved: false,
+      modelApproved: false,
+      approvalReason: 'Scope is unclear',
+      issues: [{ severity: 'error', message: 'Bug', file: 'src/a.ts', line: 1 }],
+    });
 
     const output = consoleLogSpy.mock.calls.flat().map(String).join('\n');
     expect(output).toContain('✗');
-    expect(output).toContain('Changes requested');
+    expect(output).toContain('Changes requested: model veto — Scope is unclear; 1 blocking issue(s)');
     expect(output).toContain('⚠ Address the issues above');
+  });
+
+  it('renders the veto warning when only the model blocked the review', () => {
+    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const presenter = new ReviewPresenter();
+
+    presenter.displayReview({
+      ...mockReview, approved: false, modelApproved: false, approvalReason: 'Scope is unclear', issues: [],
+    });
+
+    const output = consoleLogSpy.mock.calls.flat().map(String).join('\n');
+    expect(output).toContain('Changes requested: model veto — Scope is unclear');
+    expect(output).toContain('⚠ The reviewer vetoed approval; see the reason on the verdict line');
+    expect(output).not.toContain('Address the issues above');
+  });
+
+  it.each([
+    ['blocking unverified warning at risk 0.5', { severity: 'warning', risk: 0.5, unverified: true }, '\u001b[33m'],
+    ['non-blocking warning at risk 0.1', { severity: 'warning', risk: 0.1 }, '\u001b[34m'],
+  ] as const)('colours a %s by its blocking status', (_label, issue, expectedCode) => {
+    const originalLevel = chalk.level;
+    chalk.level = 1;
+    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const presenter = new ReviewPresenter();
+
+    presenter.displayReview({ ...mockReview, issues: [{ ...issue, message: 'Row', file: 'src/a.ts', line: 1 }] });
+
+    chalk.level = originalLevel;
+    const row = consoleLogSpy.mock.calls.flat().map(String).find(line => line.includes('Row'));
+    expect(row?.startsWith(expectedCode)).toBe(true);
+  });
+
+  it('labels an unverified warning at risk 0.5 as blocking', () => {
+    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const presenter = new ReviewPresenter();
+
+    presenter.displayReview({
+      ...mockReview,
+      issues: [{ severity: 'warning', risk: 0.5, unverified: true, message: 'Unproven', file: 'src/a.ts', line: 1 }],
+    });
+
+    const output = consoleLogSpy.mock.calls.flat().map(String).join('\n');
+    expect(output).toContain('[warning → info (unverified, risk 0.5, blocking)] Unproven');
+  });
+
+  it('colours a blocking unverified warning as a warning, not as info', () => {
+    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const previousLevel = chalk.level;
+    chalk.level = 1;
+    const row = '  [warning → info (unverified, risk 0.5, blocking)] Unproven';
+    const warningRow = chalk.yellow(row);
+    const infoRow = chalk.blue(row);
+    const presenter = new ReviewPresenter();
+
+    try {
+      presenter.displayReview({
+        ...mockReview,
+        issues: [{ severity: 'warning', risk: 0.5, unverified: true, message: 'Unproven', file: 'src/a.ts', line: 1 }],
+      });
+    } finally {
+      chalk.level = previousLevel;
+    }
+
+    const output = consoleLogSpy.mock.calls.flat().map(String);
+    expect(output).toContain(warningRow);
+    expect(output).not.toContain(infoRow);
   });
 
   it('renders "No issues found" when issues array is empty', () => {

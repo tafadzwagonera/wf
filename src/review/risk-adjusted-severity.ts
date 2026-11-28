@@ -6,6 +6,8 @@ const tierBySeverity: Record<CodeIssueSeverity, RiskTier> = { error: 'high', war
 
 const severityByTier: Record<RiskTier, CodeIssueSeverity> = { high: 'error', medium: 'warning', low: 'info' };
 
+export const BLOCKING_RISK_THRESHOLD = 0.2;
+
 type RiskAssessedIssue = Pick<CodeIssue, 'severity' | 'risk' | 'origin' | 'file' | 'unverified'>;
 
 export const isDocumentationIssue = (issue: Pick<CodeIssue, 'origin' | 'file'>): boolean =>
@@ -25,21 +27,35 @@ export const isDocumentationIssue = (issue: Pick<CodeIssue, 'origin' | 'file'>):
  */
 export const deriveRiskAdjustedSeverity = (issue: RiskAssessedIssue): CodeIssueSeverity => {
   if (isDocumentationIssue(issue)) return issue.severity;
+  if (issue.unverified) return 'info';
   return severityByTier[assessRiskTier({ impact: tierBySeverity[issue.severity], risk: issue.risk })];
 };
+
+/**
+ * Decide whether an issue blocks approval. Judged on the model-reported severity, so
+ * unverified (demoted) issues still count. A missing risk is treated as certain (1).
+ * @param issue Issue carrying the model-reported severity and optional risk
+ * @returns True for a non-documentation warning or error with risk at or above the threshold
+ */
+export const isBlockingIssue = (issue: RiskAssessedIssue): boolean =>
+  !isDocumentationIssue(issue) && issue.severity !== 'info' && (issue.risk ?? 1) >= BLOCKING_RISK_THRESHOLD;
 
 /**
  * Format the severity label for an issue row, surfacing the risk and any
  * risk-driven demotion next to the model-reported severity.
  * @param issue Issue carrying the model-reported severity and optional risk
- * @returns Label such as `error`, `error (risk 0.9)`, or `error → warning (risk 0.5)`, or `info (unverified)`;
- * documentation issues never show risk or demotion
+ * @returns Label such as `error`, `error (risk 0.9)`, `error → warning (risk 0.5)`,
+ * `warning → info (unverified, risk 0.5, blocking)`; documentation issues never show risk or demotion
  */
 export const formatIssueSeverityLabel = (issue: RiskAssessedIssue): string => {
-  if (issue.unverified && !isDocumentationIssue(issue)) return `${issue.severity} (unverified)`;
-  if (issue.risk === undefined || isDocumentationIssue(issue)) return issue.severity;
+  if (isDocumentationIssue(issue)) return issue.severity;
   const adjusted = deriveRiskAdjustedSeverity(issue);
-  return adjusted === issue.severity
-    ? `${issue.severity} (risk ${issue.risk})`
-    : `${issue.severity} → ${adjusted} (risk ${issue.risk})`;
+  const blockingMarker = isBlockingIssue(issue) && adjusted === 'info' ? 'blocking' : undefined;
+  const details = [
+    issue.unverified ? 'unverified' : undefined,
+    issue.risk === undefined ? undefined : `risk ${issue.risk}`,
+    blockingMarker,
+  ].filter(detail => detail !== undefined);
+  const head = adjusted === issue.severity ? issue.severity : `${issue.severity} → ${adjusted}`;
+  return details.length === 0 ? head : `${head} (${details.join(', ')})`;
 };

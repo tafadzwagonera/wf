@@ -255,7 +255,7 @@ describe('ReviewStageService', () => {
       const loggedMessages = (spy: jest.SpyInstance): string[] =>
         spy.mock.calls.filter(([level]) => level === 'WARN').map(([, message]) => message as string);
 
-      it('demotes an unevidenced error to an unverified info and approves when the model approved', async () => {
+      it('flags an unevidenced error as unverified, keeps its severity and still blocks', async () => {
         const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
         const { service, aiService } = await buildService();
         (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({}));
@@ -264,23 +264,40 @@ describe('ReviewStageService', () => {
           context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
         });
 
-        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'info', unverified: true }));
-        expect(review.approved).toBe(true);
+        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'error', unverified: true }));
+        expect(review.approved).toBe(false);
         expect(loggedMessages(logSpy).some(message => message.includes('review-stage.evidence_demoted count=1')))
           .toBe(true);
       });
 
-      it('keeps a model veto blocking after demotion', async () => {
+      it('approves an unevidenced error whose risk is below the gate', async () => {
         const { service, aiService } = await buildService();
-        (aiService.reviewCode as jest.Mock).mockResolvedValue(
-          unevidencedReview({ approved: false, modelApproved: false }),
-        );
+        (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({
+          issues: [{ severity: 'error', message: 'm', file: 'src/a.ts', line: 2, risk: 0.1 }],
+        }));
 
         const { review } = await service.reviewDiff('diff --git a/file b/file', {
           context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
         });
 
-        expect(review.issues[0].severity).toBe('info');
+        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'error', unverified: true }));
+        expect(review.approved).toBe(true);
+      });
+
+      it('keeps a model veto blocking after demotion', async () => {
+        const { service, aiService } = await buildService();
+        (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({
+          approved: false,
+          modelApproved: false,
+          approvalReason: 'Cannot pin the finding to a line',
+          issues: [{ severity: 'error', message: 'm', file: 'src/a.ts', line: 2, risk: 0.1 }],
+        }));
+
+        const { review } = await service.reviewDiff('diff --git a/file b/file', {
+          context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
+        });
+
+        expect(review.issues[0].severity).toBe('error');
         expect(review.approved).toBe(false);
       });
 
@@ -329,8 +346,8 @@ describe('ReviewStageService', () => {
           context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
         });
 
-        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'info', unverified: true }));
-        expect(review.approved).toBe(true);
+        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'error', unverified: true }));
+        expect(review.approved).toBe(false);
       });
 
       it('skips enforcement and logs it when no repository directory is known', async () => {
@@ -356,7 +373,7 @@ describe('ReviewStageService', () => {
           context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
         });
 
-        expect(review.issues[0].severity).toBe('info');
+        expect(review.issues[0].severity).toBe('error');
         expect(review.approved).toBe(false);
       });
     });
@@ -452,6 +469,25 @@ describe('ReviewStageService', () => {
     expect(reviewMarkdown).toContain('Provenance: best-effort');
     expect(artifact.path).toBe(path.join(tempDir, 'PROJ-123-review.md'));
     expect(artifact.approved).toBe(true);
+  });
+
+  it.each([
+    ['a model veto with its reason', { approved: false, modelApproved: false, approvalReason: 'Scope is unclear' },
+      '✗ Changes requested: model veto — Scope is unclear'],
+    ['an approved run', { approved: true, modelApproved: true }, '✔ Approved'],
+  ])('writes %s on the Approval Status line', async (_label, overrides, expectedLine) => {
+    const { service } = await buildService();
+    const tempDir = createManagedTempDir('review');
+    const ticketPath = path.join(tempDir, 'PROJ-130.md');
+    fs.writeFileSync(ticketPath, '# PROJ-130: Verdict line');
+
+    service.createReviewArtifact(
+      { ticketKey: 'PROJ-130', content: '# PROJ-130: Verdict line', path: ticketPath },
+      { ...mockReview, issues: [], ...overrides } as any
+    );
+
+    const reviewMarkdown = fs.readFileSync(path.join(tempDir, 'PROJ-130-review.md'), 'utf-8');
+    expect(reviewMarkdown).toContain(`## Approval Status\n${expectedLine}`);
   });
 
   it('renders issue-local suggestions and leaves unmatched extras in a trailing section', async () => {
@@ -969,6 +1005,40 @@ describe('ReviewStageService', () => {
         expect.any(String),
         'diff --git a/file b/file'
       );
+    });
+
+    it('recovers a veto without approvalReason through validateReviewJson', async () => {
+      const vetoWithoutReason = JSON.stringify({
+        summary: mockReview.summary, issues: [], suggestions: [], approved: false,
+      });
+      const recoveredReview = {
+        ...mockReview,
+        approved: false,
+        modelApproved: false,
+        approvalReason: 'Cannot pin the finding to a line',
+        executionMode: 'standard' as const,
+        repairStrategy: 'validation' as const,
+      };
+      const { service, stageAgentService, aiService } = await buildService({
+        agentEnabled: true,
+        reviewBackend: 'agent',
+      });
+      (stageAgentService.reviewCode as jest.Mock).mockRejectedValueOnce(
+        new AiProviderError('approvalReason is required when approved is false', {
+          response: vetoWithoutReason,
+        }, true, 'parse')
+      );
+      const svc = aiService as unknown as Record<string, unknown>;
+      svc.validateReviewJson = jest.fn().mockResolvedValue(recoveredReview);
+
+      const { review } = await service.reviewDiff('diff --git a/file b/file', {
+        context: 'ticket PROJ-VETO: Veto recovery',
+        repoDir: '/tmp/repo',
+      });
+
+      expect(svc.validateReviewJson).toHaveBeenCalledTimes(1);
+      expect(svc.validateReviewJson).toHaveBeenCalledWith(vetoWithoutReason, 'diff --git a/file b/file');
+      expect(review.approvalReason).toBe('Cannot pin the finding to a line');
     });
 
     it('rethrows non-parse AiProviderErrors from the agent without recovery', async () => {

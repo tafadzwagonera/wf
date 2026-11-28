@@ -4003,6 +4003,7 @@ describe('StageAgentService', () => {
         issues: [{ file: 'src/foo.ts', line: 2, message: 'Issue at line 2', severity: 'error' }],
         suggestions: [],
         approved: false,
+        approvalReason: 'Blocked by the reported issue',
       });
 
       spawnCli

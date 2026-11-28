@@ -17,7 +17,7 @@ import {
   reviewOutputSchema,
   EVIDENCE_REQUIREMENT_RULE,
 } from './prompt-fragments';
-import { codeReviewSchema } from '../../common/types/review.schema';
+import { codeReviewModelOutputSchema, codeReviewSchema } from '../../common/types/review.schema';
 
 describe('headlessPipelineInstruction', () => {
   it('frames headless operation: decide from guidance, no final questions', () => {
@@ -63,6 +63,30 @@ describe('buildReviewPrompt', () => {
     expect(prompt).toContain('"approved":true');
   });
 
+  it('puts approvalReason in an example that parses with the model output schema', () => {
+    const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
+    const schemaLineStart = prompt.indexOf('{"summary"');
+    const schemaLineEnd = prompt.indexOf('\n', schemaLineStart);
+    const jsonLine = prompt.substring(schemaLineStart, schemaLineEnd);
+    expect(jsonLine).toContain('"approvalReason"');
+    expect(jsonLine.indexOf('"approvalReason"')).toBeLessThan(jsonLine.indexOf('"approved"'));
+    expect(codeReviewModelOutputSchema.safeParse(JSON.parse(jsonLine)).success).toBe(true);
+  });
+
+  it('tells the model the 0.2 gate and that a veto needs an approvalReason', () => {
+    const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
+    expect(prompt).toContain('0.2');
+    expect(prompt).toContain('always say why in');
+    expect(prompt).toContain('approvalReason');
+    expect(prompt).toContain('a veto without a reason is rejected and re-requested');
+  });
+
+  it('tells the model to leave approved true when the issues already explain a rejection', () => {
+    const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
+    expect(prompt).toContain('Leave "approved" true when your issues alone explain the rejection');
+    expect(prompt).not.toContain('reject only with clear justification');
+  });
+
   it('reviewOutputSchema example JSON line is valid and has nested stateTransition with entry arrays', () => {
     const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
     const schemaLineStart = prompt.indexOf('{"summary"');
@@ -84,7 +108,7 @@ describe('buildReviewPrompt', () => {
   it('instructs the model to estimate per-issue risk and includes risk in the schema example', () => {
     const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
     expect(prompt).toContain('probability');
-    expect(prompt).toContain('risk-adjusted severity');
+    expect(prompt).toContain('risk of 0.2 or above');
     const schemaLineStart = prompt.indexOf('{"summary"');
     const schemaLineEnd = prompt.indexOf('\n', schemaLineStart);
     const parsed = JSON.parse(prompt.substring(schemaLineStart, schemaLineEnd));
@@ -134,7 +158,7 @@ describe('buildReviewPrompt', () => {
     const schemaLineStart = prompt.indexOf('{"summary"');
     const schemaLineEnd = prompt.indexOf('\n', schemaLineStart);
     const parsed = codeReviewSchema.parse(JSON.parse(prompt.substring(schemaLineStart, schemaLineEnd)));
-    const lowRiskWarning = parsed.issues.find(issue => issue.severity === 'warning' && (issue.risk ?? 1) <= 0.2);
+    const lowRiskWarning = parsed.issues.find(issue => issue.severity === 'warning' && (issue.risk ?? 1) < 0.2);
     const lowRiskUiInfo = parsed.issues.find(
       issue => issue.severity === 'info' && (issue.risk ?? 1) <= 0.3 && issue.message.includes('layout shift'),
     );

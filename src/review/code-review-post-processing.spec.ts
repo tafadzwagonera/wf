@@ -540,6 +540,7 @@ describe('postProcessCodeReview', () => {
           message: 'Minor issue',
           file: 'src/example.ts',
           line: 5,
+          risk: 0.1,
         },
       ],
     });
@@ -559,6 +560,27 @@ describe('postProcessCodeReview', () => {
     const processed = postProcessCodeReview(review, diff);
 
     expect(processed.review.approved).toBe(true);
+  });
+
+  it('flips approved to false for a warning without risk', () => {
+    const review = createReview({
+      approved: true,
+      issues: [{ severity: 'warning', message: 'Minor issue', file: 'src/example.ts', line: 5 }],
+    });
+
+    const processed = postProcessCodeReview(review, '');
+
+    expect(processed.review.approved).toBe(false);
+    expect(processed.review.modelApproved).toBe(true);
+  });
+
+  it('carries approvalReason through', () => {
+    const processed = postProcessCodeReview(
+      createReview({ approved: false, approvalReason: 'Cannot pin the finding to a line' }),
+      '',
+    );
+
+    expect(processed.review.approvalReason).toBe('Cannot pin the finding to a line');
   });
 
   it('keeps the model verdict in modelApproved when an error flips approved to false', () => {

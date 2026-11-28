@@ -1869,6 +1869,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           issues: [],
           suggestions: [],
           approved: false,
+          approvalReason: 'Scope is unclear',
         }),
         provider: 'openai',
         model: 'gpt-5.4',
@@ -1885,6 +1886,26 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
       expect(review.summary).toBe('Fixed');
       expect(adapter.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-requests a veto without approvalReason on the standard review path and returns the corrected reason', async () => {
+      const adapter = createAdapter();
+      const reviewBody = { summary: 'Vetoed', issues: [], suggestions: [], approved: false };
+      adapter.execute
+        .mockResolvedValueOnce({ content: JSON.stringify(reviewBody), provider: 'openai', model: 'gpt-5.4' })
+        .mockResolvedValueOnce({
+          content: JSON.stringify({ ...reviewBody, approvalReason: 'Cannot pin the finding to a line' }),
+          provider: 'openai',
+          model: 'gpt-5.4',
+        });
+      const service = new AiService(mockLogger, adapter, createConfigService());
+
+      const review = await service.reviewCode('diff', ['guideline']);
+
+      expect(adapter.execute).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(adapter.execute.mock.calls[1])).toContain('approvalReason');
+      expect(review.approved).toBe(false);
+      expect(review.approvalReason).toBe('Cannot pin the finding to a line');
     });
 
     it('throws AiProviderError when retries are exhausted without improvement', async () => {

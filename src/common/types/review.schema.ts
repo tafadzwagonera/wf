@@ -121,7 +121,7 @@ export const codeIssueSchema = z.object({
   evidence: nullableOptional(z.array(evidenceCitationSchema))
     .describe('file:line citations that substantiated this issue during hypothesis validation'),
   unverified: nullableOptional(z.boolean())
-    .describe('set by wf when a warning or error was demoted to info for lacking a verified citation'),
+    .describe('set by wf when a warning or error lacks a verified citation; it keeps its severity and shows as info'),
 });
 
 export const reviewPresentationIssueRowSchema = z.object({
@@ -150,7 +150,10 @@ export const codeReviewSchema = z.object({
   callStack: nullableOptional(z.array(reviewTraceCallStackNodeSchema)),
   stateTransition: nullableOptional(reviewTraceStateTransitionSchema),
   suggestions: z.array(z.string()),
-  approved: z.boolean(),
+  approved: z.boolean()
+    .describe('false is a veto and must be explained in approvalReason; the tool still blocks on risky issues'),
+  approvalReason: nullableOptional(z.string())
+    .describe('required when approved is false: why the review is vetoed'),
   modelApproved: nullableOptional(z.boolean()),
 });
 
@@ -158,7 +161,15 @@ const codeIssueModelOutputSchema = codeIssueSchema.omit({ unverified: true });
 
 export const codeReviewModelOutputSchema = codeReviewSchema
   .omit({ modelApproved: true })
-  .extend({ issues: z.array(codeIssueModelOutputSchema) });
+  .extend({ issues: z.array(codeIssueModelOutputSchema) })
+  .superRefine((review, context) => {
+    if (review.approved || review.approvalReason?.trim()) return;
+    context.addIssue({
+      code: 'custom',
+      path: ['approvalReason'],
+      message: 'approvalReason is required when approved is false',
+    });
+  });
 
 export type CodeIssue = z.infer<typeof codeIssueSchema>;
 export type CodeIssueSeverity = z.infer<typeof codeIssueSeveritySchema>;

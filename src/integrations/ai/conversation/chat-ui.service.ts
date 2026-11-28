@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { clearLine, createInterface, cursorTo, type Interface, type Key } from 'node:readline';
 import chalk from 'chalk';
 import { ConversationMessage, ConversationContext, WorkflowStage } from './interfaces';
-import { AiService, REVIEW_VERDICT_APPROVED, REVIEW_VERDICT_CHANGES_REQUESTED } from '../ai.service';
+import { formatApprovalVerdict } from '../../../review/derive-approval';
+import { AiService } from '../ai.service';
 
 const CLOSED_INPUT_ANSWER = 'exit';
 
@@ -171,7 +172,7 @@ export class ChatUIService {
     } else if (stage === 'review' && output.summary) {
       console.log(chalk.dim(`Review Summary: ${output.summary}`));
       if (output.approved !== undefined) {
-        const status = output.approved ? `✔ ${REVIEW_VERDICT_APPROVED}` : `✗ ${REVIEW_VERDICT_CHANGES_REQUESTED}`;
+        const status = (output.approved ? '✔ ' : '✗ ') + formatApprovalVerdict(output);
         const color = output.approved ? chalk.green : chalk.red;
         console.log(color(status));
       }

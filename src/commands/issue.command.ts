@@ -1,6 +1,7 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
 import type { PlanRisk } from '../common/types/ai.schema';
 import { formatPlanRisk } from '../common/utils/plan-risk';
+import { formatApprovalVerdict } from '../review/derive-approval';
 import { formatIssueSeverityLabel } from '../review/risk-adjusted-severity';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
 import { ConversationService } from '../integrations/ai/conversation/conversation.service';
@@ -34,7 +35,7 @@ import { GitService } from '../integrations/git/git.service';
 import { getLoadedWfConfig, initializeWfConfig } from '../config/wf-config-loader';
 import { parseReposOption } from './utils/repos-option';
 import { ConfigService } from '@nestjs/config';
-import { AiService, REVIEW_VERDICT_APPROVED, REVIEW_VERDICT_CHANGES_REQUESTED } from '../integrations/ai/ai.service';
+import { AiService } from '../integrations/ai/ai.service';
 import { ReviewPresenter } from '../common/presentation/review-presenter.service';
 import { printCommandHeader } from '../common/utils/command-header.helper';
 import { withRepoLock } from '../common/utils/repo-lock';
@@ -2259,7 +2260,7 @@ export class IssueCommand extends CommandRunner {
     const suggestions = review.suggestions.length > 0
       ? review.suggestions.map((s: string) => '  - ' + s).join('\n')
       : '  No suggestions';
-    const verdict = review.approved ? REVIEW_VERDICT_APPROVED : REVIEW_VERDICT_CHANGES_REQUESTED;
+    const verdict = formatApprovalVerdict(review);
     return '\nCode Review Results:\n- Summary: ' + review.summary + '\n- Status: ' + verdict + '\n\n'
       + 'Issues Found:\n' + issues + '\n\nSuggestions:\n' + suggestions + '\n\n'
       + 'Help the developer understand the review feedback, discuss issues, or suggest fixes.';

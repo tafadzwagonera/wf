@@ -58,7 +58,7 @@ For each real issue that survives (it may be narrower than the comment said):
 
 1. Severity: error, warning or info, judged by what the person who hits it sees. Cosmetic or wording problems are info.
 2. Risk, 0 to 1: how likely the path is reached in production, times how likely the triggering input is once it is reached. Name the gate or limit that bounds it.
-3. Combine them using the weights in `risk-assessment.ts` as you read them in Step 1. State whether it could block approval.
+3. Combine them using the weights in `risk-assessment.ts` as you read them in Step 1. State whether it could block approval: `isBlockingIssue` blocks a non-documentation warning or error with risk 0.2 or above, demoted ones included.
 4. Documentation-only issues get a severity and no risk.
 
 Also write what it costs to fix and what is lost if it is not fixed.
