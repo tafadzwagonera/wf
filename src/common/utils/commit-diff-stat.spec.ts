@@ -6,6 +6,7 @@ import {
   extractConventionalType,
   declaresDocsOnlyType,
   splitDiffIntoFileSections,
+  listDeletedDiffFiles,
   extractConventionalScope,
   collectConventionalScopes,
   buildKnownScopesLine,
@@ -245,5 +246,26 @@ describe('buildKnownScopesLine', () => {
 
   it('returns an empty string when no scopes are known', () => {
     expect(buildKnownScopesLine([])).toBe('');
+  });
+});
+
+describe('listDeletedDiffFiles', () => {
+  it('lists only files the diff deletes', () => {
+    const diff = [
+      'diff --git a/src/kept.ts b/src/kept.ts',
+      '--- a/src/kept.ts',
+      '+++ b/src/kept.ts',
+      '@@ -1 +1 @@',
+      '-old',
+      '+new',
+      'diff --git a/src/gone.ts b/src/gone.ts',
+      'deleted file mode 100644',
+      '--- a/src/gone.ts',
+      '+++ /dev/null',
+      '@@ -1 +0,0 @@',
+      '-const gone = 1;',
+    ].join('\n');
+
+    expect(listDeletedDiffFiles(diff)).toEqual(new Set(['src/gone.ts']));
   });
 });

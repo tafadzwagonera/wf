@@ -15,6 +15,7 @@ import {
   reviewTraceGuidance,
   reviewSubAgentGuidance,
   reviewOutputSchema,
+  EVIDENCE_REQUIREMENT_RULE,
 } from './prompt-fragments';
 import { codeReviewSchema } from '../../common/types/review.schema';
 
@@ -303,6 +304,40 @@ describe('reviewOutputSchema evidence', () => {
     expect(prompt).toContain('Give every issue a "quote"');
     expect(prompt).toContain('Report one issue per location');
     expect(prompt).toContain('Populate each issue\'s "evidence" array');
+  });
+});
+
+describe('evidence requirement for warnings and errors', () => {
+  const schemaExample = () => {
+    const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
+    const start = prompt.indexOf('{"summary"');
+    return JSON.parse(prompt.substring(start, prompt.indexOf('\n', start)));
+  };
+
+  it('states the rule in the output schema and the sub-agent guidance', () => {
+    expect(EVIDENCE_REQUIREMENT_RULE).toContain('every warning or error carries at least one evidence citation');
+    expect(EVIDENCE_REQUIREMENT_RULE).toContain('the line where it would live');
+    expect(EVIDENCE_REQUIREMENT_RULE).toContain('Unverified assumption:');
+    expect(reviewOutputSchema).toContain(EVIDENCE_REQUIREMENT_RULE);
+    expect(reviewSubAgentGuidance.replaceAll(/\s+/g, ' ')).toContain(EVIDENCE_REQUIREMENT_RULE);
+  });
+
+  it('no longer lets models omit evidence', () => {
+    expect(reviewOutputSchema).not.toMatch(/omit it when/i);
+  });
+
+  it('exempts documentation findings and puts the rule on its own line', () => {
+    expect(EVIDENCE_REQUIREMENT_RULE).toContain('documentation findings are exempt');
+    expect(reviewOutputSchema).toContain(`\n${EVIDENCE_REQUIREMENT_RULE}\n`);
+  });
+
+  it('gives every warning or error in the example an evidence citation', () => {
+    const parsed = schemaExample();
+    const issues = codeReviewSchema.parse(parsed).issues;
+    const blocking = issues.filter(issue => issue.severity !== 'info');
+
+    expect(blocking.length).toBeGreaterThan(0);
+    for (const issue of blocking) expect(issue.evidence?.length).toBeGreaterThan(0);
   });
 });
 

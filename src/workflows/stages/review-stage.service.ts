@@ -14,6 +14,8 @@ import { formatReviewCallStack, formatReviewStateTransition } from '../../integr
 import { ReviewArtifact, TicketArtifact } from '../../agents/interfaces';
 import { StageAgentService, buildSanitisedJsonSchema } from '../../integrations/ai/stage-agent.service';
 import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
+import { deriveApproval } from '../../review/derive-approval';
+import { listDeletedDiffFiles } from '../../common/utils/commit-diff-stat';
 import { verifyReviewEvidence } from '../../review/verify-review-evidence';
 import type { ReadFileLines } from '../../review/verify-review-evidence';
 import { batchSummarySchema } from '../../common/types/batch-summary.schema';
@@ -240,17 +242,49 @@ export class ReviewStageService {
     options: ReviewDiffOptions
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
     const { review, sessionId, modelUsed } = await this.performReview(diff, guidelines, options);
-    const verifiedReview = this.verifyIssueEvidence(review, options.repoDir);
+    const verifiedReview = this.verifyIssueEvidence(review, diff, options.repoDir);
     return { review: this.ensureExecutionModeSet(verifiedReview), sessionId, modelUsed };
   }
 
-  private verifyIssueEvidence(review: CodeReview, repoDir: string | undefined): CodeReview {
+  private verifyIssueEvidence(review: CodeReview, diff: string, repoDir: string | undefined): CodeReview {
     const readFileLines = repoDir ? this.buildRepoFileReader(repoDir) : () => undefined;
-    const { review: verifiedReview, droppedCount } = verifyReviewEvidence(review, readFileLines);
-    if (droppedCount > 0) {
-      appendToLogFile('WARN', `review-stage.evidence_dropped count=${droppedCount} repoDir=${repoDir}`, 'review-stage');
+    const verified = verifyReviewEvidence(review, readFileLines, listDeletedDiffFiles(diff));
+    if (verified.droppedCount > 0) {
+      appendToLogFile(
+        'WARN',
+        `review-stage.evidence_dropped count=${verified.droppedCount} repoDir=${repoDir}`,
+        'review-stage',
+      );
     }
-    return verifiedReview;
+    return this.enforceEvidence(verified.review, verified.unverifiedIssueIndexes, repoDir);
+  }
+
+  private enforceEvidence(
+    review: CodeReview,
+    unverifiedIssueIndexes: number[],
+    repoDir: string | undefined,
+  ): CodeReview {
+    if (unverifiedIssueIndexes.length === 0) return review;
+    const count = unverifiedIssueIndexes.length;
+    if (!repoDir) return this.logEnforcementSkipped(review, count);
+    appendToLogFile('WARN', `review-stage.evidence_demoted count=${count} repoDir=${repoDir}`, 'review-stage');
+    return this.demoteUnverifiedIssues(review, unverifiedIssueIndexes);
+  }
+
+  private logEnforcementSkipped(review: CodeReview, count: number): CodeReview {
+    const message = `review-stage.evidence_enforcement_skipped unverified=${count} reason=no_repo_dir`;
+    appendToLogFile('WARN', message, 'review-stage');
+    return review;
+  }
+
+  private demoteUnverifiedIssues(review: CodeReview, unverifiedIssueIndexes: number[]): CodeReview {
+    const issues = review.issues.map((issue, index) =>
+      unverifiedIssueIndexes.includes(index) ? { ...issue, severity: 'info' as const, unverified: true } : issue
+    );
+    const approved = typeof review.modelApproved === 'boolean'
+      ? deriveApproval(issues, review.modelApproved)
+      : review.approved;
+    return { ...review, issues, approved };
   }
 
   private buildRepoFileReader(repoDir: string): ReadFileLines {

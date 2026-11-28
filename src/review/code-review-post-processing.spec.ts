@@ -1,4 +1,5 @@
 import type { CodeReview } from '../integrations/ai/ai.service';
+import { codeIssueSchema, codeReviewSchema } from '../common/types/review.schema';
 import { postProcessCodeReview } from './code-review-post-processing';
 
 const createReview = (overrides: Partial<CodeReview> = {}): CodeReview => ({
@@ -558,5 +559,34 @@ describe('postProcessCodeReview', () => {
     const processed = postProcessCodeReview(review, diff);
 
     expect(processed.review.approved).toBe(true);
+  });
+
+  it('keeps the model verdict in modelApproved when an error flips approved to false', () => {
+    const review = createReview({ approved: true, issues: [{ severity: 'error', message: 'Critical issue' }] });
+
+    const processed = postProcessCodeReview(review, '');
+
+    expect(processed.review.approved).toBe(false);
+    expect(processed.review.modelApproved).toBe(true);
+  });
+
+  it('keeps modelApproved false for a model veto without blocking issues', () => {
+    const processed = postProcessCodeReview(createReview({ approved: false }), '');
+
+    expect(processed.review.approved).toBe(false);
+    expect(processed.review.modelApproved).toBe(false);
+  });
+
+  it.each([
+    ['without unverified or modelApproved', {}, {}],
+    ['with null unverified and modelApproved', { unverified: null }, { modelApproved: null }],
+  ])('still parses an artifact %s', (_label, issueExtra, reviewExtra) => {
+    const issue = { severity: 'warning', message: 'm', ...issueExtra };
+
+    expect(codeIssueSchema.safeParse(issue).success).toBe(true);
+    expect(
+      codeReviewSchema.safeParse({ summary: 's', issues: [issue], suggestions: [], approved: true, ...reviewExtra })
+        .success,
+    ).toBe(true);
   });
 });

@@ -120,6 +120,8 @@ export const codeIssueSchema = z.object({
   suggestion: nullableOptional(z.string()),
   evidence: nullableOptional(z.array(evidenceCitationSchema))
     .describe('file:line citations that substantiated this issue during hypothesis validation'),
+  unverified: nullableOptional(z.boolean())
+    .describe('set by wf when a warning or error was demoted to info for lacking a verified citation'),
 });
 
 export const reviewPresentationIssueRowSchema = z.object({
@@ -149,7 +151,14 @@ export const codeReviewSchema = z.object({
   stateTransition: nullableOptional(reviewTraceStateTransitionSchema),
   suggestions: z.array(z.string()),
   approved: z.boolean(),
+  modelApproved: nullableOptional(z.boolean()),
 });
+
+const codeIssueModelOutputSchema = codeIssueSchema.omit({ unverified: true });
+
+export const codeReviewModelOutputSchema = codeReviewSchema
+  .omit({ modelApproved: true })
+  .extend({ issues: z.array(codeIssueModelOutputSchema) });
 
 export type CodeIssue = z.infer<typeof codeIssueSchema>;
 export type CodeIssueSeverity = z.infer<typeof codeIssueSeveritySchema>;

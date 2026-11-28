@@ -7,6 +7,7 @@ import { codeReviewSchema } from '../../common/types/review.schema';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { AiProviderError } from '../../common/utils/errors';
+import * as logFileWriter from '../../common/logger/log-file-writer';
 import { createTempDir as createManagedTempDir } from '../../common/testing/temp-dir';
 
 describe('ReviewStageService', () => {
@@ -240,6 +241,124 @@ describe('ReviewStageService', () => {
       const { review } = await service.reviewDiff('diff --git a/file b/file', { context: 'ticket PROJ-1: Evidence' });
 
       expect(review.issues[0].evidence).toBeUndefined();
+    });
+
+    describe('unevidenced warnings and errors', () => {
+      const unevidencedReview = (overrides: Record<string, unknown>) => ({
+        ...mockReview,
+        approved: true,
+        modelApproved: true,
+        issues: [{ severity: 'error', message: 'm', file: 'src/a.ts', line: 2 }],
+        ...overrides,
+      });
+
+      const loggedMessages = (spy: jest.SpyInstance): string[] =>
+        spy.mock.calls.filter(([level]) => level === 'WARN').map(([, message]) => message as string);
+
+      it('demotes an unevidenced error to an unverified info and approves when the model approved', async () => {
+        const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        const { service, aiService } = await buildService();
+        (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({}));
+
+        const { review } = await service.reviewDiff('diff --git a/file b/file', {
+          context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
+        });
+
+        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'info', unverified: true }));
+        expect(review.approved).toBe(true);
+        expect(loggedMessages(logSpy).some(message => message.includes('review-stage.evidence_demoted count=1')))
+          .toBe(true);
+      });
+
+      it('keeps a model veto blocking after demotion', async () => {
+        const { service, aiService } = await buildService();
+        (aiService.reviewCode as jest.Mock).mockResolvedValue(
+          unevidencedReview({ approved: false, modelApproved: false }),
+        );
+
+        const { review } = await service.reviewDiff('diff --git a/file b/file', {
+          context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
+        });
+
+        expect(review.issues[0].severity).toBe('info');
+        expect(review.approved).toBe(false);
+      });
+
+      it('keeps an evidence-backed error blocking', async () => {
+        const { service, aiService } = await buildService();
+        (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({
+          approved: false,
+          issues: [{
+            severity: 'error', message: 'm', evidence: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }],
+          }],
+        }));
+
+        const { review } = await service.reviewDiff('diff --git a/file b/file', {
+          context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
+        });
+
+        expect(review.issues[0].severity).toBe('error');
+        expect(review.issues[0].unverified).toBeUndefined();
+        expect(review.approved).toBe(false);
+      });
+
+      const missingFileReview = () => unevidencedReview({
+        approved: false,
+        issues: [{
+          severity: 'error', message: 'm', evidence: [{ file: 'src/missing.ts', line: 1, quote: 'const a' }],
+        }],
+      });
+
+      it('exempts an error whose cited file is deleted in the diff', async () => {
+        const { service, aiService } = await buildService();
+        (aiService.reviewCode as jest.Mock).mockResolvedValue(missingFileReview());
+        const diff = 'diff --git a/src/missing.ts b/src/missing.ts\ndeleted file mode 100644\n+++ /dev/null\n';
+
+        const { review } = await service.reviewDiff(diff, { context: 'ticket PROJ-1: Evidence', repoDir: buildRepo() });
+
+        expect(review.issues[0].severity).toBe('error');
+        expect(review.issues[0].unverified).toBeUndefined();
+        expect(review.approved).toBe(false);
+      });
+
+      it('demotes an error whose cited file does not exist in the repository', async () => {
+        const { service, aiService } = await buildService();
+        (aiService.reviewCode as jest.Mock).mockResolvedValue(missingFileReview());
+
+        const { review } = await service.reviewDiff('diff --git a/file b/file', {
+          context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
+        });
+
+        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'info', unverified: true }));
+        expect(review.approved).toBe(true);
+      });
+
+      it('skips enforcement and logs it when no repository directory is known', async () => {
+        const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        const { service, aiService } = await buildService();
+        (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({ approved: false }));
+
+        const { review } = await service.reviewDiff('diff --git a/file b/file', { context: 'ticket PROJ-1: Evidence' });
+
+        expect(review.issues[0].severity).toBe('error');
+        expect(review.issues[0].unverified).toBeUndefined();
+        expect(loggedMessages(logSpy).some(message => message.includes('review-stage.evidence_enforcement_skipped')))
+          .toBe(true);
+      });
+
+      it('keeps the approved value when the review carries no modelApproved', async () => {
+        const { service, aiService } = await buildService();
+        (aiService.reviewCode as jest.Mock).mockResolvedValue(
+          unevidencedReview({ approved: false, modelApproved: undefined }),
+        );
+
+        const { review } = await service.reviewDiff('diff --git a/file b/file', {
+          context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
+        });
+
+        expect(review.issues[0].severity).toBe('info');
+        expect(review.approved).toBe(false);
+      });
     });
   });
 

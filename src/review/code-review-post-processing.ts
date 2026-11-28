@@ -339,7 +339,7 @@ export const buildCodeReviewPresentation = (review: CodeReview): CodeReviewPrese
 export const postProcessCodeReview = (review: CodeReview, diff: string): ProcessedCodeReview => {
   const normalizedReview = normalizeReviewIssues(review, diff);
   const approved = deriveApproval(normalizedReview.issues, normalizedReview.approved);
-  const derivedReview = { ...normalizedReview, approved };
+  const derivedReview = { ...normalizedReview, approved, modelApproved: normalizedReview.approved };
 
   return {
     review: derivedReview,

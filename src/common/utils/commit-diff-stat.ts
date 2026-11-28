@@ -18,6 +18,14 @@ export const splitDiffIntoFileSections = (diff: string): Map<string, string> => 
   return sections;
 };
 
+export const listDeletedDiffFiles = (diff: string): Set<string> => {
+  const deleted = new Set<string>();
+  for (const [file, section] of splitDiffIntoFileSections(diff)) {
+    if (section.split('\n').includes('+++ /dev/null')) deleted.add(file);
+  }
+  return deleted;
+};
+
 export const parseDiffFileStats = (diff: string): DiffFileStat[] => {
   const sections = splitDiffIntoFileSections(diff);
   return Array.from(sections.entries()).map(([file, section]) => {

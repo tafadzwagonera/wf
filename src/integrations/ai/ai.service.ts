@@ -56,7 +56,7 @@ import type {
   PlanModelOutput,
 } from '../../common/types/ai.schema';
 import type { CodeReview } from '../../common/types/review.schema';
-import { codeReviewSchema } from '../../common/types/review.schema';
+import { codeReviewModelOutputSchema } from '../../common/types/review.schema';
 import { planModelOutputSchema } from '../../common/types/ai.schema';
 import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
 import { coerceLegacyPlanShape } from '../../common/utils/plan-steps';
@@ -1436,7 +1436,7 @@ export class AiService {
   }
 
   private parseAndProcessReviewContent(content: string, diff: string): CodeReview {
-    const parsed = codeReviewSchema.parse(parseJsonResponse<CodeReview>(content));
+    const parsed = codeReviewModelOutputSchema.parse(parseJsonResponse<CodeReview>(content));
     const processedReview = postProcessCodeReview(sanitizeCodeReviewTrace(parsed, diff), diff);
     return { ...processedReview.review, executionMode: 'standard', repairStrategy: 'validation' };
   }

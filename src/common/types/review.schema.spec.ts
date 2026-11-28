@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
-  codeIssueSchema, codeReviewSchema, formatIssueFileLocation, reviewTraceStateNodeSchema,
+  codeIssueSchema, codeReviewModelOutputSchema, codeReviewSchema, formatIssueFileLocation,
+  reviewTraceStateNodeSchema,
 } from './review.schema';
 import { buildSanitisedJsonSchema } from '../../integrations/ai/schema/openai-json-schema';
 
@@ -72,6 +73,30 @@ describe('codeReviewSchema sanitised serialization', () => {
     expect(originNodes.flatMap(collectDescriptions)).toContain(
       'comment, JSDoc, README and Markdown findings must be "documentation" and carry no risk',
     );
+  });
+});
+
+describe('codeReviewModelOutputSchema', () => {
+  const modelReview = {
+    summary: 's',
+    issues: [{ severity: 'error', message: 'm', unverified: true }],
+    suggestions: [],
+    approved: true,
+    modelApproved: false,
+  };
+
+  it('drops unverified and modelApproved supplied by the model', () => {
+    const parsed = codeReviewModelOutputSchema.parse(modelReview);
+
+    expect(parsed.issues[0]).not.toHaveProperty('unverified');
+    expect(parsed).not.toHaveProperty('modelApproved');
+  });
+
+  it('keeps unverified and modelApproved out of the response contract sent to the model', () => {
+    const contract = JSON.stringify(z.toJSONSchema(codeReviewModelOutputSchema));
+
+    expect(contract).not.toContain('"unverified"');
+    expect(contract).not.toContain('"modelApproved"');
   });
 });
 

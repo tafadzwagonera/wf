@@ -1,10 +1,11 @@
 import type { CodeIssue, CodeReview, EvidenceCitation } from '../common/types/review.schema';
+import { isDocumentationIssue } from './risk-adjusted-severity';
 
 const EVIDENCE_LINE_WINDOW = 10;
 
 export type ReadFileLines = (file: string) => string[] | undefined;
 
-export type VerifiedReviewEvidence = { review: CodeReview; droppedCount: number };
+export type VerifiedReviewEvidence = { review: CodeReview; droppedCount: number; unverifiedIssueIndexes: number[] };
 
 const offsetsNearestFirst = Array.from(
   { length: EVIDENCE_LINE_WINDOW * 2 + 1 },
@@ -21,20 +22,23 @@ const findQuotedLine = (lines: string[], citedLine: number, quote: string): numb
     .find(line => line >= 1 && line <= lines.length && collapseWhitespace(lines[line - 1]).includes(wanted));
 };
 
-const verifyCitation = (citation: EvidenceCitation, readLines: ReadFileLines): EvidenceCitation | undefined => {
+type CitationOutcome = { status: 'verified'; citation: EvidenceCitation } | { status: 'dropped' };
+
+const verifyCitation = (citation: EvidenceCitation, readLines: ReadFileLines): CitationOutcome => {
   const lines = readLines(citation.file);
-  if (!lines || citation.quote === undefined) return undefined;
+  if (!lines || citation.quote === undefined) return { status: 'dropped' };
   const line = findQuotedLine(lines, citation.line, citation.quote);
-  return line === undefined ? undefined : { ...citation, line };
+  return line === undefined ? { status: 'dropped' } : { status: 'verified', citation: { ...citation, line } };
 };
 
 type VerifiedPart<T> = { value: T; droppedCount: number };
 
 const verifyIssueEvidence = (issue: CodeIssue, readLines: ReadFileLines): VerifiedPart<CodeIssue['evidence']> => {
   if (!issue.evidence?.length) return { value: issue.evidence, droppedCount: 0 };
-  const verified = issue.evidence
-    .map(citation => verifyCitation(citation, readLines))
-    .filter((citation): citation is EvidenceCitation => citation !== undefined);
+  const verified = issue.evidence.flatMap(citation => {
+    const outcome = verifyCitation(citation, readLines);
+    return outcome.status === 'verified' ? [outcome.citation] : [];
+  });
   return {
     value: verified.length > 0 ? verified : undefined,
     droppedCount: issue.evidence.length - verified.length,
@@ -53,12 +57,30 @@ const verifyIssueLine = (issue: CodeIssue, readLines: ReadFileLines): VerifiedLi
   return { line, endLine, droppedCount: 0 };
 };
 
-const verifyIssue = (issue: CodeIssue, readLines: ReadFileLines): { issue: CodeIssue; droppedCount: number } => {
+const citesDeletedFile = (issue: CodeIssue, deletedFiles: ReadonlySet<string>): boolean =>
+  issue.evidence?.some(citation => deletedFiles.has(citation.file)) ?? false;
+
+const isUnverified = (
+  issue: CodeIssue,
+  verifiedEvidence: CodeIssue['evidence'],
+  deletedFiles: ReadonlySet<string>,
+): boolean =>
+  !isDocumentationIssue(issue)
+  && (issue.severity === 'warning' || issue.severity === 'error')
+  && !verifiedEvidence?.length
+  && !citesDeletedFile(issue, deletedFiles);
+
+const verifyIssue = (
+  issue: CodeIssue,
+  readLines: ReadFileLines,
+  deletedFiles: ReadonlySet<string>,
+): { issue: CodeIssue; droppedCount: number; unverified: boolean } => {
   const evidence = verifyIssueEvidence(issue, readLines);
   const { droppedCount: lineDroppedCount, ...position } = verifyIssueLine(issue, readLines);
   return {
     issue: { ...issue, ...position, evidence: evidence.value },
     droppedCount: evidence.droppedCount + lineDroppedCount,
+    unverified: isUnverified(issue, evidence.value, deletedFiles),
   };
 };
 
@@ -75,13 +97,20 @@ const memoise = (readLines: ReadFileLines): ReadFileLines => {
  *
  * @param review - Parsed review whose issues may carry evidence citations
  * @param readFileLines - Returns a file's lines, or undefined when the file cannot be read
- * @returns Review with verified citations and issue lines (corrected to the quoted text) and the number dropped
+ * @param deletedFiles - Files the reviewed diff deletes; a citation into one of them exempts its issue from demotion
+ * @returns Review with verified citations and issue lines (corrected to the quoted text), the number dropped, and
+ * the indexes of non-documentation warnings and errors left with no verified citation and no deleted-file citation
  */
-export const verifyReviewEvidence = (review: CodeReview, readFileLines: ReadFileLines): VerifiedReviewEvidence => {
+export const verifyReviewEvidence = (
+  review: CodeReview,
+  readFileLines: ReadFileLines,
+  deletedFiles: ReadonlySet<string>,
+): VerifiedReviewEvidence => {
   const readLines = memoise(readFileLines);
-  const results = review.issues.map(issue => verifyIssue(issue, readLines));
+  const results = review.issues.map(issue => verifyIssue(issue, readLines, deletedFiles));
   return {
     review: { ...review, issues: results.map(result => result.issue) },
     droppedCount: results.reduce((total, result) => total + result.droppedCount, 0),
+    unverifiedIssueIndexes: results.flatMap((result, index) => (result.unverified ? [index] : [])),
   };
 };

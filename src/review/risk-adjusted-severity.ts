@@ -6,7 +6,7 @@ const tierBySeverity: Record<CodeIssueSeverity, RiskTier> = { error: 'high', war
 
 const severityByTier: Record<RiskTier, CodeIssueSeverity> = { high: 'error', medium: 'warning', low: 'info' };
 
-type RiskAssessedIssue = Pick<CodeIssue, 'severity' | 'risk' | 'origin' | 'file'>;
+type RiskAssessedIssue = Pick<CodeIssue, 'severity' | 'risk' | 'origin' | 'file' | 'unverified'>;
 
 export const isDocumentationIssue = (issue: Pick<CodeIssue, 'origin' | 'file'>): boolean =>
   issue.origin === 'documentation'
@@ -32,10 +32,11 @@ export const deriveRiskAdjustedSeverity = (issue: RiskAssessedIssue): CodeIssueS
  * Format the severity label for an issue row, surfacing the risk and any
  * risk-driven demotion next to the model-reported severity.
  * @param issue Issue carrying the model-reported severity and optional risk
- * @returns Label such as `error`, `error (risk 0.9)`, or `error → warning (risk 0.5)`;
+ * @returns Label such as `error`, `error (risk 0.9)`, or `error → warning (risk 0.5)`, or `info (unverified)`;
  * documentation issues never show risk or demotion
  */
 export const formatIssueSeverityLabel = (issue: RiskAssessedIssue): string => {
+  if (issue.unverified && !isDocumentationIssue(issue)) return `${issue.severity} (unverified)`;
   if (issue.risk === undefined || isDocumentationIssue(issue)) return issue.severity;
   const adjusted = deriveRiskAdjustedSeverity(issue);
   return adjusted === issue.severity

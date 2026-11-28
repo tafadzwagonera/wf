@@ -33,6 +33,22 @@ describe('formatIssueSeverityLabel', () => {
     expect(formatIssueSeverityLabel({ severity: 'error' })).toBe('error');
   });
 
+  it.each([
+    ['no risk', undefined],
+    ['risk 0.4', 0.4],
+  ])('labels a demoted issue as unverified with %s', (_label, risk) => {
+    expect(formatIssueSeverityLabel({ severity: 'info', risk, unverified: true })).toBe('info (unverified)');
+  });
+
+  it('keeps the plain severity for an unverified documentation issue', () => {
+    expect(formatIssueSeverityLabel({ severity: 'warning', origin: 'documentation', unverified: true }))
+      .toBe('warning');
+  });
+
+  it('keeps the existing label when unverified is false', () => {
+    expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.9, unverified: false })).toBe('error (risk 0.9)');
+  });
+
   it('appends the risk when the adjusted severity matches the reported one', () => {
     expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.9 })).toBe('error (risk 0.9)');
   });

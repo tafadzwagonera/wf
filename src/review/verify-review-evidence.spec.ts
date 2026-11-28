@@ -9,6 +9,8 @@ const fileLines = [
   '};',
 ];
 
+const noDeletedFiles = new Set<string>();
+
 const readLines = (file: string): string[] | undefined => (file === 'src/a.ts' ? fileLines : undefined);
 
 const buildReview = (evidence: unknown[]): CodeReview => ({
@@ -24,7 +26,7 @@ describe('verifyReviewEvidence', () => {
   it('keeps a citation whose quote is on the cited line', () => {
     const citation = { file: 'src/a.ts', line: 3, quote: 'export const compile', note: 'n' };
 
-    const { review, droppedCount } = verifyReviewEvidence(buildReview([citation]), readLines);
+    const { review, droppedCount } = verifyReviewEvidence(buildReview([citation]), readLines, noDeletedFiles);
 
     expect(review.issues[0].evidence).toEqual([citation]);
     expect(droppedCount).toBe(0);
@@ -32,7 +34,8 @@ describe('verifyReviewEvidence', () => {
 
   it('moves the line to the nearest line holding the quote', () => {
     const { review, droppedCount } = verifyReviewEvidence(
-      buildReview([{ file: 'src/a.ts', line: 5, quote: '// Equality, not the bucket compiler' }]), readLines,
+      buildReview([{ file: 'src/a.ts', line: 5, quote: '// Equality, not the bucket compiler' }]),
+      readLines, noDeletedFiles,
     );
 
     expect(review.issues[0].evidence).toEqual([
@@ -43,7 +46,7 @@ describe('verifyReviewEvidence', () => {
 
   it('matches the quote ignoring whitespace differences', () => {
     const { review } = verifyReviewEvidence(
-      buildReview([{ file: 'src/a.ts', line: 4, quote: 'return   a;' }]), readLines,
+      buildReview([{ file: 'src/a.ts', line: 4, quote: 'return   a;' }]), readLines, noDeletedFiles,
     );
 
     expect(review.issues[0].evidence?.[0].line).toBe(4);
@@ -56,7 +59,7 @@ describe('verifyReviewEvidence', () => {
     ['an unreadable file', { file: 'src/missing.ts', line: 1, quote: 'const a' }],
     ['a line past the end of the file', { file: 'src/a.ts', line: 99, quote: 'const a = 1;' }],
   ])('drops %s', (_label, citation) => {
-    const { review, droppedCount } = verifyReviewEvidence(buildReview([citation]), readLines);
+    const { review, droppedCount } = verifyReviewEvidence(buildReview([citation]), readLines, noDeletedFiles);
 
     expect(review.issues[0].evidence).toBeUndefined();
     expect(droppedCount).toBe(1);
@@ -66,7 +69,7 @@ describe('verifyReviewEvidence', () => {
     const good = { file: 'src/a.ts', line: 4, quote: 'return a;' };
 
     const { review, droppedCount } = verifyReviewEvidence(
-      buildReview([good, { file: 'src/a.ts', line: 4, quote: 'bogus' }]), readLines,
+      buildReview([good, { file: 'src/a.ts', line: 4, quote: 'bogus' }]), readLines, noDeletedFiles,
     );
 
     expect(review.issues[0].evidence).toEqual([good]);
@@ -78,7 +81,7 @@ describe('verifyReviewEvidence', () => {
 
     verifyReviewEvidence(
       buildReview([{ file: 'src/a.ts', line: 1, quote: 'const a' }, { file: 'src/a.ts', line: 4, quote: 'return a' }]),
-      mockRead,
+      mockRead, noDeletedFiles,
     );
 
     expect(mockRead).toHaveBeenCalledTimes(1);
@@ -90,10 +93,80 @@ describe('verifyReviewEvidence', () => {
       summary: 's', issues: [{ severity: 'info', message: 'm' }], suggestions: [], approved: true,
     };
 
-    const result = verifyReviewEvidence(review, readLines);
+    const result = verifyReviewEvidence(review, readLines, noDeletedFiles);
 
     expect(result.review.issues).toEqual(review.issues);
     expect(result.droppedCount).toBe(0);
+  });
+
+  describe('unverified issues', () => {
+    const buildIssuesReview = (...issues: Record<string, unknown>[]): CodeReview => ({
+      summary: 's',
+      issues: issues.map(issue => ({ message: 'm', ...issue }) as never),
+      suggestions: [],
+      approved: true,
+    });
+
+    it('lists a warning whose only citation points at a file that cannot be read', () => {
+      const evidence = [{ file: 'src/missing.ts', line: 1, quote: 'const a' }];
+
+      const { unverifiedIssueIndexes } = verifyReviewEvidence(
+        buildIssuesReview({ severity: 'warning', evidence }), readLines, noDeletedFiles,
+      );
+
+      expect(unverifiedIssueIndexes).toEqual([0]);
+    });
+
+    it('does not list a warning whose only citation points at a file the diff deletes', () => {
+      const evidence = [{ file: 'src/missing.ts', line: 1, quote: 'const a' }];
+
+      const { unverifiedIssueIndexes } = verifyReviewEvidence(
+        buildIssuesReview({ severity: 'warning', evidence }), readLines, new Set(['src/missing.ts']),
+      );
+
+      expect(unverifiedIssueIndexes).toEqual([]);
+    });
+
+    it('lists warnings and errors without evidence, without a quote, or with a quote that is absent', () => {
+      const { unverifiedIssueIndexes } = verifyReviewEvidence(
+        buildIssuesReview(
+          { severity: 'warning' },
+          { severity: 'warning', evidence: [{ file: 'src/a.ts', line: 3 }] },
+          { severity: 'error', evidence: [{ file: 'src/a.ts', line: 3, quote: 'nowhere to be found' }] },
+        ),
+        readLines, noDeletedFiles,
+      );
+
+      expect(unverifiedIssueIndexes).toEqual([0, 1, 2]);
+    });
+
+    it('never lists info issues or documentation warnings', () => {
+      const { unverifiedIssueIndexes } = verifyReviewEvidence(
+        buildIssuesReview(
+          { severity: 'info' },
+          { severity: 'warning', origin: 'documentation' },
+          { severity: 'warning', file: 'README.md' },
+        ),
+        readLines, noDeletedFiles,
+      );
+
+      expect(unverifiedIssueIndexes).toEqual([]);
+    });
+
+    it('does not list a warning with one verified and one failed citation', () => {
+      const { unverifiedIssueIndexes } = verifyReviewEvidence(
+        buildIssuesReview({
+          severity: 'warning',
+          evidence: [
+            { file: 'src/a.ts', line: 4, quote: 'return a;' },
+            { file: 'src/a.ts', line: 4, quote: 'bogus' },
+          ],
+        }),
+        readLines, noDeletedFiles,
+      );
+
+      expect(unverifiedIssueIndexes).toEqual([]);
+    });
   });
 
   describe('issue line', () => {
@@ -106,7 +179,8 @@ describe('verifyReviewEvidence', () => {
 
     it('moves the issue line to the line holding its quote', () => {
       const { review, droppedCount } = verifyReviewEvidence(
-        buildIssueReview({ file: 'src/a.ts', line: 1, quote: '// Equality, not the bucket compiler' }), readLines,
+        buildIssueReview({ file: 'src/a.ts', line: 1, quote: '// Equality, not the bucket compiler' }),
+        readLines, noDeletedFiles,
       );
 
       expect(review.issues[0].line).toBe(2);
@@ -115,7 +189,8 @@ describe('verifyReviewEvidence', () => {
 
     it('drops the line and end line when the quote is not near the issue line', () => {
       const { review, droppedCount } = verifyReviewEvidence(
-        buildIssueReview({ file: 'src/a.ts', line: 3, endLine: 4, quote: 'nowhere to be found' }), readLines,
+        buildIssueReview({ file: 'src/a.ts', line: 3, endLine: 4, quote: 'nowhere to be found' }),
+        readLines, noDeletedFiles,
       );
 
       expect(review.issues[0].line).toBeUndefined();
@@ -125,7 +200,8 @@ describe('verifyReviewEvidence', () => {
 
     it('shifts the end line by the same amount as the line', () => {
       const { review } = verifyReviewEvidence(
-        buildIssueReview({ file: 'src/a.ts', line: 1, endLine: 2, quote: 'export const compile' }), readLines,
+        buildIssueReview({ file: 'src/a.ts', line: 1, endLine: 2, quote: 'export const compile' }),
+        readLines, noDeletedFiles,
       );
 
       expect(review.issues[0].line).toBe(3);
@@ -137,7 +213,7 @@ describe('verifyReviewEvidence', () => {
       ['is in an unreadable file', { file: 'src/missing.ts', line: 1, quote: 'const a' }],
       ['has no line', { file: 'src/a.ts', quote: 'const a' }],
     ])('leaves an issue alone when it %s', (_label, issue) => {
-      const { review, droppedCount } = verifyReviewEvidence(buildIssueReview(issue), readLines);
+      const { review, droppedCount } = verifyReviewEvidence(buildIssueReview(issue), readLines, noDeletedFiles);
 
       expect(review.issues[0]).toEqual(expect.objectContaining(issue));
       expect(droppedCount).toBe(0);

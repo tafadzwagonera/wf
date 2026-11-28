@@ -64,7 +64,7 @@ import type { AIRequest } from '../../common/types/ai.schema';
 import { planModelOutputSchema } from '../../common/types/ai.schema';
 import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
 import { coerceLegacyPlanShape } from '../../common/utils/plan-steps';
-import { codeReviewSchema } from '../../common/types/review.schema';
+import { codeReviewModelOutputSchema } from '../../common/types/review.schema';
 import { generateTicketSchema } from '../../common/types/generate-ticket.schema';
 import { AiProviderError, ConfigurationError, ExecutionError, isAiProviderErrorLike } from '../../common/utils/errors';
 import { formatZodError, isZodErrorLike } from '../../common/utils/zod-error.util';
@@ -1101,13 +1101,13 @@ const extractAnthropicResultMessage = (
 
 const stageResponseSchemas: Partial<Record<AgentStageName, string>> = {
   plan: buildSanitisedJsonSchema(z.toJSONSchema(planModelOutputSchema)),
-  review: buildSanitisedJsonSchema(z.toJSONSchema(codeReviewSchema)),
+  review: buildSanitisedJsonSchema(z.toJSONSchema(codeReviewModelOutputSchema)),
   generate: buildSanitisedJsonSchema(z.toJSONSchema(generateTicketSchema)),
 };
 
 const stageZodSchemas: Partial<Record<AgentStageName, { parse: (v: unknown) => unknown }>> = {
   plan: { parse: v => planModelOutputSchema.parse(coerceLegacyPlanShape(v)) },
-  review: codeReviewSchema,
+  review: codeReviewModelOutputSchema,
   generate: generateTicketSchema,
 };
 
@@ -1379,7 +1379,7 @@ export class StageAgentService {
   }
 
   private parseAndProcessReview(diff: string, response: string): CodeReview {
-    const parsed = codeReviewSchema.parse(
+    const parsed = codeReviewModelOutputSchema.parse(
       parseJsonResponse<CodeReview>(
         requireReviewResponseContent({ content: response, provider: this.resolveStageProvider('review'), model: this.resolveStageModel('review') })
       )
