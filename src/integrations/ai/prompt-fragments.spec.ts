@@ -15,6 +15,7 @@ import {
   reviewTraceGuidance,
   reviewSubAgentGuidance,
   reviewOutputSchema,
+  CROSS_REPO_CITATION_RULE,
   EVIDENCE_REQUIREMENT_RULE,
 } from './prompt-fragments';
 import { codeReviewModelOutputSchema, codeReviewSchema } from '../../common/types/review.schema';
@@ -242,6 +243,16 @@ describe('buildReviewPrompt', () => {
 
   it('wraps the diff in a triple-backtick fence', () => {
     expect(buildReviewPrompt({ diff: 'DIFF', guidelines: [] })).toContain('```\nDIFF\n```');
+  });
+});
+
+describe('cross-repository citation format', () => {
+  it.each([
+    ['reviewSubAgentGuidance', reviewSubAgentGuidance],
+    ['reviewOutputSchema', reviewOutputSchema],
+  ])('%s tells the reviewer to cite context repositories as <repo-basename>/<path>', (_name, fragment) => {
+    expect(fragment).toContain(CROSS_REPO_CITATION_RULE);
+    expect(fragment).toContain('<repo-basename>/<path>');
   });
 });
 

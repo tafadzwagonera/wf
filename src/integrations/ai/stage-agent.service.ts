@@ -188,6 +188,7 @@ type CliStagePassOpts = {
   passNumber?: number;
   prompt: string;
   repoDir?: string;
+  readDirs?: string[];
   responseValidator?: ResponseValidator;
   resumeProviderSessionId?: string;
   screenshots?: UiDesignScreenshot[];
@@ -318,6 +319,7 @@ type OpenAiStageContext = {
 
 type ReviewCodeOpts = {
   forkSession?: boolean; figmaContextSection?: string; screenshots?: UiDesignScreenshot[];
+  contextRepoDirs?: string[];
   onProviderSessionId?: ProviderSessionIdCallback;
 };
 
@@ -332,6 +334,7 @@ type StagePromptParams = {
   onProviderSessionId?: ProviderSessionIdCallback;
   priorStageSummary?: string;
   prompt: string;
+  readDirs?: string[];
   repoDir?: string;
   resumeProviderSessionId?: string;
   screenshots?: UiDesignScreenshot[];
@@ -1359,7 +1362,7 @@ export class StageAgentService {
   ) {
     return this.runStagePrompt({
       stage: 'review', ...base, forkSession: opts?.forkSession, screenshots: opts?.screenshots,
-      onProviderSessionId: opts?.onProviderSessionId,
+      readDirs: opts?.contextRepoDirs, onProviderSessionId: opts?.onProviderSessionId,
     });
   }
 
@@ -1644,7 +1647,7 @@ export class StageAgentService {
       anthropicContext, resumeProviderSessionId: params.resumeProviderSessionId,
       jsonSchema: params.jsonSchema,
       structuredOutput: params.structuredOutput,
-      readDirs: this.resolveScreenshotReadDirs(params.screenshots),
+      readDirs: [...this.resolveScreenshotReadDirs(params.screenshots), ...(params.readDirs ?? [])],
       allowSubAgents: subAgentEligibleStages.has(params.stage),
     });
   }
@@ -1881,7 +1884,7 @@ export class StageAgentService {
         : params.jsonSchema ?? this.resolveStageJsonSchema(params.stage),
       resumeProviderSessionId: params.resumeProviderSessionId, onProgress: params.onProgress,
       onProviderSessionId: params.onProviderSessionId,
-      forkSession: params.forkSession, screenshots: params.screenshots,
+      forkSession: params.forkSession, screenshots: params.screenshots, readDirs: params.readDirs,
     };
   }
 
@@ -2025,7 +2028,7 @@ export class StageAgentService {
       cwd: opts.repoDir ?? process.cwd(), tools: this.resolveCliStagePassTools(opts.stage, opts.repoDir),
       permissionMode: 'plan', sessionId: isResume ? opts.sessionId : undefined,
       jsonSchema: opts.jsonSchema, forkSession: opts.passNumber === 1 ? opts.forkSession : undefined,
-      screenshots: opts.screenshots,
+      screenshots: opts.screenshots, addDirs: opts.readDirs?.length ? opts.readDirs : undefined,
     });
   }
 

@@ -14,6 +14,8 @@ import { resolveCommitPolicy } from '../common/utils/implement-commit-policy';
 import { extractTicketKeyFromSourceName } from '../common/utils/commit-ticket-key';
 import type { CommitFormat } from '../workflows/stages/commit-stage.service';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
+import { deriveRepoReviewScope } from '../common/utils/derive-repo-review-scope';
+import { dedupeRepoDirs } from '../common/utils/dedupe-repo-dirs';
 import { assertReposResolvable, isRepoResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, scaffoldNewRepo, toRepoKeys } from '../agents/utils';
 import {
   buildPlanArtifactFilename,
@@ -223,6 +225,12 @@ type ReviewRunIdentity = {
   primaryRepo: string | undefined;
   trackerName: string;
   isCustomSource: boolean;
+};
+
+type CommitRepoFlags = {
+  isMultiRepo: boolean;
+  isCustomSource: boolean;
+  reviewRepos?: (string | undefined)[];
 };
 
 type ReviewRepoContext = {
@@ -841,7 +849,7 @@ export class IssueCommand extends CommandRunner {
 
     if (stagesToRun.includes(WorkflowStage.COMMIT) && planArtifact?.action !== 'investigate') {
       await this.executeCommitStage(
-        ctx.ticketKey, planArtifact, ctx.repos, options, ctx.trackerName, this.isCustomSourceRun(ctx)
+        ctx.ticketKey, planArtifact, ctx.repos, options, ctx.trackerName, this.isCustomSourceRun(ctx), ctx.repos
       );
     }
 
@@ -875,7 +883,7 @@ export class IssueCommand extends CommandRunner {
       ));
     }
     await this.executeCommitStage(
-      ctx.ticketKey, planArtifact, dirtyRepos, ctx.options, ctx.trackerName, this.isCustomSourceRun(ctx)
+      ctx.ticketKey, planArtifact, dirtyRepos, ctx.options, ctx.trackerName, this.isCustomSourceRun(ctx), ctx.repos
     );
   }
 
@@ -2013,13 +2021,20 @@ export class IssueCommand extends CommandRunner {
     if (isMultiRepo && !options?.silent) this.printRepoSubheader(repos, repo);
     const scopedContext = this.scopeReviewContext(sessionContext, { repo, primaryRepo, priorRecordsSource });
     const repoDir = resolveRepoBasePath(repo);
+    const commitDescriptionPath = this.resolveCommitDescriptionPath(repoDir, reviewContext);
     return this.agents.reviewer.execute(ticketArtifact, {
       skipExisting: !options?.force, repoDir, multiRepo: isMultiRepo,
-      commitDescriptionPath: this.resolveCommitDescriptionPath(repoDir, reviewContext),
+      contextRepoDirs: this.resolveContextRepoDirs(repo, repos), commitDescriptionPath,
       suppressHeader: isMultiRepo, silent: options?.silent,
-      sonar: options?.sonar, figma: options?.figma,
-      planArtifactPath: planArtifact?.path, action: planArtifact?.action,
+      sonar: options?.sonar, figma: options?.figma, planArtifactPath: planArtifact?.path, action: planArtifact?.action,
       onProviderSessionId, ...scopedContext,
+    });
+  }
+
+  private resolveContextRepoDirs(repo: string | undefined, repos: (string | undefined)[]): string[] {
+    return dedupeRepoDirs({
+      anchorDir: resolveRepoBasePath(repo),
+      repoDirs: repos.filter(other => other !== repo).map(other => resolveRepoBasePath(other)),
     });
   }
 
@@ -2108,13 +2123,13 @@ export class IssueCommand extends CommandRunner {
 
   private async commitForRepo(
     repo: string | undefined, ticketKey: string, planArtifact: PlanArtifact | undefined,
-    options: IssueOptions, trackerName: string, isMultiRepo: boolean, isCustomSource: boolean
+    options: IssueOptions, trackerName: string, { isMultiRepo, isCustomSource, reviewRepos = [repo] }: CommitRepoFlags
   ): Promise<void> {
     await initializeWfConfig(resolveRepoBasePath(repo));
     this.printRepoHeader(isMultiRepo, repo, options);
     const repoDir = resolveRepoBasePath(repo);
     const scopeSummary = await this.findCommitScopeSummary(repoDir, {
-      isCustomSource, options, planArtifact, ticketKey, trackerName,
+      isCustomSource, options, planArtifact, reviewRepos, ticketKey, trackerName,
     });
     const { commitTicketKey, commitFormat } = this.resolveCommitIdentity(ticketKey, isCustomSource);
     await this.agents.committer.execute({
@@ -2129,20 +2144,34 @@ export class IssueCommand extends CommandRunner {
 
   private async findCommitScopeSummary(
     repoDir: string,
-    { isCustomSource, options, planArtifact, ticketKey, trackerName }: {
+    { isCustomSource, options, planArtifact, reviewRepos, ticketKey, trackerName }: {
       isCustomSource: boolean; options: IssueOptions; planArtifact: PlanArtifact | undefined;
-      ticketKey: string; trackerName: string;
+      reviewRepos: (string | undefined)[]; ticketKey: string; trackerName: string;
     }
   ): Promise<string | undefined> {
     const stagedDiff = await this.gitService.getDiff(true, repoDir);
+    const reviewArtifactPath = isCustomSource
+      ? resolveCustomReviewArtifactPath(repoDir, ticketKey)
+      : this.resolveScopedReviewArtifactPath({ repoDir, reviewRepos, ticketKey, trackerName });
     const scopeSummary = resolveCommitScopeSummary({
       repoBaseDir: repoDir, trackerName, ticketKey, knownPlanSummary: planArtifact?.plan?.summary, stagedDiff,
-      ...(isCustomSource && { reviewArtifactPath: resolveCustomReviewArtifactPath(repoDir, ticketKey) }),
+      ...(reviewArtifactPath && { reviewArtifactPath }),
     }) ?? undefined;
     if (scopeSummary && scopeSummary !== planArtifact?.plan?.summary && !options?.silent) {
       console.log(chalk.gray('  Using scope summary from prior review/plan'));
     }
     return scopeSummary;
+  }
+
+  private resolveScopedReviewArtifactPath(
+    { repoDir, reviewRepos, ticketKey, trackerName }: {
+      repoDir: string; reviewRepos: (string | undefined)[]; ticketKey: string; trackerName: string;
+    }
+  ): string | undefined {
+    if (reviewRepos.length < 2) return undefined;
+    const reviewDirs = reviewRepos.map(repo => resolveRepoBasePath(repo));
+    const repoScope = deriveRepoReviewScope({ repoDir, siblingDirs: reviewDirs.filter(dir => dir !== repoDir) });
+    return resolveReviewArtifactPath(reviewDirs[0], trackerName, ticketKey, 'md', repoScope);
   }
 
   private resolveCommitIdentity(
@@ -2156,12 +2185,15 @@ export class IssueCommand extends CommandRunner {
 
   private async executeCommitStage(
     ticketKey: string, planArtifact: PlanArtifact | undefined,
-    repos: (string | undefined)[], options: IssueOptions, trackerName: string, isCustomSource: boolean
+    repos: (string | undefined)[], options: IssueOptions, trackerName: string, isCustomSource: boolean,
+    reviewRepos: (string | undefined)[] = repos
   ): Promise<void> {
     const isMultiRepo = repos.length > 1;
     this.printStageHeader(isMultiRepo, options?.silent, '💾 STAGE 5: Commit Changes');
     for (const repo of repos) {
-      await this.commitForRepo(repo, ticketKey, planArtifact, options, trackerName, isMultiRepo, isCustomSource);
+      await this.commitForRepo(
+        repo, ticketKey, planArtifact, options, trackerName, { isMultiRepo, isCustomSource, reviewRepos }
+      );
     }
   }
 

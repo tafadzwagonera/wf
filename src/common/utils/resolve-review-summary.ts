@@ -12,16 +12,18 @@ import type { PlanArtifactFormat } from '../types/plan-artifact.schema';
  * @param trackerName - Tracker namespace (e.g., 'jira', 'bitbucket')
  * @param ticketKey - Ticket identifier (e.g., 'PROJ-123')
  * @param format - Review artifact format; defaults to markdown
+ * @param repoScope - Repo scope of a multi-repo `wf issue` review; the scoped file lives in `repoBaseDir`'s directory
  * @returns Absolute path to the review artifact
  */
 export const resolveReviewArtifactPath = (
   repoBaseDir: string,
   trackerName: string,
   ticketKey: string,
-  format: PlanArtifactFormat = 'md'
+  format: PlanArtifactFormat = 'md',
+  repoScope?: string
 ): string => {
   const ticketPath = path.join(resolveArtifactDir(repoBaseDir, trackerName), `${ticketKey}.md`);
-  return deriveReviewArtifactPath(ticketPath, undefined, format);
+  return deriveReviewArtifactPath(ticketPath, repoScope, format);
 };
 
 export const resolveCustomReviewArtifactPath = (

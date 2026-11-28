@@ -1,4 +1,8 @@
 import { verifyReviewEvidence } from './verify-review-evidence';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { createTempDir } from '../common/testing/temp-dir';
+import { buildMultiRepoFileReader } from '../common/utils/build-repo-file-reader';
 import type { CodeReview } from '../common/types/review.schema';
 
 const fileLines = [
@@ -218,5 +222,67 @@ describe('verifyReviewEvidence', () => {
       expect(review.issues[0]).toEqual(expect.objectContaining(issue));
       expect(droppedCount).toBe(0);
     });
+  });
+});
+
+describe('verifyReviewEvidence across repositories', () => {
+  let anchorDir: string;
+  let contextDir: string;
+
+  beforeEach(() => {
+    const root = createTempDir('verify-evidence-repos-');
+    anchorDir = path.join(root, 'repo-a');
+    contextDir = path.join(root, 'repo-b');
+    fs.mkdirSync(path.join(anchorDir, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(contextDir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(anchorDir, 'src/shared.ts'), 'export const anchorOnly = 1;\n');
+    fs.writeFileSync(path.join(contextDir, 'src/client.ts'), 'x\nexport const consumer = call();\n');
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  const buildReader = () => buildMultiRepoFileReader({ anchorDir, contextDirs: [contextDir] });
+
+  it('keeps a <repo-basename>/<path> citation and does not demote its warning', () => {
+    const citation = { file: 'repo-b/src/client.ts', line: 1, quote: 'export const consumer' };
+
+    const { review, unverifiedIssueIndexes } = verifyReviewEvidence(
+      buildReview([citation]), buildReader(), noDeletedFiles,
+    );
+
+    expect(review.issues[0].evidence).toEqual([{ ...citation, line: 2 }]);
+    expect(unverifiedIssueIndexes).toEqual([]);
+  });
+
+  it('keeps the line of an issue located in a context repository', () => {
+    const review: CodeReview = {
+      summary: 's', suggestions: [], approved: true,
+      issues: [{
+        severity: 'info', message: 'm', file: 'repo-b/src/client.ts', line: 2, quote: 'export const consumer',
+      } as never],
+    };
+
+    const verified = verifyReviewEvidence(review, buildReader(), noDeletedFiles);
+
+    expect(verified.review.issues[0]).toEqual(expect.objectContaining({ file: 'repo-b/src/client.ts', line: 2 }));
+    expect(verified.droppedCount).toBe(0);
+  });
+
+  it('reads the anchor repository first when the same relative path exists there', () => {
+    fs.mkdirSync(path.join(anchorDir, 'repo-b'), { recursive: true });
+    fs.writeFileSync(path.join(anchorDir, 'repo-b/src.ts'), 'anchor copy\n');
+    const citation = { file: 'repo-b/src.ts', line: 1, quote: 'anchor copy' };
+
+    const { review } = verifyReviewEvidence(buildReview([citation]), buildReader(), noDeletedFiles);
+
+    expect(review.issues[0].evidence).toEqual([citation]);
+  });
+
+  it('drops a citation that escapes the context repository root', () => {
+    const citation = { file: 'repo-b/../repo-a/src/shared.ts', line: 1, quote: 'anchorOnly' };
+
+    const { review } = verifyReviewEvidence(buildReview([citation]), buildReader(), noDeletedFiles);
+
+    expect(review.issues[0].evidence).toBeUndefined();
   });
 });

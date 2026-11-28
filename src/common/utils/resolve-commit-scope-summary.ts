@@ -21,8 +21,9 @@ export interface ResolveCommitScopeSummaryOptions {
 /**
  * Resolve the scope summary for a commit using a tiered lookup strategy.
  *
- * Tier 0: Use the diff-grounded commit description saved beside the review artifact,
- *         only when its sha256 matches the exact `stagedDiff`
+ * Tier 0: Use the diff-grounded commit description saved beside the review artifact (or beside the
+ *         repository's own review path when `reviewArtifactPath` points elsewhere), only when its sha256
+ *         matches the exact `stagedDiff`
  * Tier 1: Check for an existing code review artifact summary
  * Tier 2: Use the caller-supplied `knownPlanSummary` — the authoritative plan
  *         already resolved for this run (via its plan token), if any
@@ -41,11 +42,11 @@ export interface ResolveCommitScopeSummaryOptions {
  * @returns Summary text from description, review, or plan, or null if none available
  */
 export const resolveCommitScopeSummary = (options: ResolveCommitScopeSummaryOptions): string | null => {
-  const { repoBaseDir, trackerName, ticketKey, knownPlanSummary, stagedDiff, reviewArtifactPath } = options;
+  const { repoBaseDir, trackerName, ticketKey, knownPlanSummary, reviewArtifactPath } = options;
   if (!ticketKey && !reviewArtifactPath) return null;
   const defaultPath = reviewArtifactPath ?? resolveReviewArtifactPath(repoBaseDir, trackerName, ticketKey as string);
   const effectivePath = findExistingReviewArtifact(defaultPath) ?? defaultPath;
-  const tierZero = resolveFreshCommitDescription(effectivePath, stagedDiff);
+  const tierZero = resolveTierZero(options, effectivePath);
   if (tierZero) return tierZero;
   const reviewSummary = readReviewArtifactSummary(effectivePath);
   if (reviewSummary) return reviewSummary;
@@ -54,6 +55,14 @@ export const resolveCommitScopeSummary = (options: ResolveCommitScopeSummaryOpti
   const repoName = path.basename(path.resolve(repoBaseDir));
   const matchingPlan = detectPriorPlans(repoName).plans.find(p => p.ticketKey === ticketKey);
   return matchingPlan?.summary && matchingPlan.summary.length > 0 ? matchingPlan.summary : null;
+};
+
+const resolveTierZero = (options: ResolveCommitScopeSummaryOptions, effectivePath: string): string | null => {
+  const { repoBaseDir, trackerName, ticketKey, stagedDiff, reviewArtifactPath } = options;
+  const fresh = resolveFreshCommitDescription(effectivePath, stagedDiff);
+  if (fresh || !ticketKey || !reviewArtifactPath) return fresh;
+  const repoPath = resolveReviewArtifactPath(repoBaseDir, trackerName, ticketKey);
+  return repoPath === effectivePath ? null : resolveFreshCommitDescription(repoPath, stagedDiff);
 };
 
 export const resolveFreshCommitDescription = (reviewPath: string, stagedDiff: string | undefined): string | null => {

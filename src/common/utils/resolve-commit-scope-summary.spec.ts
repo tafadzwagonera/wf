@@ -210,6 +210,21 @@ describe('resolveCommitScopeSummary', () => {
       expect(mockReadCommitDescriptionRecord).not.toHaveBeenCalled();
     });
 
+    it('falls back to the sidecar beside the repository review path when the override has none', () => {
+      mockReadCommitDescriptionRecord.mockReturnValueOnce(null).mockReturnValueOnce(record);
+      mockReadReviewArtifactSummary.mockReturnValue('Review summary');
+
+      const result = resolveCommitScopeSummary({
+        ...baseOptions, stagedDiff, reviewArtifactPath: '/path/to/PROJ-123-repo-b-review.md',
+      });
+
+      expect(result).toBe(rendered);
+      expect(mockReadCommitDescriptionRecord.mock.calls.map(([filePath]) => filePath)).toEqual([
+        '/path/to/PROJ-123-repo-b-review.commit-description.json',
+        '/path/to/PROJ-123-review.commit-description.json',
+      ]);
+    });
+
     it('reads the reviewArtifactPath override even when ticketKey is null', () => {
       mockReadCommitDescriptionRecord.mockReturnValueOnce(record);
 

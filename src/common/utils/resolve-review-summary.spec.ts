@@ -33,6 +33,17 @@ describe('resolveReviewArtifactPath', () => {
   });
 });
 
+describe('resolveReviewArtifactPath repo scope', () => {
+  it('returns the scoped path in the given repo directory for a multi-repo wf issue review', () => {
+    const result = resolveReviewArtifactPath('/tmp/repo-a', 'jira', 'PROJ-1', 'md', 'repo-b');
+    expect(result).toMatch(/repo-a\/jira\/PROJ-1-repo-b-review\.md$/);
+  });
+
+  it('keeps the unscoped path when no scope is given', () => {
+    expect(resolveReviewArtifactPath('/tmp/repo-a', 'jira', 'PROJ-1')).toMatch(/jira\/PROJ-1-review\.md$/);
+  });
+});
+
 describe('resolveReviewArtifactPath format variants', () => {
   it.each(['json', 'yaml', 'yml'] as const)('returns a -review.%s path for that format', format => {
     const result = resolveReviewArtifactPath('/tmp/current-app', 'jira', 'PROJ-123', format);
@@ -345,5 +356,33 @@ describe('findDatePrefixedReviewArtifact', () => {
     fs.mkdirSync(path.join(appDir, '2026-10-20-plan-review.md'));
 
     expect(find('plan')).toBeNull();
+  });
+});
+
+describe('finding a repo-scoped review artifact written by a multi-repo wf issue run', () => {
+  let artifactDir: string;
+
+  beforeEach(() => {
+    artifactDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'scoped-review-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(artifactDir, { recursive: true, force: true });
+    jest.restoreAllMocks();
+  });
+
+  it('finds PROJ-1-repo-b-review.md and not the other repository\'s review', () => {
+    const repoBReview = path.join(artifactDir, 'PROJ-1-repo-b-review.md');
+    fs.writeFileSync(repoBReview, '# review');
+
+    expect(findExistingReviewArtifact(path.join(artifactDir, 'PROJ-1-repo-b-review.md'))).toBe(repoBReview);
+    expect(findExistingReviewArtifact(path.join(artifactDir, 'PROJ-1-repo-a-review.md'))).toBeNull();
+  });
+
+  it('finds a scoped review written in another format', () => {
+    const jsonReview = path.join(artifactDir, 'PROJ-1-repo-b-review.json');
+    fs.writeFileSync(jsonReview, '{}');
+
+    expect(findExistingReviewArtifact(path.join(artifactDir, 'PROJ-1-repo-b-review.md'))).toBe(jsonReview);
   });
 });

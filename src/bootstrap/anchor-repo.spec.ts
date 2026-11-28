@@ -60,7 +60,9 @@ describe('anchor repo resolution', () => {
       [['issue', 'ABC-1'], true],
       [['issue:implement', 'ABC-1'], true],
       [['issue:plan', 'ABC-1'], true],
-      [['issue:review', 'ABC-1'], false],
+      [['issue:review', 'ABC-1'], true],
+      [['issue:review', '--detect', 'x'], false],
+      [['issue:fetch', 'ABC-1'], false],
       [['issue:plan', '--detect', 'test-infra'], false],
       [['issue:plan', '--detect=test-infra'], false],
     ])('returns the expected result for %j', (argv, expected) => {
@@ -177,6 +179,60 @@ describe('anchor repo resolution', () => {
     });
   });
 
+  describe('when issue:review is run from a direct child of a repos dir', () => {
+    const prUrlOfWf = 'https://github.com/acme/wf/pull/7';
+    const prUrlOfOther = 'https://github.com/acme/other/pull/7';
+
+    it('injects cwd as the first -r for local changes', async () => {
+      const result = await resolveAnchorArgv({
+        argv: ['issue:review', '-r', 'other'], cwd: insideCwd, isInteractive: true, confirm: createMockConfirm(true),
+      });
+
+      expect(result).toEqual(['issue:review', '-r', insideCwd, '-r', 'other']);
+    });
+
+    it('is a no-op when the first -r is the current directory', async () => {
+      const argv = ['issue:review', '-r', insideCwd, 'other'];
+
+      const result = await resolveAnchorArgv({
+        argv, cwd: insideCwd, isInteractive: true, confirm: createMockConfirm(true),
+      });
+
+      expect(result).toEqual(argv);
+    });
+
+    it('injects for a PR URL that belongs to the current repository', async () => {
+      const result = await resolveAnchorArgv({
+        argv: ['issue:review', prUrlOfWf, '-r', 'other'], cwd: insideCwd, isInteractive: true,
+        confirm: createMockConfirm(true),
+      });
+
+      expect(result).toEqual(['issue:review', prUrlOfWf, '-r', insideCwd, '-r', 'other']);
+    });
+
+    it('leaves argv alone for a PR URL that belongs to another repository', async () => {
+      const argv = ['issue:review', prUrlOfOther, '-r', 'other'];
+
+      const result = await resolveAnchorArgv({
+        argv, cwd: insideCwd, isInteractive: true, confirm: createMockConfirm(true),
+      });
+
+      expect(result).toEqual(argv);
+    });
+
+    it.each([
+      ['a PR URL whose repository name differs only by case', 'https://github.com/acme/WF/pull/7'],
+      ['a malformed URL token', 'http://'],
+    ])('injects cwd for %s', async (_label, token) => {
+      const result = await resolveAnchorArgv({
+        argv: ['issue:review', token, '-r', 'other'], cwd: insideCwd, isInteractive: true,
+        confirm: createMockConfirm(true),
+      });
+
+      expect(result).toEqual(['issue:review', token, '-r', insideCwd, '-r', 'other']);
+    });
+  });
+
   describe('when run from a nested directory', () => {
     it.each([
       ['issue without -r', ['issue', 'ABC-1']],
@@ -210,7 +266,7 @@ describe('anchor repo resolution', () => {
 
   describe('when the command is not a multi-repo command', () => {
     it.each([insideCwd, outsideCwd])('leaves argv unchanged from %s', async cwd => {
-      const argv = ['issue:review', 'ABC-1', '-r', 'api'];
+      const argv = ['issue:fetch', 'ABC-1', '-r', 'api'];
 
       const result = await resolveAnchorArgv({ argv, cwd, isInteractive: true, confirm: createMockConfirm(true) });
 

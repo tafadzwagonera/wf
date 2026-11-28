@@ -23,8 +23,11 @@ import {
 } from '../common/utils/errors';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { UniversalTicket } from '../common/dto/universal-ticket.dto';
-import { resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath } from '../agents/utils';
+import {
+  assertReposResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath,
+} from '../agents/utils';
 import { resolveCustomSourcePath } from '../common/utils/custom-source';
+import { dedupeRepoDirs } from '../common/utils/dedupe-repo-dirs';
 import { resolveExistingRepoDir } from '../common/utils/repo-resolution';
 import { initializeWfConfig } from '../config/wf-config-loader';
 import { parseReposOption } from './utils/repos-option';
@@ -65,6 +68,7 @@ interface IssueReviewOptions {
   ticketKey?: string;
   tracker?: string;
   repos?: string[];
+  contextRepoDirs?: string[];
   criteria?: string;
   replaceCriteria?: string;
   silent?: boolean;
@@ -190,12 +194,12 @@ const loadCriteriaFromFile = (filePath: string, baseDir: string): string[] => {
   name: 'issue:review',
   description:
     'AI-powered code review of local changes, ticket-associated pull requests, or PR diffs. '
-    + 'Each review includes nested trace provenance, issue-local suggestions, and diff-aligned inline comment anchors. Ticket-keyed reviews are cached to `<ticket>-review.<format>`, where the format comes from `-f/--format` or `stages.review.outputFormat` (default md); a cached artifact is served regardless of the format it was written in, and regenerating with `--force` under a different format replaces the stale variant so each ticket keeps exactly one review artifact. In multi-repo runs the artifact gains a repo-scope suffix — `<ticket>-<repo-basename>-review.<ext>`, one file per repository — so each repo\'s cached result is stored independently and the first repository\'s cached review is never served to subsequent repositories in the same run; mono-repo runs stay unscoped so the artifact shares its stem with the commit-description sidecar. '
+    + 'Each review includes nested trace provenance, issue-local suggestions, and diff-aligned inline comment anchors. Ticket-keyed reviews are cached to `<ticket>-review.<format>`, where the format comes from `-f/--format` or `stages.review.outputFormat` (default md); a cached artifact is served regardless of the format it was written in, and regenerating with `--force` under a different format replaces the stale variant so each ticket keeps exactly one review artifact. In `wf issue` multi-repo runs the artifact gains a repo-scope suffix — `<ticket>-<repo-basename>-review.<ext>`, one file per repository — so each repo\'s cached result is stored independently and the first repository\'s cached review is never served to subsequent repositories in the same run; standalone `issue:review` never adds the suffix, and mono-repo runs stay unscoped so the artifact shares its stem with the commit-description sidecar. '
     + 'The review rubric includes Accessibility (roles, focus states, screen-reader operability), Scope & necessity (replaces the former separate Scope and Necessity criteria), and Pattern grounding (checks flagged patterns against actual codebase conventions before raising an issue) among its default criteria. Approval requires no model veto (the reason is recorded in `approvalReason`) and no non-documentation warning or error with `risk` of 0.2 or above (a missing risk counts as 1, and unverified issues still count); risk-adjusted severity is shown inline but does not decide the verdict. '
     + 'Reviews are enriched with detected repo conventions (linter, formatter, language, TypeScript config) and structured verification results; for eligible PR and single-repository reviews, lint, typecheck, and test run live in an invocation-scoped disposable git worktree after the exact reviewed diff is applied, leaving the target repository untouched. Verification records passed, failed, or not-run status and are persisted beside the review in Markdown, JSON, and YAML output. Use `--skip-verification` to bypass it. '
     + 'Blank or blocked AI review responses fail fast with provider-aware diagnostics instead of generic parse errors; Codex CLI schema/configuration rejections preserve the provider detail and are not reported as rate-limit failures. '
     + 'Runs the SonarQube CLI (`sonar analyze secrets` then `sonar analyze`) when `stages.review.sonar` is `true` or `--sonar` is passed; requires `sonar` on PATH and an authenticated `sonar auth status`. Scopes the scan to staged changes when present, otherwise to the merge-base diff against a source branch recovered from `--session-id`, a locally-persisted session for `--ticket-key`, a plan manifest, git reflog, or an interactive prompt, in that order. A bare `--ticket-key` with no matching local session, or any run where no base branch can be resolved, falls back to an unscoped `sonar analyze` and logs a WARN entry to the on-disk log with context `sonar-stage`; a recorded source-branch lookup that fails (for example an unreadable session directory) logs a WARN with the same context and the scan falls back to the development or upstream branch. Findings are reported and logged at WARN with context `sonar-scanner`, and review continues; a clean scan is confirmed too, both on the console and in the persisted log (at INFO), so it stays distinguishable from a scan that never ran; a missing CLI or auth/project misconfiguration continues the review without Sonar findings, leaving other targets in the same run unaffected. That failure warning is always logged at WARN with context `sonar-stage` and is not hidden by `--silent`. '
-    + 'Use `--sonar-only` to run only the SonarQube scan for local repositories; it skips AI review, verification, Figma, comments, and chat, prints findings directly, exits 0 for clean or finding-bearing scans, and propagates scan/setup failures through the normal error handler. '
+    + 'Use `--sonar-only` to run only the SonarQube scan for the anchor (first `-r`) repository; it skips AI review, verification, Figma, comments, and chat, prints findings directly, exits 0 for clean or finding-bearing scans, and propagates scan/setup failures through the normal error handler. '
     + 'CLI-backed review sessions send a final human-readable epilogue after parsing the JSON review; Claude CLI forks that epilogue session, while Codex CLI resumes the same session because its JSON exec path has no fork flag. '
     + 'Runs a Figma design-conformance check when `stages.review.figma` is `true` or `--figma` is passed; Figma frame links captured from the ticket description during `issue:plan` are stored in the plan manifest and re-read at review time to fetch design context via the Figma REST API, injecting frame name, dimensions, and screenshot URL into the review prompt so the reviewer model can evaluate visual conformance against the original frames. If all frame fetches fail despite valid links being present, a WARN is written to the on-disk agent log to distinguish network or token failures from the links-absent case. '
     + 'When `--ui-design-screenshots` was passed to `issue:plan` or `issue`, the resolved screenshot paths are stored in the plan artifact; at review time those paths are re-read and handed to the reviewer — base64-encoded as multimodal prompt content for API-backed providers, or as filesystem paths appended to the prompt (with each screenshot directory granted via `--add-dir`) for the Claude CLI backend — so the reviewer can check UI conformance against the original design files. '
@@ -230,13 +234,25 @@ export class IssueReviewCommand extends CommandRunner {
     }
 
     const source = passedParams[0];
-    const repoInputs = options?.repos?.length ? options.repos : [];
+    const [anchorInput, ...contextInputs] = options?.repos ?? [];
+    const repoInputs = anchorInput ? [anchorInput] : [];
 
     await executeAsyncWithCatch({ fn: async () => {
       this.validateReviewInputs(source, options);
+      const contextRepoDirs = this.resolveContextRepoDirs(anchorInput, contextInputs);
       await ensureWfHome();
-      await this.executeReviewWorkflow(source, repoInputs, options);
+      await this.executeReviewWorkflow(source, repoInputs, { ...options, contextRepoDirs });
     } });
+  }
+
+  private resolveContextRepoDirs(anchorInput: string | undefined, contextInputs: string[]): string[] {
+    if (contextInputs.length === 0) return [];
+    assertReposResolvable(contextInputs);
+    const existingAnchorDir = anchorInput ? resolveExistingRepoDir(anchorInput, process.cwd()) : null;
+    return dedupeRepoDirs({
+      anchorDir: existingAnchorDir ?? resolveRepoBasePath(anchorInput),
+      repoDirs: contextInputs.flatMap(repo => resolveExistingRepoDir(repo, process.cwd()) ?? []),
+    });
   }
 
   private async executeReviewWorkflow(
@@ -556,12 +572,12 @@ export class IssueReviewCommand extends CommandRunner {
       console.log(chalk.gray('  Repository: ' + this.formatRepoScope(repoDirs) + '\n'));
       console.log(chalk.bold.cyan('\n🔍 Reviewing Current Repository Changes\n'));
     }
-    const diff = await this.reviewRepoSet(repoDirs);
+    const diff = await this.reviewAnchorRepo(repoDirs[0]);
     return {
       title: 'Current repository changes (' + this.formatRepoScope(repoDirs) + ')',
       diff,
       context: this.buildRepoContext(repoDirs, 'current repository changes'),
-      repoDir: repoDirs[0], repoCount: repoDirs.length,
+      repoDir: repoDirs[0], repoCount: 1,
     };
   }
 
@@ -713,11 +729,11 @@ export class IssueReviewCommand extends CommandRunner {
     if (!options?.silent) {
       console.log(chalk.gray('  Repository: ' + this.formatRepoScope(repoDirs) + '\n'));
     }
-    const diff = await this.reviewRepoSet(repoDirs);
+    const diff = await this.reviewAnchorRepo(repoDirs[0]);
     return [{
       title: 'Local repository changes (' + this.formatRepoScope(repoDirs) + ')',
-      diff, context: ticketCtx + '\n\n' + this.buildRepoContext(repoDirs, 'repositories under review'),
-      repoDir: repoDirs[0], repoCount: repoDirs.length,
+      diff, context: ticketCtx + '\n\n' + this.buildRepoContext(repoDirs, 'repository under review'),
+      repoDir: repoDirs[0], repoCount: 1,
     }];
   }
 
@@ -791,6 +807,7 @@ export class IssueReviewCommand extends CommandRunner {
       replaceCriteria: Boolean(options?.replaceCriteria),
       additionalContextSections: this.buildAdditionalContextSections(stageResults.sonarResult),
       repoDir: target.repoDir,
+      contextRepoDirs: options?.contextRepoDirs,
       resumeProviderSessionId: options?.sessionId,
       priorStageSummary: options?.priorStageSummary,
       forkSession: options?.forkSession,
@@ -1070,7 +1087,7 @@ export class IssueReviewCommand extends CommandRunner {
   @Option({
     flags: '-r, --repos <repos...>',
     description:
-      'Space-separated repositories; used as remote PR-discovery hints for ticket review, and as local review roots when the repositories exist on disk. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects)',
+      'Space-separated repositories. The first is the anchor: the repository being reviewed and where config loads from. Every later repository is read-only context the reviewer can search for callers and shared contracts; each must exist locally, and the review stage must run on the agent or cli backend (the standard backend ignores them with a warning). Review every repository with `wf issue -r a b`. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects)',
     required: false,
   })
   parseRepos(val: string | string[], previous: string[] = []): string[] {
@@ -1113,7 +1130,7 @@ export class IssueReviewCommand extends CommandRunner {
 
   @Option({
     flags: '--sonar-only',
-    description: 'Run only the SonarQube CLI scan (implies --sonar) and exit; skips AI review, verification, Figma, comments, and chat. Findings print and exit 0; scan or setup failures exit 1.',
+    description: 'Run only the SonarQube CLI scan of the anchor (first -r) repository (implies --sonar) and exit; skips AI review, verification, Figma, comments, and chat. Findings print and exit 0; scan or setup failures exit 1.',
   })
   parseSonarOnly(): boolean {
     return true;
@@ -1316,19 +1333,9 @@ export class IssueReviewCommand extends CommandRunner {
     return diff;
   }
 
-  private async reviewRepoSet(repoDirs: string[]): Promise<string> {
-    const sections: string[] = [];
-
-    for (const repoDir of repoDirs) {
-      const diff = await this.reviewCurrentRepo(repoDir);
-      if (!diff || diff.trim().length === 0) {
-        continue;
-      }
-
-      sections.push(repoDirs.length > 1 ? `## Repository: ${path.basename(repoDir)}\n\n${diff}` : diff);
-    }
-
-    return sections.join('\n\n');
+  private async reviewAnchorRepo(repoDir: string): Promise<string> {
+    const diff = await this.reviewCurrentRepo(repoDir);
+    return diff?.trim() ? diff : '';
   }
 
   /**

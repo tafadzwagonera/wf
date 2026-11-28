@@ -991,6 +991,103 @@ describe('ReviewerAgent', () => {
     });
   });
 
+  describe('context repositories', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('maps contextRepoDirs into the reviewDiff options', async () => {
+      jest.spyOn(require('fs'), 'existsSync').mockReturnValue(false);
+      const reviewDiff = jest.fn().mockResolvedValue({
+        review: { summary: 'ok', issues: [], suggestions: [], approved: true }, sessionId: undefined,
+      });
+      const module = await Test.createTestingModule({
+        providers: [
+          ReviewerAgent,
+          { provide: CliPresenter, useValue: createMockPresenter() },
+          {
+            provide: GitService,
+            useValue: {
+              getStatus: jest.fn().mockResolvedValue({ files: ['src/some.ts'] }),
+              stageAll: jest.fn(),
+              getDiff: jest.fn().mockResolvedValue('diff --git a/src/some.ts b/src/some.ts'),
+            },
+          },
+          {
+            provide: ReviewStageService,
+            useValue: {
+              reviewDiff,
+              buildReviewArtifact: jest.fn().mockReturnValue({ review: {}, path: '/tmp/x.md', approved: true }),
+            },
+          },
+          { provide: SonarStageService, useValue: createMockSonarStageService() },
+          { provide: FigmaStageService, useValue: createMockFigmaStageService() },
+        ],
+      }).compile();
+
+      await module.get(ReviewerAgent).execute(
+        { ticketKey: 'PROJ-300', content: '# PROJ-300', path: '/tmp/.wf/PROJ-300.md' },
+        { repoDir: '/tmp/repo-a', contextRepoDirs: ['/tmp/repo-b'], skipExisting: true }
+      );
+
+      expect(reviewDiff).toHaveBeenCalledTimes(1);
+      expect(reviewDiff.mock.calls[0][1]).toEqual(
+        expect.objectContaining({ repoDir: '/tmp/repo-a', contextRepoDirs: ['/tmp/repo-b'] })
+      );
+    });
+  });
+
+  describe('review artifact names for repositories sharing a basename', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    const executeScoped = async (repoDir: string, contextRepoDirs: string[]) => {
+      jest.spyOn(require('fs'), 'existsSync').mockReturnValue(false);
+      const buildReviewArtifact = jest.fn().mockReturnValue({ review: {}, path: '/tmp/x.md', approved: true });
+      const module = await Test.createTestingModule({
+        providers: [
+          ReviewerAgent,
+          { provide: CliPresenter, useValue: createMockPresenter() },
+          {
+            provide: GitService,
+            useValue: {
+              getStatus: jest.fn().mockResolvedValue({ files: ['src/some.ts'] }),
+              stageAll: jest.fn(),
+              getDiff: jest.fn().mockResolvedValue('diff --git a/src/some.ts b/src/some.ts'),
+            },
+          },
+          {
+            provide: ReviewStageService,
+            useValue: {
+              reviewDiff: jest.fn().mockResolvedValue({
+                review: { summary: 'ok', issues: [], suggestions: [], approved: true },
+              }),
+              buildReviewArtifact,
+            },
+          },
+          { provide: SonarStageService, useValue: createMockSonarStageService() },
+          { provide: FigmaStageService, useValue: createMockFigmaStageService() },
+        ],
+      }).compile();
+      await module.get(ReviewerAgent).execute(
+        { ticketKey: 'PROJ-400', content: '# PROJ-400', path: '/tmp/.wf/PROJ-400.md' },
+        { repoDir, contextRepoDirs, multiRepo: true, skipExisting: true }
+      );
+      expect(buildReviewArtifact).toHaveBeenCalledTimes(1);
+      return buildReviewArtifact.mock.calls[0][3] as string;
+    };
+
+    it('gives two same-named repositories different scopes', async () => {
+      const scopeOne = await executeScoped('/work/one/app', ['/work/two/app']);
+      const scopeTwo = await executeScoped('/work/two/app', ['/work/one/app']);
+
+      expect(scopeOne).toMatch(/^app-[0-9a-f]{8}$/);
+      expect(scopeTwo).toMatch(/^app-[0-9a-f]{8}$/);
+      expect(scopeOne).not.toBe(scopeTwo);
+    });
+
+    it('keeps the plain basename when no sibling shares it', async () => {
+      expect(await executeScoped('/work/one/app', ['/work/two/api'])).toBe('app');
+    });
+  });
+
   describe('multi-repo repoScope threading', () => {
     afterEach(() => jest.restoreAllMocks());
 

@@ -144,16 +144,16 @@ export const COMMAND_DOCS = {
         command: 'wf issue:review --ticket-key PROJ-2971 --criteria review-guidelines.md',
       },
       {
-        comment: 'Review a ticket and associated pull requests from credentialed adapters using a remote repo hint',
-        command: 'wf issue:review --ticket-key PROJ-3057 -r repo-b',
+        comment: 'Review repo-a with repo-b as read-only context, so a change that breaks a consumer in repo-b is seen',
+        command: 'wf issue:review -r repo-a repo-b',
       },
       {
-        comment: 'Review a ticket and its associated pull requests across credentialed repos',
-        command: 'wf issue:review --ticket-key PROJ-2971 --tracker jira --repos repo',
+        comment: 'Review a ticket and its associated pull requests for the anchor repo, with another repo as context',
+        command: 'wf issue:review --ticket-key PROJ-2971 --tracker jira --repos repo-a repo-b',
       },
       {
-        comment: 'Force re-review a ticket, ignoring cached artifacts',
-        command: 'wf issue:review --ticket-key PROJ-2971 --force --tracker jira -r repo-b',
+        comment: 'Force re-review a ticket in the anchor repo, ignoring cached artifacts',
+        command: 'wf issue:review --ticket-key PROJ-2971 --force --tracker jira -r repo-a',
       },
       {
         comment: 'Review a pull request and post review comments with diff-aligned inline anchors',

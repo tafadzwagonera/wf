@@ -3229,7 +3229,8 @@ describe('IssueCommand', () => {
       await (command as any).runWorkflowStages(ctx, { ticketArtifact: {} as any, planArtifact }, undefined);
 
       expect(commitSpy).toHaveBeenCalledWith(
-        expect.anything(), expect.anything(), ['repoA', 'newRepo'], expect.anything(), expect.anything(), expect.any(Boolean)
+        expect.anything(), expect.anything(), ['repoA', 'newRepo'], expect.anything(), expect.anything(), expect.any(Boolean),
+        ctx.repos
       );
     });
   });
@@ -3454,7 +3455,8 @@ describe('IssueCommand', () => {
         key === 'git.commitFormat' ? configuredFormat : defaultValue
       );
       await (command as any).commitForRepo(
-        '/tmp/consumer-app/repo-a', ticketKey, undefined, { silent: true }, 'jira', false, isCustomSource
+        '/tmp/consumer-app/repo-a', ticketKey, undefined, { silent: true }, 'jira',
+        { isMultiRepo: false, isCustomSource }
       );
       return executeSpy;
     };
@@ -4014,6 +4016,97 @@ describe('IssueCommand', () => {
       expect(reviewerExecute).toHaveBeenCalledTimes(1);
       expect(reviewerExecute.mock.calls[0][1].priorStageSummary).toContain('summary');
       expect(reviewerExecute.mock.calls[0][1].priorStageSummary).toContain('implement-note');
+    });
+  });
+
+  describe('runReviewForRepo context repositories', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('passes every other repo directory to the reviewer as context', async () => {
+      const command = await buildCommand();
+      const mockReviewerExecute = jest.fn().mockResolvedValue(null);
+      (command as any).agents = { reviewer: { execute: mockReviewerExecute, persistArtifact: jest.fn() } };
+
+      await (command as any).runReviewForRepo('repo-a', {
+        trackerName: 'jira',
+        isCustomSource: false,
+        isMultiRepo: true,
+        options: { silent: true },
+        planArtifact: undefined,
+        repos: ['repo-a', 'repo-b', 'repo-c'],
+        sessionContext: {},
+        ticketArtifact: { ticketKey: 'PROJ-1', content: '#PROJ-1', path: '/tmp/jira/PROJ-1.md' },
+        ticketKey: 'PROJ-1',
+        primaryRepo: 'repo-a',
+      });
+
+      expect(mockReviewerExecute).toHaveBeenCalledTimes(1);
+      expect(mockReviewerExecute.mock.calls[0][1]).toEqual(expect.objectContaining({
+        repoDir: '/tmp/consumer-app/repo-a',
+        contextRepoDirs: ['/tmp/consumer-app/repo-b', '/tmp/consumer-app/repo-c'],
+      }));
+    });
+  });
+
+  describe('commit stage review artifact lookup in a multi-repo run', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    const resolveScoped = async (repoDir: string, reviewRepos: string[]) => {
+      const command = await buildCommand();
+      return (command as any).resolveScopedReviewArtifactPath({
+        repoDir, reviewRepos, ticketKey: 'PROJ-1', trackerName: 'jira',
+      });
+    };
+
+    it('looks for <ticket>-<repo>-review.md in the primary repo directory', async () => {
+      const result = await resolveScoped('/tmp/consumer-app/repo-b', ['repo-a', 'repo-b']);
+
+      expect(result).toMatch(/repo-a\/jira\/PROJ-1-repo-b-review\.md$/);
+    });
+
+    it('uses distinct hash-suffixed names for repositories sharing a basename', async () => {
+      const first = await resolveScoped('/tmp/consumer-app/one/app', ['one/app', 'two/app']);
+      const second = await resolveScoped('/tmp/consumer-app/two/app', ['one/app', 'two/app']);
+
+      expect(first).toMatch(/PROJ-1-app-[0-9a-f]{8}-review\.md$/);
+      expect(second).toMatch(/PROJ-1-app-[0-9a-f]{8}-review\.md$/);
+      expect(first).not.toBe(second);
+    });
+
+    it.each([
+      ['a multi-repo run', ['repo-a', 'repo-b']],
+      ['a single-repo run', ['repo-b']],
+    ])('keeps the commit description beside the repository review path in %s so issue:commit finds it',
+      async (_label, repos) => {
+        const command = await buildCommand();
+
+        const descriptionPath = (command as any).resolveCommitDescriptionPath('/tmp/consumer-app/repo-b', {
+          isCustomSource: false, repos, ticketKey: 'PROJ-1', trackerName: 'jira',
+        });
+
+        expect(descriptionPath).toMatch(/repo-b\/jira\/PROJ-1-review\.commit-description\.json$/);
+      });
+
+    it('leaves a single-repo run on the default lookup', async () => {
+      expect(await resolveScoped('/tmp/consumer-app/repo-a', ['repo-a'])).toBeUndefined();
+    });
+
+    it('hands the scoped path to the scope-summary lookup when committing one repo of a multi-repo run', async () => {
+      const command = await buildCommand();
+      jest.spyOn((command as any).gitService, 'getDiff').mockResolvedValue('diff');
+      const scopedSpy = jest.spyOn(command as any, 'resolveScopedReviewArtifactPath');
+
+      await (command as any).findCommitScopeSummary('/tmp/consumer-app/repo-b', {
+        isCustomSource: false, options: { silent: true }, planArtifact: undefined,
+        reviewRepos: ['repo-a', 'repo-b'], ticketKey: 'PROJ-1', trackerName: 'jira',
+      });
+
+      expect(scopedSpy).toHaveBeenCalledTimes(1);
+      expect(scopedSpy).toHaveBeenCalledWith(expect.objectContaining({ reviewRepos: ['repo-a', 'repo-b'] }));
     });
   });
 
@@ -4625,7 +4718,9 @@ describe('IssueCommand', () => {
       const command = await buildCommand();
       (command as any).agents = { committer: { execute: jest.fn().mockResolvedValue(undefined) } };
 
-      await (command as any).commitForRepo('repo-a', 'PROJ-123', undefined, { silent: true }, 'jira', false, false);
+      await (command as any).commitForRepo('repo-a', 'PROJ-123', undefined, { silent: true }, 'jira', {
+        isMultiRepo: false, isCustomSource: false,
+      });
 
       expect(mockGitService.getDiff).toHaveBeenCalledWith(true, '/tmp/consumer-app/repo-a');
       expect(scopeSpy).toHaveBeenCalledWith(expect.objectContaining({ stagedDiff: 'diff --git a/a b/a', ticketKey: 'PROJ-123' }));
@@ -4637,7 +4732,9 @@ describe('IssueCommand', () => {
       const command = await buildCommand();
       (command as any).agents = { committer: { execute: jest.fn().mockResolvedValue(undefined) } };
 
-      await (command as any).commitForRepo('repo-a', 'my-plan', undefined, { silent: true }, 'jira', false, true);
+      await (command as any).commitForRepo('repo-a', 'my-plan', undefined, { silent: true }, 'jira', {
+        isMultiRepo: false, isCustomSource: true,
+      });
 
       expect(scopeSpy).toHaveBeenCalledWith(expect.objectContaining({
         reviewArtifactPath: expect.stringMatching(/repo-a\/my-plan-review\.md$/),

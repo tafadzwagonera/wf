@@ -118,13 +118,13 @@ wf/
 
 ## Anchor Repository Resolution
 
-`issue`, `issue:implement` and `issue:plan` treat the first `-r` repository as the anchor (artifact storage and config). Where you run the command decides how the anchor is chosen:
+`issue`, `issue:implement`, `issue:plan` and `issue:review` treat the first `-r` repository as the anchor (artifact storage and config). Where you run the command decides how the anchor is chosen:
 
 - **Inside a repos directory** (cwd is a direct child of a `$WF_REPOS_DIR` entry, for example `~/Projects/wf`): cwd is the anchor and `-r` is optional. Any `-r` repositories become secondary. With `--custom-plan` the injected cwd is the anchor, so extra `-r` repositories trigger the existing "others ignored" warning.
 - **Outside**: with `-r`, wf asks "Is `<first -r repo>` the anchor repository?". Answering no aborts; put the anchor first in `-r`. With no TTY or with `-s`/`--silent`, wf prints a warning, appends it to `agent-<date>.log`, and continues with the first `-r` repo. Without `-r`, config falls back to cwd.
 - **Nested** (deeper than a direct child, for example `~/Projects/wf/src`): every wf command, not only the multi-repo ones, fails with a `ConfigurationError` asking you to run from the repo root (or pass `-r` when none was given), and logs it at `ERROR` level in `agent-<date>.log`. `-r` does not bypass this.
 
-Outside the nested case, commands other than these three, and `--detect` invocations, are never changed. The prompt and warning run before config is loaded, so they are written to the default `~/.wf/logs` and not to a configured `log.directory`.
+Outside the nested case, commands other than these four, and `--detect` invocations, are never changed. The prompt and warning run before config is loaded, so they are written to the default `~/.wf/logs` and not to a configured `log.directory`.
 
 ## Artifact Resolution Rules
 

@@ -2630,6 +2630,27 @@ describe('StageAgentService', () => {
       expect(buildCliArgs.mock.calls.at(-1)?.[0].tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'Skill']);
     });
 
+    it('grants context repositories to the main review turn with --add-dir', async () => {
+      buildCliArgs.mockClear();
+      spawnCli
+        .mockImplementationOnce(
+          makeClaudeStream({
+            type: 'result', subtype: 'success', result: validReviewJson, session_id: 'claude-review-session-42',
+          })
+        )
+        .mockImplementationOnce(
+          makeClaudeStream({ type: 'assistant', message: { content: [{ type: 'text', text: 'Approved.' }] } })
+        );
+
+      const service = new StageAgentService(createClaudeCliReviewConfigService());
+
+      await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo', undefined, undefined, undefined, {
+        contextRepoDirs: ['/tmp/repo-b', '/tmp/repo-c'],
+      });
+
+      expect(buildCliArgs.mock.calls[0][0].addDirs).toEqual(['/tmp/repo-b', '/tmp/repo-c']);
+    });
+
     it('uses the same Claude Code CLI arguments as the main review turn', async () => {
       spawnCli
         .mockImplementationOnce(

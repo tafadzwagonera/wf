@@ -228,6 +228,8 @@ export const reviewTraceGuidance = `   Trace principles — use judgment, not me
 
 export const EVIDENCE_REQUIREMENT_RULE = 'Evidence rule: every warning or error carries at least one evidence citation (documentation findings are exempt); for something missing, cite the line where it would live and quote the code that lacks it; report a finding you cannot cite as "info" or as "Unverified assumption: ...".';
 
+export const CROSS_REPO_CITATION_RULE = 'Cross-repository citations: when a "Related repositories" section is present, cite code in a context repository as <repo-basename>/<path> (for example repo-b/src/client.ts); code in the reviewed repository keeps its repository-relative path.';
+
 export const reviewSubAgentGuidance = `   Sub-agent delegation — apply when a sub-agent tool (Task or Agent) is available:
    - Before composing the trace, delegate codebase investigation to parallel read-only sub-agents:
      one walks the concrete call stack outward from each changed entry point, one records the
@@ -250,6 +252,7 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — apply when a 
    - Give every citation a "quote": the exact text of the cited line, copied from the file after
      re-reading it. The tool drops any citation whose quote is not found on or near that line.
    - ${EVIDENCE_REQUIREMENT_RULE}
+   - ${CROSS_REPO_CITATION_RULE}
    - Report one issue per location: never merge findings from several files or places into one
      issue; file and line must point at the code the issue is about. Give every issue a "quote":
      the exact text of the line it points at, copied from the file after re-reading it.
@@ -264,6 +267,7 @@ export const reviewOutputSchema = `Return ONLY a valid JSON object. Reference:
 Prefer an absolute line number. Degrade to a line range (line + endLine) when the issue spans multiple lines. Omit line and endLine entirely when the issue cannot be pinned to specific lines.
 Populate each issue's "evidence" array with the file:line citations that substantiated it during validation.
 ${EVIDENCE_REQUIREMENT_RULE}
+${CROSS_REPO_CITATION_RULE}
 Give every citation a "quote" holding the exact text of the cited line, copied from the file; the tool drops citations whose quote is not found on or within ten lines of that line.
 Report one issue per location; never merge findings from several files into one issue.
 Give every issue a "quote" holding the exact text of the line it points at; the tool drops the line number when the quote is not found on or within ten lines of it.

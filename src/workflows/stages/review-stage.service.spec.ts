@@ -201,6 +201,65 @@ describe('ReviewStageService', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
+  describe('context repositories', () => {
+    const contextRepoDirs = ['/repos/repo-b'];
+
+    it('lists context repositories in the review context and grants them to the review agent', async () => {
+      const { service, stageAgentService } = await buildService({ agentEnabled: true });
+
+      await service.reviewDiff('diff --git a/file b/file', {
+        context: 'ticket PROJ-1', repoDir: '/repos/repo-a', contextRepoDirs,
+      });
+
+      const [, guidelines, , , , , opts] = (stageAgentService.reviewCode as jest.Mock).mock.calls[0];
+      const joined = (guidelines as string[]).join('\n');
+      expect(joined).toContain('## Related repositories');
+      expect(joined).toContain('- repo-b: /repos/repo-b');
+      expect(joined).toContain('cite their code as <repo>/<path>');
+      expect(opts).toEqual(expect.objectContaining({ contextRepoDirs }));
+    });
+
+    it('warns and ignores context repositories when the review stage is not agent-backed', async () => {
+      const { service, aiService } = await buildService({ agentEnabled: false });
+      const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const onProgress = jest.fn();
+
+      await service.reviewDiff('diff', { context: 'c', repoDir: '/repos/repo-a', contextRepoDirs, onProgress });
+
+      const guidelines = (aiService.reviewCode as jest.Mock).mock.calls[0][1] as string[];
+      expect(guidelines.join('\n')).not.toContain('## Related repositories');
+      const warning = expect.stringContaining('ignoring context repositories: repo-b');
+      expect(logSpy).toHaveBeenCalledWith('WARN', warning, 'review-stage');
+      expect(onProgress).toHaveBeenCalledWith(warning);
+    });
+
+    it('keeps a warning that cites a context repository instead of demoting it', async () => {
+      const { service, stageAgentService } = await buildService({ agentEnabled: true });
+      const anchorDir = createManagedTempDir('review-anchor');
+      const contextDir = path.join(createManagedTempDir('review-context-root'), 'repo-b');
+      fs.mkdirSync(path.join(contextDir, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(contextDir, 'src', 'b.ts'), 'export const consumer = 1;\n');
+      (stageAgentService.reviewCode as jest.Mock).mockResolvedValue({
+        review: {
+          ...mockReview,
+          issues: [{
+            severity: 'warning', message: 'breaks consumer',
+            evidence: [{ file: 'repo-b/src/b.ts', line: 1, quote: 'export const consumer' }],
+          }],
+        },
+      });
+
+      const { review } = await service.reviewDiff('diff', {
+        context: 'c', repoDir: anchorDir, contextRepoDirs: [contextDir],
+      });
+
+      expect(review.issues[0]).not.toHaveProperty('unverified', true);
+      expect(review.issues[0].evidence).toEqual([
+        { file: 'repo-b/src/b.ts', line: 1, quote: 'export const consumer' },
+      ]);
+    });
+  });
+
   describe('issue evidence verification', () => {
     const evidenceReview = (evidence: unknown[]) => ({
       ...mockReview,

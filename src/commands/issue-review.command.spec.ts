@@ -81,6 +81,7 @@ import { SessionService } from '../common/session/session.service';
 import { ErrorHandler } from '../common/utils/error-handler';
 import { resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath } from '../agents/utils';
 import { ConfigurationError, ExecutionError } from '../common/utils/errors';
+import { ValidationError } from '../common/errors/app.error';
 import { initializeWfConfig } from '../config/wf-config-loader';
 import { SonarStageService } from '../review/sonar-stage.service';
 import { FigmaStageService } from '../review/figma-stage.service';
@@ -515,6 +516,65 @@ describe('IssueReviewCommand', () => {
     });
   });
 
+  describe('context repositories', () => {
+    let contextDir: string;
+
+    beforeEach(() => {
+      contextDir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-context-'));
+    });
+
+    afterEach(() => {
+      fs.rmSync(contextDir, { recursive: true, force: true });
+    });
+
+    it('fails with ValidationError before any agent starts when a context repo does not resolve', async () => {
+      const { command, reviewStageService } = await buildCommand();
+      const handleSpy = jest.spyOn(ErrorHandler, 'handle').mockImplementation(() => undefined as never);
+      const reviewAnchorRepoSpy = jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff');
+
+      await command.run([], { repos: ['anchor', '/no/such/context-repo'], silent: true });
+
+      expect(handleSpy).toHaveBeenCalledTimes(1);
+      expect(handleSpy.mock.calls[0][0]).toBeInstanceOf(ValidationError);
+      expect(handleSpy.mock.calls[0][0].message).toContain("Repository '/no/such/context-repo' not found");
+      expect(reviewAnchorRepoSpy).not.toHaveBeenCalled();
+      expect(reviewStageService.reviewDiff).not.toHaveBeenCalled();
+    });
+
+    it('reviews only the anchor diff with repoCount 1 and hands context dirs to the review stage', async () => {
+      const { command, reviewStageService } = await buildCommand();
+      const reviewAnchorRepoSpy = jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('anchor diff');
+      const buildLocalRepoTargetSpy = jest.spyOn(command as any, 'buildLocalRepoTarget');
+
+      await command.run([], { repos: ['anchor', contextDir], silent: true });
+
+      expect(buildLocalRepoTargetSpy).toHaveBeenCalledTimes(1);
+      await expect(buildLocalRepoTargetSpy.mock.results[0].value).resolves.toEqual(
+        expect.objectContaining({ repoCount: 1, repoDir: '/mock/anchor' })
+      );
+      expect(reviewAnchorRepoSpy).toHaveBeenCalledTimes(1);
+      expect(reviewAnchorRepoSpy).toHaveBeenCalledWith('/mock/anchor');
+      expect(reviewStageService.reviewDiff).toHaveBeenCalledWith(
+        'anchor diff',
+        expect.objectContaining({
+          repoDir: '/mock/anchor',
+          contextRepoDirs: [fs.realpathSync(contextDir)],
+        })
+      );
+    });
+
+    it('treats a repeated anchor as no context', async () => {
+      const { command, reviewStageService } = await buildCommand();
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('anchor diff');
+
+      await command.run([], { repos: [contextDir, contextDir], silent: true });
+
+      expect(reviewStageService.reviewDiff).toHaveBeenCalledWith(
+        'anchor diff', expect.objectContaining({ contextRepoDirs: [] })
+      );
+    });
+  });
+
   describe('--sonar-only', () => {
     it('parses the flag as true', async () => {
       const { command } = await buildCommand();
@@ -570,15 +630,16 @@ describe('IssueReviewCommand', () => {
       expect(writeFileSyncSpy).toHaveBeenCalledWith(outputPath, expect.stringContaining('Rule hit'));
     });
 
-    it('scans every local repository sequentially', async () => {
+    it('scans the anchor repository only and ignores context repositories', async () => {
       const { command, sonarStageService } = await buildCommand();
       sonarStageService.scanIfEnabled.mockResolvedValue({ status: 'clean', steps: [] });
+      const contextDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sonar-context-'));
 
-      await command.run([], { sonarOnly: true, repos: ['a', 'b'] });
+      await command.run([], { sonarOnly: true, repos: ['a', contextDir] });
 
-      expect(sonarStageService.scanIfEnabled).toHaveBeenCalledTimes(2);
-      expect(sonarStageService.scanIfEnabled).toHaveBeenNthCalledWith(1, expect.objectContaining({ repoDir: '/mock/a' }));
-      expect(sonarStageService.scanIfEnabled).toHaveBeenNthCalledWith(2, expect.objectContaining({ repoDir: '/mock/b' }));
+      expect(sonarStageService.scanIfEnabled).toHaveBeenCalledTimes(1);
+      expect(sonarStageService.scanIfEnabled).toHaveBeenCalledWith(expect.objectContaining({ repoDir: '/mock/a' }));
+      fs.rmSync(contextDir, { recursive: true, force: true });
     });
 
     it('propagates scan failures to ErrorHandler without containment warning', async () => {
@@ -728,7 +789,7 @@ describe('IssueReviewCommand', () => {
 
     it('reconstructs wrapped bullets under their section instead of fragmenting them', async () => {
       const { command, reviewStageService } = await buildCommand();
-      jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('diff content');
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
       mockCriteriaFile();
 
       await command.run([], { replaceCriteria: criteriaPath });
@@ -829,7 +890,7 @@ describe('IssueReviewCommand', () => {
 
     it('reviews open pull request diffs instead of local changes when PRs are discovered', async () => {
       const { command, reviewStageService, adapters } = await buildCommand();
-      const reviewRepoSetSpy = jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('local diff');
+      const reviewAnchorRepoSpy = jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('local diff');
 
       adapters.bitbucketAdapter.findPullRequestsByTicketKey.mockResolvedValue([
         'https://bitbucket.org/workspace/repo/pull-requests/161',
@@ -841,7 +902,7 @@ describe('IssueReviewCommand', () => {
 
       await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
-      expect(reviewRepoSetSpy).not.toHaveBeenCalled();
+      expect(reviewAnchorRepoSpy).not.toHaveBeenCalled();
       expect(reviewStageService.reviewDiff).toHaveBeenNthCalledWith(
         1,
         'diff 160',
@@ -1031,7 +1092,7 @@ describe('IssueReviewCommand', () => {
 
     it('prompts for local review when no pull request is found', async () => {
       const { command, reviewStageService, adapters, promptMock } = await buildCommand();
-      const reviewRepoSetSpy = jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('local diff');
+      const reviewAnchorRepoSpy = jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('local diff');
       jest.spyOn(command as any, 'canResolveRepoLocally').mockReturnValue(true);
 
       adapters.bitbucketAdapter.findPullRequestsByTicketKey.mockResolvedValue([]);
@@ -1042,18 +1103,18 @@ describe('IssueReviewCommand', () => {
       await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
       expect(promptMock).toHaveBeenCalled();
-      expect(reviewRepoSetSpy).toHaveBeenCalled();
+      expect(reviewAnchorRepoSpy).toHaveBeenCalled();
       expect(reviewStageService.reviewDiff).toHaveBeenCalledWith(
         'local diff',
         expect.objectContaining({
-          context: expect.stringContaining('repositories under review'),
+          context: expect.stringContaining('repository under review'),
         })
       );
     });
 
     it('fails when ticket review would fall back to local changes for an unresolved repo input', async () => {
       const { command, reviewStageService, adapters, promptMock } = await buildCommand();
-      const reviewRepoSetSpy = jest.spyOn(command as any, 'reviewRepoSet');
+      const reviewAnchorRepoSpy = jest.spyOn(command as any, 'reviewAnchorRepo');
       jest.spyOn(command as any, 'canResolveRepoLocally').mockReturnValue(false);
       const handleSpy = jest.spyOn(ErrorHandler, 'handle').mockImplementation(() => undefined as never);
       const resolveRepoBasePathMock = resolveRepoBasePath as jest.MockedFunction<typeof resolveRepoBasePath>;
@@ -1076,13 +1137,13 @@ describe('IssueReviewCommand', () => {
         })
       );
       expect(promptMock).not.toHaveBeenCalled();
-      expect(reviewRepoSetSpy).not.toHaveBeenCalled();
+      expect(reviewAnchorRepoSpy).not.toHaveBeenCalled();
       expect(reviewStageService.reviewDiff).not.toHaveBeenCalled();
     });
 
     it('fails with an actionable error when discovery cannot run without remote repo scope', async () => {
       const { command, reviewStageService, adapters, promptMock } = await buildCommand();
-      const reviewRepoSetSpy = jest.spyOn(command as any, 'reviewRepoSet');
+      const reviewAnchorRepoSpy = jest.spyOn(command as any, 'reviewAnchorRepo');
       const handleSpy = jest.spyOn(ErrorHandler, 'handle').mockImplementation(() => undefined as never);
 
       adapters.bitbucketAdapter.findPullRequestsByTicketKey.mockRejectedValue(
@@ -1103,13 +1164,13 @@ describe('IssueReviewCommand', () => {
         })
       );
       expect(promptMock).not.toHaveBeenCalled();
-      expect(reviewRepoSetSpy).not.toHaveBeenCalled();
+      expect(reviewAnchorRepoSpy).not.toHaveBeenCalled();
       expect(reviewStageService.reviewDiff).not.toHaveBeenCalled();
     });
 
     it('fans out only across credentialed pull-request discovery adapters', async () => {
       const { command, reviewStageService, adapters, promptMock } = await buildCommand();
-      const reviewRepoSetSpy = jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('local diff');
+      const reviewAnchorRepoSpy = jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('local diff');
       const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation();
       jest.spyOn(command as any, 'canResolveRepoLocally').mockReturnValue(true);
 
@@ -1119,12 +1180,12 @@ describe('IssueReviewCommand', () => {
 
       await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
-      expect(reviewRepoSetSpy).toHaveBeenCalled();
+      expect(reviewAnchorRepoSpy).toHaveBeenCalled();
       expect(adapters.githubAdapter.findPullRequestsByTicketKey).toHaveBeenCalled();
       expect(reviewStageService.reviewDiff).toHaveBeenCalledWith(
         'local diff',
         expect.objectContaining({
-          context: expect.stringContaining('repositories under review'),
+          context: expect.stringContaining('repository under review'),
         })
       );
       expect(consoleLogSpy).not.toHaveBeenCalledWith(expect.stringContaining('PR discovery skipped for github'));
@@ -1132,7 +1193,7 @@ describe('IssueReviewCommand', () => {
 
     it('returns without reviewing when the fallback prompt selects return', async () => {
       const { command, reviewStageService, adapters, promptMock } = await buildCommand();
-      const reviewRepoSetSpy = jest.spyOn(command as any, 'reviewRepoSet');
+      const reviewAnchorRepoSpy = jest.spyOn(command as any, 'reviewAnchorRepo');
       jest.spyOn(command as any, 'canResolveRepoLocally').mockReturnValue(true);
 
       adapters.bitbucketAdapter.findPullRequestsByTicketKey.mockResolvedValue([]);
@@ -1143,13 +1204,13 @@ describe('IssueReviewCommand', () => {
       await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
       expect(promptMock).toHaveBeenCalled();
-      expect(reviewRepoSetSpy).not.toHaveBeenCalled();
+      expect(reviewAnchorRepoSpy).not.toHaveBeenCalled();
       expect(reviewStageService.reviewDiff).not.toHaveBeenCalled();
     });
 
     it('logs the standardized non-interactive warning before returning', async () => {
       const { command, reviewStageService, adapters, promptMock } = await buildCommand();
-      const reviewRepoSetSpy = jest.spyOn(command as any, 'reviewRepoSet');
+      const reviewAnchorRepoSpy = jest.spyOn(command as any, 'reviewAnchorRepo');
       const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation();
       jest.spyOn(command as any, 'canResolveRepoLocally').mockReturnValue(true);
 
@@ -1161,7 +1222,7 @@ describe('IssueReviewCommand', () => {
 
       expect(consoleLogSpy).toHaveBeenCalledWith('⚠ Non-interactive session; returning without local review');
       expect(promptMock).not.toHaveBeenCalled();
-      expect(reviewRepoSetSpy).not.toHaveBeenCalled();
+      expect(reviewAnchorRepoSpy).not.toHaveBeenCalled();
       expect(reviewStageService.reviewDiff).not.toHaveBeenCalled();
     });
 
@@ -1215,7 +1276,7 @@ describe('IssueReviewCommand', () => {
   describe('interactive chat session ID forwarding', () => {
     it('should forward sessionId to startChatSession when interactive chat is accepted', async () => {
       const { command, promptMock, conversationService } = await buildCommand();
-      jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('diff content');
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
       setInteractiveSession();
 
       promptMock.mockResolvedValue({ startChat: true } as any);
@@ -1233,7 +1294,7 @@ describe('IssueReviewCommand', () => {
 
     it('loads prior stage summary and forks the session when --session-id is provided', async () => {
       const { command, reviewStageService, sessionService } = await buildCommand();
-      jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('diff content');
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
       sessionService.findByProviderSessionId.mockResolvedValue({
         stages: {
           plan: { summary: 'Plan summary from prior stage' },
@@ -1257,11 +1318,11 @@ describe('IssueReviewCommand', () => {
   describe('saved output', () => {
     it('--force has no effect on local diff reviews', async () => {
       const { command, reviewStageService } = await buildCommand();
-      const reviewRepoSetSpy = jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('diff content');
+      const reviewAnchorRepoSpy = jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
 
       await command.run([], { force: true });
 
-      expect(reviewRepoSetSpy).toHaveBeenCalled();
+      expect(reviewAnchorRepoSpy).toHaveBeenCalled();
       expect(reviewStageService.reviewDiff).toHaveBeenCalledWith(
         'diff content',
         expect.objectContaining({
@@ -1378,12 +1439,12 @@ describe('IssueReviewCommand', () => {
 
     it('writes the new review sections in the expected order', async () => {
       const { command } = await buildCommand();
-      const reviewRepoSetSpy = jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('diff content');
+      const reviewAnchorRepoSpy = jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
       const writeFileSyncSpy = jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => {});
 
       await command.run([], { output: 'review.txt' });
 
-      expect(reviewRepoSetSpy).toHaveBeenCalled();
+      expect(reviewAnchorRepoSpy).toHaveBeenCalled();
       const output = writeFileSyncSpy.mock.calls[0][1] as string;
       expect(output).toContain('CALL STACK:');
       expect(output).toContain('STATE TRANSITION:');
@@ -1405,7 +1466,7 @@ describe('IssueReviewCommand', () => {
 
     it('writes the changes-requested verdict for unapproved reviews', async () => {
       const { command, reviewStageService } = await buildCommand();
-      jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('diff content');
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
       const writeFileSyncSpy = jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => {});
 
       reviewStageService.reviewDiff.mockResolvedValue({ review: { ...mockReview, approved: false } });
@@ -1591,7 +1652,7 @@ describe('IssueReviewCommand', () => {
   describe('interactive follow-up chat', () => {
     it('prompts for interactive chat after review when TTY is available', async () => {
       const { command, promptMock, conversationService } = await buildCommand();
-      jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('diff content');
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
       setInteractiveSession();
 
       promptMock.mockResolvedValue({ startChat: true } as any);
@@ -1665,7 +1726,7 @@ describe('IssueReviewCommand', () => {
 
     it('skips interactive chat prompt in silent mode', async () => {
       const { command, promptMock, conversationService } = await buildCommand();
-      jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('diff content');
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
       setInteractiveSession();
 
       await command.run([], { silent: true });
@@ -1682,7 +1743,7 @@ describe('IssueReviewCommand', () => {
 
     it('skips interactive chat prompt in non-interactive session', async () => {
       const { command, promptMock, conversationService } = await buildCommand();
-      jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('diff content');
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
       setNonInteractiveSession();
 
       await command.run([], {});
@@ -1699,7 +1760,7 @@ describe('IssueReviewCommand', () => {
 
     it('still outputs artifact path in silent mode', async () => {
       const { command } = await buildCommand();
-      jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('diff content');
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
       const writeFileSyncSpy = jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => {});
       const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation();
 
@@ -1736,7 +1797,7 @@ describe('IssueReviewCommand', () => {
       jest.spyOn(require('fs'), 'existsSync').mockReturnValue(false);
       jest.spyOn(ErrorHandler, 'handle').mockImplementation(() => undefined as never);
       jest.spyOn(command as any, 'canResolveRepoLocally').mockReturnValue(true);
-      jest.spyOn(command as any, 'reviewRepoSet').mockResolvedValue('local diff');
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('local diff');
       const promptMock = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
       promptMock.mockResolvedValue({ decision: 'local' } as any);
       setInteractiveSession();

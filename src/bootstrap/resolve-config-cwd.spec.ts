@@ -75,6 +75,14 @@ describe('resolveConfigCwd', () => {
     );
   });
 
+  it('loads config from the first repo and leaves later unresolved repos to the command', () => {
+    mockExistsSync.mockImplementation(target => target === path.resolve('/current/wf', 'repo-a'));
+
+    expect(resolveConfigCwd(['issue:review', '-r', 'repo-a', 'repo-missing'])).toBe(
+      path.resolve('/current/wf', 'repo-a')
+    );
+  });
+
   it('falls back to process.cwd when no repo override is present', () => {
     expect(resolveConfigCwd(['issue', 'PROJ-3054'])).toBe('/current/wf');
   });

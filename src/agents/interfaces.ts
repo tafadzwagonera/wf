@@ -64,6 +64,7 @@ export interface PlannerOptions {
 export interface ReviewerOptions {
   skipExisting?: boolean;
   repoDir?: string;
+  contextRepoDirs?: string[];
   multiRepo?: boolean;
   suppressHeader?: boolean;
   silent?: boolean;

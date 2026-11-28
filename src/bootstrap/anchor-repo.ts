@@ -6,7 +6,7 @@ import { resolveExistingRepoDir } from '../common/utils/repo-resolution';
 import { getWfReposDirs } from '../common/utils/wf-paths';
 import { findRepoFlag, findRepoFlagIndex, INLINE_REPOS_PREFIX, resolveOrThrow } from './resolve-config-cwd';
 
-const multiRepoCommands = new Set(['issue', 'issue:implement', 'issue:plan']);
+const multiRepoCommands = new Set(['issue', 'issue:implement', 'issue:plan', 'issue:review']);
 const silentFlags = new Set(['-s', '--silent']);
 const DETECT_FLAG = '--detect';
 const ANCHOR_LOG_CONTEXT = 'anchor';
@@ -44,7 +44,7 @@ export const findCommandName = (argv: string[]): string | undefined => argv.find
  * Decide whether the anchor-repo rules apply to this invocation.
  *
  * @param argv - Raw CLI argv values without the node and script entries
- * @returns True only for issue, issue:implement and issue:plan without --detect
+ * @returns True only for issue, issue:implement, issue:plan and issue:review without --detect
  */
 export const requiresAnchor = (argv: string[]): boolean => {
   const commandName = findCommandName(argv);
@@ -93,9 +93,26 @@ const injectAnchor = (argv: string[], cwd: string): string[] => {
   return [...argv.slice(0, flagIndex), ...injected, ...argv.slice(flagIndex)];
 };
 
+const pullRequestSegments = new Set(['pull', 'pull-requests']);
+
+const findPullRequestRepoName = (argv: string[]): string | undefined => {
+  const url = argv.find(arg => /^https?:\/\//.test(arg));
+  if (!url || !URL.canParse(url)) return undefined;
+  const segments = new URL(url).pathname.split('/').filter(Boolean);
+  const marker = segments.findIndex(segment => pullRequestSegments.has(segment));
+  return marker > 0 ? segments[marker - 1] : undefined;
+};
+
+const isPullRequestFromOtherRepo = (argv: string[], cwd: string): boolean => {
+  if (findCommandName(argv) !== 'issue:review') return false;
+  const repoName = findPullRequestRepoName(argv);
+  return repoName !== undefined && repoName.toLowerCase() !== path.basename(cwd).toLowerCase();
+};
+
 const resolveInside = (argv: string[], cwd: string): string[] => {
   const firstRepo = findRepoFlag(argv);
   if (!firstRepo) return argv;
+  if (isPullRequestFromOtherRepo(argv, cwd)) return argv;
   const resolvedFirst = resolveExistingRepoDir(firstRepo, cwd);
   if (resolvedFirst && path.resolve(resolvedFirst) === path.resolve(cwd)) return argv;
   return injectAnchor(argv, cwd);

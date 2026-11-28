@@ -33,6 +33,7 @@ import { deriveReviewArtifactPath } from '../../common/utils/plan-artifact';
 import { ProviderSessionIdCallback, StageProgressCallback } from '../../common/types/agent.schema';
 import { isAiProviderErrorLike } from '../../common/utils/errors';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
+import { buildMultiRepoFileReader, buildRepoFileReader } from '../../common/utils/build-repo-file-reader';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
 
 const batchSummarisationSystemPrompt
@@ -64,12 +65,27 @@ const defaultReviewGuidelines = [
   'Testing: Require test coverage for new code paths, edge cases, and failure scenarios.',
 ];
 
+const formatContextReposSection = (contextDirs: string[]): string =>
+  '## Related repositories\n'
+  + 'Read-only repositories granted alongside the reviewed repository. Search them for callers, consumers and '
+  + 'shared contracts affected by this change, and cite their code as <repo>/<path>.\n'
+  + contextDirs.map(dir => `- ${path.basename(dir)}: ${dir}`).join('\n');
+
+type AgentReviewOpts = Parameters<StageAgentService['reviewCode']>[6];
+
+const toAgentReviewOpts = (options: ReviewDiffOptions): AgentReviewOpts => ({
+  forkSession: options.forkSession, figmaContextSection: options.figmaContextSection,
+  screenshots: options.screenshots, onProviderSessionId: options.onProviderSessionId,
+  contextRepoDirs: options.contextRepoDirs,
+});
+
 interface ReviewDiffOptions {
   additionalContextSections?: string[];
   context: string;
   extraCriteria?: string[];
   replaceCriteria?: boolean;
   repoDir?: string;
+  contextRepoDirs?: string[];
   priorStageSummary?: string;
   resumeProviderSessionId?: string;
   forkSession?: boolean;
@@ -92,11 +108,29 @@ export class ReviewStageService {
     diff: string, options: ReviewDiffOptions
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
     const threshold = this.resolveReviewDiffThreshold();
-    const guidelines = this.buildReviewGuidelines(options);
+    const reviewOptions = this.withContextRepos(options);
+    const guidelines = this.buildReviewGuidelines(reviewOptions);
     const segments = splitDiffByFile(diff);
     const processedDiff = await this.summariseReviewDiff(segments, threshold, options);
     this.signalOversizedSummarisedDiff(processedDiff, options.onProgress, threshold);
-    return this.executeReview(processedDiff, guidelines, options);
+    return this.executeReview(processedDiff, guidelines, reviewOptions);
+  }
+
+  private withContextRepos(options: ReviewDiffOptions): ReviewDiffOptions {
+    const contextDirs = options.contextRepoDirs ?? [];
+    if (contextDirs.length === 0) return options;
+    if (!this.stageAgentService.isEnabledForStage('review')) return this.ignoreContextRepos(options, contextDirs);
+    const section = formatContextReposSection(contextDirs);
+    return { ...options, additionalContextSections: [...(options.additionalContextSections ?? []), section] };
+  }
+
+  private ignoreContextRepos(options: ReviewDiffOptions, contextDirs: string[]): ReviewDiffOptions {
+    const names = contextDirs.map(dir => path.basename(dir)).join(', ');
+    const message = `Review stage is not agent-backed; ignoring context repositories: ${names}. `
+      + 'Set stages.review.backend to agent or cli so the reviewer can read them.';
+    appendToLogFile('WARN', message, 'review-stage');
+    options.onProgress?.(message);
+    return { ...options, contextRepoDirs: [] };
   }
 
   private async summariseReviewDiff(
@@ -240,21 +274,28 @@ export class ReviewStageService {
     options: ReviewDiffOptions
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
     const { review, sessionId, modelUsed } = await this.performReview(diff, guidelines, options);
-    const verifiedReview = this.verifyIssueEvidence(review, diff, options.repoDir);
+    const verifiedReview = this.verifyIssueEvidence(review, diff, options);
     return { review: this.ensureExecutionModeSet(verifiedReview), sessionId, modelUsed };
   }
 
-  private verifyIssueEvidence(review: CodeReview, diff: string, repoDir: string | undefined): CodeReview {
-    const readFileLines = repoDir ? this.buildRepoFileReader(repoDir) : () => undefined;
+  private verifyIssueEvidence(review: CodeReview, diff: string, options: ReviewDiffOptions): CodeReview {
+    const { repoDir, contextRepoDirs = [] } = options;
+    const readFileLines = repoDir ? this.buildEvidenceReader(repoDir, contextRepoDirs) : () => undefined;
     const verified = verifyReviewEvidence(review, readFileLines, listDeletedDiffFiles(diff));
     if (verified.droppedCount > 0) {
       appendToLogFile(
         'WARN',
-        `review-stage.evidence_dropped count=${verified.droppedCount} repoDir=${repoDir}`,
+        `review-stage.evidence_dropped count=${verified.droppedCount} repoDir=${repoDir} contextRepos=${contextRepoDirs.length}`,
         'review-stage',
       );
     }
     return this.enforceEvidence(verified.review, verified.unverifiedIssueIndexes, repoDir);
+  }
+
+  private buildEvidenceReader(repoDir: string, contextRepoDirs: string[]): ReadFileLines {
+    return contextRepoDirs.length > 0
+      ? buildMultiRepoFileReader({ anchorDir: repoDir, contextDirs: contextRepoDirs })
+      : buildRepoFileReader(repoDir);
   }
 
   private enforceEvidence(
@@ -285,19 +326,6 @@ export class ReviewStageService {
     return { ...review, issues, approved };
   }
 
-  private buildRepoFileReader(repoDir: string): ReadFileLines {
-    const root = path.resolve(repoDir);
-    return file => {
-      const absolutePath = path.resolve(root, file);
-      if (!absolutePath.startsWith(root + path.sep)) return undefined;
-      try {
-        return fs.readFileSync(absolutePath, 'utf-8').split('\n');
-      } catch {
-        return undefined;
-      }
-    };
-  }
-
   private async performReview(
     diff: string,
     guidelines: string[],
@@ -311,12 +339,10 @@ export class ReviewStageService {
 
   private async reviewViaAgent(diff: string, guidelines: string[], options: ReviewDiffOptions
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
-    const { forkSession, figmaContextSection, screenshots } = options;
     try {
       const result = await this.stageAgentService.reviewCode(
         diff, guidelines, options.repoDir, options.priorStageSummary,
-        options.resumeProviderSessionId, options.onProgress,
-        { forkSession, figmaContextSection, screenshots, onProviderSessionId: options.onProviderSessionId },
+        options.resumeProviderSessionId, options.onProgress, toAgentReviewOpts(options),
       );
       return { review: result.review, sessionId: result.sessionId, modelUsed: result.modelUsed };
     } catch (error) {

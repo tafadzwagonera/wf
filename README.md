@@ -89,6 +89,10 @@ The full documentation lives in `docs/`, one self-contained page per topic.
 4. Add tests
 5. Submit a pull request
 
+### Reviewing With Context Repositories
+
+`wf issue:review -r repo-a repo-b` reviews `repo-a` and lets the reviewer read `repo-b` as read-only context, so a change in `repo-a` that breaks a consumer in `repo-b` is visible. The first `-r` repository is the anchor: it is the repository under review and where config loads from. Every later repository must exist locally, otherwise the command exits with a validation error before any agent starts. Run from inside a `$WF_REPOS_DIR` repository, the current directory becomes the anchor; outside one, wf asks whether the first `-r` repository is the anchor, or prints a warning without a TTY or with `-s`. `--sonar-only` scans the anchor only. Context repositories are granted to the review agent as read-only directories, so the review stage must run on the `agent` or `cli` backend; the `standard` backend ignores them with a warning. To review every repository, use `wf issue -r repo-a repo-b`, which writes one review per repository.
+
 ### Running Plans in Git Worktrees
 
 To work on several plans at once, give each plan its own git worktree and run `wf issue` inside it. Each worktree is a separate folder, so the per-repository run lock, the branch, and the `~/.wf/<folder>/` artifact namespace are all independent.

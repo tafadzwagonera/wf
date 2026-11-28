@@ -26,6 +26,7 @@ import { resolveVerificationSummary } from '../common/utils/implement-verificati
 import { detectRepoConventions, formatRepoConventionsPromptSection } from '../common/utils/detect-repo-conventions';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { appendToLogFile } from '../common/logger/log-file-writer';
+import { deriveRepoReviewScope } from '../common/utils/derive-repo-review-scope';
 
 interface DiffReviewInputs {
   onProgress?: (line: string) => void;
@@ -119,7 +120,8 @@ export class ReviewerAgent {
   }
 
   private deriveRepoScope(options: ReviewerOptions): string | undefined {
-    return options.multiRepo && options.repoDir ? path.basename(options.repoDir) : undefined;
+    if (!options.multiRepo || !options.repoDir) return undefined;
+    return deriveRepoReviewScope({ repoDir: options.repoDir, siblingDirs: options.contextRepoDirs ?? [] });
   }
 
   private tryLoadCachedReview(ticketPath: string, options: ReviewerOptions): ReviewArtifact | null {
@@ -174,6 +176,7 @@ export class ReviewerAgent {
       context: this.buildReviewContext(ticket.ticketKey, repoDir, options.planArtifactPath),
       additionalContextSections: this.buildAdditionalContextSections(inputs.sonarResult),
       repoDir,
+      contextRepoDirs: options.contextRepoDirs,
       resumeProviderSessionId: options.resumeProviderSessionId,
       priorStageSummary: options.priorStageSummary,
       forkSession: options.forkSession,

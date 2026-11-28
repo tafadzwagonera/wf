@@ -14,7 +14,7 @@ const offsetsNearestFirst = Array.from(
 
 const collapseWhitespace = (text: string): string => text.replaceAll(/\s+/g, ' ').trim();
 
-const findQuotedLine = (lines: string[], citedLine: number, quote: string): number | undefined => {
+export const findQuotedLine = (lines: string[], citedLine: number, quote: string): number | undefined => {
   const wanted = collapseWhitespace(quote);
   if (!wanted) return undefined;
   return offsetsNearestFirst
