@@ -6,6 +6,7 @@ usage() {
 usage:
   wf-worktree.sh start [-a <action>] [-b <base-branch>] <repo> <name>
   wf-worktree.sh finish <repo> <name>
+  wf-worktree.sh review [-b <base-branch>] [-c <plan-stem> | -k <ticket-key>] [-o <output>] <repo> [issue:review options...]
 
 <repo> is a path, or a folder name looked up under $WF_REPOS_DIR, then
 $HOME/Apps, $HOME/Projects, $HOME/apps and $HOME/projects.
@@ -22,6 +23,21 @@ finish moves the worktree's wf artifacts into the repo's artifact folder,
        merges the branch into the branch checked out in <repo>, and removes
        the worktree and branch. Commit inside the worktree first. When the
        worktree was already removed, only the artifacts are moved.
+review reviews the commits on the branch checked out in <repo> against its
+       source branch (-b, default: whichever of origin/HEAD's branch,
+       develop, main and master has the fewest commits between its tip and
+       the branch; origin/<base> is preferred over a local copy) in a
+       throwaway worktree at
+       $TMPDIR/wf-worktree-review-<name>/<repo-name> (any wf.config.* beside
+       the repo is copied beside the worktree), so wf writes straight into the
+       repo's own artifact folder and finds pull requests under the repo's
+       name; then removes the worktree and prints the absolute path of the
+       review artifact. -k passes a ticket key, so the artifact
+       is <tracker>/<ticket-key>-review.<format>; -c names a custom plan
+       stem, so the artifact is <plan-stem>-review.<format> as `wf issue -c`
+       and `wf issue:commit` expect; with neither, -o names the output file
+       (default: review-<branch>-review.<format>). Anything after <repo> is
+       passed to `wf issue:review` unchanged.
 EOF
   exit 2
 }
@@ -195,11 +211,191 @@ finish() {
   echo "merged and removed: $name"
 }
 
-[ $# -ge 3 ] || usage
+assert_worktree_absent() {
+  worktree="$1"
+  [ ! -e "$worktree" ] || fail "worktree folder already exists: $worktree; remove it with: git -C $2 worktree remove --force $worktree && rm -r $(dirname "$worktree")"
+}
+
+remote_head_branch() {
+  repo="$1"
+  remote_head="$(git -C "$repo" symbolic-ref -q --short refs/remotes/origin/HEAD || true)"
+  [ -n "$remote_head" ] || return 0
+  git -C "$repo" rev-parse -q --verify "refs/remotes/$remote_head" >/dev/null || return 0
+  echo "${remote_head#origin/}"
+}
+
+branch_ref_exists() {
+  git -C "$1" rev-parse -q --verify "refs/heads/$2" >/dev/null \
+    || git -C "$1" rev-parse -q --verify "refs/remotes/origin/$2" >/dev/null
+}
+
+detect_source_branch() {
+  repo="$1"
+  branch="$2"
+  best=""
+  best_distance=""
+  for candidate in $(remote_head_branch "$repo") develop main master; do
+    [ "$candidate" != "$branch" ] || continue
+    branch_ref_exists "$repo" "$candidate" || continue
+    distance="$(git -C "$repo" rev-list --count "$(resolve_base_ref "$repo" "$candidate")..$branch")"
+    if [ -z "$best" ] || [ "$distance" -lt "$best_distance" ]; then
+      best="$candidate"
+      best_distance="$distance"
+    fi
+  done
+  [ -n "$best" ] || fail "cannot detect the source branch; pass it with -b"
+  echo "$best"
+}
+
+resolve_base_ref() {
+  repo="$1"
+  base="$2"
+  if git -C "$repo" rev-parse -q --verify "refs/remotes/origin/$base" >/dev/null; then
+    echo "origin/$base"
+    return
+  fi
+  if git -C "$repo" rev-parse -q --verify "refs/heads/$base" >/dev/null; then
+    echo "$base"
+    return
+  fi
+  fail "source branch '$base' not found locally or on origin"
+}
+
+review_output_extension() {
+  extension="md"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -f | --format) extension="${2:-md}"; shift ;;
+      --format=*) extension="${1#--format=}" ;;
+    esac
+    shift
+  done
+  case "$extension" in
+    yml) echo "yaml" ;;
+    *) echo "$extension" ;;
+  esac
+}
+
+stage_branch_changes() {
+  worktree="$1"
+  branch="$2"
+  git -C "$worktree" restore --source="$branch" --staged --worktree -- :/
+  [ -n "$(git -C "$worktree" diff --staged --name-only)" ] || fail "no changes between $3 and $branch to review"
+}
+
+remove_review_worktree() {
+  repo="$1"
+  worktree="$2"
+  [ -d "$worktree" ] || return 0
+  git -C "$repo" worktree remove --force "$worktree"
+  git -C "$repo" worktree prune
+  rm -rf "$(dirname "$worktree")"
+}
+
+run_review_in_worktree() {
+  worktree="$1"
+  ticket="$2"
+  output="$3"
+  shift 3
+  [ -z "$output" ] || set -- -o "$output" "$@"
+  [ -z "$ticket" ] || set -- -k "$ticket" "$@"
+  (cd "$worktree" && wf issue:review -s -r "$worktree" "$@")
+}
+
+find_ticket_artifact() {
+  artifacts="$1"
+  ticket="$2"
+  find "$artifacts" -type f -name "$ticket-review.*" | grep -E '\-review\.[a-z]+$' | head -n 1
+}
+
+locate_review_artifact() {
+  artifacts="$1"
+  ticket="$2"
+  output="$3"
+  if [ -n "$output" ]; then
+    echo "$artifacts/$output"
+    return
+  fi
+  find_ticket_artifact "$artifacts" "$ticket"
+}
+
+review_worktree_path() {
+  repo="$1"
+  name="$2"
+  tmp="${TMPDIR:-/tmp}"
+  echo "${tmp%/}/wf-worktree-review-$name/$(basename "$repo")"
+}
+
+copy_shared_config_files() {
+  repo_parent="$1"
+  worktree_parent="$2"
+  for file in "$repo_parent"/wf.config.*; do
+    [ -f "$file" ] || continue
+    cp "$file" "$worktree_parent/"
+    echo "copied: ../$(basename "$file")"
+  done
+}
+
+review() {
+  base=""
+  plan=""
+  ticket=""
+  output=""
+  while getopts "b:c:k:o:" option; do
+    case "$option" in
+      b) base="$OPTARG" ;;
+      c) plan="$OPTARG" ;;
+      k) ticket="$OPTARG" ;;
+      o) output="$OPTARG" ;;
+      *) usage ;;
+    esac
+  done
+  shift $((OPTIND - 1))
+  [ $# -ge 1 ] || usage
+  [ -z "$plan" ] || [ -z "$ticket" ] || fail "pass either -c <plan-stem> or -k <ticket-key>, not both"
+  command -v wf >/dev/null || fail "wf is not on PATH"
+  repo="$(resolve_repo "$1")"
+  shift
+  branch="$(git -C "$repo" branch --show-current)"
+  [ -n "$branch" ] || fail "$repo is on a detached HEAD; check out the branch to review"
+  [ -n "$base" ] || base="$(detect_source_branch "$repo" "$branch")"
+  [ "$base" != "$branch" ] || fail "$repo is on its source branch '$base'; check out the branch to review or pass -b"
+  base_ref="$(resolve_base_ref "$repo" "$base")"
+  merge_base="$(git -C "$repo" merge-base "$base_ref" "$branch")" || fail "'$base' and '$branch' share no history"
+  name="${ticket:-${plan:-$(echo "$branch" | tr '/' '-')}}"
+  worktree="$(review_worktree_path "$repo" "$name")"
+  artifacts="$(wf_home)/$(basename "$repo")"
+  case "$output" in
+    /*) fail "-o must be a file name relative to the artifact folder, not an absolute path" ;;
+  esac
+  [ -n "$output" ] || [ -n "$ticket" ] || output="${plan:-review-$name}-review.$(review_output_extension "$@")"
+  assert_worktree_absent "$worktree" "$repo"
+  [ -z "$(git -C "$repo" status --porcelain)" ] || echo "note: uncommitted changes in $repo are not part of the review" >&2
+
+  echo "reviewing $branch against $base ($(git -C "$repo" rev-parse --short "$merge_base")..$branch)"
+  mkdir -p "$(dirname "$worktree")"
+  git -C "$repo" worktree add --detach "$worktree" "$merge_base"
+  trap 'remove_review_worktree "$repo" "$worktree"' EXIT
+  stage_branch_changes "$worktree" "$branch" "$base"
+  copy_config_files "$repo" "$worktree"
+  copy_shared_config_files "$(dirname "$repo")" "$(dirname "$worktree")"
+  mkdir -p "$artifacts"
+  install_dependencies "$worktree"
+
+  run_review_in_worktree "$worktree" "$ticket" "$output" "$@" || fail "wf issue:review failed; see $artifacts"
+  review_path="$(locate_review_artifact "$artifacts" "$ticket" "$output")"
+  [ -n "$review_path" ] && [ -f "$review_path" ] || fail "wf issue:review produced no artifact under $artifacts"
+  remove_review_worktree "$repo" "$worktree"
+  trap - EXIT
+  echo "review artifact: $review_path"
+}
+
+[ $# -ge 2 ] || usage
 command="$1"
 shift
 case "$command" in
   start) start "$@" ;;
   finish) [ $# -eq 2 ] || usage; finish "$@" ;;
+  review) review "$@" ;;
   *) usage ;;
 esac

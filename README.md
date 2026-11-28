@@ -125,6 +125,59 @@ sh ~/.claude/skills/wf-worktree/wf-worktree.sh finish wf $NAME
 
 `start` prints the `wf issue` command to run next, using `-c` when `~/.wf/<repo>/<name>.md` exists and `-k` otherwise, and `-a` from its own `-a` flag (`feature`, `fix` or `investigate`; anything else is rejected before the worktree is created). `finish` refuses to run while the worktree or the main checkout has uncommitted changes, and refuses to overwrite an artifact that already exists in `~/.wf/<repo>/`. Run `wf issue:commit` inside the worktree before `finish`, because it reads the review artifact from the worktree's own artifact folder. In Claude Code, `/wf-worktree start <name> -a fix [-r repo] [--run]` runs `start` (and, with `--run`, the printed `wf issue` command), and `/wf-worktree finish <name> [-r repo]` folds the worktree back; the repository defaults to the one containing the current directory. Codex loads the same skill from `~/.codex/skills/` when asked for it by name.
 
+### Reviewing a Branch in a Throwaway Worktree
+
+`wf-worktree.sh review` reviews the commits on the branch checked out in a repository against its source branch, without touching the main checkout, and prints the absolute path of the review artifact as its last line (`review artifact: <path>`). Uncommitted changes are not reviewed.
+
+**Skill invocations** (Claude Code; Codex loads the same skill by name):
+
+```bash
+# Branch vs its source branch, from inside the repository
+/wf-worktree review
+
+# Ticket key: reviews the ticket's open pull request when one exists, else the branch diff
+/wf-worktree review WBP-4413
+/wf-worktree review WBP-4413 --force -r service-bookingv3
+
+# Custom plan stem: ~/.wf/<repo>/<stem>.md exists
+/wf-worktree review 2026-11-26-plan-risk-live-exposure
+
+# Explicit source branch, output name, format, criteria, verification
+/wf-worktree review -b release/2026-10.S09-2
+/wf-worktree review WBP-4413 -f json --criteria extra.md
+/wf-worktree review -o my-review.md --skip-verification
+```
+
+Rules the skill applies:
+
+- The repository under review is the one containing the current directory. Every `-r` entry is a read-only context repository. Only when the current directory is outside any repository does the first `-r` entry become the repository under review.
+- The optional name is a plan stem when `~/.wf/<repo>/<name>.md` exists, otherwise a ticket key. This is the same rule `start` uses to choose between `-c` and `-k`.
+- `-b <base-branch>` and `-o <output>` belong to the skill. Every other flag (`-f`, `--force`, `--criteria`, `--replace-criteria`, `-t`, `--skip-verification`, `--sonar`, `--figma`, `--comment`, `--session-id`) is passed to `wf issue:review` unchanged.
+
+**Where the artifact lands:**
+
+| Invocation | Artifact |
+|------------|----------|
+| `/wf-worktree review` | `~/.wf/<repo>/review-<branch>-review.<format>` |
+| `/wf-worktree review <ticket-key>` | `~/.wf/<repo>/<tracker>/<ticket-key>-review.<format>` (wf's own cached review; served from cache unless `--force`) |
+| `/wf-worktree review <plan-stem>` | `~/.wf/<repo>/<plan-stem>-review.<format>` (the path `wf issue -c` and `wf issue:commit` use) |
+| any of the above with `-o <file>` | `~/.wf/<repo>/<file>` |
+
+**Direct script calls**, without the skill:
+
+```bash
+sh ~/.claude/skills/wf-worktree/wf-worktree.sh review [-b base] [-c plan-stem | -k ticket-key] [-o output] <repo> [issue:review options...]
+
+sh ~/.claude/skills/wf-worktree/wf-worktree.sh review wf --skip-verification
+sh ~/.claude/skills/wf-worktree/wf-worktree.sh review -k WBP-4413 service-leads-v1 --force -r service-bookingv3
+sh ~/.claude/skills/wf-worktree/wf-worktree.sh review -c $NAME wf
+sh ~/.claude/skills/wf-worktree/wf-worktree.sh review -k PROJ-123 -b develop wf -f json --criteria extra.md
+```
+
+**How it works.** The script cuts a detached worktree at `$TMPDIR/wf-worktree-review-<name>/<repo-name>` from the merge-base of the two branches and stages the branch's commits in it, so `wf issue:review` sees exactly the branch diff. The worktree folder carries the repository's own name, so wf writes into `~/.wf/<repo>/` directly and pull request discovery searches the real repository; the temp parent keeps it outside the repos directories, which wf rejects as a nested anchor. It copies `wf.config.*` and `verification.policy.json` from the repository, and any `wf.config.*` beside the repository (a shared base config), installs dependencies, runs `wf issue:review -s` with the worktree as the anchor `-r`, then removes the worktree and its temp parent, even when the review fails.
+
+The default source branch is whichever of `origin/HEAD`'s branch (when it still exists on the remote), `develop`, `main` and `master` has the fewest commits between its tip and the branch, preferring `origin/<base>` over a stale local copy. Pass `-b` when the branch was cut from a release branch. The script refuses to start on a detached HEAD, on the source branch itself, when there are no changes against the source branch, or when the worktree folder is left over from an interrupted run (it prints the command to remove it).
+
 If `yarn install` fails in the worktree with a lefthook message about `core.hooksPath`, clear that setting in the main checkout once with `git config --unset-all --local core.hooksPath`. Worktrees share the repository config, and git already uses the shared `.git/hooks` folder without it. `start` prints a warning when the setting is present.
 
 ## License
