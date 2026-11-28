@@ -14,7 +14,7 @@ import { resolveCommitPolicy } from '../common/utils/implement-commit-policy';
 import { extractTicketKeyFromSourceName } from '../common/utils/commit-ticket-key';
 import type { CommitFormat } from '../workflows/stages/commit-stage.service';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
-import { isRepoResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, scaffoldNewRepo, toRepoKeys } from '../agents/utils';
+import { assertReposResolvable, isRepoResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, scaffoldNewRepo, toRepoKeys } from '../agents/utils';
 import {
   buildPlanArtifactFilename,
   buildPlanArtifactManifestPath,
@@ -363,7 +363,7 @@ export class IssueCommand extends CommandRunner {
   @Option({
     flags: '-r, --repos <repos...>',
     description:
-      'Space-separated repositories; the first repository reference acts as both the artefact repository and execution context. The remaining repository references are strictly execution contexts for a multi-repository issue; with --custom-plan the source is located from the first repository only and a warning names the others. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed.',
+      'Space-separated repositories; the first repository reference acts as both the artefact repository and execution context. The remaining repository references are strictly execution contexts for a multi-repository issue; with --custom-plan the source is located from the first repository only and a warning names the others. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. Every repository must resolve locally or the command exits with an error.',
   })
   parseRepos(val: string | string[], previous: string[] = []): string[] {
     return parseReposOption(val, previous);
@@ -490,6 +490,11 @@ export class IssueCommand extends CommandRunner {
     return { options: mergedOptions, preloadedSession: session };
   }
 
+  private resolveValidatedAnchorDir(repos?: string[]): string {
+    assertReposResolvable(repos ?? []);
+    return resolveRepoBasePath(repos?.[0]);
+  }
+
   private buildResolvedWorkflowContext(
     planToken: string | undefined,
     validatedOptions: IssueOptions,
@@ -497,12 +502,11 @@ export class IssueCommand extends CommandRunner {
   ): ResolvedWorkflowContext {
     const { fromStage, toStage, stagesToRun } = this.resolveStageRange(validatedOptions);
     const trackerName = validatedOptions?.tracker || getLoadedWfConfig().tracker;
-    const repoBaseDir = resolveRepoBasePath(validatedOptions.repos?.[0]);
+    const repoBaseDir = this.resolveValidatedAnchorDir(validatedOptions.repos);
     const trackerDir = resolveArtifactDir(repoBaseDir, trackerName);
     const { ticketKey, customSourcePath, planTokenResolution } = this.resolveSourceInputs(
       planToken, validatedOptions, stagesToRun, repoBaseDir, trackerDir
     );
-
     return {
       ticketKey, action: this.resolveAction(validatedOptions?.action, stagesToRun),
       fromStage, toStage, stagesToRun, trackerName, repoBaseDir, trackerDir,

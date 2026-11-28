@@ -12,7 +12,14 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { ConfigurationError } from '../common/errors/app.error';
 import { restoreEnv, withEnv } from '../common/testing/env';
-import { findRepoFlag, findRepoFlagIndex, resolveConfigCwd, resolveOrThrow } from './resolve-config-cwd';
+import { repoDirCandidates } from '../common/utils/repo-resolution';
+import {
+  findRepoFlag,
+  findRepoFlagIndex,
+  repoNotFoundMessage,
+  resolveConfigCwd,
+  resolveOrThrow,
+} from './resolve-config-cwd';
 
 describe('resolveConfigCwd', () => {
   let cwdSpy: jest.SpyInstance;
@@ -143,6 +150,18 @@ describe('resolveConfigCwd', () => {
         'Use an absolute path, run from a parent/sibling directory, '
         + 'or set WF_REPOS_DIR to the directory containing your repositories.'
       );
+    });
+
+    it('repoNotFoundMessage lists every candidate and the WF_REPOS_DIR hint', () => {
+      withEnv({ WF_REPOS_DIR: '/checkouts' });
+
+      const message = repoNotFoundMessage('repo-c', '/current/wf');
+
+      expect(message.startsWith("Repository 'repo-c' not found. Searched:")).toBe(true);
+      for (const candidate of repoDirCandidates('repo-c', '/current/wf')) {
+        expect(message).toContain(`  - ${candidate}`);
+      }
+      expect(message).toContain('set WF_REPOS_DIR to the directory containing your repositories.');
     });
 
     it('does not probe default bases when WF_REPOS_DIR is set', () => {

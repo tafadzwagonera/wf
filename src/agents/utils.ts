@@ -2,6 +2,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { execSync } from 'node:child_process';
 import chalk from 'chalk';
+import { repoNotFoundMessage } from '../bootstrap/resolve-config-cwd';
+import { ValidationError } from '../common/errors/app.error';
 import { resolveExistingRepoDir } from '../common/utils/repo-resolution';
 import { getWfHomeDir } from '../common/utils/wf-paths';
 import { GitError } from '../common/utils/errors';
@@ -35,6 +37,14 @@ export const resolveRepoBasePath = (repo?: string): string => {
     )
   );
   return process.cwd();
+};
+
+export const assertReposResolvable = (repos: (string | undefined)[]): void => {
+  for (const repo of repos) {
+    if (!repo) continue;
+    if (resolveExistingRepoDir(repo, process.cwd())) continue;
+    throw new ValidationError(repoNotFoundMessage(repo, process.cwd()));
+  }
 };
 
 export const toRepoKeys = (repos: (string | undefined)[]): string[] => {

@@ -35,13 +35,14 @@ type FixtureOptions = {
   ticketKey: string;
   platformName?: string;
   planAffectedRepositories?: string[];
+  repos?: string[];
   action?: string;
   artifactRepoName?: string;
 };
 
 function createPlatformDir(tmpRoot: string, platformName: string, action: string, opts: FixtureOptions): void {
-  const { ticketKey, planAffectedRepositories, artifactRepoName } = opts;
-  const artifactRepo = artifactRepoName ?? path.basename(tmpRoot);
+  const { ticketKey, planAffectedRepositories, artifactRepoName, repos } = opts;
+  const artifactRepo = artifactRepoName ?? repos?.[0] ?? path.basename(tmpRoot);
   const platformDir = path.join(tmpRoot, 'home', '.wf', artifactRepo, platformName);
   fs.mkdirSync(platformDir, { recursive: true });
   fs.writeFileSync(
@@ -62,14 +63,14 @@ function initGitRepo(tmpRoot: string): void {
 }
 
 function createPlanRepoDirs(tmpRoot: string, repoNames: string[] = []): void {
-  for (const repoName of repoNames) fs.mkdirSync(path.join(tmpRoot, repoName));
+  for (const repoName of new Set(repoNames)) fs.mkdirSync(path.join(tmpRoot, repoName), { recursive: true });
 }
 
 function makeFixtures(opts: FixtureOptions): { tmpRoot: string; homeDir: string; cleanup: () => void } {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'issue-'));
   createPlatformDir(tmpRoot, opts.platformName ?? 'jira', opts.action ?? 'fix', opts);
   initGitRepo(tmpRoot);
-  createPlanRepoDirs(tmpRoot, opts.planAffectedRepositories);
+  createPlanRepoDirs(tmpRoot, [...(opts.planAffectedRepositories ?? []), ...(opts.repos ?? [])]);
   return { tmpRoot, homeDir: path.join(tmpRoot, 'home'), cleanup: () => fs.rmSync(tmpRoot, { recursive: true, force: true }) };
 }
 
@@ -130,14 +131,20 @@ async function runTestScenario(command: IssueCommand, fixtures: TestFixtures,
   }
 }
 
+function rejectsUnresolvableRepo(output: string, repo: string): boolean {
+  return output.includes('ValidationError')
+    && output.includes(`Repository '${repo}' not found. Searched:`)
+    && !output.includes('STAGE 3: Implementation Guide');
+}
+
 async function checkTest1(command: IssueCommand): Promise<void> {
-  console.log('Test 1: explicit --repos only → IMPLEMENT shows flag repo');
+  console.log('Test 1: explicit --repos naming a missing repo → ValidationError, no IMPLEMENT stage');
   const fixtures = makeFixtures({ ticketKey: 'TEST-1' });
   const output = await runTestScenario(command, fixtures, { ticketKey: 'TEST-1', from: 'implement', to: 'implement', action: 'fix', repos: ['repo-a'] });
-  if (output.includes('repo-a')) {
-    pass('IMPLEMENT stage shows explicitly provided repo-a');
+  if (rejectsUnresolvableRepo(output, 'repo-a')) {
+    pass('Missing repo-a is rejected with a ValidationError before IMPLEMENT runs');
   } else {
-    fail(`Test 1: repo-a not found in output. Output:\n${output}`);
+    fail(`Test 1: expected ValidationError for repo-a. Output:\n${output}`);
   }
 }
 
@@ -155,7 +162,7 @@ async function checkTest2(command: IssueCommand): Promise<void> {
 
 async function checkTest3(command: IssueCommand): Promise<void> {
   console.log('Test 3: explicit multi-repos + multi-repo plan → issue orchestration proceeds (no single-repo error)');
-  const fixtures = makeFixtures({ ticketKey: 'TEST-3', planAffectedRepositories: ['repo-b', 'repo-c'], action: 'fix' });
+  const fixtures = makeFixtures({ ticketKey: 'TEST-3', planAffectedRepositories: ['repo-b', 'repo-c'], repos: ['repo-a', 'repo-b'], action: 'fix' });
   const output = await runTestScenario(command, fixtures, { ticketKey: 'TEST-3', from: 'implement', to: 'implement', action: 'fix', repos: ['repo-a', 'repo-b'] });
   const hasMultiRepoError = output.includes('issue:implement only verifies a single repository');
   if (hasMultiRepoError || !output.includes('STAGE 3: Implementation Guide')) {
@@ -166,13 +173,13 @@ async function checkTest3(command: IssueCommand): Promise<void> {
 }
 
 async function checkTest4(command: IssueCommand): Promise<void> {
-  console.log('Test 4: single --repos value → shown in IMPLEMENT stage');
+  console.log('Test 4: single missing --repos value → ValidationError, no IMPLEMENT stage');
   const fixtures = makeFixtures({ ticketKey: 'TEST-4' });
   const output = await runTestScenario(command, fixtures, { ticketKey: 'TEST-4', from: 'implement', to: 'implement', action: 'fix', repos: ['only-repo'] });
-  if (output.includes('only-repo')) {
-    pass('IMPLEMENT stage displays the single provided repo');
+  if (rejectsUnresolvableRepo(output, 'only-repo')) {
+    pass('Missing only-repo is rejected with a ValidationError before IMPLEMENT runs');
   } else {
-    fail(`Test 4: only-repo not found in output. Output:\n${output}`);
+    fail(`Test 4: expected ValidationError for only-repo. Output:\n${output}`);
   }
 }
 
@@ -189,7 +196,7 @@ async function checkTest5(command: IssueCommand): Promise<void> {
 
 async function checkTest6(command: IssueCommand): Promise<void> {
   console.log('Test 6: multi-repo → STAGE 3 header appears exactly once');
-  const fixtures = makeFixtures({ ticketKey: 'TEST-6', action: 'fix' });
+  const fixtures = makeFixtures({ ticketKey: 'TEST-6', repos: ['repo-a', 'repo-b'], action: 'fix' });
   const output = await runTestScenario(command, fixtures, { ticketKey: 'TEST-6', from: 'implement', to: 'implement', action: 'fix', repos: ['repo-a', 'repo-b'] });
   const headerCount = (output.match(/STAGE 3: Implementation Guide/g) ?? []).length;
   if (headerCount === 1) {
@@ -211,6 +218,17 @@ async function checkTest7(command: IssueCommand): Promise<void> {
   }
 }
 
+async function checkTest8(command: IssueCommand): Promise<void> {
+  console.log('Test 8: unresolvable later --repos token → ValidationError before any stage runs');
+  const fixtures = makeFixtures({ ticketKey: 'TEST-8', repos: ['repo-a'], action: 'fix' });
+  const output = await runTestScenario(command, fixtures, { ticketKey: 'TEST-8', from: 'implement', to: 'implement', action: 'fix', repos: ['repo-a', 'no-such-repo-xyzzy'] });
+  if (rejectsUnresolvableRepo(output, 'no-such-repo-xyzzy')) {
+    pass('Unresolvable later --repos token fails loudly before IMPLEMENT runs');
+  } else {
+    fail(`Test 8: expected ValidationError for no-such-repo-xyzzy and no STAGE 3 header. Output:\n${output}`);
+  }
+}
+
 async function main(): Promise<void> {
   console.log('🧪 Testing issue --repos feature\n');
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
@@ -222,6 +240,7 @@ async function main(): Promise<void> {
   await checkTest5(command);
   await checkTest6(command);
   await checkTest7(command);
+  await checkTest8(command);
   await app.close();
   summarise(counts);
 }

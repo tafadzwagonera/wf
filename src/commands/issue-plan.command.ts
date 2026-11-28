@@ -21,7 +21,7 @@ import { getPlanArtifactExtension,
 } from '../common/utils/plan-artifact';
 import { extractFigmaLinks, resolvePostParseFigmaLinks } from '../common/utils/extract-figma-links';
 import { resolveUiDesignScreenshots } from '../common/utils/resolve-ui-design-screenshots';
-import { resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath } from '../agents/utils';
+import { assertReposResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath } from '../agents/utils';
 import { resolveCustomSourcePath } from '../common/utils/custom-source';
 import { parseReposOption } from './utils/repos-option';
 import { printCommandHeader } from '../common/utils/command-header.helper';
@@ -264,7 +264,7 @@ export class IssuePlanCommand extends CommandRunner {
 
   @Option({
     flags: '-r, --repos <repos...>',
-    description: 'Space-separated list of repositories affected by this ticket (workspace/repo or repo-name). With --custom-plan only the first repository is used; the rest are ignored with a warning. Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed.',
+    description: 'Space-separated list of repositories affected by this ticket (workspace/repo or repo-name). With --custom-plan only the first repository is used; the rest are ignored with a warning. Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. Every repository must resolve locally or the command exits with an error.',
     required: false,
   })
   parseRepos(val: string | string[], previous: string[] = []): string[] {
@@ -477,6 +477,7 @@ export class IssuePlanCommand extends CommandRunner {
 
   private resolveTicketPlanContext(ticketKey: string, options: IssuePlanOptions) {
     const trackerName = options?.tracker || this.configService.get<string>('tracker', 'jira');
+    assertReposResolvable(options?.repos ?? []);
     const baseDir = resolveRepoBasePath(options?.repos?.[0]);
     const format = this.resolvePlanFormat(options);
     const trackerDir = resolveArtifactDir(baseDir, trackerName);

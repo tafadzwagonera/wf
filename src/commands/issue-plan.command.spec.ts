@@ -38,6 +38,7 @@ jest.mock('../agents/utils', () => {
   const actual = jest.requireActual('../agents/utils');
   return {
     ...actual,
+    assertReposResolvable: jest.fn(),
     resolveRepoBasePath: jest.fn((repo?: string) =>
       repo ? path.join('/tmp/consumer-app', repo) : '/tmp/consumer-app',
     ),
@@ -84,6 +85,9 @@ import * as os from 'os';
 import * as path from 'path';
 import { getWfHomeDir } from '../common/utils/wf-paths';
 import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
+import { assertReposResolvable, resolveRepoBasePath } from '../agents/utils';
+import { ValidationError } from '../common/errors/app.error';
+import { ErrorHandler } from '../common/utils/error-handler';
 
 const mockCwd = '/tmp/consumer-app';
 
@@ -184,6 +188,41 @@ describe('IssuePlanCommand', () => {
   afterEach(() => {
     cwdSpy.mockRestore();
     jest.restoreAllMocks();
+  });
+
+  describe('every --repos token must resolve', () => {
+    beforeEach(() => {
+      (assertReposResolvable as jest.Mock).mockClear();
+    });
+
+    it('validates the full repos list before resolving the anchor', async () => {
+      const { command } = await buildCommand();
+      jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+      jest.spyOn(ErrorHandler, 'handle').mockImplementation((() => undefined) as never);
+
+      await command.run([], { ticketKey: 'PROJ-1', repos: ['a', 'b'], action: 'fix', silent: true });
+
+      const mockAssert = assertReposResolvable as jest.Mock;
+      expect(mockAssert).toHaveBeenCalledTimes(1);
+      expect(mockAssert.mock.calls[0][0]).toEqual(['a', 'b']);
+    });
+
+    it('surfaces a ValidationError from the guard through ErrorHandler', async () => {
+      const { command } = await buildCommand();
+      const error = new ValidationError("Repository 'b' not found. Searched:");
+      (assertReposResolvable as jest.Mock).mockImplementationOnce(() => {
+        throw error;
+      });
+      jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+      (resolveRepoBasePath as jest.Mock).mockClear();
+      const handleSpy = jest.spyOn(ErrorHandler, 'handle').mockImplementation((() => undefined) as never);
+
+      await command.run([], { ticketKey: 'PROJ-1', repos: ['a', 'b'], action: 'fix', silent: true });
+
+      expect(handleSpy).toHaveBeenCalledTimes(1);
+      expect(handleSpy.mock.calls[0][0]).toBe(error);
+      expect(resolveRepoBasePath).not.toHaveBeenCalled();
+    });
   });
 
   describe('parseRepos', () => {

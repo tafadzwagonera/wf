@@ -3,16 +3,18 @@ import { repoDirCandidates, resolveExistingRepoDir } from '../common/utils/repo-
 
 const repoFlags = new Set(['-r', '--repos']);
 
+export const repoNotFoundMessage = (repo: string, cwd: string): string => {
+  const searched = repoDirCandidates(repo, cwd);
+  return `Repository '${repo}' not found. Searched:\n${searched.map(p => `  - ${p}`).join('\n')}\n`
+    + 'Use an absolute path, run from a parent/sibling directory, '
+    + 'or set WF_REPOS_DIR to the directory containing your repositories.';
+};
+
 export const resolveOrThrow = (repo: string, currentCwd: string): string => {
   const resolved = resolveExistingRepoDir(repo, currentCwd);
   if (resolved) return resolved;
 
-  const searched = repoDirCandidates(repo, currentCwd);
-  throw new ConfigurationError(
-    `Repository '${repo}' not found. Searched:\n${searched.map(p => `  - ${p}`).join('\n')}\n`
-    + 'Use an absolute path, run from a parent/sibling directory, '
-    + 'or set WF_REPOS_DIR to the directory containing your repositories.'
-  );
+  throw new ConfigurationError(repoNotFoundMessage(repo, currentCwd));
 };
 
 export const INLINE_REPOS_PREFIX = '--repos=';

@@ -1,7 +1,8 @@
 import * as path from 'path';
 import chalk from 'chalk';
+import { ValidationError } from '../common/errors/app.error';
 import { restoreEnv, withEnv } from '../common/testing/env';
-import { extractSummary, isRepoResolvable, resolveRepoBasePath, scaffoldNewRepo, slugify, toRepoKeys, truncateSlug, MAX_BRANCH_NAME_LENGTH } from './utils';
+import { assertReposResolvable, extractSummary, isRepoResolvable, resolveRepoBasePath, scaffoldNewRepo, slugify, toRepoKeys, truncateSlug, MAX_BRANCH_NAME_LENGTH } from './utils';
 
 jest.mock('fs', () => ({
   existsSync: jest.fn(),
@@ -92,6 +93,46 @@ describe('resolveRepoBasePath', () => {
       expect(existsSync.mock.calls.map((call: unknown[]) => String(call[0]))).toContain(reposDirPath);
       expect(consoleLogSpy).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('assertReposResolvable', () => {
+  let cwdSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    cwdSpy = jest.spyOn(process, 'cwd').mockReturnValue('/tmp/current-app');
+    existsSync.mockReset();
+  });
+
+  afterEach(() => {
+    cwdSpy.mockRestore();
+    jest.restoreAllMocks();
+  });
+
+  it('does not throw when every token resolves', () => {
+    existsSync.mockReturnValue(true);
+
+    expect(() => assertReposResolvable(['a', 'b'])).not.toThrow();
+    expect(existsSync).toHaveBeenCalled();
+  });
+
+  it('throws a ValidationError naming the first unresolvable later token', () => {
+    const anchorPath = path.resolve('/tmp/current-app', 'a');
+    existsSync.mockImplementation(input => String(input) === anchorPath);
+
+    expect(() => assertReposResolvable(['a', 'x'])).toThrow(ValidationError);
+    expect(() => assertReposResolvable(['a', 'x'])).toThrow(/^Repository 'x' not found\. Searched:/);
+  });
+
+  it('skips undefined entries without probing the filesystem for them', () => {
+    const repoPath = path.resolve('/tmp/current-app', 'a');
+    existsSync.mockImplementation(input => String(input) === repoPath);
+
+    expect(() => assertReposResolvable([undefined, 'a'])).not.toThrow();
+
+    const probed = existsSync.mock.calls.map(call => String(call[0]));
+    expect(probed).toContain(repoPath);
+    expect(probed.every(candidate => candidate.endsWith('a'))).toBe(true);
   });
 });
 

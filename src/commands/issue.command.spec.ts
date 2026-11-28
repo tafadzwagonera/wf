@@ -44,6 +44,7 @@ jest.mock('../agents/utils', () => {
     toRepoKeys: jest.fn((repos: (string | undefined)[]) =>
       repos.map(repo => path.basename(repo ? path.join('/tmp/consumer-app', repo) : '/tmp/consumer-app')),
     ),
+    assertReposResolvable: jest.fn(),
     isRepoResolvable: jest.fn(() => true),
     scaffoldNewRepo: jest.fn((repo: string, baseDir: string) =>
       path.resolve(baseDir, '..', repo),
@@ -102,7 +103,9 @@ import { createTempDir as createManagedTempDir } from '../common/testing/temp-di
 import * as logFileWriter from '../common/logger/log-file-writer';
 import { getLoadedWfConfig, initializeWfConfig } from '../config/wf-config-loader';
 import { selectProviderSession } from '../common/utils/provider-session-prompt';
-import { toRepoKeys } from '../agents/utils';
+import { assertReposResolvable, resolveRepoBasePath, toRepoKeys } from '../agents/utils';
+import { ValidationError } from '../common/errors/app.error';
+import { ErrorHandler } from '../common/utils/error-handler';
 
 const mockGitService = {
   getDiff: jest.fn().mockResolvedValue(''),
@@ -617,6 +620,43 @@ describe('IssueCommand', () => {
     expect(ctx.options.customPlan).toBe('plans/custom-plan.md');
     expect(ctx.fromStage).toBe('plan');
     existsSyncSpy.mockRestore();
+  });
+
+  describe('every --repos token must resolve', () => {
+    beforeEach(() => {
+      (assertReposResolvable as jest.Mock).mockClear();
+    });
+
+    it('validates the full repos list before resolving the anchor', async () => {
+      const command = await buildCommand();
+      jest.spyOn(require('fs'), 'existsSync').mockReturnValue(true);
+      jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+      jest.spyOn(ErrorHandler, 'handle').mockImplementation((() => undefined) as never);
+
+      await command.run([], { customPlan: 'spec.md', action: 'fix', repos: ['a', 'b'], silent: true });
+
+      const mockAssert = assertReposResolvable as jest.Mock;
+      expect(mockAssert).toHaveBeenCalledTimes(1);
+      expect(mockAssert.mock.calls[0][0]).toEqual(['a', 'b']);
+    });
+
+    it('surfaces a ValidationError from the guard through ErrorHandler', async () => {
+      const command = await buildCommand();
+      const error = new ValidationError("Repository 'b' not found. Searched:");
+      (assertReposResolvable as jest.Mock).mockImplementationOnce(() => {
+        throw error;
+      });
+      jest.spyOn(require('fs'), 'existsSync').mockReturnValue(true);
+      jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+      (resolveRepoBasePath as jest.Mock).mockClear();
+      const handleSpy = jest.spyOn(ErrorHandler, 'handle').mockImplementation((() => undefined) as never);
+
+      await command.run([], { customPlan: 'spec.md', action: 'fix', repos: ['a', 'b'], silent: true });
+
+      expect(handleSpy).toHaveBeenCalledTimes(1);
+      expect(handleSpy.mock.calls[0][0]).toBe(error);
+      expect(resolveRepoBasePath).not.toHaveBeenCalled();
+    });
   });
 
   describe('--custom-plan with multiple --repos', () => {

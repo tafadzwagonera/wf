@@ -21,7 +21,7 @@ import {
   buildPlanArtifactResolutionNotice,
   supportedPlanExtensions,
 } from '../common/utils/plan-artifact';
-import { isRepoResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, scaffoldNewRepo } from '../agents/utils';
+import { assertReposResolvable, isRepoResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, scaffoldNewRepo } from '../agents/utils';
 import { getLoadedWfConfig, initializeWfConfig } from '../config/wf-config-loader';
 import { parseReposOption } from './utils/repos-option';
 import type { ResolutionAction, TicketArtifact, PlanArtifact, ModelRouting } from '../agents/interfaces';
@@ -157,7 +157,7 @@ export class IssueImplementCommand extends CommandRunner {
   @Option({
     flags: '-r, --repos <repos...>',
     description:
-      'Space-separated repositories; the first repository reference anchors artifact lookup and is an execution context. The remaining repository references are execution contexts for a multi-repository issue. Implementation runs per-repo with cross-repo read context from all other repos. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed.',
+      'Space-separated repositories; the first repository reference anchors artifact lookup and is an execution context. The remaining repository references are execution contexts for a multi-repository issue. Implementation runs per-repo with cross-repo read context from all other repos. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. Every repository must resolve locally or the command exits with an error.',
     required: false,
   })
   parseRepos(val: string | string[], previous: string[] = []): string[] {
@@ -227,6 +227,7 @@ export class IssueImplementCommand extends CommandRunner {
 
   private resolveImplementContext(identifier: string, options?: IssueImplementOptions) {
     const trackerName = options?.tracker || getLoadedWfConfig().tracker;
+    assertReposResolvable(options?.repos ?? []);
     const baseDir = resolveRepoBasePath(options?.repos?.[0]);
     const trackerDir = resolveArtifactDir(baseDir, trackerName);
     const customArtifactDir = resolveCustomArtifactDir(baseDir);
