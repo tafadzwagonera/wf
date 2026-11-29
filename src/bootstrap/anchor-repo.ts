@@ -8,7 +8,6 @@ import { findRepoFlag, findRepoFlagIndex, INLINE_REPOS_PREFIX, resolveOrThrow } 
 
 const multiRepoCommands = new Set(['issue', 'issue:implement', 'issue:plan', 'issue:review']);
 const silentFlags = new Set(['-s', '--silent']);
-const DETECT_FLAG = '--detect';
 const ANCHOR_LOG_CONTEXT = 'anchor';
 
 export type ConfirmAnchor = (message: string) => Promise<boolean>;
@@ -44,12 +43,11 @@ export const findCommandName = (argv: string[]): string | undefined => argv.find
  * Decide whether the anchor-repo rules apply to this invocation.
  *
  * @param argv - Raw CLI argv values without the node and script entries
- * @returns True only for issue, issue:implement, issue:plan and issue:review without --detect
+ * @returns True only for issue, issue:implement, issue:plan and issue:review
  */
 export const requiresAnchor = (argv: string[]): boolean => {
   const commandName = findCommandName(argv);
-  if (!commandName || !multiRepoCommands.has(commandName)) return false;
-  return !argv.some(arg => arg === DETECT_FLAG || arg.startsWith(`${DETECT_FLAG}=`));
+  return commandName !== undefined && multiRepoCommands.has(commandName);
 };
 
 type CwdPlacement = { location: 'outside' } | { location: 'inside' | 'nested'; repoRoot: string };
@@ -148,7 +146,7 @@ const resolveOutside = async ({ argv, cwd, isInteractive, confirm }: ResolveAnch
  *
  * A nested cwd is rejected for every command. For multi-repo commands, inside a repos dir cwd
  * becomes the first repo and outside the first -r repo is confirmed or warned about. All other
- * commands, and `--detect` runs, are returned unchanged.
+ * commands are returned unchanged.
  *
  * @param options - Raw argv, cwd, whether prompting is possible, and the confirm function
  * @returns The argv to hand to config resolution and the command parser

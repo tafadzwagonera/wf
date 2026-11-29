@@ -8,7 +8,7 @@
  *   2. Outside any repos dir, non-TTY, with -r, a warning is printed and logged at WARN level
  *   3. From a directory nested below a repos dir child, the run exits non-zero and logs at ERROR level
  *   4. Any other command from the nested directory fails the same way, and with -r the message does not say to pass -r
- *   5. From a repo root or an outside dir, non-multi-repo commands and --detect runs are not touched by the anchor step
+ *   5. From a repo root or an outside dir, non-multi-repo commands are not touched by the anchor step
  *   5. The built confirmAnchor loads inquirer and returns the typed yes/no answer
  */
 
@@ -102,8 +102,6 @@ function checkNestedAppliesToEveryCommand(reposDir: string, repoRoot: string): v
   const withRepos = runCli(['issue:review', '-k', 'ANCHOR-1', '-r', 'api'], nestedDir, reposDir);
   const isRejected = withRepos.status !== 0 && withRepos.stderr.includes('Run from the repo root');
   check(isRejected && !withRepos.stderr.includes('or pass -r'), 'nested dir with -r: rejected without suggesting -r', combinedOutput(withRepos));
-  const detect = runCli(['issue:plan', '--detect', 'test-infra', '-f', 'json', '-o', 'out.json'], nestedDir, reposDir);
-  check(detect.status !== 0 && detect.stderr.includes('Run from the repo root'), 'nested dir: issue:plan --detect also rejected', combinedOutput(detect));
 }
 
 function checkNestedInEveryCommand(reposDir: string, repoRoot: string): void {
@@ -115,10 +113,8 @@ function checkNonMultiRepoCommandsUnaffected(reposDir: string, repoRoot: string)
   const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-anchor-unaffected-'));
   const probe = ['--anchor-smoke-probe'];
   const runs = [
-    { label: 'repo root', cwd: repoRoot, args: ['issue:review', '-r', 'api', ...probe] },
-    { label: 'outside dir', cwd: outsideDir, args: ['issue:review', '-r', 'api', ...probe] },
-    { label: 'repo root --detect', cwd: repoRoot, args: ['issue:plan', '--detect', 'test-infra', ...probe] },
-    { label: 'outside dir --detect', cwd: outsideDir, args: ['issue:plan', '--detect', 'test-infra', '-r', 'api', ...probe] },
+    { label: 'repo root', cwd: repoRoot, args: ['issue:commit', '-k', 'ANCHOR-1', '-r', 'api', ...probe] },
+    { label: 'outside dir', cwd: outsideDir, args: ['issue:commit', '-k', 'ANCHOR-1', '-r', 'api', ...probe] },
   ];
   for (const { label, cwd, args } of runs) {
     const run = runCli(args, cwd, reposDir);

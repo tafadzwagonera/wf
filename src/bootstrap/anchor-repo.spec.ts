@@ -61,10 +61,7 @@ describe('anchor repo resolution', () => {
       [['issue:implement', 'ABC-1'], true],
       [['issue:plan', 'ABC-1'], true],
       [['issue:review', 'ABC-1'], true],
-      [['issue:review', '--detect', 'x'], false],
       [['issue:fetch', 'ABC-1'], false],
-      [['issue:plan', '--detect', 'test-infra'], false],
-      [['issue:plan', '--detect=test-infra'], false],
     ])('returns the expected result for %j', (argv, expected) => {
       expect(requiresAnchor(argv)).toBe(expected);
     });
@@ -236,7 +233,7 @@ describe('anchor repo resolution', () => {
   describe('when run from a nested directory', () => {
     it.each([
       ['issue without -r', ['issue', 'ABC-1']],
-      ['issue:plan with --detect', ['issue:plan', '--detect', 'test-infra', '-f', 'json']],
+      ['issue:plan with extra flags', ['issue:plan', 'ABC-1', '-f', 'json']],
       ['issue:review without -r', ['issue:review', 'ABC-1']],
       ['a command that supports no multi-repo mode', ['issue:commit', '-k', 'ABC-1']],
     ])('throws and logs at ERROR level for %s', async (_label, argv) => {
@@ -271,20 +268,6 @@ describe('anchor repo resolution', () => {
       const result = await resolveAnchorArgv({ argv, cwd, isInteractive: true, confirm: createMockConfirm(true) });
 
       expect(result).toEqual(argv);
-      expect(mockAppendToLogFile).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('when --detect is present', () => {
-    it.each([outsideCwd, insideCwd])('changes nothing from %s', async cwd => {
-      const confirm = createMockConfirm(true);
-      const argv = ['issue:plan', '--detect', 'test-infra', '-f', 'json', '-o', 'out.json'];
-
-      const result = await resolveAnchorArgv({ argv, cwd, isInteractive: true, confirm });
-
-      expect(result).toEqual(argv);
-      expect(confirm).not.toHaveBeenCalled();
-      expect(warnSpy).not.toHaveBeenCalled();
       expect(mockAppendToLogFile).not.toHaveBeenCalled();
     });
   });
