@@ -685,6 +685,35 @@ describe('IssueImplementCommand', () => {
       consoleWarnSpy.mockRestore();
     });
 
+    it('calls the implementer once when the same repo is repeated', async () => {
+      const command = await buildCommand();
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      jest
+        .spyOn(require('fs'), 'existsSync')
+        .mockImplementation((input: string) =>
+          String(input).endsWith(path.join('.wf', 'repo-a', 'dummy-plan-1.json')),
+        );
+      jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => {});
+      jest.spyOn(require('fs'), 'readFileSync').mockReturnValue(
+        JSON.stringify({
+          action: 'fix',
+          summary: 'Repair the failing custom workflow',
+          steps: ['Update the implement command'],
+          affectedFiles: ['repo-a/src/commands/issue-implement.command.ts'],
+          affectedRepositories: ['repo-a'],
+        }),
+      );
+
+      await command.run(['dummy-plan-1.json'], { repos: ['repo-a', 'repo-a'] });
+
+      const mockOrchestrator = (command as any).orchestrator as jest.Mocked<AgentOrchestrator>;
+      const executeMock = mockOrchestrator.implementer.execute as unknown as jest.Mock;
+      expect(executeMock).toHaveBeenCalledTimes(1);
+      expect(executeMock.mock.calls[0][2]).toEqual(
+        expect.objectContaining({ repoDir: '/tmp/consumer-app/repo-a' }),
+      );
+    });
+
     it('previews branch and file work for a custom feature dry-run', async () => {
       const command = await buildCommand();
       const dryRunPreview = (command as any).dryRunPreview as jest.Mocked<DryRunPreviewService>;
@@ -1253,6 +1282,17 @@ describe('IssueImplementCommand', () => {
       expect(result).toEqual(['repo-a']);
     });
 
+    it('keeps an absolute-path anchor whose basename is in affectedRepositories', async () => {
+      const command = await buildCommand();
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const plan = buildPlanArtifact({ affectedRepositories: ['api', 'web'] });
+
+      const result = (command as any).filterActiveRepos(['/tmp/consumer-app/api', 'web'], plan);
+
+      expect(result).toEqual(['/tmp/consumer-app/api', 'web']);
+      expect(logSpy.mock.calls.some(call => String(call[0]).includes('Skipping'))).toBe(false);
+    });
+
     it('keeps all repos when affectedRepositories is empty', async () => {
       const command = await buildCommand();
       const plan = buildPlanArtifact({ affectedRepositories: [] });
@@ -1347,6 +1387,27 @@ describe('IssueImplementCommand', () => {
       const result = (command as any).filterActiveRepos([undefined, 'repoA', 'repoB'], planArtifact);
 
       expect(result).toEqual([undefined, 'repoA', 'repoB']);
+    });
+
+    it('keeps an unscaffolded newRepositories token that resolves to the current directory', () => {
+      const mock = resolveRepoBasePath as jest.Mock;
+      const original = mock.getMockImplementation();
+      mock.mockImplementation((repo?: string) =>
+        repo === 'repoB' ? '/tmp/consumer-app' : path.join('/tmp/consumer-app', repo ?? ''),
+      );
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const planArtifact = {
+        plan: {
+          affectedRepositories: ['repoA'],
+          newRepositories: ['repoB'],
+        },
+      } as any;
+
+      const result = (command as any).filterActiveRepos(['repoA', 'repoB'], planArtifact);
+
+      mock.mockImplementation(original);
+      expect(result).toEqual(['repoA', 'repoB']);
+      expect(logSpy.mock.calls.some(call => String(call[0]).includes('Skipping'))).toBe(false);
     });
 
     it('keeps repos from both affectedRepositories and newRepositories', () => {

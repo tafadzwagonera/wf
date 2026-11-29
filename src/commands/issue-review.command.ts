@@ -27,7 +27,7 @@ import {
   assertReposResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath,
 } from '../agents/utils';
 import { resolveCustomSourcePath } from '../common/utils/custom-source';
-import { dedupeRepoDirs } from '../common/utils/dedupe-repo-dirs';
+import { dedupeRepoDirs, dedupeRepoInputs } from '../common/utils/dedupe-repo-dirs';
 import { resolveExistingRepoDir } from '../common/utils/repo-resolution';
 import { initializeWfConfig } from '../config/wf-config-loader';
 import { parseReposOption } from './utils/repos-option';
@@ -234,14 +234,15 @@ export class IssueReviewCommand extends CommandRunner {
     }
 
     const source = passedParams[0];
-    const [anchorInput, ...contextInputs] = options?.repos ?? [];
-    const repoInputs = anchorInput ? [anchorInput] : [];
 
     await executeAsyncWithCatch({ fn: async () => {
+      const repos = dedupeRepoInputs(options?.repos ?? []);
+      const [anchorInput, ...contextInputs] = repos;
+      const repoInputs = anchorInput ? [anchorInput] : [];
       this.validateReviewInputs(source, options);
       const contextRepoDirs = this.resolveContextRepoDirs(anchorInput, contextInputs);
       await ensureWfHome();
-      await this.executeReviewWorkflow(source, repoInputs, { ...options, contextRepoDirs });
+      await this.executeReviewWorkflow(source, repoInputs, { ...options, repos, contextRepoDirs });
     } });
   }
 

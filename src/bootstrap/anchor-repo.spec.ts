@@ -61,7 +61,9 @@ describe('anchor repo resolution', () => {
       [['issue:implement', 'ABC-1'], true],
       [['issue:plan', 'ABC-1'], true],
       [['issue:review', 'ABC-1'], true],
-      [['issue:fetch', 'ABC-1'], false],
+      [['issue:generate', 'ABC-1'], true],
+      [['issue:fetch', 'ABC-1'], true],
+      [['issue:commit', 'ABC-1'], false],
     ])('returns the expected result for %j', (argv, expected) => {
       expect(requiresAnchor(argv)).toBe(expected);
     });
@@ -105,6 +107,18 @@ describe('anchor repo resolution', () => {
     });
 
     it.each([
+      [['issue:generate', '-r', 'other'], ['issue:generate', '-r', insideCwd, '-r', 'other']],
+      [['issue:fetch', 'ABC-1', '-r', 'other'], ['issue:fetch', 'ABC-1', '-r', insideCwd, '-r', 'other']],
+    ])('injects cwd as the first repo for %j', async (argv, expected) => {
+      const confirm = createMockConfirm(true);
+
+      const result = await resolveAnchorArgv({ argv, cwd: insideCwd, isInteractive: true, confirm });
+
+      expect(result).toEqual(expected);
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it.each([
       [['issue', '-r', 'a', 'b'], ['issue', '-r', insideCwd, '-r', 'a', 'b']],
       [['issue', '--repos', 'a', 'b'], ['issue', '-r', insideCwd, '--repos', 'a', 'b']],
     ])('injects cwd first for %j', async (argv, expected) => {
@@ -131,6 +145,17 @@ describe('anchor repo resolution', () => {
     it('asks to confirm the first -r repo and continues on yes', async () => {
       const confirm = createMockConfirm(true);
       const argv = ['issue', '-r', 'api', 'web'];
+
+      const result = await resolveAnchorArgv({ argv, cwd: outsideCwd, isInteractive: true, confirm });
+
+      expect(result).toEqual(argv);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm.mock.calls[0][0]).toBe('Is api the anchor repository?');
+    });
+
+    it.each(['issue:generate', 'issue:fetch'])('asks to confirm the first -r repo for %s', async command => {
+      const confirm = createMockConfirm(true);
+      const argv = [command, 'ABC-1', '-r', 'api'];
 
       const result = await resolveAnchorArgv({ argv, cwd: outsideCwd, isInteractive: true, confirm });
 
@@ -261,9 +286,9 @@ describe('anchor repo resolution', () => {
     });
   });
 
-  describe('when the command is not a multi-repo command', () => {
+  describe('when the command is not an anchored command', () => {
     it.each([insideCwd, outsideCwd])('leaves argv unchanged from %s', async cwd => {
-      const argv = ['issue:fetch', 'ABC-1', '-r', 'api'];
+      const argv = ['issue:commit', 'ABC-1', '-r', 'api'];
 
       const result = await resolveAnchorArgv({ argv, cwd, isInteractive: true, confirm: createMockConfirm(true) });
 

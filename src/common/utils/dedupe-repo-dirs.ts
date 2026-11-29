@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { resolveExistingRepoDir } from './repo-resolution';
 
 export interface DedupeRepoDirsOptions {
   anchorDir: string;
@@ -30,4 +31,31 @@ export const dedupeRepoDirs = ({ anchorDir, repoDirs }: DedupeRepoDirsOptions): 
     unique.push(realDir);
   }
   return unique;
+};
+
+/**
+ * Drop repeated `-r/--repos` tokens that resolve to the same real directory.
+ *
+ * @param repos - Repository tokens from `-r/--repos`
+ * @returns The raw token of each first occurrence, in input order
+ */
+export const dedupeRepoInputs = (repos: string[]): string[] => {
+  const seen = new Set<string>();
+  return repos.filter(repo => {
+    const key = toRealPath(resolveExistingRepoDir(repo, process.cwd()) ?? repo);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
+
+/**
+ * Return command options with repeated `repos` entries removed.
+ *
+ * @param options - Command options that may carry `repos`
+ * @returns The same options when there is nothing to dedupe, otherwise a copy with unique repos
+ */
+export const withDedupedRepos = <T extends { repos?: string[] }>(options?: T): T | undefined => {
+  if (!options?.repos?.length) return options;
+  return { ...options, repos: dedupeRepoInputs(options.repos) };
 };

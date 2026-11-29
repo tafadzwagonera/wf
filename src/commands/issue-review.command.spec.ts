@@ -575,6 +575,24 @@ describe('IssueReviewCommand', () => {
     });
   });
 
+  describe('repeated repositories', () => {
+    it('hands the workflow a single-entry repos list for a repeated anchor', async () => {
+      const { command } = await buildCommand();
+      const workflowSpy = jest.spyOn(command as any, 'executeReviewWorkflow').mockResolvedValue(undefined);
+      const repeatedAnchor = '/mock/anchor';
+
+      await command.run([], { repos: [repeatedAnchor, repeatedAnchor], silent: true });
+
+      expect(workflowSpy).toHaveBeenCalledTimes(1);
+      const [, repoInputs, options] = workflowSpy.mock.calls[0] as unknown as [
+        unknown, string[], { repos: string[]; contextRepoDirs: string[] }
+      ];
+      expect(repoInputs).toEqual([repeatedAnchor]);
+      expect(options.repos).toEqual([repeatedAnchor]);
+      expect(options.contextRepoDirs).toEqual([]);
+    });
+  });
+
   describe('--sonar-only', () => {
     it('parses the flag as true', async () => {
       const { command } = await buildCommand();

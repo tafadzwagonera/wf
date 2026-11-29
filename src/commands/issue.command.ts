@@ -15,8 +15,8 @@ import { extractTicketKeyFromSourceName } from '../common/utils/commit-ticket-ke
 import type { CommitFormat } from '../workflows/stages/commit-stage.service';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { deriveRepoReviewScope } from '../common/utils/derive-repo-review-scope';
-import { dedupeRepoDirs } from '../common/utils/dedupe-repo-dirs';
-import { assertReposResolvable, isRepoResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, scaffoldNewRepo, toRepoKeys } from '../agents/utils';
+import { dedupeRepoDirs, withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
+import { assertReposResolvable, isRepoResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, scaffoldNewRepo, toRepoBasenames, toRepoKeys } from '../agents/utils';
 import {
   buildPlanArtifactFilename,
   buildPlanArtifactManifestPath,
@@ -478,7 +478,7 @@ export class IssueCommand extends CommandRunner {
       );
     }
     const { options: mergedOptions, preloadedSession } = await this.loadAndMergeSessionDefaults(options);
-    const validatedOptions = this.validateInputExclusions(planToken, mergedOptions);
+    const validatedOptions = this.validateInputExclusions(planToken, withDedupedRepos(mergedOptions));
     return this.buildResolvedWorkflowContext(planToken, validatedOptions, preloadedSession);
   }
 
@@ -1431,7 +1431,9 @@ export class IssueCommand extends CommandRunner {
     const uiDesignScreenshots = this.resolvePlanScreenshots(ctx, ticketArtifact.ticketKey);
     const planArtifact = await this.agents.planner.execute(ticketArtifact, {
       action, skipExisting: ctx.skipExisting,
-      affectedRepositories: ctx.options?.repos ?? [path.basename(ctx.repoBaseDir)],
+      affectedRepositories: ctx.options?.repos
+        ? toRepoBasenames(ctx.options.repos)
+        : [path.basename(ctx.repoBaseDir)],
       repoDir: ctx.repoBaseDir,
       silent: ctx.options?.silent,
       sourceKind: ctx.customSourcePath ? 'custom' : 'ticket',

@@ -198,4 +198,20 @@ describe('IssueFetchCommand', () => {
     });
     expect(writeFileSpy).toHaveBeenCalled();
   });
+
+  it('prints no ignored-repos warning and fetches once when the same repo is repeated', async () => {
+    const { command, fetchStageService } = await buildCommand();
+    fetchStageService.fetchTicket.mockResolvedValue({
+      key: 'PROJ-1', title: 'Fix auth flow', description: 'Restore auth flow', status: 'todo',
+    } as any);
+    jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+    await command.run(['PROJ-1'], { repos: ['repo-a', 'repo-a'] });
+
+    expect(fetchStageService.fetchTicket).toHaveBeenCalledTimes(1);
+    expect(fetchStageService.fetchTicket.mock.calls[0][1]).toEqual({ trackerName: 'jira', repo: 'repo-a' });
+    const printed = logSpy.mock.calls.map(call => String(call[0]));
+    expect(printed.some(line => line.includes('Ignoring'))).toBe(false);
+  });
 });

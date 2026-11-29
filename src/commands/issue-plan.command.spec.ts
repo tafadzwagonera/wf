@@ -42,6 +42,7 @@ jest.mock('../agents/utils', () => {
     resolveRepoBasePath: jest.fn((repo?: string) =>
       repo ? path.join('/tmp/consumer-app', repo) : '/tmp/consumer-app',
     ),
+    toRepoBasenames: jest.fn((repos: string[]) => repos.map(repo => path.basename(repo))),
   };
 });
 
@@ -600,6 +601,28 @@ describe('IssuePlanCommand', () => {
     );
     expect(writeFileSpy).toHaveBeenCalled();
     expect(String(writeFileSpy.mock.calls[0][1])).toContain('"verification"');
+  });
+
+  it('plans a repeated repo once and tells the planner about it once', async () => {
+    const { command, fetchStageService, planStageService } = await buildCommand();
+    fetchStageService.fetchArtifact.mockResolvedValue({
+      ticketKey: 'PROJ-1', content: '# PROJ-1: Fix login', path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
+    });
+    fetchStageService.loadArtifact.mockReturnValue({
+      ticketKey: 'PROJ-1', content: '# PROJ-1: Fix login', path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
+    });
+    planStageService.generatePlan.mockResolvedValue({
+      plan: {
+        action: 'fix', summary: 'Fix login', estimatedComplexity: 'low',
+        steps: ['Fix it'], affectedFiles: ['repo-a/src/auth.ts'], affectedRepositories: ['repo-a'],
+      },
+    } as any);
+    jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
+
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a', 'repo-a'] });
+
+    expect(planStageService.generatePlan).toHaveBeenCalledTimes(1);
+    expect(planStageService.generatePlan.mock.calls[0][1].affectedRepositories).toEqual(['repo-a']);
   });
 
   it('extracts Figma links once and threads them into both the plan prompt and the manifest', async () => {

@@ -640,6 +640,19 @@ describe('IssueCommand', () => {
       expect(mockAssert.mock.calls[0][0]).toEqual(['a', 'b']);
     });
 
+    it('validates a repeated repo once', async () => {
+      const command = await buildCommand();
+      jest.spyOn(require('fs'), 'existsSync').mockReturnValue(true);
+      jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+      jest.spyOn(ErrorHandler, 'handle').mockImplementation((() => undefined) as never);
+
+      await command.run([], { customPlan: 'spec.md', action: 'fix', repos: ['a', 'a'], silent: true });
+
+      const mockAssert = assertReposResolvable as jest.Mock;
+      expect(mockAssert).toHaveBeenCalledTimes(1);
+      expect(mockAssert.mock.calls[0][0]).toEqual(['a']);
+    });
+
     it('surfaces a ValidationError from the guard through ErrorHandler', async () => {
       const command = await buildCommand();
       const error = new ValidationError("Repository 'b' not found. Searched:");

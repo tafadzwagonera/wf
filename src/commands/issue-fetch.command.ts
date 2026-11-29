@@ -6,6 +6,7 @@ import { DryRunPreviewService } from '../common/preview/dry-run-preview.service'
 import { buildTicketMarkdownPreview } from '../common/preview/preview.helpers';
 import { ValidationError } from '../common/utils/errors';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
+import { withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
 import { resolveArtifactDir, resolveRepoBasePath } from '../agents/utils';
 import { parseReposOption } from './utils/repos-option';
 import { printCommandHeader } from '../common/utils/command-header.helper';
@@ -74,7 +75,7 @@ export class IssueFetchCommand extends CommandRunner {
   @Option({
     flags: '-r, --repos <repos...>',
     description:
-      'Space-separated repositories; only the first repo is used and additional repos are ignored with a warning. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects)',
+      'Space-separated repositories; only the first repo is used and additional repos are ignored with a warning. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed.',
   })
   parseRepos(val: string | string[], previous: string[] = []): string[] {
     return parseReposOption(val, previous);
@@ -107,13 +108,14 @@ export class IssueFetchCommand extends CommandRunner {
 
     await executeAsyncWithCatch({ fn: async () => {
       await ensureWfHome();
-      if (!options?.silent) warnOnIgnoredRepos(options?.repos);
+      const runOptions = withDedupedRepos(options);
+      if (!runOptions?.silent) warnOnIgnoredRepos(runOptions?.repos);
 
-      const ctx = this.resolveInputs(ticketKey, options);
+      const ctx = this.resolveInputs(ticketKey, runOptions);
 
-      if (options?.dryRun) return this.previewDryRun(ctx);
+      if (runOptions?.dryRun) return this.previewDryRun(ctx);
 
-      await this.executeFetch(ctx, options);
+      await this.executeFetch(ctx, runOptions);
     } });
   }
 

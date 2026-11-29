@@ -8,6 +8,7 @@ import { DryRunPreviewService } from '../common/preview/dry-run-preview.service'
 import { buildTicketMarkdownPreview } from '../common/preview/preview.helpers';
 import { ValidationError } from '../common/utils/errors';
 import type { PlanComplexity, PlanModelOutput, PlanRisk, PlanStep } from '../common/types/ai.schema';
+import { withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
 import { estimatePlanComplexity } from '../common/utils/estimate-plan-complexity';
 import { formatPlanRiskWithEvidence } from '../common/utils/plan-risk';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
@@ -21,7 +22,7 @@ import { getPlanArtifactExtension,
 } from '../common/utils/plan-artifact';
 import { extractFigmaLinks, resolvePostParseFigmaLinks } from '../common/utils/extract-figma-links';
 import { resolveUiDesignScreenshots } from '../common/utils/resolve-ui-design-screenshots';
-import { assertReposResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath } from '../agents/utils';
+import { assertReposResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, toRepoBasenames } from '../agents/utils';
 import { resolveCustomSourcePath } from '../common/utils/custom-source';
 import { parseReposOption } from './utils/repos-option';
 import { printCommandHeader } from '../common/utils/command-header.helper';
@@ -323,11 +324,12 @@ export class IssuePlanCommand extends CommandRunner {
     await executeAsyncWithCatch({ fn: async () => {
       await ensureWfHome();
       this.validatePlanInputs(options);
+      const planOptions = withDedupedRepos(options);
 
-      if (options?.customPlan) return this.executeCustomPlan(this.restrictToPrimaryRepo(options));
+      if (planOptions?.customPlan) return this.executeCustomPlan(this.restrictToPrimaryRepo(planOptions));
 
-      if (!options?.ticketKey) throw new ValidationError('Provide --ticket-key <key> or --custom-plan <source.md> for a custom plan');
-      await this.executeTicketPlan(options.ticketKey, options);
+      if (!planOptions?.ticketKey) throw new ValidationError('Provide --ticket-key <key> or --custom-plan <source.md> for a custom plan');
+      await this.executeTicketPlan(planOptions.ticketKey, planOptions);
     } });
   }
 
@@ -522,7 +524,7 @@ export class IssuePlanCommand extends CommandRunner {
       : [];
     const { plan } = await this.planStageService.generatePlan(content, {
       action: options.action, ticketKey: options.ticketKey,
-      affectedRepositories: options?.repos ?? [path.basename(baseDir)],
+      affectedRepositories: options?.repos ? toRepoBasenames(options.repos) : [path.basename(baseDir)],
       repoDir: baseDir, ...discovery, figmaLinks: options.figmaLinks, onProgress,
       resumeProviderSessionId: options?.sessionId, uiDesignScreenshots,
     });
@@ -847,7 +849,7 @@ export class IssuePlanCommand extends CommandRunner {
    * @returns Normalized repository names accepted in plan metadata
    */
   private resolveExpectedRepositories(baseDir: string, repos?: string[]): string[] {
-    const normalizedRepos = (repos ?? []).map(repo => path.basename(resolveRepoBasePath(repo))).filter(Boolean);
+    const normalizedRepos = toRepoBasenames(repos ?? []).filter(Boolean);
 
     if (normalizedRepos.length > 0) {
       return [...new Set(normalizedRepos)];

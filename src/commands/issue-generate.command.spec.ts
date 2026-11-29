@@ -615,6 +615,26 @@ describe('IssueGenerateCommand', () => {
     expect(path.dirname(preview.filePath)).toBe(path.join(getWfHomeDir(), 'repo-a', 'jira'));
   });
 
+  it('passes a repeated repo to the dry-run preview once', async () => {
+    const { command } = await buildCommand();
+    const previewSpy = jest.spyOn(command as any, 'previewGenerateDryRun').mockResolvedValue(undefined);
+
+    await command.run(['ABC-123'], { repos: ['repo-a', 'repo-a'], dryRun: true });
+
+    expect(previewSpy).toHaveBeenCalledTimes(1);
+    expect(previewSpy.mock.calls[0][1]).toEqual(expect.objectContaining({ repos: ['repo-a'] }));
+  });
+
+  it('passes a repeated repo to generation once', async () => {
+    const { command } = await buildCommand();
+    const generateSpy = jest.spyOn(command as any, 'executeGenerate').mockResolvedValue(undefined);
+
+    await command.run(['ABC-123'], { repos: ['repo-a', 'repo-a'] });
+
+    expect(generateSpy).toHaveBeenCalledTimes(1);
+    expect(generateSpy.mock.calls[0][1]).toEqual(expect.objectContaining({ repos: ['repo-a'] }));
+  });
+
   describe('repos directory resolution', () => {
     const reposDirRepo = path.join('/srv/checkouts', 'repo');
 

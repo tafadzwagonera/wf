@@ -6,7 +6,14 @@ import { resolveExistingRepoDir } from '../common/utils/repo-resolution';
 import { getWfReposDirs } from '../common/utils/wf-paths';
 import { findRepoFlag, findRepoFlagIndex, INLINE_REPOS_PREFIX, resolveOrThrow } from './resolve-config-cwd';
 
-const multiRepoCommands = new Set(['issue', 'issue:implement', 'issue:plan', 'issue:review']);
+const anchoredCommands = new Set([
+  'issue',
+  'issue:implement',
+  'issue:plan',
+  'issue:review',
+  'issue:generate',
+  'issue:fetch',
+]);
 const silentFlags = new Set(['-s', '--silent']);
 const ANCHOR_LOG_CONTEXT = 'anchor';
 
@@ -43,11 +50,12 @@ export const findCommandName = (argv: string[]): string | undefined => argv.find
  * Decide whether the anchor-repo rules apply to this invocation.
  *
  * @param argv - Raw CLI argv values without the node and script entries
- * @returns True only for issue, issue:implement, issue:plan and issue:review
+ * @returns True only for the anchored commands (issue, issue:implement, issue:plan, issue:review,
+ *   issue:generate and issue:fetch)
  */
 export const requiresAnchor = (argv: string[]): boolean => {
   const commandName = findCommandName(argv);
-  return commandName !== undefined && multiRepoCommands.has(commandName);
+  return commandName !== undefined && anchoredCommands.has(commandName);
 };
 
 type CwdPlacement = { location: 'outside' } | { location: 'inside' | 'nested'; repoRoot: string };
@@ -142,9 +150,9 @@ const resolveOutside = async ({ argv, cwd, isInteractive, confirm }: ResolveAnch
 };
 
 /**
- * Compute the argv that makes the anchor repository explicit for multi-repo commands.
+ * Compute the argv that makes the anchor repository explicit for anchored commands.
  *
- * A nested cwd is rejected for every command. For multi-repo commands, inside a repos dir cwd
+ * A nested cwd is rejected for every command. For anchored commands, inside a repos dir cwd
  * becomes the first repo and outside the first -r repo is confirmed or warned about. All other
  * commands are returned unchanged.
  *

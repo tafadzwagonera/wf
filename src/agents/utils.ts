@@ -47,6 +47,9 @@ export const assertReposResolvable = (repos: (string | undefined)[]): void => {
   }
 };
 
+export const toRepoBasenames = (repos: string[]): string[] =>
+  repos.map(repo => path.basename(resolveRepoBasePath(repo)));
+
 export const toRepoKeys = (repos: (string | undefined)[]): string[] => {
   const resolved = repos.map(repo => resolveRepoBasePath(repo));
   const pathsByBasename = new Map<string, Set<string>>();

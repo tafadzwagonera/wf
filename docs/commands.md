@@ -25,7 +25,7 @@ wf issue:fetch PROJ-2971 --tracker jira --format md
 | ---- | ----------- |
 | `--dry-run` | Preview the fetch operation without making changes |
 | `-f, --format <format>` | Output format (json\|md\|yaml\|yml) - default: md |
-| `-r, --repos <repos...>` | Space-separated repositories; only the first repo is used and additional repos are ignored with a warning. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects) |
+| `-r, --repos <repos...>` | Space-separated repositories; only the first repo is used and additional repos are ignored with a warning. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. |
 | `-s, --silent` | Suppress decorative output and interactive prompts. Emits only the file path for piping |
 | `-t, --tracker <tracker>` | Target tracker (jira\|github\|bitbucket) |
 <!-- END GENERATED COMMAND DOCS: issue:fetch -->
@@ -308,7 +308,7 @@ wf issue:generate ./spec.md --save --silent | xargs wf issue:create
 | `-f, --format <format>` | Output format (json\|md\|yaml\|yml) - default: md |
 | `-o, --output <path>` | Output file path - default: stdout |
 | `--priority <priority>` | Override ticket priority (highest\|high\|medium\|low\|lowest) |
-| `-r, --repos <repos...>` | Space-separated repositories; the first repo anchors artifact storage and read context, remaining repos provide additional read context for the AI. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects) |
+| `-r, --repos <repos...>` | Space-separated repositories; the first repo anchors artifact storage and read context, remaining repos provide additional read context for the AI. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. |
 | `--save` | Save generated ticket to tracker directory |
 | `-s, --silent` | Suppress decorative output and interactive prompts (clarification, disambiguation). Emits only file paths (with --save/--output) or raw ticket content for piping |
 | `-t, --title <title>` | Override generated title with custom title |

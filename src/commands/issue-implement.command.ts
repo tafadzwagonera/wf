@@ -8,6 +8,7 @@ import {
   requireAiResponseContent,
 } from '../integrations/ai/ai.service';
 import { headlessPipelineInstruction } from '../integrations/ai/prompt-fragments';
+import { withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
 import { printCommandHeader } from '../common/utils/command-header.helper';
 import { LoggerService } from '../common/logger/logger.service';
@@ -213,15 +214,16 @@ export class IssueImplementCommand extends CommandRunner {
     await executeAsyncWithCatch({ fn: async () => {
       await ensureWfHome();
       if (options?.branch === false) options.noBranch = true;
-      this.validateImplementInputs(identifier, options);
+      const runOptions = withDedupedRepos(options);
+      this.validateImplementInputs(identifier, runOptions);
 
-      const ctx = this.resolveImplementContext(identifier, options);
+      const ctx = this.resolveImplementContext(identifier, runOptions);
 
       if (ctx.resolvedPlanReference?.sourceKind === 'custom' && ctx.plan) {
-        return this.executeCustomPlanMode(ctx, identifier, options);
+        return this.executeCustomPlanMode(ctx, identifier, runOptions);
       }
 
-      await this.executeTicketMode(ctx, options);
+      await this.executeTicketMode(ctx, runOptions);
     } });
   }
 
@@ -418,9 +420,11 @@ export class IssueImplementCommand extends CommandRunner {
     ]);
     if (affected.size === 0) return repos;
 
-    const active = repos.filter(repo => !repo || affected.has(repo));
+    const isAffected = (repo: string): boolean =>
+      affected.has(repo) || affected.has(path.basename(resolveRepoBasePath(repo)));
+    const active = repos.filter(repo => !repo || isAffected(repo));
     if (active.length < repos.length) {
-      const skipped = repos.filter(repo => repo && !affected.has(repo));
+      const skipped = repos.filter(repo => repo && !isAffected(repo));
       for (const repo of skipped) {
         console.log(chalk.gray(`  Skipping ${repo} — not in plan's affected or new repositories`));
       }

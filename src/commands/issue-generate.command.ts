@@ -8,6 +8,7 @@ import { isAiProviderErrorLike, ValidationError, ExecutionError, ConfigurationEr
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { SlackService } from '../integrations/slack/slack.service';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
+import { withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
 import { resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath } from '../agents/utils';
 import { resolveExistingRepoDir } from '../common/utils/repo-resolution';
 import { parseReposOption } from './utils/repos-option';
@@ -222,9 +223,10 @@ export class IssueGenerateCommand extends CommandRunner {
         throw new ValidationError('At least one source is required. Use --ticket, --file, or --url.');
       }
 
-      if (options?.dryRun) return this.previewGenerateDryRun(passedParams, options);
+      const runOptions = withDedupedRepos(options);
+      if (runOptions?.dryRun) return this.previewGenerateDryRun(passedParams, runOptions);
 
-      await this.executeGenerate(passedParams, options);
+      await this.executeGenerate(passedParams, runOptions);
     } });
   }
 
@@ -434,7 +436,7 @@ export class IssueGenerateCommand extends CommandRunner {
   @Option({
     flags: '-r, --repos <repos...>',
     description:
-      'Space-separated repositories; the first repo anchors artifact storage and read context, remaining repos provide additional read context for the AI. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects)',
+      'Space-separated repositories; the first repo anchors artifact storage and read context, remaining repos provide additional read context for the AI. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed.',
   })
   parseRepos(val: string | string[], previous: string[] = []): string[] {
     return parseReposOption(val, previous);

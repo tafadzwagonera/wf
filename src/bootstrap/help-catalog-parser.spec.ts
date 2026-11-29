@@ -29,7 +29,8 @@ describe('getCommandHelpCatalog', () => {
         expect.objectContaining({
           flags: '-r, --repos <repos...>',
           description:
-            'Space-separated repositories; the first repo anchors artifact storage and read context, remaining repos provide additional read context for the AI. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects)',
+            'Space-separated repositories; the first repo anchors artifact storage and read context, remaining repos provide additional read context for the AI. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). '
+            + 'Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed.',
         }),
       ])
     );

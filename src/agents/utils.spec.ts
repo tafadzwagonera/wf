@@ -2,7 +2,7 @@ import * as path from 'path';
 import chalk from 'chalk';
 import { ValidationError } from '../common/errors/app.error';
 import { restoreEnv, withEnv } from '../common/testing/env';
-import { assertReposResolvable, extractSummary, isRepoResolvable, resolveRepoBasePath, scaffoldNewRepo, slugify, toRepoKeys, truncateSlug, MAX_BRANCH_NAME_LENGTH } from './utils';
+import { assertReposResolvable, extractSummary, isRepoResolvable, resolveRepoBasePath, scaffoldNewRepo, slugify, toRepoBasenames, toRepoKeys, truncateSlug, MAX_BRANCH_NAME_LENGTH } from './utils';
 
 jest.mock('fs', () => ({
   existsSync: jest.fn(),
@@ -289,5 +289,21 @@ describe('toRepoKeys', () => {
 
   it('returns the cwd basename for an undefined repo', () => {
     expect(toRepoKeys([undefined])).toEqual(['current-app']);
+  });
+});
+
+describe('toRepoBasenames', () => {
+  beforeEach(() => {
+    jest.spyOn(process, 'cwd').mockReturnValue('/tmp/current-app');
+    existsSync.mockReset();
+    existsSync.mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('returns the basename of each resolved repo whether given as a path or a bare name', () => {
+    expect(toRepoBasenames(['/tmp/consumer-app/api', 'web'])).toEqual(['api', 'web']);
   });
 });
