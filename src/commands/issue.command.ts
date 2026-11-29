@@ -60,7 +60,7 @@ import {
 } from '../agents/interfaces';
 import type { ModelRouting } from '../agents/interfaces';
 import type { ProviderSessionIdCallback, RecordsCallback } from '../common/types/agent.schema';
-import { isResumableBackend, SessionService } from '../common/session/session.service';
+import { isResumableBackend, logStageLifecycle, SessionService } from '../common/session/session.service';
 import { collectPriorRecords } from '../common/session/session-records';
 import type { PlanTokenResolution } from '../common/types/plan-artifact.schema';
 import type {
@@ -257,6 +257,16 @@ type ReviewCollectionState = {
   sessionRef: SessionRef;
   repoKeys: string[];
   onProviderSessionId?: ProviderSessionIdCallback;
+};
+
+const runNestedStage = async <T>(
+  stage: string, fields: Record<string, string>, run: () => Promise<T>
+): Promise<T> => {
+  const startedAt = Date.now();
+  logStageLifecycle('stage.start', { stage, ...fields });
+  const result = await run();
+  logStageLifecycle('stage.complete', { stage, ...fields, elapsedMs: Date.now() - startedAt });
+  return result;
 };
 
 @Command({
@@ -1969,19 +1979,29 @@ export class IssueCommand extends CommandRunner {
       severityFilter: ReviewSeverityFilter; reviewContext: ReviewRepoContext;
     }
   ): Promise<void> {
-    const { isCustomSource, options, planArtifact } = reviewContext;
+    const { options, planArtifact } = reviewContext;
     const repoDir = resolveRepoBasePath(repo);
     const repoName = path.basename(repoDir);
     const resolutionTicket = buildReviewResolutionTicket({
       reviewArtifact, originalPlan: planArtifact, severityFilter, repoName });
-    const resolutionPlan = await this.agents.planner.execute(resolutionTicket, {
-      action: 'fix', skipExisting: false, repoDir, affectedRepositories: [repoName],
-      sourceKind: isCustomSource ? 'custom' : 'ticket', silent: options?.silent,
-    });
-    await this.executeImplementStage(
+    const lifecycleFields = { parent: 'review', ticket: resolutionTicket.ticketKey, repo: repoName };
+    const resolutionPlan = await runNestedStage(
+      'plan', lifecycleFields, () => this.planReviewResolution(resolutionTicket, reviewContext, repoDir)
+    );
+    await runNestedStage('implement', lifecycleFields, () => this.executeImplementStage(
       resolutionTicket, resolutionPlan, [repo], { ...options, noBranch: true, stayOnCurrentBranch: true },
       undefined, repo
-    );
+    ));
+  }
+
+  private planReviewResolution(
+    resolutionTicket: TicketArtifact, reviewContext: ReviewRepoContext, repoDir: string
+  ): Promise<PlanArtifact> {
+    const { isCustomSource, options } = reviewContext;
+    return this.agents.planner.execute(resolutionTicket, {
+      action: 'fix', skipExisting: false, repoDir, affectedRepositories: [path.basename(repoDir)],
+      sourceKind: isCustomSource ? 'custom' : 'ticket', silent: options?.silent,
+    });
   }
 
   /**

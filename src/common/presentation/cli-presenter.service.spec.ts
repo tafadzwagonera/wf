@@ -1,3 +1,4 @@
+import * as logFileWriter from '../logger/log-file-writer';
 import { CliPresenter } from './cli-presenter.service';
 
 describe('CliPresenter', () => {
@@ -29,5 +30,36 @@ describe('CliPresenter', () => {
     expect(output).toContain('Plan generated');
     expect(output).toContain('Summary');
     expect(output).toContain('Action');
+  });
+});
+
+describe('CliPresenter file log', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('mirrors stage headers, progress, outcomes and details to the file log without colour codes', () => {
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+    const presenter = new CliPresenter();
+
+    presenter.stageHeader(2, 'Generate Implementation Plan');
+    presenter.progress('Correlated prior plans (shop-v1.1):');
+    presenter.outcome('warning', 'Plan quality violations persisted after retry');
+    presenter.detail('Saved to', '/tmp/plan.json');
+
+    expect(appendSpy.mock.calls).toEqual([
+      ['INFO', 'STAGE 2: Generate Implementation Plan', 'presenter'],
+      ['INFO', 'Correlated prior plans (shop-v1.1):', 'presenter'],
+      ['WARN', '⚠ Plan quality violations persisted after retry', 'presenter'],
+      ['INFO', 'Saved to: /tmp/plan.json', 'presenter'],
+    ]);
+  });
+
+  it('does not write separators to the file log', () => {
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+    new CliPresenter().separator();
+
+    expect(appendSpy).not.toHaveBeenCalled();
   });
 });

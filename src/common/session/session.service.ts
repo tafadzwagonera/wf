@@ -129,7 +129,7 @@ const buildPriorStageWarningContext = (
  * @param event - Lifecycle event name
  * @param fields - Structured fields rendered as `key=value` pairs
  */
-const logStageLifecycle = (event: string, fields: Record<string, string | number>): void => {
+export const logStageLifecycle = (event: string, fields: Record<string, string | number>): void => {
   const rendered = Object.entries(fields).map(([key, value]) => `${key}=${value}`).join(' ');
   appendToLogFile('INFO', `${event} ${rendered}`, 'session');
 };

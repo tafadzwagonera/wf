@@ -4897,6 +4897,28 @@ describe('IssueCommand', () => {
       expect(reviewArtifacts.at(-1)).toBe(second);
     });
 
+    it('writes nested plan and implement stage markers to the file log on resolve-all', async () => {
+      const { command } = await buildResolutionCommand([
+        createMockReviewArtifact([errorIssue]), createMockReviewArtifact([], 'second'),
+      ]);
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      answer('resolve-all');
+
+      await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
+
+      const lifecycle = appendSpy.mock.calls
+        .filter(([, , context]) => context === 'session')
+        .map(([, message]) => message);
+      expect(lifecycle).toEqual([
+        expect.stringMatching(/^stage\.start stage=plan parent=review ticket=PROJ-1-first-review repo=repo-a$/),
+        expect.stringMatching(/^stage\.complete stage=plan parent=review ticket=PROJ-1-first-review repo=repo-a elapsedMs=\d+$/),
+        expect.stringMatching(/^stage\.start stage=implement parent=review ticket=PROJ-1-first-review repo=repo-a$/),
+        expect.stringMatching(
+          /^stage\.complete stage=implement parent=review ticket=PROJ-1-first-review repo=repo-a elapsedMs=\d+$/
+        ),
+      ]);
+    });
+
     it('limits the resolution ticket to errors and warnings on resolve-errors-warnings', async () => {
       const { command, planner } = await buildResolutionCommand([
         createMockReviewArtifact([errorIssue, infoIssue]), createMockReviewArtifact([], 'second'),
