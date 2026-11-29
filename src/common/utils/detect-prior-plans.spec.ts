@@ -739,8 +739,9 @@ describe('formatPlanCorrelationReport', () => {
     sharedKeywords: [], matchSource, sourceSnippets: [],
   });
 
-  it('returns no lines when there are no matches', () => {
-    expect(formatPlanCorrelationReport({ matches: [], repoName: 'repo' })).toEqual([]);
+  it('prints a single no-match line when there are no matches', () => {
+    expect(formatPlanCorrelationReport({ matches: [], repoName: 'repo' }))
+      .toEqual(['No prior plans correlated (repo)']);
   });
 
   it.each([

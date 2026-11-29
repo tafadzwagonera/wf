@@ -8,6 +8,7 @@ import { buildPlannedPathSet } from './planned-paths';
 import { planStepDescriptions } from './plan-steps';
 import { detectDuplicateResolverViolations } from './plan-quality-duplicate-resolver';
 import chalk from 'chalk';
+import { appendToLogFile } from '../logger/log-file-writer';
 
 export interface PlanQualityViolation {
   ruleId: string;
@@ -570,4 +571,18 @@ const formatPlanQualityViolations = (violations: string[], header: string): stri
   return headerLine + '\n' + formattedViolations.join('\n\n');
 };
 
-export { createPlanQualityError, formatPlanQualityViolations, validatePlanQuality, validatePlanQualityWithLookups };
+const PLAN_QUALITY_LOG_CONTEXT = 'plan-quality';
+
+const reportPlanQualityViolations = (violations: string[], header: string): void => {
+  console.log(formatPlanQualityViolations(violations, header));
+  appendToLogFile('WARN', `⚠ ${header}:`, PLAN_QUALITY_LOG_CONTEXT);
+  for (const violation of violations) appendToLogFile('WARN', `  ${violation}`, PLAN_QUALITY_LOG_CONTEXT);
+};
+
+export {
+  createPlanQualityError,
+  formatPlanQualityViolations,
+  reportPlanQualityViolations,
+  validatePlanQuality,
+  validatePlanQualityWithLookups,
+};

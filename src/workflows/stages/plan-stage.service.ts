@@ -24,7 +24,7 @@ import { AiProviderError, AppError, isAiProviderErrorLike, PlanArtifactNotFoundE
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { detectTestInfra, type TestInfraContext } from '../../common/utils/detect-test-infra';
 import { detectPackageManager, detectRepoConventions } from '../../common/utils/detect-repo-conventions';
-import { formatPlanQualityViolations, validatePlanQualityWithLookups } from '../../common/utils/plan-quality';
+import { reportPlanQualityViolations, validatePlanQualityWithLookups } from '../../common/utils/plan-quality';
 import { DUPLICATE_RESOLVER_RULE_ID } from '../../common/utils/plan-quality-duplicate-resolver';
 import type { RepoConventionsContext,
   PriorPlanContext,
@@ -104,7 +104,7 @@ export class PlanStageService {
     const firstAttempt = await this.generatePlanAttempt(ctx);
     const first = await this.validatePlanViolations(firstAttempt.plan, ctx);
     if (first.blocking.length === 0) return this.withAdvisoryRisks(firstAttempt, first.advisory);
-    console.log(formatPlanQualityViolations(first.blocking, 'Plan quality violations (retrying with feedback)'));
+    reportPlanQualityViolations(first.blocking, 'Plan quality violations (retrying with feedback)');
     const retryAttempt = await this.generatePlanAttempt(ctx, first.blocking);
     const retry = await this.validatePlanViolations(retryAttempt.plan, ctx);
     return this.withAdvisoryRisks(retryAttempt, [...retry.blocking, ...retry.advisory]);
@@ -370,7 +370,7 @@ export class PlanStageService {
     const violations = await this.getLoadedPlanViolations(plan, resolvedRepoDir);
     if (violations.length === 0) return;
     const formatted = violations.map(v => `[${v.ruleId}] ${v.message}`);
-    console.log(formatPlanQualityViolations(formatted, 'Plan quality violations (loaded plan)'));
+    reportPlanQualityViolations(formatted, 'Plan quality violations (loaded plan)');
     plan.risks = [...(plan.risks ?? []), ...formatted.map(toQualityRisk)];
   }
 
@@ -476,7 +476,7 @@ export class PlanStageService {
   }
 
   private applyQualityViolationsToRisks(attempt: PlanResult, violations: string[]): PlanResult {
-    console.log(formatPlanQualityViolations(violations, 'Plan quality violations persisted after retry'));
+    reportPlanQualityViolations(violations, 'Plan quality violations persisted after retry');
     const existingRisks = attempt.plan.risks ?? [];
     const risks = [...existingRisks, ...violations.map(toQualityRisk)];
     const plan = { ...attempt.plan, risks };

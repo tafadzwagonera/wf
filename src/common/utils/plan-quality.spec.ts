@@ -13,9 +13,11 @@ jest.mock('chalk', () => {
 import {
   createPlanQualityError,
   formatPlanQualityViolations,
+  reportPlanQualityViolations,
   validatePlanQuality,
   validatePlanQualityWithLookups,
 } from './plan-quality';
+import * as logFileWriter from '../logger/log-file-writer';
 import { findConfigReadClusters } from './find-existing-resolvers';
 import type { NodeInfra, TestInfraContext } from '../types/detection.schema';
 import { formatRunnerInvocation } from './verification-commands';
@@ -958,5 +960,25 @@ describe('validatePlanQualityWithLookups', () => {
     expect(result.filter(violation => violation.ruleId === 'duplicate-resolver')).toHaveLength(1);
     expect(mockClusterLookup).toHaveBeenCalledTimes(1);
     expect(mockClusterLookup.mock.calls[0][0]).toBe('/repo');
+  });
+});
+
+describe('reportPlanQualityViolations', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('prints the formatted block to the terminal and each violation to the file log', () => {
+    const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+    const violations = ['[rule-one] First violation.', '[rule-two] Second violation.'];
+
+    reportPlanQualityViolations(violations, 'Plan quality violations (retrying with feedback)');
+
+    expect(consoleSpy).toHaveBeenCalledTimes(1);
+    expect(consoleSpy.mock.calls[0][0]).toMatch(/^⚠ Plan quality violations \(retrying with feedback\):/);
+    expect(appendSpy.mock.calls).toEqual([
+      ['WARN', '⚠ Plan quality violations (retrying with feedback):', 'plan-quality'],
+      ['WARN', '  [rule-one] First violation.', 'plan-quality'],
+      ['WARN', '  [rule-two] Second violation.', 'plan-quality'],
+    ]);
   });
 });

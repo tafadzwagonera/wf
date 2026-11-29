@@ -456,7 +456,7 @@ const matchedOnWording: Record<PlanCorrelationMatch['matchSource'], string> = {
 };
 
 export const formatPlanCorrelationReport = (result: PlanCorrelationResult): string[] => {
-  if (result.matches.length === 0) return [];
+  if (result.matches.length === 0) return [`No prior plans correlated (${result.repoName})`];
   const matchLines = result.matches.map(
     match => `  - ${match.filename} [${match.action}] overlap ${match.overlapScore.toFixed(2)} / 1 (${matchedOnWording[match.matchSource]})`
   );

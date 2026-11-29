@@ -32,7 +32,7 @@ import { PlanStageService } from '../workflows/stages/plan-stage.service';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
 import { detectTestInfra } from '../common/utils/detect-test-infra';
 import type { TestInfraContext, NodeInfra, PlanCorrelationResult } from '../common/types/detection.schema';
-import { formatPlanQualityViolations, validatePlanQuality } from '../common/utils/plan-quality';
+import { reportPlanQualityViolations, validatePlanQuality } from '../common/utils/plan-quality';
 import { detectRepoConventions, type PackageManager } from '../common/utils/detect-repo-conventions';
 import { parseRunnerInvocation } from '../common/utils/verification-commands';
 import { formatPlanCorrelationReport, gatherPlanCorrelation } from '../common/utils/detect-prior-plans';
@@ -1039,7 +1039,7 @@ export class IssuePlanCommand extends CommandRunner {
     if (violations.length === 0) return;
 
     const formatted = violations.map(v => `[${v.ruleId}] ${v.message}`);
-    console.log(formatPlanQualityViolations(formatted, 'Plan quality violations'));
+    reportPlanQualityViolations(formatted, 'Plan quality violations');
     const qualityRisks = formatted.map((v): PlanRisk => ({ description: `[plan-quality] ${v}`, severity: 'medium' }));
     plan.risks = [...(plan.risks ?? []), ...qualityRisks];
   }
