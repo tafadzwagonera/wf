@@ -1747,6 +1747,27 @@ describe('ImplementerAgent', () => {
       expect(logCalls.some(msg => msg.includes('Branch workflow: Skip (newly scaffolded)'))).toBe(true);
     });
 
+    it('stays on the current branch without prompting when stayOnCurrentBranch is true', async () => {
+      const consoleSpy = jest.spyOn(console, 'log');
+      const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
+      mockPrompt.mockClear();
+      gitService.getChangeSignature.mockResolvedValue('unchanged');
+
+      const result = await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
+        trackerName: 'jira',
+        repoDir: '/tmp/repo-a',
+        silent: false,
+        stayOnCurrentBranch: true,
+      });
+
+      const logCalls = consoleSpy.mock.calls.map(call => String(call[0]));
+      expect(logCalls.some(msg => msg.includes('Branch workflow: Stay (review resolution)'))).toBe(true);
+      expect(mockPrompt).not.toHaveBeenCalled();
+      expect(gitService.pull).not.toHaveBeenCalled();
+      expect(gitService.createBranch).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ type: 'implementation', branchName: 'main' });
+    });
+
     it('throws GitError when source branch checkout fails due to dirty working tree', async () => {
       gitService.detectDevelopmentBranches.mockReturnValue(['develop']);
       gitService.checkoutBranch.mockRejectedValue(new Error('checkout conflict'));

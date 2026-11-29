@@ -137,6 +137,7 @@ export const implementerOptionsSchema = z.object({
   modelRouting: modelRoutingSchema.optional(),
   silent: z.boolean().optional(),
   noBranch: z.boolean().optional(),
+  stayOnCurrentBranch: z.boolean().optional(),
   branchNamePattern: z.string().optional(),
   priorStageSummary: z.string().optional(),
   resumeProviderSessionId: z.string().optional(),

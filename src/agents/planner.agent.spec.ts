@@ -130,4 +130,68 @@ describe('PlannerAgent', () => {
       })
     );
   });
+
+  describe('plan outcome logging', () => {
+    const ticket = { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/.wf/repo/jira/PROJ-123.md' };
+    const planCorrelation = {
+      repoName: 'repo',
+      matches: [{
+        summary: 'S', filename: '2026-07-01-abc12345-fix-plan.json', action: 'fix' as const, overlapScore: 0.34,
+        sharedKeywords: [], matchSource: 'keyword' as const, sourceSnippets: [],
+      }],
+    };
+
+    const buildAgent = async () => {
+      const module = await Test.createTestingModule({
+        providers: [
+          PlannerAgent,
+          {
+            provide: CliPresenter,
+            useValue: {
+              stageHeader: jest.fn(), separator: jest.fn(), progress: jest.fn(),
+              outcome: jest.fn(), detail: jest.fn(), summaryBlock: jest.fn(),
+            },
+          },
+          {
+            provide: PlanStageService,
+            useValue: {
+              createPlanArtifact: jest.fn().mockResolvedValue({
+                plan: { action: 'fix', summary: 'Fix login', estimatedComplexity: 'medium', steps: [] },
+                action: 'fix', path: '/tmp/.wf/repo/jira/PROJ-123-plan-fix.json', fromCache: false, planCorrelation,
+              }),
+            },
+          },
+        ],
+      }).compile();
+      return { agent: module.get(PlannerAgent), presenter: module.get(CliPresenter) };
+    };
+
+    it('prints correlation lines after Plan generated and before the summary block', async () => {
+      const { agent, presenter } = await buildAgent();
+
+      await agent.execute(ticket, { action: 'fix' });
+
+      const progressCalls = (presenter.progress as jest.Mock).mock.calls;
+      const headerIndex = progressCalls.findIndex(([line]) => line === 'Correlated prior plans (repo):');
+      expect(headerIndex).toBeGreaterThanOrEqual(0);
+      expect(progressCalls[headerIndex + 1][0])
+        .toBe('  - 2026-07-01-abc12345-fix-plan.json [fix] overlap 0.34 / 1 (file paths and symbols)');
+      const outcomeOrder = (presenter.outcome as jest.Mock).mock.calls
+        .findIndex(([, message]) => message === 'Plan generated');
+      expect((presenter.outcome as jest.Mock).mock.invocationCallOrder[outcomeOrder])
+        .toBeLessThan((presenter.progress as jest.Mock).mock.invocationCallOrder[headerIndex]);
+      expect((presenter.progress as jest.Mock).mock.invocationCallOrder[headerIndex])
+        .toBeLessThan((presenter.summaryBlock as jest.Mock).mock.invocationCallOrder[0]);
+    });
+
+    it('warns with neutral wording when the artifact is regenerated', async () => {
+      const { agent, presenter } = await buildAgent();
+
+      await agent.execute(ticket, { action: 'fix', skipExisting: false });
+
+      expect(presenter.outcome).toHaveBeenCalledWith(
+        'warning', 'Regenerated plan artifact for PROJ-123; any existing artifact was replaced'
+      );
+    });
+  });
 });

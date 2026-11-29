@@ -3,6 +3,10 @@ import type { PlanRisk } from '../common/types/ai.schema';
 import { formatPlanRisk } from '../common/utils/plan-risk';
 import { formatApprovalVerdict } from '../review/derive-approval';
 import { formatIssueSeverityLabel } from '../review/risk-adjusted-severity';
+import { buildReviewResolutionTicket, type ReviewSeverityFilter } from '../review/build-review-resolution-ticket';
+import {
+  buildReviewResolutionChoices, toSeverityFilter, type ReviewResolutionChoice,
+} from '../review/review-resolution-menu';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
 import { ConversationService } from '../integrations/ai/conversation/conversation.service';
 import { ConversationContext, WorkflowStage as ConvWorkflowStage } from '../integrations/ai/conversation/interfaces';
@@ -126,6 +130,7 @@ interface IssueOptions {
   from?: string;
   modelRouting?: string;
   noBranch?: boolean;
+  stayOnCurrentBranch?: boolean;
   pr?: boolean;
   repos?: string[];
   sessionId?: string;
@@ -240,6 +245,7 @@ type ReviewRepoContext = {
   options: IssueOptions;
   planArtifact: PlanArtifact | undefined;
   primaryRepo?: string;
+  regenerate?: boolean;
   repos: (string | undefined)[];
   sessionContext: ReviewLoopContext;
   ticketArtifact: TicketArtifact;
@@ -1682,8 +1688,8 @@ export class IssueCommand extends CommandRunner {
         .map(r => resolveRepoBasePath(r)),
       suppressHeader: isMultiRepo, allowMultiRepoScope: isMultiRepo,
       modelRouting: options.modelRouting as ModelRouting,
-      silent: options.silent, noBranch: options.noBranch, branchNamePattern: options.branchNamePattern,
-      skipInstall: options.skipInstall,
+      silent: options.silent, noBranch: options.noBranch, stayOnCurrentBranch: options.stayOnCurrentBranch,
+      branchNamePattern: options.branchNamePattern, skipInstall: options.skipInstall,
       isNewRepo: planArtifact?.plan.newRepositories?.includes(repo ?? '') ?? false,
       figma: options?.figma, ...designConformanceOption(options),
       ...sessionContext,
@@ -1907,13 +1913,13 @@ export class IssueCommand extends CommandRunner {
 
   private async recordAndPresentReviewArtifact(
     reviewArtifact: ReviewArtifact, reviewContext: ReviewRepoContext, sessionRef: SessionRef
-  ): Promise<void> {
+  ): Promise<ReviewResolutionChoice> {
     await this.recordReviewProviderSession(sessionRef, reviewArtifact);
     if (reviewArtifact.modelUsed) {
       const { modelUsed } = reviewArtifact;
       await sessionRef.update(session => this.sessionService.recordStageModels(session, 'review', [modelUsed]));
     }
-    await this.persistAndPresentReview(
+    return this.persistAndPresentReview(
       reviewContext.ticketArtifact, reviewContext.planArtifact, reviewArtifact, reviewContext
     );
   }
@@ -1942,12 +1948,40 @@ export class IssueCommand extends CommandRunner {
   private async reviewRepoIntoState(
     repo: string | undefined, reviewContext: ReviewRepoContext, state: ReviewCollectionState, repoKey: string
   ): Promise<void> {
-    const reviewArtifact = await this.runReviewForRepo(
-      repo, reviewContext, state.onProviderSessionId, { sessionRef: state.sessionRef, repoKey }
+    const priorRecordsSource = { sessionRef: state.sessionRef, repoKey };
+    let context = reviewContext;
+    let reviewArtifact = await this.runReviewForRepo(repo, context, state.onProviderSessionId, priorRecordsSource);
+    while (reviewArtifact) {
+      const choice = await this.recordAndPresentReviewArtifact(reviewArtifact, context, state.sessionRef);
+      state.reviewArtifacts.push(reviewArtifact);
+      if (choice !== 'resolve-all' && choice !== 'resolve-errors-warnings') return;
+      await this.resolveReviewIssues({
+        repo, reviewArtifact, severityFilter: toSeverityFilter(choice), reviewContext: context,
+      });
+      context = { ...context, regenerate: true };
+      reviewArtifact = await this.runReviewForRepo(repo, context, state.onProviderSessionId, priorRecordsSource);
+    }
+  }
+
+  private async resolveReviewIssues(
+    { repo, reviewArtifact, severityFilter, reviewContext }: {
+      repo: string | undefined; reviewArtifact: ReviewArtifact;
+      severityFilter: ReviewSeverityFilter; reviewContext: ReviewRepoContext;
+    }
+  ): Promise<void> {
+    const { isCustomSource, options, planArtifact } = reviewContext;
+    const repoDir = resolveRepoBasePath(repo);
+    const repoName = path.basename(repoDir);
+    const resolutionTicket = buildReviewResolutionTicket({
+      reviewArtifact, originalPlan: planArtifact, severityFilter, repoName });
+    const resolutionPlan = await this.agents.planner.execute(resolutionTicket, {
+      action: 'fix', skipExisting: false, repoDir, affectedRepositories: [repoName],
+      sourceKind: isCustomSource ? 'custom' : 'ticket', silent: options?.silent,
+    });
+    await this.executeImplementStage(
+      resolutionTicket, resolutionPlan, [repo], { ...options, noBranch: true, stayOnCurrentBranch: true },
+      undefined, repo
     );
-    if (!reviewArtifact) return;
-    await this.recordAndPresentReviewArtifact(reviewArtifact, reviewContext, state.sessionRef);
-    state.reviewArtifacts.push(reviewArtifact);
   }
 
   /**
@@ -1992,7 +2026,7 @@ export class IssueCommand extends CommandRunner {
   ): void {
     if (repos.length <= 1) throw error;
     const repoLabel = repo ?? path.basename(process.cwd());
-    const message = `Review failed for ${repoLabel}: ${error instanceof Error ? error.message : String(error)}`;
+    const message = `Review stage failed for ${repoLabel}: ${error instanceof Error ? error.message : String(error)}`;
     if (!options?.silent) console.log(chalk.yellow(`⚠ ${message}`));
   }
 
@@ -2025,7 +2059,7 @@ export class IssueCommand extends CommandRunner {
     const repoDir = resolveRepoBasePath(repo);
     const commitDescriptionPath = this.resolveCommitDescriptionPath(repoDir, reviewContext);
     return this.agents.reviewer.execute(ticketArtifact, {
-      skipExisting: !options?.force, repoDir, multiRepo: isMultiRepo,
+      skipExisting: !(options?.force || reviewContext.regenerate), repoDir, multiRepo: isMultiRepo,
       contextRepoDirs: this.resolveContextRepoDirs(repo, repos), commitDescriptionPath,
       suppressHeader: isMultiRepo, silent: options?.silent,
       sonar: options?.sonar, figma: options?.figma, planArtifactPath: planArtifact?.path, action: planArtifact?.action,
@@ -2082,18 +2116,24 @@ export class IssueCommand extends CommandRunner {
     planArtifact: PlanArtifact | undefined,
     reviewArtifact: ReviewArtifact,
     reviewContext: ReviewRepoContext
-  ): Promise<void> {
-    this.printReviewStatus(reviewArtifact, reviewContext.options?.silent);
+  ): Promise<ReviewResolutionChoice> {
+    const { options } = reviewContext;
+    this.printReviewStatus(reviewArtifact, options?.silent);
+    this.printOverwriteWarning(reviewArtifact, reviewContext);
     this.agents.reviewer.persistArtifact(reviewArtifact, ticketArtifact.ticketKey);
-    if (!reviewContext.options?.silent) console.log(chalk.gray('  Saved to ' + reviewArtifact.path));
-    await this.offerReviewChat(
-      ticketArtifact,
-      planArtifact,
-      reviewArtifact,
-      reviewContext.ticketKey,
-      reviewContext.repos,
-      reviewContext.options
-    );
+    if (!options?.silent) console.log(chalk.gray('  Saved to ' + reviewArtifact.path));
+    const choice = await this.promptReviewResolution(reviewArtifact, options);
+    if (choice === 'discuss') {
+      await this.startReviewChat(
+        ticketArtifact, planArtifact, reviewArtifact, reviewContext.ticketKey, reviewContext.repos, options
+      );
+    }
+    return choice;
+  }
+
+  private printOverwriteWarning(reviewArtifact: ReviewArtifact, reviewContext: ReviewRepoContext): void {
+    if (!reviewContext.regenerate || reviewContext.options?.silent) return;
+    console.log(chalk.yellow(`⚠ Overwriting existing review artifact: ${reviewArtifact.path}`));
   }
 
   private printReviewStatus(artifact: ReviewArtifact, silent?: boolean): void {
@@ -2104,16 +2144,23 @@ export class IssueCommand extends CommandRunner {
     this.reviewPresenter.displayReview(artifact.review);
   }
 
-  private async offerReviewChat(
+  private async promptReviewResolution(
+    reviewArtifact: ReviewArtifact, options: IssueOptions
+  ): Promise<ReviewResolutionChoice> {
+    const { issues } = reviewArtifact.review;
+    if (options?.silent || !this.isInteractiveSession() || issues.length === 0) return 'exit';
+    const { reviewAction } = await inquirer.prompt<{ reviewAction: ReviewResolutionChoice }>([{
+      type: 'list', name: 'reviewAction', message: 'What would you like to do with the review?',
+      prefix: ' ', choices: buildReviewResolutionChoices(issues),
+    }]);
+    return reviewAction;
+  }
+
+  private async startReviewChat(
     ticketArtifact: TicketArtifact, planArtifact: PlanArtifact | undefined,
     reviewArtifact: ReviewArtifact, ticketKey: string,
     repos: (string | undefined)[], options: IssueOptions
   ): Promise<void> {
-    if (options?.silent || !this.isInteractiveSession()) return;
-    const { startChat } = await inquirer.prompt([
-      { type: 'confirm', name: 'startChat', message: 'Would you like to discuss the review?', prefix: ' ', default: false },
-    ]);
-    if (!startChat) return;
     const trackerName = options?.tracker || getLoadedWfConfig().tracker;
     await this.startInteractiveChat({
       ticketKey, stage: 'review' as ConvWorkflowStage,

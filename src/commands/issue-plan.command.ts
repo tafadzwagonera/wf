@@ -31,11 +31,11 @@ import { FetchStageService } from '../workflows/stages/fetch-stage.service';
 import { PlanStageService } from '../workflows/stages/plan-stage.service';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
 import { detectTestInfra } from '../common/utils/detect-test-infra';
-import type { TestInfraContext, NodeInfra } from '../common/types/detection.schema';
+import type { TestInfraContext, NodeInfra, PlanCorrelationResult } from '../common/types/detection.schema';
 import { formatPlanQualityViolations, validatePlanQuality } from '../common/utils/plan-quality';
 import { detectRepoConventions, type PackageManager } from '../common/utils/detect-repo-conventions';
 import { parseRunnerInvocation } from '../common/utils/verification-commands';
-import { detectPriorPlans, correlatePlans } from '../common/utils/detect-prior-plans';
+import { formatPlanCorrelationReport, gatherPlanCorrelation } from '../common/utils/detect-prior-plans';
 import { detectCrossRepoPatterns } from '../common/utils/detect-cross-repo-patterns';
 import { detectReuseCandidates } from '../common/utils/detect-reuse-candidates';
 import type { PlanArtifactFormat as OutputFormat } from '../common/types/plan-artifact.schema';
@@ -517,11 +517,8 @@ export class IssuePlanCommand extends CommandRunner {
   ): Promise<{ plan: any; figmaLinks: string[]; uiDesignScreenshots: string[] }> {
     const discovery = this.gatherPlanDiscoveryContext(content, baseDir, options);
     const onProgress = options?.silent ? undefined : (line: string) => this.presenter.progress(line);
-    const identifier = options.ticketKey ?? path.basename(options.customPlan ?? '', '.md');
-    const rawScreenshots = options.uiDesignScreenshots;
-    const uiDesignScreenshots = Array.isArray(rawScreenshots) || rawScreenshots
-      ? resolveUiDesignScreenshots(Array.isArray(rawScreenshots) ? rawScreenshots : [], baseDir, identifier)
-      : [];
+    this.reportPlanCorrelation(discovery.planCorrelation, options);
+    const uiDesignScreenshots = this.resolvePlanScreenshots(baseDir, options);
     const { plan } = await this.planStageService.generatePlan(content, {
       action: options.action, ticketKey: options.ticketKey,
       affectedRepositories: options?.repos ? toRepoBasenames(options.repos) : [path.basename(baseDir)],
@@ -531,6 +528,19 @@ export class IssuePlanCommand extends CommandRunner {
     const figmaLinks = await this.resolveFigmaLinks(content, options, discovery);
     this.validateAndEnrich(plan, baseDir, options, discovery.conventions.packageManager);
     return { plan, figmaLinks, uiDesignScreenshots };
+  }
+
+  private resolvePlanScreenshots(baseDir: string, options: IssuePlanOptions): string[] {
+    const identifier = options.ticketKey ?? path.basename(options.customPlan ?? '', '.md');
+    const rawScreenshots = options.uiDesignScreenshots;
+    return Array.isArray(rawScreenshots) || rawScreenshots
+      ? resolveUiDesignScreenshots(Array.isArray(rawScreenshots) ? rawScreenshots : [], baseDir, identifier)
+      : [];
+  }
+
+  private reportPlanCorrelation(planCorrelation: PlanCorrelationResult, options: IssuePlanOptions): void {
+    if (options?.silent) return;
+    for (const line of formatPlanCorrelationReport(planCorrelation)) this.presenter.progress(line);
   }
 
   private async resolveFigmaLinks(
@@ -552,8 +562,7 @@ export class IssuePlanCommand extends CommandRunner {
 
   private gatherPlanDiscoveryContext(content: string, baseDir: string, options: IssuePlanOptions) {
     const conventions = detectRepoConventions(baseDir);
-    const priorPlans = detectPriorPlans(path.basename(baseDir));
-    const planCorrelation = correlatePlans(content, priorPlans, baseDir);
+    const { priorPlans, planCorrelation } = gatherPlanCorrelation(content, baseDir);
     const repos = options?.repos ?? [];
     const crossRepoPatterns = repos.length > 1
       ? detectCrossRepoPatterns(baseDir, repos.slice(1).map(r => resolveRepoBasePath(r)))

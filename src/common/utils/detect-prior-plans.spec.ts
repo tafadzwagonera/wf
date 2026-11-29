@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import * as priorPlansModule from './detect-prior-plans';
 import {
   detectPriorPlans,
   extractPlanKeywords,
@@ -8,6 +9,8 @@ import {
   formatPriorPlansPromptSection,
   correlatePlans,
   formatPlanCorrelationPromptSection,
+  formatPlanCorrelationReport,
+  gatherPlanCorrelation,
   type PriorPlanContext,
   type PriorPlanSummary,
   type PlanCorrelationResult,
@@ -727,5 +730,48 @@ describe('topic channel review hardening', () => {
 
     expect(output).toContain('topicj');
     expect(output).not.toContain('topick');
+  });
+});
+
+describe('formatPlanCorrelationReport', () => {
+  const createMockMatch = (matchSource: 'keyword' | 'topic' | 'both') => ({
+    summary: 'S', filename: '2026-07-01-abc12345-fix-plan.json', action: 'fix' as const, overlapScore: 0.34,
+    sharedKeywords: [], matchSource, sourceSnippets: [],
+  });
+
+  it('returns no lines when there are no matches', () => {
+    expect(formatPlanCorrelationReport({ matches: [], repoName: 'repo' })).toEqual([]);
+  });
+
+  it.each([
+    ['keyword', 'file paths and symbols'],
+    ['topic', 'problem wording'],
+    ['both', 'file paths, symbols and problem wording'],
+  ] as const)('prints a header and a line for a %s match', (matchSource, matchedOn) => {
+    const lines = formatPlanCorrelationReport({ matches: [createMockMatch(matchSource)], repoName: 'repo' });
+
+    expect(lines).toEqual([
+      'Correlated prior plans (repo):',
+      `  - 2026-07-01-abc12345-fix-plan.json [fix] overlap 0.34 / 1 (${matchedOn})`,
+    ]);
+  });
+});
+
+describe('gatherPlanCorrelation', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('detects prior plans for the repo basename and returns both objects', () => {
+    const repoDir = '/work/my-repo';
+    const detectedPlans = { plans: [], repoName: path.basename(repoDir) };
+    const detectSpy = jest.spyOn(priorPlansModule, 'detectPriorPlans').mockReturnValue(detectedPlans);
+
+    const result = gatherPlanCorrelation('some content', repoDir);
+
+    expect(detectSpy).toHaveBeenCalledTimes(1);
+    expect(detectSpy.mock.calls[0][0]).toBe(path.basename(repoDir));
+    expect(result.priorPlans).toBe(detectedPlans);
+    expect(result.planCorrelation).toEqual({ matches: [], repoName: 'my-repo' });
   });
 });

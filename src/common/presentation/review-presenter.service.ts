@@ -3,7 +3,7 @@ import chalk from 'chalk';
 import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
 import { formatApprovalVerdict } from '../../review/derive-approval';
 import {
-  deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isBlockingIssue,
+  formatIssueSeverityLabel, isBlockingIssue, resolveDisplayedSeverity,
 } from '../../review/risk-adjusted-severity';
 import { formatEvidenceCitation, formatIssueFileLocation } from '../types/review.schema';
 import { formatReviewCallStack, formatReviewStateTransition } from '../../integrations/ai/review-trace';
@@ -108,7 +108,7 @@ export class ReviewPresenter {
     }
     console.log(chalk.bold('\nIssues Found:'));
     for (const { issue, suggestion } of rows) {
-      const severity = isBlockingIssue(issue) ? issue.severity : deriveRiskAdjustedSeverity(issue);
+      const severity = resolveDisplayedSeverity(issue);
       const color = this.resolveSeverityColor(severity);
       console.log(color('  [' + formatIssueSeverityLabel(issue) + '] ' + issue.message));
       if (issue.file) console.log(chalk.gray('    File: ' + formatIssueFileLocation(issue)));

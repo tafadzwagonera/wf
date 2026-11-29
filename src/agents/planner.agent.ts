@@ -3,6 +3,8 @@ import * as path from 'node:path';
 import { TicketArtifact, PlanArtifact, PlannerOptions, ResolutionAction } from './interfaces';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { PlanStageService } from '../workflows/stages/plan-stage.service';
+import { formatPlanCorrelationReport } from '../common/utils/detect-prior-plans';
+import type { PlanCorrelationResult } from '../common/types/detection.schema';
 import { buildPlanArtifactResolutionNotice } from '../common/utils/plan-artifact';
 
 @Injectable()
@@ -29,19 +31,20 @@ export class PlannerAgent {
     const onProgress = options.silent ? undefined : (line: string) => this.presenter.progress(line);
     const artifact = await this.planStageService.createPlanArtifact(ticket, { ...options, onProgress });
 
-    if (!options.silent) this.logPlanOutcome(artifact, options.skipExisting);
+    if (!options.silent) {
+      this.logPlanOutcome(artifact, { ticketKey: ticket.ticketKey, skipExisting: options.skipExisting });
+    }
     return artifact;
   }
 
-  private logPlanOutcome(artifact: PlanArtifact & { fromCache?: boolean }, skipExisting?: boolean): void {
+  private logPlanOutcome(
+    artifact: PlanArtifact & { fromCache?: boolean; planCorrelation?: PlanCorrelationResult },
+    context: { ticketKey: string; skipExisting?: boolean }
+  ): void {
     if (artifact.fromCache) {
       this.presenter.outcome('warning', `Skipping PLAN - artifact exists: ${artifact.path}`);
-    }
-    if (!artifact.fromCache && skipExisting === false) {
-      this.presenter.outcome('warning', '--force enabled; regenerated plan artifact');
-    }
-    if (!artifact.fromCache) {
-      this.presenter.outcome('success', 'Plan generated');
+    } else {
+      this.logGeneratedPlan(artifact, context);
     }
     this.presenter.summaryBlock([
       { label: 'Summary', value: artifact.plan.summary },
@@ -49,6 +52,20 @@ export class PlannerAgent {
       { label: 'Complexity', value: artifact.plan.estimatedComplexity },
       { label: 'Saved to', value: artifact.path },
     ]);
+  }
+
+  private logGeneratedPlan(
+    artifact: { planCorrelation?: PlanCorrelationResult },
+    context: { ticketKey: string; skipExisting?: boolean }
+  ): void {
+    if (context.skipExisting === false) {
+      this.presenter.outcome(
+        'warning', `Regenerated plan artifact for ${context.ticketKey}; any existing artifact was replaced`
+      );
+    }
+    this.presenter.outcome('success', 'Plan generated');
+    if (!artifact.planCorrelation) return;
+    for (const line of formatPlanCorrelationReport(artifact.planCorrelation)) this.presenter.progress(line);
   }
 
   /**

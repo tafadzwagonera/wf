@@ -32,9 +32,12 @@ import type { RepoConventionsContext,
   CrossRepoContext
 } from '../../common/types/detection.schema';
 import type { ReuseCandidateContext } from '../../common/utils/detect-reuse-candidates';
+import { gatherPlanCorrelation } from '../../common/utils/detect-prior-plans';
 import { executeAsyncWithCatch } from '../../common/utils/execute-with-catch';
 
-type PlanResult = { plan: ResolutionPlan; sessionId?: string; modelUsed?: string };
+type PlanResult = {
+  plan: ResolutionPlan; sessionId?: string; modelUsed?: string; planCorrelation?: PlanCorrelationResult;
+};
 
 interface PlanGenerationContext {
   ticketContent: string;
@@ -93,6 +96,11 @@ export class PlanStageService {
     options: GeneratePlanOptions
   ): Promise<PlanResult> {
     const ctx = await this.buildPlanContext(ticketContent, options);
+    const result = await this.generateValidatedPlan(ctx);
+    return { ...result, planCorrelation: ctx.options.planCorrelation };
+  }
+
+  private async generateValidatedPlan(ctx: PlanGenerationContext): Promise<PlanResult> {
     const firstAttempt = await this.generatePlanAttempt(ctx);
     const first = await this.validatePlanViolations(firstAttempt.plan, ctx);
     if (first.blocking.length === 0) return this.withAdvisoryRisks(firstAttempt, first.advisory);
@@ -214,18 +222,32 @@ export class PlanStageService {
     appendToLogFile('WARN', `No Figma frame links found in ticket (${reason}) — Figma REST API design context injection will be skipped.`, 'figma-stage');
   }
 
-  async createPlanArtifact(ticket: TicketArtifact, options: PlannerOptions): Promise<PlanArtifact> {
+  private warnIfNoFigmaLinks(options: PlannerOptions, figmaLinks: string[]): void {
+    if (!this.isFigmaEnabled(options) || figmaLinks.length > 0) return;
+    this.warnNoFigmaLinks(this.isInteractiveSession() ? 'no-links-found' : 'non-interactive-session');
+  }
+
+  async createPlanArtifact(
+    ticket: TicketArtifact, options: PlannerOptions
+  ): Promise<PlanArtifact & { planCorrelation?: PlanCorrelationResult }> {
     const cached = await this.tryReuseCachedPlan(ticket, options, path.dirname(ticket.path));
     if (cached) return cached;
-    const { plan, sessionId, modelUsed, figmaLinks } = await this.executePlanGeneration(ticket, options);
-    if (this.isFigmaEnabled(options) && !figmaLinks.length) this.warnNoFigmaLinks(this.isInteractiveSession() ? 'no-links-found' : 'non-interactive-session');
+    const { plan, sessionId, modelUsed, figmaLinks, planCorrelation }
+      = await this.executePlanGeneration(ticket, options);
+    this.warnIfNoFigmaLinks(options, figmaLinks);
     this.enrichPlanWithDirectoryConfigs(plan, options.repoDir ?? process.cwd());
-    const result = this.persistPlanArtifact(
+    const result = this.persistTicketPlan(ticket, plan, options, figmaLinks);
+    return { ...result, sessionId, modelUsed, planCorrelation };
+  }
+
+  private persistTicketPlan(
+    ticket: TicketArtifact, plan: ResolutionPlan, options: PlannerOptions, figmaLinks: string[]
+  ): PlanArtifact {
+    return this.persistPlanArtifact(
       plan, options.action, path.dirname(ticket.path),
       hashPlanArtifactSources([ticket.ticketKey]), ticket.ticketKey, options.sourceKind,
       { figmaLinks, uiDesignScreenshots: options.uiDesignScreenshots ?? [] },
     );
-    return { ...result, sessionId, modelUsed };
   }
 
   private isFigmaEnabled(options: PlannerOptions): boolean {
@@ -243,7 +265,7 @@ export class PlanStageService {
   private async executePlanGeneration(ticket: TicketArtifact, options: PlannerOptions) {
     const figmaEnabled = this.isFigmaEnabled(options);
     const autoLinks = figmaEnabled ? extractFigmaLinks(ticket.content) : [];
-    const { plan, sessionId, modelUsed } = await this.generatePlan(
+    const { plan, sessionId, modelUsed, planCorrelation } = await this.generatePlan(
       ticket.content, this.buildPlanGenerationOptions(ticket, options, autoLinks)
     );
     const figmaLinks = figmaEnabled
@@ -251,7 +273,7 @@ export class PlanStageService {
           ticket.content, autoLinks, { allowPrompt: this.isInteractiveSession(), repoDir: options.repoDir }
         )
       : [];
-    return { plan, sessionId, modelUsed, figmaLinks };
+    return { plan, sessionId, modelUsed, figmaLinks, planCorrelation };
   }
 
   async validateCachedPlan(planPath: string, repoDir?: string): Promise<void> {
@@ -416,12 +438,23 @@ export class PlanStageService {
     const repoDir = options.repoDir ?? process.cwd();
     const testInfra = detectTestInfra(repoDir);
     const conventions = options.conventions ?? detectRepoConventions(repoDir);
+    const discovery = this.resolveCorrelationDiscovery(ticketContent, repoDir, options);
     const skillIds = this.configService.get<string[]>('stages.plan.skills') ?? [];
     const skills = skillIds.length
       ? await resolveSkills(skillIds, { interactive: this.isInteractiveSession(), stage: 'plan' })
       : [];
     const skillRules = collectQualityRules(skills);
-    return { ticketContent, options: { ...options, repoDir, conventions }, testInfra, skillIds, skillRules };
+    const planOptions = { ...options, repoDir, conventions, ...discovery };
+    return { ticketContent, options: planOptions, testInfra, skillIds, skillRules };
+  }
+
+  private resolveCorrelationDiscovery(
+    ticketContent: string, repoDir: string, options: GeneratePlanOptions
+  ): { priorPlans: PriorPlanContext; planCorrelation: PlanCorrelationResult } {
+    const { priorPlans, planCorrelation } = options;
+    return priorPlans && planCorrelation
+      ? { priorPlans, planCorrelation }
+      : gatherPlanCorrelation(ticketContent, repoDir);
   }
 
   private async validatePlanViolations(

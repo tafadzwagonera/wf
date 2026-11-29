@@ -14,6 +14,8 @@ import {
 import { AiProviderError, PlanArtifactNotFoundError, ValidationError } from '../../common/utils/errors';
 import { detectTestInfra } from '../../common/utils/detect-test-infra';
 import { detectRepoConventions } from '../../common/utils/detect-repo-conventions';
+import { gatherPlanCorrelation } from '../../common/utils/detect-prior-plans';
+import { resolvePlanArtifactReference, readPlanArtifactManifest } from '../../common/utils/plan-artifact';
 import { findConfigReadClusters } from '../../common/utils/find-existing-resolvers';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -30,6 +32,10 @@ jest.mock('inquirer', () => ({
 jest.mock('../../common/utils/find-existing-resolvers', () => ({
   findConfigReadClusters: jest.fn().mockResolvedValue([]),
   findFunctionsByName: jest.fn().mockResolvedValue([]),
+}));
+
+jest.mock('../../common/utils/detect-prior-plans', () => ({
+  gatherPlanCorrelation: jest.fn(),
 }));
 
 jest.mock('../../common/utils/detect-test-infra', () => ({
@@ -49,6 +55,11 @@ jest.mock('../../common/utils/extract-figma-links', () => ({
 
 describe('PlanStageService', () => {
   const mockDetectTestInfra = detectTestInfra as jest.MockedFunction<typeof detectTestInfra>;
+  const mockGatherPlanCorrelation = gatherPlanCorrelation as jest.MockedFunction<typeof gatherPlanCorrelation>;
+  const mockDiscovery = {
+    priorPlans: { plans: [], repoName: 'discovered' },
+    planCorrelation: { matches: [], repoName: 'discovered' },
+  };
   const mockDetectRepoConventions = detectRepoConventions as jest.MockedFunction<typeof detectRepoConventions>;
   const mockPlan = {
     action: 'fix',
@@ -129,6 +140,8 @@ describe('PlanStageService', () => {
       ],
     });
     mockDetectRepoConventions.mockReturnValue({ packageManager: 'yarn' } as any);
+    mockGatherPlanCorrelation.mockReset();
+    mockGatherPlanCorrelation.mockReturnValue(mockDiscovery);
   });
 
   it('generates a plan using extracted ticket summary and affected repositories', async () => {
@@ -278,6 +291,62 @@ describe('PlanStageService', () => {
         planCorrelation: mockPlanCorrelation,
       })
     );
+    expect(mockGatherPlanCorrelation).not.toHaveBeenCalled();
+  });
+
+  it('auto-computes prior plan correlation when the caller supplies none', async () => {
+    const { service, aiService } = await buildService();
+    const repoDir = createManagedTempDir('plan-autofill');
+
+    const result = await service.generatePlan('Ticket body', { action: 'fix', repoDir });
+
+    expect(mockGatherPlanCorrelation).toHaveBeenCalledTimes(1);
+    expect(mockGatherPlanCorrelation.mock.calls[0]).toEqual(['Ticket body', repoDir]);
+    expect(aiService.generatePlan).toHaveBeenCalledWith(
+      'fix', 'Ticket body',
+      expect.objectContaining({ priorPlans: mockDiscovery.priorPlans, planCorrelation: mockDiscovery.planCorrelation })
+    );
+    expect(result.planCorrelation).toBe(mockDiscovery.planCorrelation);
+  });
+
+  it('returns planCorrelation from createPlanArtifact', async () => {
+    const { service } = await buildService();
+    const tempDir = createManagedTempDir('plan-correlation-artifact');
+    const ticketPath = path.join(tempDir, 'PROJ-CORR.md');
+    fs.writeFileSync(ticketPath, '# PROJ-CORR: Correlate');
+
+    const artifact = await service.createPlanArtifact(
+      { ticketKey: 'PROJ-CORR', content: '# PROJ-CORR: Correlate', path: ticketPath },
+      { action: 'fix' }
+    );
+
+    expect(artifact.planCorrelation).toBe(mockDiscovery.planCorrelation);
+  });
+
+  it('writes a review resolution plan beside the review artifact and replaces it on re-run', async () => {
+    const { service } = await buildService();
+    const tempDir = createManagedTempDir('plan-review-resolution');
+    const reviewPath = path.join(tempDir, 'PROJ-123-review.md');
+    const originalPlanPath = path.join(tempDir, `2026-04-15-${hashPlanArtifactSources(['PROJ-123'])}-fix-plan.json`);
+    fs.writeFileSync(reviewPath, '# review');
+    fs.writeFileSync(originalPlanPath, JSON.stringify(mockPlan));
+    const ticket = { ticketKey: 'PROJ-123-review', content: '# review', path: reviewPath };
+    jest.useFakeTimers().setSystemTime(new Date('2026-04-16T00:00:00.000Z'));
+    const expectedPath = path.join(tempDir, `2026-04-16-${hashPlanArtifactSources(['PROJ-123-review'])}-fix-plan.json`);
+
+    const first = await service.createPlanArtifact(ticket, { action: 'fix', skipExisting: false });
+    const firstSourceName = readPlanArtifactManifest(buildPlanArtifactManifestPath(first.path))?.sourceName;
+    jest.setSystemTime(new Date('2026-04-17T00:00:00.000Z'));
+    const second = await service.createPlanArtifact(ticket, { action: 'fix', skipExisting: false });
+    jest.useRealTimers();
+
+    expect(first.path).toBe(expectedPath);
+    expect(firstSourceName).toBe('PROJ-123-review');
+    expect(fs.existsSync(originalPlanPath)).toBe(true);
+    expect(resolvePlanArtifactReference('PROJ-123-review', { artifactDir: tempDir, action: 'fix' }).artifactPath)
+      .toBe(second.path);
+    const resolutionPlans = fs.readdirSync(tempDir).filter(n => n.endsWith('-fix-plan.json') && n.includes(hashPlanArtifactSources(['PROJ-123-review'])));
+    expect(resolutionPlans).toEqual([path.basename(second.path)]);
   });
 
   it('passes conventions through to stage agent service when agent mode enabled', async () => {
@@ -317,6 +386,7 @@ describe('PlanStageService', () => {
     await service.generatePlan('Ticket body', {
       action: 'fix',
       priorPlans: mockPriorPlans as any,
+      planCorrelation: { matches: [], repoName: 'test-repo' },
     });
 
     expect(stageAgentService.generatePlan).toHaveBeenCalledWith(
@@ -446,7 +516,9 @@ describe('PlanStageService', () => {
       affectedRepositories: ['repo-a'],
     });
 
-    expect(result).toEqual({ plan: mockPlan, sessionId: 'test-session-456' });
+    expect(result).toEqual({
+      plan: mockPlan, sessionId: 'test-session-456', planCorrelation: mockDiscovery.planCorrelation,
+    });
     expect(callOrder).toEqual(['validate', 'fallback']);
     expect(aiService.validatePlanJson).toHaveBeenCalledWith(proseError.details.response);
     expect(aiService.generatePlan).toHaveBeenCalledWith(
@@ -492,6 +564,7 @@ describe('PlanStageService', () => {
         summary: 'Recovered plan',
       },
       sessionId: 'test-session-123',
+      planCorrelation: mockDiscovery.planCorrelation,
     });
     expect(aiService.generatePlan).not.toHaveBeenCalled();
   });
@@ -840,6 +913,7 @@ describe('PlanStageService', () => {
       action: 'fix',
       path: planPath,
       fromCache: false,
+      planCorrelation: mockDiscovery.planCorrelation,
     });
   });
 

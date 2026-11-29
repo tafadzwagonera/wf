@@ -146,7 +146,7 @@ export class ReviewerAgent {
 
     if (!options.silent) {
       const message = options.skipExisting === false
-        ? '⚠  --force requested, but no uncommitted changes are available for review regeneration'
+        ? '⚠  No uncommitted changes available for review regeneration'
         : '⚠  No uncommitted changes to review';
       this.presenter.outcome('warning', message.replace(/^⚠\s+/, ''));
     }

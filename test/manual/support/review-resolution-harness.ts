@@ -1,0 +1,171 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { seedPlanArtifact } from './plan-artifact-seed';
+import type { PtyRunResult, PtyStep } from './plan-chat-pty-harness';
+
+export const projectRoot = path.resolve(__dirname, '../../..');
+export const distMainPath = path.join(projectRoot, 'dist', 'main.js');
+export const REPO_NAME = 'repo';
+export const CUSTOM_SOURCE_FILE = 'spec.md';
+
+export type ScenarioResponse = { text: string; editFile?: string };
+export type ScenarioRole = 'review' | 'plan' | 'implement';
+export type Scenario = Record<ScenarioRole, ScenarioResponse[]>;
+
+export type ResolutionHarness = {
+  tempRoot: string;
+  repoDir: string;
+  binDir: string;
+  homeDir: string;
+  artifactDir: string;
+  countFile: string;
+};
+
+const fakeClaudeSource = `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const here = __dirname;
+if (process.argv[2] === '--version') {
+  console.log('2.1.316 (Claude Code)');
+  process.exit(0);
+}
+const { scenario, countFile } = JSON.parse(fs.readFileSync(path.join(here, 'scenario.json'), 'utf8'));
+fs.appendFileSync(countFile, 'x\\n');
+const n = fs.readFileSync(countFile, 'utf8').split('\\n').filter(Boolean).length;
+const input = fs.readFileSync(0, 'utf8');
+const fullPrompt = process.argv.slice(2).join('\\n') + '\\n' + input;
+fs.writeFileSync(path.join(path.dirname(countFile), 'prompt-' + n + '.txt'), fullPrompt);
+const role = fullPrompt.includes('You are a code reviewer') ? 'review'
+  : fullPrompt.includes('software architect') ? 'plan' : 'implement';
+const roleCountFile = countFile + '.' + role;
+fs.appendFileSync(roleCountFile, 'x');
+const roleCount = fs.readFileSync(roleCountFile, 'utf8').length;
+const roleResponses = scenario[role];
+const response = roleResponses[Math.min(roleCount, roleResponses.length) - 1];
+const emit = (message) => console.log(JSON.stringify(message));
+if (response.editFile) {
+  fs.appendFileSync(response.editFile, '// resolved\\n');
+  emit({
+    type: 'assistant',
+    message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: path.resolve(response.editFile) } }] },
+  });
+}
+emit({ type: 'result', subtype: 'success', is_error: false, result: response.text, session_id: 'sess-' + n, num_turns: 1 });
+`;
+
+const config = [
+  'module.exports = {',
+  '  ai: [',
+  "    { provider: 'anthropic', model: 'claude-sonnet-4-6', default: true, apiKey: 'test-key' },",
+  '  ],',
+  '  stages: {',
+  "    plan: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6' },",
+  "    implement: { provider: 'anthropic', backend: 'cli' },",
+  "    review: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6' },",
+  '  },',
+  '};',
+  '',
+].join('\n');
+
+const runGit = (cwd: string, args: string[]): void => {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf-8' });
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
+};
+
+const initRepoWithUncommittedChange = (repoDir: string): void => {
+  fs.writeFileSync(path.join(repoDir, 'wf.config.js'), config, 'utf-8');
+  fs.writeFileSync(path.join(repoDir, 'greeter.js'), "exports.greet = () => 'hello';\n", 'utf-8');
+  runGit(repoDir, ['init']);
+  runGit(repoDir, ['config', 'user.email', 'smoke@example.com']);
+  runGit(repoDir, ['config', 'user.name', 'Smoke Test']);
+  runGit(repoDir, ['add', '.']);
+  runGit(repoDir, ['commit', '-m', 'base']);
+  fs.writeFileSync(path.join(repoDir, 'greeter.js'), "exports.greet = () => 'hello there';\n", 'utf-8');
+};
+
+const originalPlan = {
+  action: 'fix', summary: 'Original smoke plan', steps: [{ description: 'Edit repo/greeter.js' }],
+  estimatedComplexity: 'low', affectedFiles: [{ filePath: `${REPO_NAME}/greeter.js`, status: 'found' }],
+  affectedRepositories: [REPO_NAME], risks: [],
+};
+
+const createDirectories = (harness: ResolutionHarness): void => {
+  const dirs = [
+    harness.repoDir, harness.binDir, harness.artifactDir,
+    path.join(harness.homeDir, '.wf', 'logs'), path.join(harness.homeDir, '.wf', 'state'),
+  ];
+  for (const dir of dirs) fs.mkdirSync(dir, { recursive: true });
+};
+
+export const setupResolutionHarness = (prefix: string, scenario: Scenario): ResolutionHarness => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const homeDir = path.join(tempRoot, 'home');
+  const harness: ResolutionHarness = {
+    tempRoot, homeDir, repoDir: path.join(tempRoot, REPO_NAME), binDir: path.join(tempRoot, 'bin'),
+    artifactDir: path.join(homeDir, '.wf', REPO_NAME), countFile: path.join(tempRoot, 'spawn-count.txt'),
+  };
+  createDirectories(harness);
+  fs.writeFileSync(harness.countFile, '');
+  fs.writeFileSync(
+    path.join(harness.binDir, 'scenario.json'), JSON.stringify({ scenario, countFile: harness.countFile })
+  );
+  fs.writeFileSync(path.join(harness.binDir, 'claude'), fakeClaudeSource, { mode: 0o755 });
+  fs.writeFileSync(path.join(harness.artifactDir, CUSTOM_SOURCE_FILE), '# Spec\n\nSmoke source.\n');
+  seedPlanArtifact({
+    artifactDir: harness.artifactDir, sourceName: 'spec', action: 'fix', plan: originalPlan, sourceKind: 'custom',
+  });
+  initRepoWithUncommittedChange(harness.repoDir);
+  return harness;
+};
+
+export const buildReviewResponse = (issues: Record<string, unknown>[]): ScenarioResponse => ({
+  text: JSON.stringify({
+    summary: 'Smoke review', issues, suggestions: [], approved: issues.length === 0,
+    ...(issues.length === 0 ? {} : { approvalReason: 'Issues need resolving' }),
+  }),
+});
+
+export const buildResolutionPlanResponse = (): ScenarioResponse => ({
+  text: JSON.stringify({
+    action: 'fix', summary: 'Resolve review findings',
+    steps: [{ description: 'Edit repo/greeter.js to fix the issue' }],
+    estimatedComplexity: 'low', affectedFiles: [{ filePath: `${REPO_NAME}/greeter.js`, status: 'found' }],
+    affectedRepositories: [REPO_NAME], risks: [],
+  }),
+});
+
+export const buildImplementResponse = (): ScenarioResponse => ({ text: 'done', editFile: 'greeter.js' });
+
+const issueArgv = (): string[] => [
+  'node', distMainPath, 'issue', '--action', 'fix', '--custom-plan', CUSTOM_SOURCE_FILE,
+  '--repos', REPO_NAME, '--from', 'review', '--to', 'review',
+];
+
+export const runIssueInPty = (
+  harness: ResolutionHarness, steps: PtyStep[], timeoutSeconds = 120
+): PtyRunResult => {
+  const outputPath = path.join(harness.tempRoot, 'pty-output.bin');
+  const resultPath = path.join(harness.tempRoot, 'pty-result.json');
+  const scenarioPath = path.join(harness.tempRoot, 'pty-scenario.json');
+  const env = {
+    ...process.env, HOME: harness.homeDir, WF_SKIP_CLI_VERSION_CHECK: '1', TERM: 'xterm-256color',
+    PATH: `${harness.binDir}${path.delimiter}${process.env['PATH'] ?? ''}`,
+  };
+  fs.writeFileSync(scenarioPath, JSON.stringify({
+    argv: issueArgv(), cwd: harness.repoDir, env, cols: 160, rows: 40, timeoutSeconds, steps, outputPath, resultPath,
+  }));
+  const run = spawnSync('python3', ['-I', path.join(__dirname, 'pty-driver.py'), scenarioPath], {
+    encoding: 'utf-8', timeout: (timeoutSeconds + 15) * 1000,
+  });
+  if (!fs.existsSync(resultPath)) {
+    return { exitCode: null, timedOut: true, failure: `pty driver failed: ${run.stderr}`, output: '', marks: {} };
+  }
+  const result = JSON.parse(fs.readFileSync(resultPath, 'utf-8'));
+  return { ...result, output: fs.readFileSync(outputPath).toString('latin1') };
+};
+
+export const cleanupResolutionHarness = (harness: ResolutionHarness): void => {
+  fs.rmSync(harness.tempRoot, { recursive: true, force: true });
+};

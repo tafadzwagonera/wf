@@ -438,3 +438,27 @@ export const formatPlanCorrelationPromptSection = (result: PlanCorrelationResult
   }
   return lines.join('\n').slice(0, FORMAT_CORRELATION_MAX_CHARS);
 };
+
+export interface PlanCorrelationDiscovery {
+  priorPlans: PriorPlanContext;
+  planCorrelation: PlanCorrelationResult;
+}
+
+export const gatherPlanCorrelation = (content: string, repoDir: string): PlanCorrelationDiscovery => {
+  const priorPlans = detectPriorPlans(path.basename(repoDir));
+  return { priorPlans, planCorrelation: correlatePlans(content, priorPlans, repoDir) };
+};
+
+const matchedOnWording: Record<PlanCorrelationMatch['matchSource'], string> = {
+  keyword: 'file paths and symbols',
+  topic: 'problem wording',
+  both: 'file paths, symbols and problem wording',
+};
+
+export const formatPlanCorrelationReport = (result: PlanCorrelationResult): string[] => {
+  if (result.matches.length === 0) return [];
+  const matchLines = result.matches.map(
+    match => `  - ${match.filename} [${match.action}] overlap ${match.overlapScore.toFixed(2)} / 1 (${matchedOnWording[match.matchSource]})`
+  );
+  return [`Correlated prior plans (${result.repoName}):`, ...matchLines];
+};

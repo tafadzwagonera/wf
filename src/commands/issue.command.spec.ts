@@ -85,6 +85,7 @@ import { CommandMeta } from 'nest-commander/src/constants';
 import { IssueCommand, shouldForkReviewSession, FORK_PASS_THRESHOLD } from './issue.command';
 import { ReviewPresenter } from '../common/presentation/review-presenter.service';
 import { GitService } from '../integrations/git/git.service';
+import * as ticketBuilderModule from '../review/build-review-resolution-ticket';
 import * as scopeSummaryModule from '../common/utils/resolve-commit-scope-summary';
 import { ConversationService } from '../integrations/ai/conversation/conversation.service';
 import { LoggerService } from '../common/logger/logger.service';
@@ -2665,7 +2666,7 @@ describe('IssueCommand', () => {
 
       expect(result.reviewArtifact).toEqual(expect.objectContaining({ path: '/tmp/review-2.md', sessionId: 'review-sess-2' }));
       expect(mockReviewerExecute).toHaveBeenCalledTimes(2);
-      expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining('Review failed for repo-1'));
+      expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining('Review stage failed for repo-1'));
       expect(mockPersistArtifact).toHaveBeenCalledWith(expect.objectContaining({ path: '/tmp/review-2.md' }), 'PROJ-SKIP');
     });
 
@@ -4492,7 +4493,7 @@ describe('IssueCommand', () => {
       });
       (inquirer.prompt as unknown as jest.Mock).mockImplementation(async () => {
         callOrder.push('prompt:review');
-        return { startChat: false };
+        return { reviewAction: 'exit' };
       });
 
       const mockOrchestrator = {
@@ -4503,7 +4504,7 @@ describe('IssueCommand', () => {
         },
         reviewer: {
           execute: jest.fn().mockResolvedValue({
-            review: { summary: 'ok', issues: [], suggestions: [], approved: true },
+            review: { summary: 'ok', issues: [{ severity: 'info', message: 'm' }], suggestions: [], approved: true },
             path: '/tmp/review.md', approved: true, sessionId: 'review-sess-abc',
           }),
           persistArtifact: jest.fn(),
@@ -4633,7 +4634,7 @@ describe('IssueCommand', () => {
     const prepareChat = async () => {
       const command = await buildCommand();
       jest.spyOn(command as any, 'isInteractiveSession').mockReturnValue(true);
-      (inquirer.prompt as unknown as jest.Mock).mockResolvedValue({ startChat: true });
+      (inquirer.prompt as unknown as jest.Mock).mockResolvedValue({ startChat: true, reviewAction: 'discuss' });
       const startChat = jest.spyOn(command as any, 'startInteractiveChat').mockResolvedValue(undefined);
       return { command, startChat };
     };
@@ -4664,9 +4665,16 @@ describe('IssueCommand', () => {
       const { command, startChat } = await prepareChat();
       const ticketArtifact = { ticketKey: 'PROJ-1', content: 'c', path: '/wf-home/shop/jira/PROJ-1.json' };
 
-      await (command as any).offerReviewChat(
-        ticketArtifact, undefined, { review: {} }, 'PROJ-1', [undefined], { tracker: 'jira' }
-      );
+      const reviewArtifact = {
+        review: { summary: 's', issues: [{ severity: 'info', message: 'm' }], suggestions: [], approved: true },
+        path: '/wf-home/shop/jira/PROJ-1-review.md', approved: true,
+      };
+      (command as any).agents = { reviewer: { persistArtifact: jest.fn() } };
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      await (command as any).persistAndPresentReview(ticketArtifact, undefined, reviewArtifact, {
+        ticketKey: 'PROJ-1', repos: [undefined], options: { tracker: 'jira' },
+      });
 
       expect(startChat).toHaveBeenCalledWith(expect.objectContaining({
         ticketKey: 'PROJ-1', artifactDir: '/wf-home/shop/jira',
@@ -4752,6 +4760,226 @@ describe('IssueCommand', () => {
       expect(scopeSpy).toHaveBeenCalledWith(expect.objectContaining({
         reviewArtifactPath: expect.stringMatching(/repo-a\/my-plan-review\.md$/),
       }));
+    });
+  });
+
+  describe('review resolution menu', () => {
+    const errorIssue = { severity: 'error', risk: 1, message: 'bad' };
+    const infoIssue = { severity: 'info', message: 'fyi' };
+
+    const createMockReviewArtifact = (issues: unknown[], name = 'first') => ({
+      review: { summary: 'ok', issues, suggestions: [], approved: true },
+      path: `/tmp/consumer-app/jira/PROJ-1-${name}-review.md`, approved: true,
+    });
+
+    const createMockReviewContext = (overrides: Record<string, unknown> = {}) => ({
+      trackerName: 'jira', ticketKey: 'PROJ-1', isCustomSource: false, isMultiRepo: false,
+      options: {}, planArtifact: undefined, primaryRepo: undefined, repos: ['repo-a'],
+      sessionContext: {},
+      ticketArtifact: { ticketKey: 'PROJ-1', content: '# PROJ-1', path: '/tmp/consumer-app/jira/PROJ-1.md' },
+      ...overrides,
+    });
+
+    const buildResolutionCommand = async (reviews: unknown[]) => {
+      const command = await buildCommand();
+      const reviewer = {
+        execute: jest.fn(),
+        persistArtifact: jest.fn(),
+      };
+      for (const review of reviews) reviewer.execute.mockResolvedValueOnce(review);
+      const resolutionPlan = {
+        plan: {
+          action: 'fix', summary: 'p', estimatedComplexity: 'low', steps: [],
+          affectedFiles: ['repo-a/src/a.ts'], affectedRepositories: ['repo-a'],
+        },
+        action: 'fix', path: '/p.json',
+      };
+      const planner = { execute: jest.fn().mockResolvedValue(resolutionPlan) };
+      const implementer = {
+        execute: jest.fn().mockResolvedValue({
+          type: 'implementation', hasChanges: true, branchName: null, verificationOutcomes: [],
+        }),
+      };
+      (command as any).agents = { reviewer, planner, implementer };
+      const startChat = jest.spyOn(command as any, 'startInteractiveChat').mockResolvedValue(undefined);
+      return { command, reviewer, planner, implementer, startChat };
+    };
+
+    const answer = (...choices: string[]) => {
+      const prompt = inquirer.prompt as unknown as jest.Mock;
+      prompt.mockReset();
+      for (const choice of choices) prompt.mockResolvedValueOnce({ reviewAction: choice });
+      return prompt;
+    };
+
+    beforeEach(() => {
+      setInteractiveSession();
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+      Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+      Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
+    });
+
+    it('shows no prompt when the review has no issues', async () => {
+      const { command, planner } = await buildResolutionCommand([createMockReviewArtifact([])]);
+      const prompt = answer();
+
+      await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
+
+      expect(prompt).not.toHaveBeenCalled();
+      expect(planner.execute).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['only an info issue', [infoIssue], ['resolve-all', 'discuss', 'exit']],
+      ['an error issue', [errorIssue], ['resolve-all', 'resolve-errors-warnings', 'discuss', 'exit']],
+    ])('offers the matching menu for %s', async (_label, issues, expectedValues) => {
+      const { command } = await buildResolutionCommand([createMockReviewArtifact(issues)]);
+      const prompt = answer('exit');
+
+      await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
+
+      expect(prompt).toHaveBeenCalledTimes(1);
+      expect(prompt.mock.calls[0][0][0].choices.map((choice: { value: string }) => choice.value))
+        .toEqual(expectedValues);
+    });
+
+    it('skips planner and implementer on exit', async () => {
+      const { command, planner, implementer } = await buildResolutionCommand([
+        createMockReviewArtifact([errorIssue]),
+      ]);
+      answer('exit');
+
+      await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
+
+      expect(planner.execute).not.toHaveBeenCalled();
+      expect(implementer.execute).not.toHaveBeenCalled();
+    });
+
+    it('starts the review chat on discuss and does not re-prompt', async () => {
+      const { command, startChat } = await buildResolutionCommand([createMockReviewArtifact([errorIssue])]);
+      const prompt = answer('discuss');
+
+      await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
+
+      expect(startChat).toHaveBeenCalledTimes(1);
+      expect(startChat.mock.calls[0][0]).toMatchObject({ stage: 'review', ticketKey: 'PROJ-1' });
+      expect(prompt).toHaveBeenCalledTimes(1);
+    });
+
+    it('plans, implements and re-reviews the same repo on resolve-all', async () => {
+      const first = createMockReviewArtifact([errorIssue]);
+      const second = createMockReviewArtifact([], 'second');
+      const { command, reviewer, planner, implementer } = await buildResolutionCommand([first, second]);
+      answer('resolve-all');
+
+      const { reviewArtifacts } = await (command as any).collectReviewArtifacts(
+        ['repo-a'], createMockReviewContext({ isMultiRepo: true, repos: ['repo-a', 'repo-b'] }), undefined
+      );
+
+      expect(planner.execute).toHaveBeenCalledTimes(1);
+      expect(planner.execute.mock.calls[0][1]).toMatchObject({
+        action: 'fix', skipExisting: false, repoDir: '/tmp/consumer-app/repo-a', affectedRepositories: ['repo-a'],
+      });
+      expect(implementer.execute).toHaveBeenCalledTimes(1);
+      expect(implementer.execute.mock.calls[0][2]).toMatchObject({
+        noBranch: true, stayOnCurrentBranch: true, repoDir: '/tmp/consumer-app/repo-a',
+      });
+      expect(reviewer.execute).toHaveBeenCalledTimes(2);
+      expect(reviewer.execute.mock.calls[0][1]).toMatchObject({ skipExisting: true, multiRepo: true });
+      expect(reviewer.execute.mock.calls[1][1]).toMatchObject({
+        skipExisting: false, multiRepo: true,
+        contextRepoDirs: reviewer.execute.mock.calls[0][1].contextRepoDirs,
+      });
+      expect(reviewArtifacts.at(-1)).toBe(second);
+    });
+
+    it('limits the resolution ticket to errors and warnings on resolve-errors-warnings', async () => {
+      const { command, planner } = await buildResolutionCommand([
+        createMockReviewArtifact([errorIssue, infoIssue]), createMockReviewArtifact([], 'second'),
+      ]);
+      const builderSpy = jest.spyOn(ticketBuilderModule, 'buildReviewResolutionTicket');
+      answer('resolve-errors-warnings');
+
+      await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
+
+      expect(builderSpy).toHaveBeenCalledTimes(1);
+      expect(builderSpy.mock.calls[0][0]).toMatchObject({ severityFilter: 'errors-warnings', repoName: 'repo-a' });
+      expect(planner.execute).toHaveBeenCalledTimes(1);
+      expect(planner.execute.mock.calls[0][0].content).toContain('errors and warnings only (1 of 2)');
+    });
+
+    it('loops until the user exits and warns about overwriting only on the re-review', async () => {
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const { command, planner } = await buildResolutionCommand([
+        createMockReviewArtifact([errorIssue]), createMockReviewArtifact([errorIssue], 'second'),
+        createMockReviewArtifact([errorIssue], 'third'),
+      ]);
+      const prompt = answer('resolve-all', 'resolve-all', 'exit');
+
+      await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
+
+      const overwriteLogs = logSpy.mock.calls.filter(([line]) => String(line).includes('Overwriting existing review'));
+      expect(prompt).toHaveBeenCalledTimes(3);
+      expect(planner.execute).toHaveBeenCalledTimes(2);
+      expect(overwriteLogs).toHaveLength(2);
+    });
+
+    it('shows no prompt when silent', async () => {
+      const { command } = await buildResolutionCommand([createMockReviewArtifact([errorIssue])]);
+      const prompt = answer();
+
+      await (command as any).collectReviewArtifacts(
+        ['repo-a'], createMockReviewContext({ options: { silent: true } }), undefined
+      );
+
+      expect(prompt).not.toHaveBeenCalled();
+    });
+
+    it('shows no prompt in a non-interactive session', async () => {
+      const { command } = await buildResolutionCommand([createMockReviewArtifact([errorIssue])]);
+      Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+      const prompt = answer();
+
+      await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
+
+      expect(prompt).not.toHaveBeenCalled();
+    });
+
+    it('does not re-review the other repo when resolving the first', async () => {
+      const { command, reviewer, planner } = await buildResolutionCommand([
+        createMockReviewArtifact([errorIssue]), createMockReviewArtifact([], 'second'),
+        createMockReviewArtifact([], 'other'),
+      ]);
+      answer('resolve-all');
+
+      await (command as any).collectReviewArtifacts(
+        ['repo-a', 'repo-b'], createMockReviewContext({ isMultiRepo: true, repos: ['repo-a', 'repo-b'] }), undefined
+      );
+
+      const reviewedDirs = reviewer.execute.mock.calls.map(([, options]) => options.repoDir);
+      expect(reviewedDirs).toEqual(['/tmp/consumer-app/repo-a', '/tmp/consumer-app/repo-a', '/tmp/consumer-app/repo-b']);
+      expect(planner.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('labels a resolution failure as a stage failure and moves to the next repo', async () => {
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const { command, planner, reviewer } = await buildResolutionCommand([
+        createMockReviewArtifact([errorIssue]), createMockReviewArtifact([], 'other'),
+      ]);
+      planner.execute.mockRejectedValueOnce(new Error('plan exploded'));
+      answer('resolve-all');
+
+      await (command as any).collectReviewArtifacts(
+        ['repo-a', 'repo-b'], createMockReviewContext({ isMultiRepo: true, repos: ['repo-a', 'repo-b'] }), undefined
+      );
+
+      const loggedLines = logSpy.mock.calls.map(([line]) => String(line));
+      expect(loggedLines.some(line => line.includes('Review stage failed for repo-a: plan exploded'))).toBe(true);
+      expect(reviewer.execute).toHaveBeenCalledTimes(2);
     });
   });
 });

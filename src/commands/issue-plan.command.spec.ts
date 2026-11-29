@@ -97,6 +97,7 @@ async function buildCommand(): Promise<{
   fetchStageService: jest.Mocked<FetchStageService>;
   planStageService: jest.Mocked<PlanStageService>;
   logger: jest.Mocked<LoggerService>;
+  presenter: jest.Mocked<CliPresenter>;
 }> {
   const module = await Test.createTestingModule({
     providers: [
@@ -172,6 +173,7 @@ async function buildCommand(): Promise<{
     fetchStageService: module.get(FetchStageService),
     planStageService: module.get(PlanStageService),
     logger: module.get(LoggerService),
+    presenter: module.get(CliPresenter),
   };
 }
 
@@ -1458,6 +1460,43 @@ describe('IssuePlanCommand', () => {
       expect.any(String),
       expect.objectContaining({ onProgress: undefined }),
     );
+  });
+
+  describe.each([
+    ['prints', false, true],
+    ['does not print', true, false],
+  ])('plan correlation report when %s', (_label, silent, expectPrinted) => {
+    it(`${expectPrinted ? 'reports' : 'omits'} correlated prior plans under silent=${silent}`, async () => {
+      const { command, fetchStageService, planStageService, presenter } = await buildCommand();
+      fetchStageService.fetchArtifact.mockResolvedValue({
+        ticketKey: 'PROJ-1',
+        content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+        path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
+      });
+      planStageService.generatePlan.mockResolvedValue({
+        plan: {
+          action: 'fix', summary: 'Fix login', estimatedComplexity: 'medium', steps: ['Inspect auth'],
+          affectedFiles: ['repo-a/src/auth.ts'], affectedRepositories: ['repo-a'],
+        },
+      } as any);
+      jest.spyOn(priorPlansModule, 'detectPriorPlans').mockReturnValue({ plans: [], repoName: 'repo-a' });
+      jest.spyOn(priorPlansModule, 'correlatePlans').mockReturnValue({
+        repoName: 'repo-a',
+        matches: [{
+          summary: 'S', filename: '2026-07-01-abc12345-fix-plan.json', action: 'fix', overlapScore: 0.34,
+          sharedKeywords: [], matchSource: 'keyword', sourceSnippets: [],
+        }],
+      });
+      jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
+
+      await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'], silent });
+
+      const progressLines = (presenter.progress as jest.Mock).mock.calls.map(([line]) => line);
+      expect(progressLines.includes('Correlated prior plans (repo-a):')).toBe(expectPrinted);
+      expect(progressLines.includes(
+        '  - 2026-07-01-abc12345-fix-plan.json [fix] overlap 0.34 / 1 (file paths and symbols)'
+      )).toBe(expectPrinted);
+    });
   });
 
   it('produces deterministic hash for same custom source across runs', async () => {

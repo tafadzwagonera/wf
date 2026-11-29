@@ -1680,10 +1680,7 @@ export class ImplementerAgent {
   ): Promise<string | null> {
     const cwd = options.repoDir;
     const current = await this.gitService.getCurrentBranch(cwd).catch(() => '');
-    if (options.isNewRepo) {
-      if (!options.silent) console.log(chalk.cyan(`  Branch workflow: Skip (newly scaffolded)`));
-      return current;
-    }
+    if (options.isNewRepo || options.stayOnCurrentBranch) return this.skipBranchWorkflow(current, options);
     const isTTY = this.isInteractiveSession();
     const stashInteractive = !options.silent && isTTY;
 
@@ -1694,6 +1691,12 @@ export class ImplementerAgent {
       return this.handleStayPath(current, planArtifact, options, isTTY, stashInteractive, cwd);
     }
     return this.createBranchFromSource(ticket, planArtifact, options, isTTY, stashInteractive, cwd);
+  }
+
+  private skipBranchWorkflow(current: string, options: ImplementerOptions): string {
+    const reason = options.isNewRepo ? 'Skip (newly scaffolded)' : 'Stay (review resolution)';
+    if (!options.silent) console.log(chalk.cyan(`  Branch workflow: ${reason}`));
+    return current;
   }
 
   private async promptStayOnBranch(current: string): Promise<boolean> {

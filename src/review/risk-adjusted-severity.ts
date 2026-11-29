@@ -41,6 +41,15 @@ export const isBlockingIssue = (issue: RiskAssessedIssue): boolean =>
   !isDocumentationIssue(issue) && issue.severity !== 'info' && (issue.risk ?? 1) >= BLOCKING_RISK_THRESHOLD;
 
 /**
+ * Resolve the severity shown to the user: blocking issues keep their stated severity,
+ * every other issue shows its risk-adjusted severity.
+ * @param issue Issue carrying the model-reported severity and optional risk
+ * @returns Severity displayed next to the issue in the review output
+ */
+export const resolveDisplayedSeverity = (issue: RiskAssessedIssue): CodeIssueSeverity =>
+  isBlockingIssue(issue) ? issue.severity : deriveRiskAdjustedSeverity(issue);
+
+/**
  * Format the severity label for an issue row, surfacing the risk and any
  * risk-driven demotion next to the model-reported severity.
  * @param issue Issue carrying the model-reported severity and optional risk
