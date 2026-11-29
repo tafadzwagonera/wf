@@ -445,6 +445,53 @@ describe('correlatePlans', () => {
   });
 });
 
+describe('correlatePlans short-content scoring', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('matches a bare filename in the content against a full path stored on the plan', () => {
+    const plans = createMockPriorPlanContext({
+      plans: [createMockPriorPlanSummary({
+        keywords: ['shop/app/components/common/CommonIconCardPanel.vue', '/app/utils/cta-link-attrs.ts'],
+        topicKeywords: [],
+      })],
+    });
+
+    const result = correlatePlans('The computed in CommonIconCardPanel.vue:78 is duplicated.', plans, '/tmp/repo');
+
+    expect(result.matches).toHaveLength(1);
+    expect(result.matches[0].matchSource).toBe('keyword');
+    expect(result.matches[0].sharedKeywords).toEqual(['CommonIconCardPanel.vue']);
+  });
+
+  it('does not match a path on a mid-segment suffix', () => {
+    const plans = createMockPriorPlanContext({
+      plans: [createMockPriorPlanSummary({ keywords: ['src/NotCardPanel.vue'], topicKeywords: [] })],
+    });
+
+    const result = correlatePlans('Edit CardPanel.vue', plans, '/tmp/repo');
+
+    expect(result.matches).toHaveLength(0);
+  });
+
+  it('scores a short ticket against a long plan by the smaller keyword set', () => {
+    const filler = Array.from({ length: 30 }, (_, i) => `filler${String.fromCharCode(97 + (i % 26))}${i}`);
+    const plans = createMockPriorPlanContext({
+      plans: [createMockPriorPlanSummary({
+        keywords: ['PricingService', ...filler.map(word => `src/${word}.ts`)],
+        topicKeywords: ['continuation', 'stall', 'evidence', 'budget', ...filler],
+      })],
+    });
+
+    const result = correlatePlans('PricingService continuation stall evidence budget', plans, '/tmp/repo');
+
+    expect(result.matches).toHaveLength(1);
+    expect(result.matches[0].matchSource).toBe('both');
+    expect(result.matches[0].overlapScore).toBeCloseTo(1);
+  });
+});
+
 describe('formatPlanCorrelationPromptSection', () => {
   it('returns empty string when no matches', () => {
     expect(formatPlanCorrelationPromptSection({ matches: [], repoName: 'test' })).toBe('');

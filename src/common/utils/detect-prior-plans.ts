@@ -101,7 +101,7 @@ type CorrelationScored = {
   matchSource: CorrelationMatchSource;
 };
 
-type JaccardResult = { score: number; shared: string[] };
+type OverlapResult = { score: number; shared: string[] };
 
 const isFileEntry = (value: string | FileEntry): value is FileEntry =>
   typeof value === 'object' && value !== null && 'filePath' in value && typeof value.filePath === 'string';
@@ -309,10 +309,25 @@ const resolveCorrelateOpts = (opts?: CorrelateOptions) => ({
   maxTotalChars: opts?.maxTotalChars ?? 8000,
 });
 
-const jaccard = (current: Set<string>, prior: Set<string>): JaccardResult => {
-  const shared = [...current].filter(k => prior.has(k));
-  const unionSize = new Set([...current, ...prior]).size;
-  return { score: unionSize === 0 ? 0 : shared.length / unionSize, shared };
+const isPathSuffixMatch = (keyword: string, candidate: string): boolean =>
+  keyword === candidate || keyword.endsWith(`/${candidate}`) || candidate.endsWith(`/${keyword}`);
+
+const hasPathMatch = (keyword: string, prior: Set<string>): boolean =>
+  prior.has(keyword) || [...prior].some(candidate => isPathSuffixMatch(keyword, candidate));
+
+const overlapScore = (sharedCount: number, current: Set<string>, prior: Set<string>): number => {
+  const smallerSize = Math.min(current.size, prior.size);
+  return smallerSize === 0 ? 0 : sharedCount / smallerSize;
+};
+
+const structuralOverlap = (current: Set<string>, prior: Set<string>): OverlapResult => {
+  const shared = [...current].filter(keyword => hasPathMatch(keyword, prior));
+  return { score: overlapScore(shared.length, current, prior), shared };
+};
+
+const topicOverlap = (current: Set<string>, prior: Set<string>): OverlapResult => {
+  const shared = [...current].filter(keyword => prior.has(keyword));
+  return { score: overlapScore(shared.length, current, prior), shared };
 };
 
 const resolveMatchSource = (structuralFired: boolean, topicFired: boolean): CorrelationMatchSource => {
@@ -325,7 +340,7 @@ const compareScored = (a: CorrelationScored, b: CorrelationScored): number => {
   return topicOnlyDiff !== 0 ? topicOnlyDiff : b.overlapScore - a.overlapScore;
 };
 
-const isTopicGateFired = (topic: JaccardResult, topicJaccardThreshold: number): boolean =>
+const isTopicGateFired = (topic: OverlapResult, topicJaccardThreshold: number): boolean =>
   topic.score >= topicJaccardThreshold && topic.shared.length >= TOPIC_MIN_SHARED_TOKENS;
 
 type CorrelationThresholds = { jaccardThreshold: number; topicJaccardThreshold: number };
@@ -335,8 +350,8 @@ type CurrentKeywordSets = { structural: Set<string>; topic: Set<string> };
 const scorePlan = (
   plan: PriorPlanSummary, current: CurrentKeywordSets, opts: CorrelationThresholds
 ): CorrelationScored | null => {
-  const structural = jaccard(current.structural, new Set(plan.keywords));
-  const topic = jaccard(current.topic, new Set(plan.topicKeywords ?? []));
+  const structural = structuralOverlap(current.structural, new Set(plan.keywords));
+  const topic = topicOverlap(current.topic, new Set(plan.topicKeywords ?? []));
   const structuralFired = structural.score >= opts.jaccardThreshold;
   const topicFired = isTopicGateFired(topic, opts.topicJaccardThreshold);
   if (!structuralFired && !topicFired) return null;
@@ -380,7 +395,7 @@ const gatherCorrelationMatches = (
 };
 
 /**
- * Correlate current content against prior plans using Jaccard keyword similarity.
+ * Correlate current content against prior plans by keyword overlap, scored against the smaller keyword set.
  * For matches, loads full plan details and reads source files.
  *
  * @param currentContent - The current ticket/issue content
