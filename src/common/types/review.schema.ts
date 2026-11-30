@@ -7,8 +7,8 @@ export const nullableOptional = <T extends z.ZodType>(schema: T) =>
 
 export const reviewTraceValueChangeSchema = z.object({
   name: z.string(),
-  before: nullableOptional(z.unknown()),
-  after: nullableOptional(z.unknown()),
+  before: nullableOptional(z.json()),
+  after: nullableOptional(z.json()),
 });
 
 export type ReviewTraceCallStackNode = {
@@ -59,7 +59,7 @@ export const reviewTraceStateNodeSchema: z.ZodType<ReviewTraceStateNode> = z.obj
     z.preprocess(convertCapturedToEntries,
       z.array(z.object({
         name: z.string(),
-        value: z.unknown(),
+        value: z.json(),
       }))
     )
   ).describe('variables observed at this frame'),

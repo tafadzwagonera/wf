@@ -4,7 +4,6 @@ import type {
   ReviewTraceCallStackNode,
   ReviewTraceCapturedEntry,
   ReviewTraceChangeEntry,
-  ReviewTraceValueChange,
   ReviewTraceStateNode,
   ReviewTraceStateTransition,
 } from '../../common/types/review.schema';
@@ -162,7 +161,7 @@ const renderTree = (
  * @param subIndent The sub-indentation string for before/after lines
  * @returns Lines for the key header and before/after values
  */
-const renderBeforeAfterEntry = (key: string, value: ReviewTraceValueChange, valuePrefix: string,
+const renderBeforeAfterEntry = (key: string, value: Pick<ReviewTraceChangeEntry, 'before' | 'after'>, valuePrefix: string,
   branch: string, subIndent: string): string[] => {
   const sides = [
     { label: 'before', value: value.before },

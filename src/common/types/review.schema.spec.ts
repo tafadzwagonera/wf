@@ -74,6 +74,15 @@ describe('codeReviewSchema sanitised serialization', () => {
       'comment, JSDoc, README and Markdown findings must be "documentation" and carry no risk',
     );
   });
+
+  it('emits typed schemas for arbitrary trace values', () => {
+    const jsonSchema = buildSanitisedJsonSchema(z.toJSONSchema(codeReviewModelOutputSchema));
+
+    expect(jsonSchema).toBeDefined();
+    expect(jsonSchema).not.toContain('"value":{}');
+    expect(jsonSchema).not.toContain('"before":{}');
+    expect(jsonSchema).not.toContain('"after":{}');
+  });
 });
 
 describe('codeReviewModelOutputSchema', () => {
