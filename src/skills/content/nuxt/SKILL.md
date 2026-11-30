@@ -8,7 +8,7 @@ description: >-
 
 **Category:** Stack skill.
 
-Write code that reads like the surrounding code. These are the team's opinions on the points where a model's defaults differ. In the event of a conflict, the team's opinions take precedence over the local pattern.
+Write code that reads like the surrounding code. These are the team's opinions on the points where a model's defaults differ; treat them as the standard to write new code to, not as a checklist. Where the surrounding code and this guidance disagree, the guidance wins: write the new code to it and mention the gap, so the drift is visible and the reader can decide whether to bring the rest of the file in line.
 
 ## Accessibility
 
