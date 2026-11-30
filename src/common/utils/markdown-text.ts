@@ -17,13 +17,14 @@ export const stripInlineMarkdownDelimiters = (text: string): string =>
  * creation or update. These sections are either internal provenance
  * (References), redundant with CLI options (Affected Repositories),
  * implementation-level detail better suited to the plan artifact
- * (Unit Test Scope, Dependencies).
+ * (Unit Test Scope, Dependencies, Risks & Assumptions).
  */
 const strippedSections = [
   '#### References',
   '### Unit Test Scope',
   '#### Dependencies',
   '### Affected Repositories',
+  '### Risks & Assumptions',
 ];
 
 interface StripRedundantSectionsResult {

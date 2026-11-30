@@ -34,13 +34,13 @@ describe('stripRedundantSections', () => {
     '- Refund handling',
   ].join('\n');
 
-  it('removes only the four stripped sections', () => {
+  it('removes only the five stripped sections', () => {
     const result = stripRedundantSections(description);
     expect(result).not.toContain('### Unit Test Scope');
     expect(result).not.toContain('#### Dependencies');
     expect(result).not.toContain('### Affected Repositories');
     expect(result).not.toContain('#### References');
-    expect(result).toContain('### Risks & Assumptions');
+    expect(result).not.toContain('### Risks & Assumptions');
   });
 
   it('preserves retained sections', () => {
@@ -64,9 +64,6 @@ describe('stripRedundantSections', () => {
         '### Acceptance Criteria',
         '- First criterion',
         '',
-        '### Risks & Assumptions',
-        '- None',
-        '',
         '#### Out of Scope',
         '- Refund handling',
       ].join('\n'),
@@ -75,6 +72,7 @@ describe('stripRedundantSections', () => {
         '### Unit Test Scope',
         '#### Dependencies',
         '### Affected Repositories',
+        '### Risks & Assumptions',
       ],
     });
   });
