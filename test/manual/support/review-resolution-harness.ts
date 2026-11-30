@@ -99,13 +99,7 @@ const createDirectories = (harness: ResolutionHarness): void => {
   for (const dir of dirs) fs.mkdirSync(dir, { recursive: true });
 };
 
-export const setupResolutionHarness = (prefix: string, scenario: Scenario): ResolutionHarness => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  const homeDir = path.join(tempRoot, 'home');
-  const harness: ResolutionHarness = {
-    tempRoot, homeDir, repoDir: path.join(tempRoot, REPO_NAME), binDir: path.join(tempRoot, 'bin'),
-    artifactDir: path.join(homeDir, '.wf', REPO_NAME), countFile: path.join(tempRoot, 'spawn-count.txt'),
-  };
+const writeScenarioFiles = (harness: ResolutionHarness, scenario: Scenario): void => {
   createDirectories(harness);
   fs.writeFileSync(harness.countFile, '');
   fs.writeFileSync(
@@ -117,6 +111,16 @@ export const setupResolutionHarness = (prefix: string, scenario: Scenario): Reso
     artifactDir: harness.artifactDir, sourceName: 'spec', action: 'fix', plan: originalPlan, sourceKind: 'custom',
   });
   initRepoWithUncommittedChange(harness.repoDir);
+};
+
+export const setupResolutionHarness = (prefix: string, scenario: Scenario): ResolutionHarness => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const homeDir = path.join(tempRoot, 'home');
+  const harness: ResolutionHarness = {
+    tempRoot, homeDir, repoDir: path.join(tempRoot, REPO_NAME), binDir: path.join(tempRoot, 'bin'),
+    artifactDir: path.join(homeDir, '.wf', REPO_NAME), countFile: path.join(tempRoot, 'spawn-count.txt'),
+  };
+  writeScenarioFiles(harness, scenario);
   return harness;
 };
 
@@ -146,21 +150,44 @@ const issueArgv = (): string[] => [
 export const runIssueInPty = (
   harness: ResolutionHarness, steps: PtyStep[], timeoutSeconds = 120
 ): PtyRunResult => {
+  const paths = writePtyScenario(harness, steps, timeoutSeconds);
+  const run = spawnSync('python3', ['-I', path.join(__dirname, 'pty-driver.py'), paths.scenarioPath], {
+    encoding: 'utf-8', timeout: (timeoutSeconds + 15) * 1000,
+  });
+  return readPtyResult(paths, run.stderr);
+};
+
+const writePtyScenario = (harness: ResolutionHarness, steps: PtyStep[], timeoutSeconds: number): {
+  outputPath: string;
+  resultPath: string;
+  scenarioPath: string;
+} => {
   const outputPath = path.join(harness.tempRoot, 'pty-output.bin');
   const resultPath = path.join(harness.tempRoot, 'pty-result.json');
   const scenarioPath = path.join(harness.tempRoot, 'pty-scenario.json');
-  const env = {
-    ...process.env, HOME: harness.homeDir, WF_SKIP_CLI_VERSION_CHECK: '1', TERM: 'xterm-256color',
-    PATH: `${harness.binDir}${path.delimiter}${process.env['PATH'] ?? ''}`,
-  };
+  const env = createPtyEnvironment(harness);
+  writePtyScenarioFile(scenarioPath, harness, env, steps, timeoutSeconds, outputPath, resultPath);
+  return { outputPath, resultPath, scenarioPath };
+};
+
+const createPtyEnvironment = (harness: ResolutionHarness): NodeJS.ProcessEnv => ({
+  ...process.env, HOME: harness.homeDir, WF_SKIP_CLI_VERSION_CHECK: '1', TERM: 'xterm-256color',
+  PATH: `${harness.binDir}${path.delimiter}${process.env['PATH'] ?? ''}`,
+});
+
+const writePtyScenarioFile = (
+  scenarioPath: string, harness: ResolutionHarness, env: NodeJS.ProcessEnv, steps: PtyStep[],
+  timeoutSeconds: number, outputPath: string, resultPath: string,
+): void => {
   fs.writeFileSync(scenarioPath, JSON.stringify({
     argv: issueArgv(), cwd: harness.repoDir, env, cols: 160, rows: 40, timeoutSeconds, steps, outputPath, resultPath,
   }));
-  const run = spawnSync('python3', ['-I', path.join(__dirname, 'pty-driver.py'), scenarioPath], {
-    encoding: 'utf-8', timeout: (timeoutSeconds + 15) * 1000,
-  });
+};
+
+const readPtyResult = (paths: ReturnType<typeof writePtyScenario>, stderr: string): PtyRunResult => {
+  const { outputPath, resultPath } = paths;
   if (!fs.existsSync(resultPath)) {
-    return { exitCode: null, timedOut: true, failure: `pty driver failed: ${run.stderr}`, output: '', marks: {} };
+    return { exitCode: null, timedOut: true, failure: `pty driver failed: ${stderr}`, output: '', marks: {} };
   }
   const result = JSON.parse(fs.readFileSync(resultPath, 'utf-8'));
   return { ...result, output: fs.readFileSync(outputPath).toString('latin1') };

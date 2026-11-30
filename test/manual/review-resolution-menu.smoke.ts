@@ -48,6 +48,38 @@ const menuOptions = [
 
 const countOccurrences = (text: string, needle: string): number => text.split(needle).length - 1;
 
+const assertMenuOptions = (menuOutput: string): void => {
+  for (const option of menuOptions) {
+    assert(`menu offers "${option}" once`, countOccurrences(menuOutput, option) === 1, menuOutput.slice(-600));
+  }
+};
+
+const assertResolveAllArtifacts = (
+  harness: ReturnType<typeof setupResolutionHarness>, result: ReturnType<typeof runIssueInPty>,
+  savedAfterOverwrite: number, resolutionPlanSuffix: string,
+): void => {
+  const files = fs.readdirSync(harness.artifactDir);
+  assert('resolution plan sits beside spec-review.md',
+    files.includes('spec-review.md') && files.some(name => name.endsWith(resolutionPlanSuffix)), files.join(', '));
+  assert('no second menu after the clean re-review',
+    countOccurrences(result.output.slice(Math.max(savedAfterOverwrite, 0)), MENU_MESSAGE) === 0);
+  assert('command exits 0', result.exitCode === 0, `exit ${result.exitCode} ${result.failure ?? ''}`);
+};
+
+const assertResolveAllResult = (
+  harness: ReturnType<typeof setupResolutionHarness>, result: ReturnType<typeof runIssueInPty>
+): void => {
+  const overwrite = result.output.indexOf('Overwriting existing review artifact:');
+  const savedAfterOverwrite = result.output.indexOf('Saved to', overwrite);
+  const resolutionPlanSuffix = `${hashPlanArtifactSources(['spec-review'])}-fix-plan.json`;
+  const [menuStart] = result.marks['resolve'] ?? [0];
+  const menuOutput = result.output.slice(0, menuStart);
+  assertMenuOptions(menuOutput);
+  assert('overwrite warning precedes the second Saved to', overwrite > 0 && savedAfterOverwrite > overwrite,
+    result.output.slice(-800));
+  assertResolveAllArtifacts(harness, result, savedAfterOverwrite, resolutionPlanSuffix);
+};
+
 const runResolveAll = (): void => {
   const harness = setupResolutionHarness('wf-review-resolution-', {
     review: [buildReviewResponse([errorIssue]), buildReviewResponse([])],
@@ -55,23 +87,8 @@ const runResolveAll = (): void => {
     implement: [buildImplementResponse()],
   });
   try {
-    const result = runIssueInPty(harness, [...preamble, { name: 'resolve', waitFor: 'Resolve all the issues', send: '\r' }]);
-    const overwrite = result.output.indexOf('Overwriting existing review artifact:');
-    const savedAfterOverwrite = result.output.indexOf('Saved to', overwrite);
-    const files = fs.readdirSync(harness.artifactDir);
-    const resolutionPlanSuffix = `${hashPlanArtifactSources(['spec-review'])}-fix-plan.json`;
-    const [menuStart] = result.marks['resolve'] ?? [0];
-    const menuOutput = result.output.slice(0, menuStart);
-    for (const option of menuOptions) {
-      assert(`menu offers "${option}" once`, countOccurrences(menuOutput, option) === 1, menuOutput.slice(-600));
-    }
-    assert('overwrite warning precedes the second Saved to', overwrite > 0 && savedAfterOverwrite > overwrite,
-      result.output.slice(-800));
-    assert('resolution plan sits beside spec-review.md',
-      files.includes('spec-review.md') && files.some(name => name.endsWith(resolutionPlanSuffix)), files.join(', '));
-    assert('no second menu after the clean re-review',
-      countOccurrences(result.output.slice(Math.max(savedAfterOverwrite, 0)), MENU_MESSAGE) === 0);
-    assert('command exits 0', result.exitCode === 0, `exit ${result.exitCode} ${result.failure ?? ''}`);
+    const steps = [...preamble, { name: 'resolve', waitFor: 'Resolve all the issues', send: '\r' }];
+    assertResolveAllResult(harness, runIssueInPty(harness, steps));
   } finally {
     cleanupResolutionHarness(harness);
   }
