@@ -57,6 +57,26 @@ wf issue -k PROJ-2971 --from fetch --to commit --action fix
 
 The full documentation lives in `docs/`, one self-contained page per topic.
 
+### WebStorm and shared configuration
+
+WebStorm can mark custom `process.env.NAME` properties in the shared `~/Projects/wf.config.base.js` as unresolved because the file is outside a repository-specific JavaScript project. Keep dot notation and declare the names in `~/Projects/wf.config.base.d.ts` by extending `NodeJS.ProcessEnv`; `.env` files and Node.js run configurations do not resolve this editor inspection reliably.
+
+```ts
+declare global {
+  namespace NodeJS {
+    interface ProcessEnv {
+      ANTHROPIC_API_KEY?: string;
+      OPENAI_API_KEY?: string;
+      GEMINI_API_KEY?: string;
+      ATLASSIAN_BITBUCKET_API_TOKEN?: string;
+      ATLASSIAN_JIRA_API_TOKEN?: string;
+      SLACK_BOT_TOKEN?: string;
+      SLACK_USER_TOKEN?: string;
+    }
+  }
+}
+```
+
 **Getting started**
 
 - [Release](docs/release.md) — release types, binary installation, and publishing a release
