@@ -7,7 +7,7 @@
  * Verifies:
  *   1. with the two universal skills marked, a .vue edit is denied naming only nuxt
  *   2. with nothing marked, a .vue edit deny reason names all four skills
- *   3. .ts/.py edits never require a frontend skill
+ *   3. .ts/.py edits outside a package depending on nuxt never require a frontend skill
  *   4. marking nuxt creates a marker and unlocks a .vue edit
  *   5. with the universal skills marked, a .tsx/.jsx edit is denied naming only react until marked
  *   6. .md and /private/tmp paths stay exempt, and WF_MANAGED_SESSION=1 bypasses the gate

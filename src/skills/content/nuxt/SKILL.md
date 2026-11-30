@@ -2,11 +2,13 @@
 name: nuxt
 description: >-
   Frontend design conventions for Nuxt/Vue/Pinia/Tailwind stacks. Use before writing or editing any
-  .vue file in an interactive session — always before the first Edit/Write of this session, not only
-  when a Nuxt question comes up.
+  .vue file, or any .ts file in a package that depends on nuxt, in an interactive session — always
+  before the first Edit/Write of this session, not only when a Nuxt question comes up.
 ---
 
 **Category:** Stack skill.
+
+Write code that reads like the surrounding code. These are the team's opinions on the points where a model's defaults differ. In the event of a conflict, the team's opinions take precedence over the local pattern.
 
 ## Accessibility
 
@@ -117,9 +119,22 @@ Nuxt turns file locations into names and routes, so where a file lives is part o
 
 ## Auto-Imports
 
-> Nuxt auto-imports most framework symbols, so explicit imports are redundant and removed unless an exception below applies.
+> Nuxt auto-imports most framework symbols, so explicit imports are redundant and omitted unless an exception below applies.
 
-Before removing any explicit import, verify the symbol against `.nuxt/types/imports.d.ts`, `.nuxt/types/nitro-imports.d.ts`, and `.nuxt/types/shared-imports.d.ts`. Remove the import only after confirming the symbol appears in one of those files.
+This applies to every file Nuxt compiles, new or existing: `.vue` components and the `.ts` files under `app/`, `composables/`, `utils/`, `shared/` and `server/`. Do not write an explicit import for a symbol that appears in `.nuxt/types/imports.d.ts`, `.nuxt/types/nitro-imports.d.ts`, or `.nuxt/types/shared-imports.d.ts`, and do not copy the style of neighbouring files that still carry one. Before removing an existing import, verify the symbol against those files first.
+
+```ts
+// avoid: app/utils/cta-link-attrs.ts — every symbol here is in .nuxt/types/imports.d.ts
+import type { Cta } from '#shared/types/content/content.schema';
+import { ctaOpensNewTab } from '#shared/utils/content/cta';
+import { isExternalHref, newTabAttrs } from './internal-href';
+
+// prefer: no imports; Nuxt injects Cta, ctaOpensNewTab, isExternalHref and newTabAttrs
+export const ctaLinkAttrs = (cta: Cta | undefined, href: string | undefined) => {
+  if (!cta || !href || !(ctaOpensNewTab(cta) || isExternalHref(href))) return {};
+  return newTabAttrs(cta.label);
+};
+```
 
 Keep explicit imports where Nuxt's auto-import injection does not reach:
 

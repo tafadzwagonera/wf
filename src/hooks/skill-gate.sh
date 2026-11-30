@@ -106,6 +106,10 @@ isExpressFile() {
   isTypescriptFile "$1" && hasDependency "$2" "express"
 }
 
+isNuxtFile() {
+  isTypescriptFile "$1" && hasDependency "$2" "nuxt"
+}
+
 changedPaths() {
   local dir
   dir="$(dirname "$1")"
@@ -158,7 +162,7 @@ isEcsFile() {
 stackSkillsFor() {
   local dependencies=""
   if isTypescriptFile "$1"; then dependencies="$(manifestDependencies "$1")"; fi
-  if isFrontendFile "$1"; then printf '%s\n' "${frontendRequiredSkills[@]}"; fi
+  if isFrontendFile "$1" || isNuxtFile "$1" "$dependencies"; then printf '%s\n' "${frontendRequiredSkills[@]}"; fi
   if isReactFile "$1"; then printf '%s\n' "${reactRequiredSkills[@]}"; fi
   if isUxFile "$1"; then printf '%s\n' "${uxRequiredSkills[@]}"; fi
   if isTypescriptFile "$1"; then printf '%s\n' "${typescriptRequiredSkills[@]}"; fi

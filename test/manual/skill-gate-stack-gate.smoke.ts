@@ -1,10 +1,11 @@
 /**
- * Manual smoke test: skill-gate.sh gates stack edits (nestjs, express, typeorm, serverless, ecs)
+ * Manual smoke test: skill-gate.sh gates stack edits (nestjs, express, nuxt, typeorm, serverless, ecs)
  *
  * Run: nr test:manual skill-gate-stack-gate.smoke
  *
  * Verifies:
  *   1. a .ts edit in a package depending on @nestjs/core is denied naming nestjs until it is marked
+ *      (a .ts edit in a package depending on nuxt is likewise denied naming nuxt)
  *   2. the manifest lookup stops at the nearest package.json (a nested package without the dependency is not gated)
  *   3. *.entity.ts, migrations/*.ts, serverless.yml, template.yaml, Dockerfile and task-definition.json are gated
  *   4. a repo without the stack dependencies is not gated, and an unreadable package.json fails open
@@ -90,6 +91,7 @@ const fileKindCases: Array<[string, string]> = [
 const dependencyCases: Array<[string, Record<string, string>, string]> = [
   ['typeorm-app', { typeorm: '^0.3.0' }, 'typeorm'],
   ['express-app', { express: '^5.0.0' }, 'express'],
+  ['nuxt-app', { nuxt: '^4.0.0' }, 'nuxt'],
 ];
 
 const checkFileKinds = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
