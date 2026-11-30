@@ -69,6 +69,10 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
    - For plans affecting more than 10 files, group steps into phases with intermediate verification
      checkpoints using the \`phases\` array.
    - ${implementerSearchRule} ${gitignoreSearchNote}
+   - When the issue cites duplicated code, read the cited lines as examples, not the full set:
+     search the whole repository for the same body, then migrate every copy found or name it in the
+     extraction step with the reason it is left alone, so the reviewer checks a decision instead of
+     rediscovering the copies.
    - For any new guardrail, fallback or downgrade, state what happens on empty or failed input, whether the
      logic already exists elsewhere (reuse it), and whether a failure is visible beyond a log line.
    - Each test step states its observable assertion; when a collaborator is mocked, also assert after the act
@@ -115,7 +119,7 @@ export const planFileListingInstructions = `3. Files that will be **modified** �
 6. Repositories that will be affected (if known)
 7. New repositories that must be created (not yet existing locally) — a subset of affectedRepositories. Omit or leave empty when the plan only touches existing repos`;
 
-export const planChangePrinciple = `Change principle: propose the most effective and sustainable change scoped to the ticket, including renames and cleanups that the change itself makes necessary. Limit verification to files edited by this plan. Prefer changes that are replaceable or deletable without cascading effects.`;
+export const planChangePrinciple = `Change principle: propose the most effective and sustainable change scoped to the ticket, including renames and cleanups that the change itself makes necessary. When a step extracts a helper, every remaining inline copy is migrated or deferred by name. Limit verification to files edited by this plan. Prefer changes that are replaceable or deletable without cascading effects.`;
 
 /**
  * Format the Figma discovery block for the plan prompt.

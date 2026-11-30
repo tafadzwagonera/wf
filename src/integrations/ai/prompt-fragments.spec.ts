@@ -1,5 +1,6 @@
 import {
   headlessPipelineInstruction,
+  planChangePrinciple,
   formatUiDesignScreenshotPathsPromptSection,
   formatUiDesignScreenshotsPlanPromptSection,
   buildUiDesignComplianceSystemPromptSection,
@@ -416,6 +417,12 @@ describe('planStepPrinciples', () => {
       + '     step that it was called and with what arguments (extends the strongest-viable-positive-check rule above).'
     );
   });
+
+  it('treats cited duplicates as examples and migrates or names every copy found', () => {
+    expect(planStepPrinciples).toContain('read the cited lines as examples, not the full set');
+    expect(planStepPrinciples).toContain('search the whole repository for the same body');
+    expect(planStepPrinciples).toContain('name it in the\n     extraction step with the reason it is left alone');
+  });
 });
 
 describe('formatUiDesignScreenshotsPlanPromptSection', () => {
@@ -544,5 +551,12 @@ describe('needle search rules', () => {
 
   it('keeps the reminder sentence case-insensitive and repo-wide', () => {
     expect(needleSearchReminder).toContain('case-insensitively across the whole repository');
+  });
+});
+
+describe('planChangePrinciple', () => {
+  it('treats the remaining copies of an extracted helper as part of the change or an explicit deferral', () => {
+    expect(planChangePrinciple).toContain('scoped to the ticket');
+    expect(planChangePrinciple).toContain('When a step extracts a helper, every remaining inline copy is migrated or deferred by name');
   });
 });

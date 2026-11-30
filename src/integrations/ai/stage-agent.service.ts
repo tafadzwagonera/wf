@@ -492,7 +492,7 @@ ${JSON.stringify({ ticketKey: opts.ticketKey, summary: opts.ticketKey, affectedR
 ${opts.retryFeedbackBlock}${opts.discoveryBlock}
 Create a detailed resolution plan with:
 1. A brief summary of the issue and proposed solution
-2. Specific, actionable steps to ${opts.action} the issue — when the ticket includes code examples, embed relevant snippets inline (e.g., "Replace \`oldFunction()\` with \`newFunction()\` in src/utils.ts")
+2. Specific, actionable steps to ${opts.action} the issue — when the issue includes code examples, embed relevant snippets inline (e.g., "Replace \`oldFunction()\` with \`newFunction()\` in src/utils.ts")
 ${planStepPrinciples}
 ${planFileListingInstructions}`;
 
