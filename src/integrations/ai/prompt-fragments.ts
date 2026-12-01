@@ -212,7 +212,7 @@ export const reviewInstructions = `   Review principles — apply judgment to ea
    best-effort when partially visible, unavailable when opaque
 4. Walk the changed code path as a concrete call stack using real identifiers from the diff
 5. Model state transitions as a frame-aligned tree mirroring the call stack — each frame records what it captured and what changed since the previous frame
-6. For each issue, suggest the most effective and sustainable fix in concise and straightforward language
+6. Use a constructive tone for issue suggestions: question whether the implementation is intentional before proposing a change, especially when context may be missing. Phrase concerns as questions such as "Is this intentional?" rather than immediately criticising the implementation or prescribing a solution with confidence. Once the intent is clear, suggest the most effective and sustainable fix in concise and straightforward language
 7. Offer follow-up suggestions only when they add value beyond the immediate issues
 8. Approve when the changes are sound; veto only for a concern no issue can carry, with the reason in "approvalReason"`;
 

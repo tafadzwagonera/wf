@@ -39,6 +39,12 @@ describe('buildReviewPrompt', () => {
     expect(prompt).toContain('frame-aligned');
   });
 
+  it('asks review suggestions to question intent before proposing a solution', () => {
+    expect(reviewInstructions).toContain('Use a constructive tone');
+    expect(reviewInstructions).toContain('question whether the implementation is intentional');
+    expect(reviewInstructions).toContain('or prescribing a solution with confidence');
+  });
+
   it('includes mirrored-nesting phrase in trace principles', () => {
     const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
     expect(prompt).toContain('mirror the callStack nesting');
