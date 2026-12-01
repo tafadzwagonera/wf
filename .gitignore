@@ -13,6 +13,7 @@ node_modules/
 
 # Tooling artifacts
 .superpowers/
+.DS_Store
 docs/superpowers/
 .env
 wf.config.*
