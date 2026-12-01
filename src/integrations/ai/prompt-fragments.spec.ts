@@ -40,10 +40,18 @@ describe('buildReviewPrompt', () => {
     expect(prompt).toContain('frame-aligned');
   });
 
-  it('asks review suggestions to question intent before proposing a solution', () => {
-    expect(reviewInstructions).toContain('Use a constructive tone');
+  it('keeps the issue message plain and applies the constructive tone only to the suggestion', () => {
+    expect(reviewInstructions).toContain('Keep the issue "message" a plain statement');
+    expect(reviewInstructions).toContain('tone guidance never softens or rewrites it');
+    expect(reviewInstructions).toContain('Use a constructive tone only in the "suggestion"');
     expect(reviewInstructions).toContain('question whether the implementation is intentional');
     expect(reviewInstructions).toContain('or prescribing a solution with confidence');
+  });
+
+  it('offers suggestions that rest on unconfirmed assumptions conditionally', () => {
+    expect(reviewInstructions).toContain('rests on an assumption the diff cannot confirm');
+    expect(reviewInstructions).toContain('offer it conditionally and name the assumption');
+    expect(reviewInstructions).toContain('reasonable in one codebase and unwelcome in another');
   });
 
   it('keeps evidence and citation judgment with the main review agent', () => {
@@ -329,7 +337,7 @@ describe('reviewSubAgentGuidance', () => {
       'Every brief you give a sub-agent must require file:line citations with the exact quote of each cited line'
     );
     expect(reviewSubAgentGuidance.replaceAll(/\s+/g, ' ')).toContain(
-      'must not ask the sub-agent to assign severity or risk, or to downgrade or discard an issue'
+      'must not ask the sub-agent to assign severity or risk, or to downgrade or discard a finding'
     );
   });
 

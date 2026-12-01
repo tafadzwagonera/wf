@@ -88,23 +88,29 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
      genuine format-compatibility or performance constraint) before proposing or keeping separate
      representations of what is really one piece of state.`;
 
+export const subAgentSplitRule = 'Sub-agents investigate and the main agent judges. Sub-agents are only responsible for '
+  + 'discovery: inspect the code, collect file:line evidence and citations, including refuting and partial evidence, '
+  + 'and provide suggestions and recommendations. They must not make final judgments. The main agent must assess the '
+  + 'evidence and citations gathered by sub-agents for consistency and potential user impact, then decide what to '
+  + 'keep, discard, reclassify or re-score; the only inline reading it does is re-reading the lines a sub-agent cited. '
+  + 'The split matters because investigation and judgment pull in opposite directions: an agent that reads the code '
+  + 'itself fills its context with file contents, anchors on the first hypothesis it formed while reading, and then '
+  + 'grades its own evidence. Sub-agents read in isolated contexts and return only cited evidence, so the main agent '
+  + 'judges from evidence it did not gather, keeps its context for weighing user impact and risk, and gets independent '
+  + 'reads of each thread in parallel instead of one sequential pass.';
+
+export const subAgentBriefRule = 'Every brief you give a sub-agent must require file:line citations with the exact quote '
+  + 'of each cited line for every claim it reports, and must say that uncited claims will be discarded. A brief must '
+  + 'not ask the sub-agent to assign severity or risk, or to downgrade or discard a finding; it asks for evidence, '
+  + 'citations and recommendations only.';
+
+export const subAgentEvidenceRule = 'Discard anything a sub-agent reports without file:line evidence it actually read, '
+  + 'and re-read the cited lines yourself before adopting a surprising one.';
+
 export const planSubAgentGuidance = `   Sub-agent delegation — apply when a sub-agent tool (Task or Agent) is available and the ticket
    spans multiple repositories or distinct areas of one repository:
-   - Delegate the investigation and keep the judgment: the only inline reading you do is re-reading
-     the lines a sub-agent cited. The split matters because investigation and judgment pull in
-     opposite directions: an agent that reads the code itself fills its context with file contents,
-     anchors on the first hypothesis it formed while reading, and then grades its own evidence.
-     Sub-agents read in isolated contexts and return only cited evidence, so the main agent judges
-     from evidence it did not gather, keeps its context for weighing user impact and risk, and gets
-     independent reads of each thread in parallel instead of one sequential pass.
-   - Sub-agents are only responsible for discovery: inspect the code, collect evidence and citations,
-     and provide suggestions and recommendations, including refuting and partial evidence. They must
-     not make the plan's final judgments. The main agent must assess whether the evidence and
-     citations are consistent and what the potential user impact is, then decide whether to keep a
-     risk, discard it, classify a plan risk as an assumption, or assess its severity and probability.
-   - Every brief you give a sub-agent must require file:line citations with the exact quote of each
-     cited line for every claim it reports, and must say that uncited claims will be discarded. A brief
-     must not ask the sub-agent to assign severity or probability, or to downgrade or discard a risk.
+   - ${subAgentSplitRule}
+   - ${subAgentBriefRule}
    - Before finalizing affectedFiles and steps, dispatch parallel read-only sub-agents to verify the
      pre-computed discovery context: one confirms each reuse candidate's scope still matches this
      ticket, one traces the real call sites and consumers for each repository or area the plan
@@ -113,10 +119,11 @@ export const planSubAgentGuidance = `   Sub-agent delegation — apply when a su
      working hypothesis, not a finding: before it may appear in the plan, dispatch a read-only
      sub-agent to report the file:line evidence that confirms or refutes it, including the evidence
      that bounds frequency and exposure: call sites traced, consumers found, and tests covering them.
-     A failed assumption is itself a risk — report it with the evidence that disproved it. Populate
-     each surviving risk's "evidence" array with the citations that substantiated it.
-   - Discard any affected file, call site, convention, or risk a sub-agent reports without file:line
-     evidence it actually read, and re-read the cited lines yourself before adopting a surprising one.
+     From that evidence the main agent decides whether to keep the risk, discard it,
+     classify a plan risk as an assumption, or assess its severity and probability.
+     A failed assumption is itself a risk — report it with the evidence that disproved it.
+     Populate each surviving risk's "evidence" array with the citations that substantiated it.
+   - ${subAgentEvidenceRule}
    - Compose affectedFiles, affectedFilesContext, and step descriptions only from substantiated findings.
    - For a single-repo, single-area ticket, perform the same verification and hypothesis
      validation inline with your read-only tools instead — delegation only pays off when the
@@ -230,7 +237,7 @@ export const reviewInstructions = `   Review principles — apply judgment to ea
    best-effort when partially visible, unavailable when opaque
 4. Walk the changed code path as a concrete call stack using real identifiers from the diff
 5. Model state transitions as a frame-aligned tree mirroring the call stack — each frame records what it captured and what changed since the previous frame
-6. Use a constructive tone for issue suggestions: question whether the implementation is intentional before proposing a change, especially when context may be missing. Phrase concerns as questions such as "Is this intentional?" rather than immediately criticising the implementation or prescribing a solution with confidence. Once the intent is clear, suggest the most effective and sustainable fix in concise and straightforward language
+6. Keep the issue "message" a plain statement of what you found and why it matters, in your own words; tone guidance never softens or rewrites it. Use a constructive tone only in the "suggestion": where the intent behind the code is unclear or context may be missing, question whether the implementation is intentional before proposing a change, with a question such as "Is this intentional?" rather than immediately criticising the implementation or prescribing a solution with confidence. Once the intent is clear, suggest the most effective and sustainable fix in concise and straightforward language. When a suggestion rests on an assumption the diff cannot confirm, such as team preference, house style, or a reason for the code you cannot see, offer it conditionally and name the assumption, for example "If the team prefers self-explanatory code over comments, a rename would let this comment go": a rename or refactor that replaces a comment is reasonable in one codebase and unwelcome in another
 7. Offer follow-up suggestions only when they add value beyond the immediate issues
 8. Approve when the changes are sound; veto only for a concern no issue can carry, with the reason in "approvalReason"`;
 
@@ -267,22 +274,9 @@ Unverified: anything you could not confirm with a cited line.`;
 export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a sub-agent tool (Task or Agent) is available, delegation is mandatory:
    - Do not investigate inline when a sub-agent tool is available. Dispatch the sub-agents described
      below before composing the trace and before validating any candidate issue, even when the diff
-     is small or the repository has few files. The only inline reading you do is re-reading the lines
-     a sub-agent cited. The split matters because investigation and judgment pull in opposite
-     directions: an agent that reads the code itself fills its context with file contents, anchors
-     on the first hypothesis it formed while reading, and then grades its own evidence. Sub-agents
-     read in isolated contexts and return only cited evidence, so the main agent judges from
-     evidence it did not gather, keeps its context for weighing severity, risk and user impact, and
-     gets independent reads of each thread in parallel instead of one sequential pass.
-   - Every brief you give a sub-agent must require file:line citations with the exact quote of each
-     cited line for every claim it reports, and must say that uncited claims will be discarded. A brief
-     must not ask the sub-agent to assign severity or risk, or to downgrade or discard an issue; it asks
-     for evidence, citations and recommendations only.
-   - Sub-agents are only responsible for discovery: inspect the code, collect evidence and citations,
-     and provide suggestions and recommendations. They must not make final review judgments.
-     The main agent must assess evidence and citations gathered by sub-agents for consistency and
-     potential user impact, then decide whether a discovered concern is a review issue and adjust its
-     severity.
+     is small or the repository has few files.
+   - ${subAgentSplitRule}
+   - ${subAgentBriefRule}
    - Before composing the trace, delegate codebase investigation to parallel read-only sub-agents:
      one walks the concrete call stack outward from each changed entry point, one records the
      state captures and mutations along those frames, and one hunts execution-flow anomalies —
@@ -294,14 +288,9 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a su
      frequency: the callers or entry points, and the guard, gate or config that decides how often the
      path runs; for UI claims, the viewport position and timing. The main agent decides whether that
      evidence shows the path is rare, the effect is not perceptible, or the path is unreachable, and
-     then adjusts risk or severity (including downgrading it) or discards the issue.
-   - Require every frame, capture, mutation, and anomaly a sub-agent reports to cite file:line
-     evidence it actually read; discard unevidenced claims and re-read the cited lines yourself
-     before adopting a surprising one.
-   - Keep only hypotheses supported by the sub-agent's discovery: report refuting or partial evidence
-     and recommendations, but leave the decision to discard an issue or adjust its severity and risk
-     to the main agent. Populate each surviving issue's "evidence" array with the citations that
-     substantiated it.
+     then adjusts risk or severity (including downgrading it) or discards the issue. Populate each
+     surviving issue's "evidence" array with the citations that substantiated it.
+   - ${subAgentEvidenceRule}
    - Give every citation a "quote": the exact text of the cited line, copied from the file after
      re-reading it. The tool drops any citation whose quote is not found on or near that line.
    - ${EVIDENCE_REQUIREMENT_RULE}
