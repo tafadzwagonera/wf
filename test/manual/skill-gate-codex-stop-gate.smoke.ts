@@ -88,7 +88,8 @@ const checkEditsWithoutSkillsBlock = (transcript: string): void => {
   const result = runGate('check-stop', { input: stopInput(transcript) });
   const reason = blockReason(result.stdout);
   assert('apply_patch without sentinels blocks', reason !== undefined, result.stdout + result.stderr);
-  assert('block reason cites skill-gate.sh load', (reason ?? '').includes('skill-gate.sh load'), reason);
+  assert('block reason cites skill-gate.sh load', (reason ?? '').includes('skill-gate.sh') && (reason ?? '').includes(' load'), reason);
+  assert('block reason has no machine-specific wf path', !(reason ?? '').includes('~/Projects/wf'), reason);
 };
 
 const checkHeadlessBypass = (transcript: string): void => {

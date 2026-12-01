@@ -56,7 +56,7 @@ const checkVueUnlocksViaLoad = (home: string, workDir: string): void => {
   fs.writeFileSync(transcript, patchTranscriptLine('src/a.vue'));
   const reason = blockReasonOf(stopCheck(home, transcript).stdout);
   assert('blocks without sentinels', reason.length > 0);
-  assert('block reason cites skill-gate.sh load', reason.includes('skill-gate.sh load'), reason);
+  assert('block reason cites skill-gate.sh load', reason.includes('skill-gate.sh') && reason.includes(' load'), reason);
   const load = runGate('load');
   assert('load exits 0', load.status === 0, load.stderr);
   const skills = ['coding-style', 'test-driven-development', 'nuxt'];

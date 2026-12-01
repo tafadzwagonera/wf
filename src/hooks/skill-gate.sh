@@ -18,7 +18,7 @@ allGateSkills=("${requiredSkills[@]}" "${frontendRequiredSkills[@]}" "${reactReq
   "${uxRequiredSkills[@]}" "${typescriptRequiredSkills[@]}" "${nestRequiredSkills[@]}" "${expressRequiredSkills[@]}"
   "${typeormRequiredSkills[@]}" "${serverlessRequiredSkills[@]}" "${ecsRequiredSkills[@]}")
 loadedSentinel="WF_SKILL_LOADED:"
-blockInstructions="Skill gate: this session edited code without loading the required team skills. Run: ~/Projects/wf/src/hooks/skill-gate.sh load — read the printed skills, re-check the edits you made against them (fix violations, add missing test coverage), then finish."
+blockInstructions="Skill gate: this session edited code without loading the required team skills. Run: bash \"$scriptDir/skill-gate.sh\" load — read the printed skills, re-check the edits you made against them (fix violations, add missing test coverage), then finish."
 
 markerPathFor() {
   mkdir -p "$markerDir"
