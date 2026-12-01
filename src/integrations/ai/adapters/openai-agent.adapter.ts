@@ -77,7 +77,7 @@ const execAsync = promisify(exec);
 const MAX_BUFFER_IN_BYTES = 1024 * 1024 * 10;
 const MAX_GREP_LINE_LENGTH = 500;
 const MAX_READ_LINES = 200;
-const OPENAI_AGENT_LABEL = 'openai-agent';
+export const OPENAI_AGENT_LABEL = 'openai-agent';
 const MAX_VERIFICATION_OUTPUT_LINES = 200;
 const COMPACTION_INPUT_TOKEN_CEILING = 80_000;
 const STATE_PRUNING_TOKEN_CEILING = 120_000;
@@ -152,7 +152,14 @@ type RunItemShape = {
   name?: string;
   status?: string;
   content?: Array<{ text?: string }>;
-  rawItem?: { content?: Array<{ text?: string }> };
+  rawItem?: {
+    type?: string;
+    name?: string;
+    callId?: string;
+    arguments?: string;
+    content?: Array<{ text?: string }>;
+  };
+  output?: unknown;
 };
 
 type AgentClassification = { label: string; detail: string; recoverable: boolean };
@@ -539,12 +546,46 @@ const extractReasoningText = (item: RunItemShape): string =>
   || item.rawItem?.content?.map(p => p.text).filter(Boolean).join(' ')
   || '';
 
+const TOOL_ARGUMENT_SUMMARY_KEYS = ['description', 'command', 'path', 'pattern', 'root'];
+
+const TOOL_ARGUMENT_SUMMARY_MAX_LENGTH = 80;
+
+const parseToolArguments = (args: string): unknown => {
+  try {
+    return JSON.parse(args);
+  } catch {
+    return undefined;
+  }
+};
+
+const pickPreferredArgument = (parsed: unknown): string | undefined => {
+  if (!parsed || typeof parsed !== 'object') return undefined;
+  const record = parsed as Record<string, unknown>;
+  const key = TOOL_ARGUMENT_SUMMARY_KEYS.find(candidate => typeof record[candidate] === 'string');
+  return key ? (record[key] as string) : undefined;
+};
+
+export const summarizeOpenAiToolArguments = (args: string | undefined): string => {
+  if (!args) return '';
+  const parsed = parseToolArguments(args);
+  if (parsed === undefined) return '';
+  return (pickPreferredArgument(parsed) ?? args).slice(0, TOOL_ARGUMENT_SUMMARY_MAX_LENGTH);
+};
+
 const formatRunItemByType = (item: RunItemShape): { message: string } | null => {
-  if (item.type === 'function_call') return { message: `  [openai-agent] Tool requested: ${item.name ?? 'unknown'}` };
-  if (item.type === 'function_call_result') return { message: `  [openai-agent] Tool completed: ${item.name ?? 'unknown'}` };
-  if (item.type !== 'reasoning') return null;
+  const toolName = item.rawItem?.name ?? 'unknown';
+  if (item.type === 'tool_call_item') {
+    const summary = summarizeOpenAiToolArguments(item.rawItem?.arguments);
+    return { message: `  [${OPENAI_AGENT_LABEL}] Running: ${toolName}(${summary})` };
+  }
+  if (item.type === 'tool_call_output_item') return { message: `  [${OPENAI_AGENT_LABEL}] Tool completed: ${toolName}` };
+  if (item.type !== 'reasoning_item') return null;
   const text = extractReasoningText(item);
-  return { message: text ? `  [openai-agent] Reasoning: ${text.trim().slice(0, 160)}` : '  [openai-agent] Reasoning updated' };
+  return {
+    message: text
+      ? `  [${OPENAI_AGENT_LABEL}] Reasoning: ${text.trim().slice(0, 160)}`
+      : `  [${OPENAI_AGENT_LABEL}] Reasoning updated`,
+  };
 };
 
 const formatRunItemEvent = (

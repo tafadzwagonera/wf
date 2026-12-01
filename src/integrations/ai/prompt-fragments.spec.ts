@@ -15,6 +15,7 @@ import {
   reviewInstructions,
   reviewTraceGuidance,
   reviewSubAgentGuidance,
+  investigatorSubAgentInstructions,
   reviewOutputSchema,
   CROSS_REPO_CITATION_RULE,
   EVIDENCE_REQUIREMENT_RULE,
@@ -275,9 +276,26 @@ describe('cross-repository citation format', () => {
   });
 });
 
+describe('investigatorSubAgentInstructions', () => {
+  it.each([
+    'file:line',
+    'quote',
+    'do not assign severity or risk',
+    'do not downgrade or discard',
+    'Unverified',
+    'read_file',
+    'list_files',
+    'search_files',
+    'run_readonly_command',
+  ])('contains %s', fragment => {
+    expect(investigatorSubAgentInstructions).toContain(fragment);
+  });
+});
+
 describe('reviewSubAgentGuidance', () => {
   it('delegates call stack, state transition, and flow-anomaly tracing to parallel read-only sub-agents', () => {
     expect(reviewSubAgentGuidance).toContain('sub-agent');
+    expect(reviewSubAgentGuidance).toContain('Task');
     expect(reviewSubAgentGuidance).toContain('parallel');
     expect(reviewSubAgentGuidance).toContain('call stack');
     expect(reviewSubAgentGuidance).toContain('state captures and mutations');
@@ -337,6 +355,7 @@ describe('reviewSubAgentGuidance', () => {
 describe('planSubAgentGuidance', () => {
   it('scopes delegation to multi-repo or multi-area tickets', () => {
     expect(planSubAgentGuidance).toContain('sub-agent');
+    expect(planSubAgentGuidance).toContain('Task');
     expect(planSubAgentGuidance).toContain('multiple repositories or distinct areas');
   });
 

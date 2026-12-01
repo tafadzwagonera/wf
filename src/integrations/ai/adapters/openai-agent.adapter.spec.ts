@@ -258,25 +258,40 @@ describe('OpenAIAgentAdapter', () => {
   });
 
   describe('formatProgressMessage', () => {
-    it('formats requested and completed tool events', () => {
-      expect(
-        formatProgressMessage({
-          type: 'run_item_stream_event',
-          name: 'tool_called',
-          item: { type: 'function_call', name: 'write_file' },
-        })
-      ).toEqual({
-        message: '  [openai-agent] Tool requested: write_file',
-      });
+    const makeToolCalledEvent = (name: string, args?: string) => ({
+      type: 'run_item_stream_event',
+      name: 'tool_called',
+      item: { type: 'tool_call_item', rawItem: { type: 'function_call', callId: 'c1', name, arguments: args } },
+    });
 
+    it('formats completed tool events', () => {
       expect(
         formatProgressMessage({
           type: 'run_item_stream_event',
           name: 'tool_output',
-          item: { type: 'function_call_result', name: 'write_file' },
+          item: {
+            type: 'tool_call_output_item',
+            rawItem: { type: 'function_call_result', callId: 'c1', name: 'read_file' },
+            output: 'contents',
+          },
         })
-      ).toEqual({
-        message: '  [openai-agent] Tool completed: write_file',
+      ).toEqual({ message: '  [openai-agent] Tool completed: read_file' });
+    });
+
+    it.each([
+      ['read_file', '{"path":"src/a.ts"}', 'Running: read_file(src/a.ts)'],
+      ['Task', '{"description":"Trace callers","prompt":"brief"}', 'Running: Task(Trace callers)'],
+      ['run_readonly_command', '{"command":"git status"}', 'Running: run_readonly_command(git status)'],
+      ['read_file', '{"offset":3}', 'Running: read_file({"offset":3})'],
+      ['read_file', '42', 'Running: read_file(42)'],
+      ['read_file', '"src/a.ts"', 'Running: read_file("src/a.ts")'],
+      ['read_file', 'not json', 'Running: read_file()'],
+      ['read_file', '', 'Running: read_file()'],
+      ['read_file', undefined, 'Running: read_file()'],
+      ['read_file', `{"path":"${'a'.repeat(100)}"}`, `Running: read_file(${'a'.repeat(80)})`],
+    ])('formats requested tool %s with arguments %p', (name, args, expected) => {
+      expect(formatProgressMessage(makeToolCalledEvent(name, args))).toEqual({
+        message: `  [openai-agent] ${expected}`,
       });
     });
 
@@ -284,9 +299,10 @@ describe('OpenAIAgentAdapter', () => {
       expect(
         formatProgressMessage({
           type: 'run_item_stream_event',
+          name: 'reasoning_item_created',
           item: {
-            type: 'reasoning',
-            content: [{ text: 'Investigating verification output' }],
+            type: 'reasoning_item',
+            rawItem: { type: 'reasoning', content: [{ text: 'Investigating verification output' }] },
           },
         })
       ).toEqual({
@@ -836,12 +852,16 @@ describe('OpenAIAgentAdapter', () => {
           {
             type: 'run_item_stream_event',
             name: 'tool_called',
-            item: { type: 'function_call', name: 'write_file' },
+            item: { type: 'tool_call_item', rawItem: { type: 'function_call', callId: 'c1', name: 'write_file' } },
           },
           {
             type: 'run_item_stream_event',
             name: 'tool_output',
-            item: { type: 'function_call_result', name: 'write_file' },
+            item: {
+              type: 'tool_call_output_item',
+              rawItem: { type: 'function_call_result', callId: 'c1', name: 'write_file' },
+              output: 'ok',
+            },
           },
         ],
         'Implemented the change and verified it.'

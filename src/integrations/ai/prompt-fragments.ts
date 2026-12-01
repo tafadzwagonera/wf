@@ -90,25 +90,33 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
 
 export const planSubAgentGuidance = `   Sub-agent delegation — apply when a sub-agent tool (Task or Agent) is available and the ticket
    spans multiple repositories or distinct areas of one repository:
+   - Delegate the investigation and keep the judgment: the only inline reading you do is re-reading
+     the lines a sub-agent cited. The split matters because investigation and judgment pull in
+     opposite directions: an agent that reads the code itself fills its context with file contents,
+     anchors on the first hypothesis it formed while reading, and then grades its own evidence.
+     Sub-agents read in isolated contexts and return only cited evidence, so the main agent judges
+     from evidence it did not gather, keeps its context for weighing user impact and risk, and gets
+     independent reads of each thread in parallel instead of one sequential pass.
    - Sub-agents are only responsible for discovery: inspect the code, collect evidence and citations,
-     and provide suggestions and recommendations. They must not make the plan's final judgments.
-     Only the main agent must assess whether the evidence and citations are consistent and what the
-     potential user impact is, then decide whether to classify a plan risk as an assumption.
-   - Before finalizing affectedFiles and steps, delegate verification of the pre-computed discovery
-     context to parallel read-only sub-agents: one confirms each reuse candidate's scope still matches
-     this ticket, one traces the real call sites and consumers for each repository or area the plan
+     and provide suggestions and recommendations, including refuting and partial evidence. They must
+     not make the plan's final judgments. The main agent must assess whether the evidence and
+     citations are consistent and what the potential user impact is, then decide whether to keep a
+     risk, discard it, classify a plan risk as an assumption, or assess its severity and probability.
+   - Every brief you give a sub-agent must require file:line citations with the exact quote of each
+     cited line for every claim it reports, and must say that uncited claims will be discarded. A brief
+     must not ask the sub-agent to assign severity or probability, or to downgrade or discard a risk.
+   - Before finalizing affectedFiles and steps, dispatch parallel read-only sub-agents to verify the
+     pre-computed discovery context: one confirms each reuse candidate's scope still matches this
+     ticket, one traces the real call sites and consumers for each repository or area the plan
      touches, one verifies the cited repository conventions still hold for the files being changed.
    - Treat every entry under "risks", and every assumption a plan step rests on, as a
-     working hypothesis, not a finding: before it may appear in the plan, dispatch a read-only sub-agent
-     to validate it against the actual code and report the file:line evidence that confirms or
-     refutes it, including the evidence that bounds frequency and exposure: call sites traced, consumers found, and tests covering them. A failed assumption is itself a risk — report it with the evidence that disproved it.
-   - Require every affected file, call site, and convention a sub-agent reports to cite file:line
-     evidence it actually read; discard unevidenced claims and re-read the cited lines yourself
-     before adopting a surprising one.
-   - Keep only hypotheses supported by the sub-agent's discovery: report refuting or partial evidence
-     and recommendations, but leave the decision to discard a risk, classify it as an assumption, or
-     assess its severity and probability to the main agent. Populate each surviving risk's "evidence"
-     array with the citations that substantiated it.
+     working hypothesis, not a finding: before it may appear in the plan, dispatch a read-only
+     sub-agent to report the file:line evidence that confirms or refutes it, including the evidence
+     that bounds frequency and exposure: call sites traced, consumers found, and tests covering them.
+     A failed assumption is itself a risk — report it with the evidence that disproved it. Populate
+     each surviving risk's "evidence" array with the citations that substantiated it.
+   - Discard any affected file, call site, convention, or risk a sub-agent reports without file:line
+     evidence it actually read, and re-read the cited lines yourself before adopting a surprising one.
    - Compose affectedFiles, affectedFilesContext, and step descriptions only from substantiated findings.
    - For a single-repo, single-area ticket, perform the same verification and hypothesis
      validation inline with your read-only tools instead — delegation only pays off when the
@@ -243,6 +251,18 @@ export const reviewTraceGuidance = `   Trace principles — use judgment, not me
 export const EVIDENCE_REQUIREMENT_RULE = 'Evidence rule: every warning or error carries at least one evidence citation (documentation findings are exempt); for something missing, cite the line where it would live and quote the code that lacks it; report a finding you cannot cite as "info" or as "Unverified assumption: ...".';
 
 export const CROSS_REPO_CITATION_RULE = 'Cross-repository citations: when a "Related repositories" section is present, cite code in a context repository as <repo-basename>/<path> (for example repo-b/src/client.ts); code in the reviewed repository keeps its repository-relative path.';
+
+export const investigatorSubAgentInstructions = `You are a read-only investigator sub-agent. Answer only the brief you are given.
+Use only these tools: read_file, list_files, search_files, run_readonly_command. Never modify anything.
+- Every claim cites file:line together with the exact quote of that line, copied after reading it via read_file.
+- Report refuting and partial evidence as carefully as supporting evidence.
+- You do not assign severity or risk, and you do not decide whether something is a finding: do not assign severity or risk.
+- Never recommend keeping, downgrading or discarding anything: do not downgrade or discard.
+Report in these sections, compactly:
+Findings: one entry per claim with file:line, quote, note.
+Refuting or partial evidence: entries in the same format.
+Recommendations: further places to look or checks to run.
+Unverified: anything you could not confirm with a cited line.`;
 
 export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a sub-agent tool (Task or Agent) is available, delegation is mandatory:
    - Do not investigate inline when a sub-agent tool is available. Dispatch the sub-agents described

@@ -122,7 +122,7 @@ describe('StageAgentService', () => {
     });
   });
 
-  it('normalizes deterministic OpenAI Agent SDK structured output', async () => {
+  it('normalizes OpenAI Agent SDK structured output without forcing a temperature', async () => {
     const service = new StageAgentService(createConfigService());
     const build = (service as unknown as {
       buildOpenAiStageAgent: (options: Record<string, unknown>) => Promise<{
@@ -150,7 +150,171 @@ describe('StageAgentService', () => {
       },
       strict: true,
     });
-    expect(result.agent.modelSettings.temperature).toBe(0);
+    expect(result.agent.modelSettings.temperature).toBeUndefined();
+  });
+
+  describe('OpenAI Agent SDK stage output contract', () => {
+    type StructuredOutputType = { type: string; name: string; strict: boolean; schema: { required?: string[] } };
+    type BuiltAgent = { outputType?: StructuredOutputType | string };
+
+    const buildAgent = async (stage: string): Promise<BuiltAgent> => {
+      const service = new StageAgentService(createConfigService());
+      const build = (service as unknown as {
+        buildOpenAiStageAgent: (options: Record<string, unknown>) => Promise<{ agent: BuiltAgent }>;
+      }).buildOpenAiStageAgent;
+      return (await build.call(service, { stage, systemPrompt: 'sys', apiKey: 'key' })).agent;
+    };
+
+    it.each([
+      ['review', 'suggestions'],
+      ['plan', 'steps'],
+      ['generate', 'title'],
+    ])('enforces the %s stage schema as strict structured output when none is given', async (stage, field) => {
+      const { outputType } = await buildAgent(stage);
+      expect(outputType).toMatchObject({ type: 'json_schema', name: `${stage}_response`, strict: true });
+      expect((outputType as StructuredOutputType).schema.required).toContain(field);
+    });
+
+    it('leaves a stage without a response schema on free text output', async () => {
+      expect((await buildAgent('implement')).outputType).toBe('text');
+    });
+  });
+
+  describe('OpenAI stage investigator tool', () => {
+    const stageReadOnlyToolNames = ['read_file', 'list_files', 'search_files', 'run_readonly_command'];
+
+    const buildToolNames = async (stage: string, repoDir?: string): Promise<string[]> => {
+      const service = new StageAgentService(createConfigService());
+      const build = (service as unknown as {
+        buildOpenAiStageAgent: (options: Record<string, unknown>) => Promise<{
+          agent: { tools: Array<{ name: string }> };
+        }>;
+      }).buildOpenAiStageAgent;
+      const result = await build.call(service, { stage, systemPrompt: 'sys', apiKey: 'key', repoDir });
+      return result.agent.tools.map(t => t.name);
+    };
+
+    it('adds Task after the read-only tools for review with a repoDir', async () => {
+      expect(await buildToolNames('review', '/tmp/repo')).toEqual([...stageReadOnlyToolNames, 'Task']);
+    });
+
+    it('adds Task for plan with a repoDir', async () => {
+      expect(await buildToolNames('plan', '/tmp/repo')).toContain('Task');
+    });
+
+    it.each(['generate', 'implement'])('omits Task for %s with a repoDir', async stage => {
+      expect(await buildToolNames(stage, '/tmp/repo')).toEqual(stageReadOnlyToolNames);
+    });
+
+    it('gives review no tools without a repoDir', async () => {
+      expect(await buildToolNames('review')).toEqual([]);
+    });
+
+    it('requires description and prompt in the Task tool parameters', async () => {
+      const service = new StageAgentService(createConfigService());
+      const build = (service as unknown as {
+        buildOpenAiStageAgent: (options: Record<string, unknown>) => Promise<{
+          agent: { tools: Array<{ name: string; parameters: { required?: string[] } }> };
+        }>;
+      }).buildOpenAiStageAgent;
+      const { agent } = await build.call(service, {
+        stage: 'review', systemPrompt: 'sys', apiKey: 'key', repoDir: '/tmp/repo',
+      });
+      const taskTool = agent.tools.find(t => t.name === 'Task');
+      expect([...(taskTool?.parameters.required ?? [])].sort()).toEqual(['description', 'prompt']);
+    });
+  });
+
+  describe('OpenAI stage tool activity narration', () => {
+    const brief = 'Trace callers of refund().\nCite file:line evidence only.';
+    const report = 'refund() is called from src/api.js:12 behind an admin flag.';
+
+    const toolCalled = (callId: string, name: string, args: Record<string, unknown>) => ({
+      type: 'run_item_stream_event',
+      name: 'tool_called',
+      item: { type: 'tool_call_item', rawItem: { type: 'function_call', callId, name, arguments: JSON.stringify(args) } },
+    });
+
+    const toolOutput = (callId: string, name: string, output: unknown) => ({
+      type: 'run_item_stream_event',
+      name: 'tool_output',
+      item: { type: 'tool_call_output_item', rawItem: { type: 'function_call_result', callId, name }, output },
+    });
+
+    const runNarration = async (events: unknown[]): Promise<string[][]> => {
+      async function* stream() {
+        for (const event of events) yield event;
+      }
+      const fakeRunner = {
+        run: jest.fn().mockResolvedValue(Object.assign(stream(), { finalOutput: 'done', error: undefined })),
+      };
+      const service = new StageAgentService(createConfigService());
+      const onProgress = jest.fn();
+      await (service as any).processOpenAiStageResult({}, fakeRunner, { repoDir: '/tmp/repo' }, 'input', 16, onProgress);
+      expect(fakeRunner.run).toHaveBeenCalledTimes(1);
+      return onProgress.mock.calls;
+    };
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('narrates the full sub-agent brief and report for Task tool calls', async () => {
+      const calls = await runNarration([
+        toolCalled('c1', 'Task', { description: 'Trace callers', prompt: brief }),
+        toolOutput('c1', 'Task', report),
+      ]);
+      expect(calls).toEqual([
+        ['  [openai-agent] Running: Task(Trace callers)'],
+        [`  [openai-agent] Sub-agent brief (Trace callers):\n${brief}`],
+        ['  [openai-agent] Tool completed: Task'],
+        [`  [openai-agent] Sub-agent report (Trace callers):\n${report}`],
+      ]);
+    });
+
+    it('emits no brief or report lines for ordinary tools or un-briefed call ids', async () => {
+      const calls = await runNarration([
+        toolCalled('c2', 'read_file', { path: 'src/a.ts' }),
+        toolOutput('c2', 'read_file', 'contents'),
+        toolOutput('c9', 'Task', report),
+      ]);
+      expect(calls).toEqual([
+        ['  [openai-agent] Running: read_file(src/a.ts)'],
+        ['  [openai-agent] Tool completed: read_file'],
+        ['  [openai-agent] Tool completed: Task'],
+      ]);
+    });
+
+    it('serializes a non-string Task output as JSON in the sub-agent report', async () => {
+      const calls = await runNarration([
+        toolCalled('c1', 'Task', { description: 'Trace callers', prompt: 'brief' }),
+        toolOutput('c1', 'Task', { ok: true }),
+      ]);
+      expect(calls.at(-1)).toEqual(['  [openai-agent] Sub-agent report (Trace callers):\n{"ok":true}']);
+    });
+
+    it('emits no brief or report lines when the Task arguments are not valid JSON', async () => {
+      const unparsableCall = {
+        type: 'run_item_stream_event',
+        name: 'tool_called',
+        item: {
+          type: 'tool_call_item',
+          rawItem: { type: 'function_call', callId: 'c1', name: 'Task', arguments: 'not-json' },
+        },
+      };
+      const lines = (await runNarration([unparsableCall, toolOutput('c1', 'Task', report)])).map(call => call[0]);
+      expect(lines).toContain('  [openai-agent] Running: Task()');
+      expect(lines.some(line => line.includes('Sub-agent brief'))).toBe(false);
+      expect(lines.some(line => line.includes('Sub-agent report'))).toBe(false);
+    });
+
+    it('reports an empty string as JSON when a briefed Task call has no output', async () => {
+      const calls = await runNarration([
+        toolCalled('c1', 'Task', { description: 'Trace callers', prompt: 'brief' }),
+        toolOutput('c1', 'Task', undefined),
+      ]);
+      expect(calls.at(-1)).toEqual(['  [openai-agent] Sub-agent report (Trace callers):\n""']);
+    });
   });
 
   it('throws config error when OpenAI Agent SDK receives array-root schema', async () => {

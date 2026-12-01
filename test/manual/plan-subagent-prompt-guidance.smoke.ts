@@ -17,10 +17,14 @@
  *   3. It scopes delegation to tickets spanning "multiple repositories or distinct areas".
  *   4. It names the three verification threads: reuse-candidate scope, call sites and consumers,
  *      and cited repository conventions.
- *   5. It requires file:line evidence and discards unevidenced claims.
+ *   5. It requires file:line evidence and discards sub-agent reports without it.
  *   6. It carries the inline fallback clause for single-repo, single-area tickets.
  *   7. The section sits after the verification principles block and before "Return ONLY a valid
  *      JSON object" (the plan JSON schema example).
+ *   8. It tells the main agent to delegate the investigation and keep the judgment, and explains
+ *      why (an inline reader anchors on its first hypothesis and grades its own evidence).
+ *   9. It requires every brief to demand exact quotes, to warn that uncited claims will be
+ *      discarded, and never to ask the sub-agent to assign severity or risk.
  *
  * Wire up: support/plan-cli-harness.ts (temp git repo, fake `claude` on PATH, isolated HOME);
  * requires `yarn build`.
@@ -55,10 +59,23 @@ function verifyGuidanceContent(prompt: string): void {
   assert('prompt names call site and consumer tracing', prompt.includes('call sites and consumers'));
   assert('prompt names repository convention verification', prompt.includes('repository conventions'));
   assert('prompt requires file:line evidence', prompt.includes('file:line'));
-  assert('prompt discards unevidenced claims', prompt.includes('discard unevidenced claims'));
+  assert('prompt discards sub-agent reports without file:line evidence', prompt.includes('without file:line'));
   assert('prompt carries the single-repo fallback clause', prompt.includes('single-repo, single-area ticket'));
   assert('prompt treats risks as working hypotheses', prompt.includes('working hypothesis'));
   assert('prompt asks for an evidence array', prompt.includes('"evidence"'));
+}
+
+function verifyJudgmentSplit(prompt: string): void {
+  assert('prompt delegates investigation and keeps judgment',
+    prompt.includes('Sub-agents investigate and the main agent judges'));
+  assert('prompt explains that an inline reader anchors on its first hypothesis',
+    prompt.includes('anchors on the first hypothesis'));
+  assert('prompt explains that an inline reader grades its own evidence', prompt.includes('grades its own evidence'));
+  assert('prompt requires briefs to demand exact quotes', prompt.includes('exact quote'));
+  assert('prompt requires briefs to warn that uncited claims are discarded',
+    prompt.includes('uncited claims will be discarded'));
+  assert('prompt forbids briefs that ask for severity or risk',
+    prompt.includes('must not ask the sub-agent to assign severity or risk'));
 }
 
 function verifyGuidancePosition(prompt: string): void {
@@ -80,6 +97,7 @@ function verifyPlanPromptGuidance(): void {
     assert('plan command exits 0', exitCode === 0, output.slice(-600));
     const prompt = readPlanPrompt(harness, 1);
     verifyGuidanceContent(prompt);
+    verifyJudgmentSplit(prompt);
     verifyGuidancePosition(prompt);
   } finally {
     cleanupPlanHarness(harness);

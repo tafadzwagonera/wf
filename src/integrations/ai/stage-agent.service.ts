@@ -16,7 +16,10 @@ import {
   formatProgressMessage as formatAnthropicProgressMessage,
 } from './adapters/anthropic-agent.adapter';
 import { isUnavailableModelError } from './adapters/ai-provider-error.classify';
-import { estimateOpenAiCostUsd, extractUsageFromEvent, formatProgressMessage as formatOpenAiProgressMessage } from './adapters/openai-agent.adapter';
+import {
+  estimateOpenAiCostUsd, extractUsageFromEvent, OPENAI_AGENT_LABEL,
+  formatProgressMessage as formatOpenAiProgressMessage,
+} from './adapters/openai-agent.adapter';
 import { loadAnthropicAgentSdk } from './adapters/load-anthropic-agent-sdk';
 import { loadAiContextConfig } from './adapters/load-ai-context-config';
 import { discoverDirAgentConfigs } from './adapters/discover-dir-agent-configs';
@@ -34,6 +37,7 @@ import {
   planChangePrinciple,
   planStepPrinciples,
   planSubAgentGuidance,
+  investigatorSubAgentInstructions,
 } from './prompt-fragments';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
@@ -105,8 +109,10 @@ const execAsync = promisify(exec);
 const MAX_BUFFER_IN_BYTES = 1024 * 1024 * 4;
 const OPENAI_STAGE_MAX_TURNS = 16;
 const OPENAI_CHAT_MAX_TURNS = 8;
+const OPENAI_INVESTIGATOR_MAX_TURNS = 12;
+const subAgentTaskToolName = 'Task' as const;
 const anthropicStageTools = ['Read', 'Glob', 'Grep', 'Bash'] as const;
-const subAgentTools = ['Task', 'Agent'] as const;
+const subAgentTools = [subAgentTaskToolName, 'Agent'] as const;
 const subAgentEligibleStages = new Set<AgentStageName>(['review', 'plan']);
 const allowedReadOnlyCommandPrefixes = [
   'pwd',
@@ -239,7 +245,7 @@ const formatCodexProgressMessage = (message: CodexCliMessage): string | null => 
   return null;
 };
 
-const subAgentToolNames = new Set(['Task', 'Agent']);
+const subAgentToolNames = new Set<string>([subAgentTaskToolName, 'Agent']);
 
 type SubAgentBriefs = Map<string, string>;
 
@@ -267,6 +273,44 @@ const formatSubAgentBrief = (
   context.subAgentBriefs.set(block.id, description);
   return [`  [${context.label}] Sub-agent brief (${description}):\n${block.input.prompt}`];
 };
+
+type OpenAiFunctionCall = { id: string; name: string; input: Record<string, unknown> };
+
+const readOpenAiFunctionCall = (event: unknown): OpenAiFunctionCall | null => {
+  const item = isRecord(event) && isRecord(event.item) ? event.item : undefined;
+  const rawItem = item && isRecord(item.rawItem) ? item.rawItem : undefined;
+  if (item?.type !== 'tool_call_item' || typeof rawItem?.callId !== 'string' || typeof rawItem.name !== 'string') {
+    return null;
+  }
+  const input = typeof rawItem.arguments === 'string' ? parseJsonRecord(rawItem.arguments) : undefined;
+  return { id: rawItem.callId, name: rawItem.name, input: input ?? {} };
+};
+
+const readOpenAiFunctionResult = (event: unknown): { id: string; text: string } | null => {
+  const item = isRecord(event) && isRecord(event.item) ? event.item : undefined;
+  const rawItem = item && isRecord(item.rawItem) ? item.rawItem : undefined;
+  if (item?.type !== 'tool_call_output_item' || typeof rawItem?.callId !== 'string') return null;
+  const text = typeof item.output === 'string' ? item.output : JSON.stringify(item.output ?? '');
+  return { id: rawItem.callId, text };
+};
+
+const formatOpenAiSubAgentActivity = (event: unknown, context: ToolActivityContext): string[] => {
+  const call = readOpenAiFunctionCall(event);
+  if (call) return formatSubAgentBrief(call, context);
+  const result = readOpenAiFunctionResult(event);
+  return result ? formatSubAgentReport(result.id, result.text, context) : [];
+};
+
+const collectOpenAiProgressMessages = (event: unknown, context: ToolActivityContext): string[] => {
+  const adapterMessage = formatOpenAiProgressMessage(event)?.message;
+  const subAgentMessages = formatOpenAiSubAgentActivity(event, context);
+  return adapterMessage ? [adapterMessage, ...subAgentMessages] : subAgentMessages;
+};
+
+const createOpenAiStreamProgress = (): OpenAiStreamProgress => ({
+  counts: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
+  toolActivity: { label: OPENAI_AGENT_LABEL, subAgentBriefs: new Map() },
+});
 
 const formatAnthropicToolUseBlock = (block: Record<string, unknown>, context: ToolActivityContext): string[] => {
   if (block.type !== 'tool_use' || typeof block.id !== 'string' || typeof block.name !== 'string') return [];
@@ -302,7 +346,7 @@ const formatSubAgentReport = (toolUseId: string, text: string, context: ToolActi
   return [`  [${context.label}] Sub-agent report (${description}):\n${text}`];
 };
 
-const parseTranscriptLine = (line: string): Record<string, unknown> | undefined => {
+const parseJsonRecord = (line: string): Record<string, unknown> | undefined => {
   try {
     const parsed: unknown = JSON.parse(line);
     return isRecord(parsed) ? parsed : undefined;
@@ -325,7 +369,7 @@ const readAssistantText = (entry: Record<string, unknown>): string => {
 const readLastAssistantText = (transcript: string): string => {
   const texts = transcript
     .split('\n')
-    .map(parseTranscriptLine)
+    .map(parseJsonRecord)
     .filter((entry): entry is Record<string, unknown> => entry !== undefined)
     .map(readAssistantText)
     .filter(text => text.trim() !== '');
@@ -401,6 +445,17 @@ export type AgentChatSession = {
 
 type OpenAiStageContext = {
   repoDir: string;
+};
+
+type OpenAiStreamEventInput = {
+  event: unknown;
+  onProgress: StageProgressCallback | undefined;
+  progress: OpenAiStreamProgress;
+};
+
+type OpenAiStreamProgress = {
+  counts: { inputTokens: number; outputTokens: number; cachedInputTokens: number };
+  toolActivity: { label: string; subAgentBriefs: Map<string, string> };
 };
 
 type ReviewCodeOpts = {
@@ -704,7 +759,7 @@ const buildOpenAiStructuredSettings = (structuredOutput: AIRequest['structuredOu
     type: 'json_schema' as const, name: structuredOutput.name, strict: true as const,
     schema: schema as JsonSchemaDefinition['schema'],
   } satisfies JsonSchemaDefinition;
-  return { outputType: outputType as unknown as 'text', modelSettings: { temperature: 0 } };
+  return { outputType: outputType as unknown as 'text' };
 };
 
 const loadOpenAiInstructions = async (opts: OpenAiStageAgentOptions): Promise<string> => {
@@ -1129,6 +1184,28 @@ const buildOpenAiStageTools = () => [
   createOpenAiReadFileTool(), createOpenAiListFilesTool(), createOpenAiSearchFilesTool(), createOpenAiRunCommandTool(),
 ];
 
+const investigatorBriefSchema = z.object({ description: z.string(), prompt: z.string() });
+
+const buildOpenAiInvestigatorTool = (model: string) =>
+  new Agent<OpenAiStageContext>({
+    name: 'wf investigator sub-agent', instructions: investigatorSubAgentInstructions, model,
+    tools: buildOpenAiStageTools(), toolUseBehavior: 'run_llm_again', resetToolChoice: true,
+  }).asTool({
+    toolName: subAgentTaskToolName,
+    toolDescription: 'Delegate one read-only codebase investigation to a sub-agent. '
+      + 'Give a short description and a full brief that demands file:line citations with exact quotes; '
+      + 'the sub-agent reports evidence and recommendations only.',
+    parameters: investigatorBriefSchema,
+    inputBuilder: ({ params }) => params.prompt,
+    runOptions: { maxTurns: OPENAI_INVESTIGATOR_MAX_TURNS },
+  });
+
+const buildOpenAiStageToolset = (opts: { stage: AgentStageName; repoDir?: string; model: string }) => {
+  if (!opts.repoDir) return [];
+  const tools = buildOpenAiStageTools();
+  return subAgentEligibleStages.has(opts.stage) ? [...tools, buildOpenAiInvestigatorTool(opts.model)] : tools;
+};
+
 type AnthropicSession = AsyncIterable<Record<string, unknown>> & { close: () => void };
 type AnthropicResultHandler = (msg: Record<string, unknown>) => { content: string } | undefined;
 
@@ -1206,6 +1283,14 @@ const stageResponseSchemas: Partial<Record<AgentStageName, string>> = {
   plan: buildSanitisedJsonSchema(z.toJSONSchema(planModelOutputSchema)),
   review: buildSanitisedJsonSchema(z.toJSONSchema(codeReviewModelOutputSchema)),
   generate: buildSanitisedJsonSchema(z.toJSONSchema(generateTicketSchema)),
+};
+
+const resolveOpenAiStageStructuredOutput = (
+  opts: Pick<OpenAiStageAgentOptions, 'stage' | 'structuredOutput' | 'jsonSchema'>,
+): AIRequest['structuredOutput'] => {
+  if (opts.structuredOutput) return opts.structuredOutput;
+  const jsonSchema = opts.jsonSchema ?? stageResponseSchemas[opts.stage];
+  return jsonSchema ? { name: `${opts.stage}_response`, schema: JSON.parse(jsonSchema) } : undefined;
 };
 
 const stageZodSchemas: Partial<Record<AgentStageName, { parse: (v: unknown) => unknown }>> = {
@@ -1795,7 +1880,7 @@ export class StageAgentService {
 
   private logOpenAiResumeUnsupported(resumeProviderSessionId: string): void {
     const message = `Session resumption is not yet supported for the OpenAI agent backend, ignoring session ${resumeProviderSessionId} and starting fresh.`;
-    console.log(chalk.yellow(`  [openai-agent] ${message}`));
+    console.log(chalk.yellow(`  [${OPENAI_AGENT_LABEL}] ${message}`));
     appendToLogFile('WARN', message, 'stage-agent');
   }
 
@@ -1815,28 +1900,21 @@ export class StageAgentService {
   private buildOpenAiAgentResult(
     opts: OpenAiStageAgentOptions, instructions: string,
   ): { agent: Agent<OpenAiStageContext>; runner: Runner; context: OpenAiStageContext } {
+    const model = opts.model ?? this.resolveStageModel(opts.stage);
     const agent = new Agent<OpenAiStageContext>({
       name: `wf ${opts.stage} openai agent backend`,
       handoffDescription: 'Uses read-only tools to inspect the repository and answer the current stage prompt.',
-      instructions, model: opts.model ?? this.resolveStageModel(opts.stage),
-      tools: opts.repoDir ? buildOpenAiStageTools() : [], toolUseBehavior: 'run_llm_again', resetToolChoice: true,
-      ...buildOpenAiStructuredSettings(opts.structuredOutput),
+      instructions, model, tools: buildOpenAiStageToolset({ ...opts, model }), toolUseBehavior: 'run_llm_again',
+      resetToolChoice: true,
+      ...buildOpenAiStructuredSettings(resolveOpenAiStageStructuredOutput(opts)),
     });
-    return {
-      agent, runner: new Runner({ modelProvider: new OpenAIProvider({ apiKey: opts.apiKey }) }),
-      context: { repoDir: opts.repoDir ?? process.cwd() },
-    };
+    const runner = new Runner({ modelProvider: new OpenAIProvider({ apiKey: opts.apiKey }) });
+    return { agent, runner, context: { repoDir: opts.repoDir ?? process.cwd() } };
   }
 
-  private accumulateOpenAiStreamEvent(
-    event: unknown,
-    onProgress: StageProgressCallback | undefined,
-    counts: { inputTokens: number; outputTokens: number; cachedInputTokens: number }
-  ): void {
-    if (onProgress) {
-      const formatted = formatOpenAiProgressMessage(event);
-      if (formatted) onProgress(formatted.message);
-    }
+  private accumulateOpenAiStreamEvent({ event, onProgress, progress }: OpenAiStreamEventInput): void {
+    const { counts, toolActivity } = progress;
+    if (onProgress) for (const message of collectOpenAiProgressMessages(event, toolActivity)) onProgress(message);
     const usage = extractUsageFromEvent(event);
     if (!usage) return;
     counts.inputTokens += usage.inputTokens;
@@ -1849,8 +1927,9 @@ export class StageAgentService {
     input: string, maxTurns: number, onProgress?: StageProgressCallback, model?: string
   ): Promise<{ content: string; costUsd?: number }> {
     const streamedRun = await runner.run(agent, input, { stream: true, context, maxTurns });
-    const counts = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
-    for await (const event of streamedRun) this.accumulateOpenAiStreamEvent(event, onProgress, counts);
+    const progress = createOpenAiStreamProgress();
+    const { counts } = progress;
+    for await (const event of streamedRun) this.accumulateOpenAiStreamEvent({ event, onProgress, progress });
     if (streamedRun.error) throw new AiProviderError(`OpenAI agent run failed: ${this.extractStreamError(streamedRun.error)}`);
     const content = serializeOpenAiFinalOutput(streamedRun.finalOutput);
     const costUsd = model
