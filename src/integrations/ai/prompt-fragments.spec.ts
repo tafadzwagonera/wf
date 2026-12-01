@@ -315,6 +315,15 @@ describe('reviewSubAgentGuidance', () => {
     );
   });
 
+  it('explains why mandatory delegation separates investigation from judgment', () => {
+    expect(reviewSubAgentGuidance.replaceAll(/\s+/g, ' ')).toContain(
+      'The split matters because investigation and judgment pull in opposite directions'
+    );
+    expect(reviewSubAgentGuidance.replaceAll(/\s+/g, ' ')).toContain(
+      'the main agent judges from evidence it did not gather'
+    );
+  });
+
   it('limits review sub-agents to discovery and recommendations', () => {
     expect(reviewSubAgentGuidance).toContain('only responsible for discovery');
     expect(reviewSubAgentGuidance).toContain('suggestions and recommendations');

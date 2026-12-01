@@ -248,7 +248,12 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a su
    - Do not investigate inline when a sub-agent tool is available. Dispatch the sub-agents described
      below before composing the trace and before validating any candidate issue, even when the diff
      is small or the repository has few files. The only inline reading you do is re-reading the lines
-     a sub-agent cited.
+     a sub-agent cited. The split matters because investigation and judgment pull in opposite
+     directions: an agent that reads the code itself fills its context with file contents, anchors
+     on the first hypothesis it formed while reading, and then grades its own evidence. Sub-agents
+     read in isolated contexts and return only cited evidence, so the main agent judges from
+     evidence it did not gather, keeps its context for weighing severity, risk and user impact, and
+     gets independent reads of each thread in parallel instead of one sequential pass.
    - Every brief you give a sub-agent must require file:line citations with the exact quote of each
      cited line for every claim it reports, and must say that uncited claims will be discarded. A brief
      must not ask the sub-agent to assign severity or risk, or to downgrade or discard an issue; it asks
