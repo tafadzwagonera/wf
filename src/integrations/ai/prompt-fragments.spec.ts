@@ -156,6 +156,9 @@ describe('buildReviewPrompt', () => {
       + 'reached; risk is the product, so it never exceeds the chance the path is reached',
     );
     expect(flattened).toContain('state the gate, flag or config that bounds the path in the issue message');
+    expect(flattened).toContain(
+      'A failure on every invocation does not make the issue common when a production gate prevents invocation',
+    );
     expect(flattened).toContain('what the person who hits it perceives');
   });
 
@@ -299,6 +302,17 @@ describe('reviewSubAgentGuidance', () => {
     expect(reviewSubAgentGuidance).toContain('downgrading');
     expect(reviewSubAgentGuidance).toContain('"quote"');
     expect(reviewSubAgentGuidance).toContain('Report one issue per location');
+  });
+
+  it('makes review delegation mandatory and puts the citation requirement in every brief', () => {
+    expect(reviewSubAgentGuidance).toContain('delegation is mandatory');
+    expect(reviewSubAgentGuidance).toContain('Do not investigate inline');
+    expect(reviewSubAgentGuidance.replaceAll(/\s+/g, ' ')).toContain(
+      'Every brief you give a sub-agent must require file:line citations with the exact quote of each cited line'
+    );
+    expect(reviewSubAgentGuidance.replaceAll(/\s+/g, ' ')).toContain(
+      'must not ask the sub-agent to assign severity or risk, or to downgrade or discard an issue'
+    );
   });
 
   it('limits review sub-agents to discovery and recommendations', () => {

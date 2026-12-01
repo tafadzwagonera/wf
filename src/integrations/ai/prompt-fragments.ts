@@ -195,6 +195,7 @@ export const reviewInstructions = `   Review principles — apply judgment to ea
    upstream make it rare or unreachable. Score low (<= 0.3) when only a rare path reaches it; score high
    only when the common path does. A path gated behind a feature flag, environment variable, role or config that is
    off or restricted in production is rare: score it at or below 0.3 unless the diff shows it is common.
+   A failure on every invocation does not make the issue common when a production gate prevents invocation.
    Score risk in two steps: estimate how likely the path is reached in production, then how likely the triggering
    input occurs once it is reached; risk is the product, so it never exceeds the chance the path is reached. When a
    gate bounds the path, state the gate, flag or config that bounds the path in the issue message.
@@ -243,7 +244,15 @@ export const EVIDENCE_REQUIREMENT_RULE = 'Evidence rule: every warning or error 
 
 export const CROSS_REPO_CITATION_RULE = 'Cross-repository citations: when a "Related repositories" section is present, cite code in a context repository as <repo-basename>/<path> (for example repo-b/src/client.ts); code in the reviewed repository keeps its repository-relative path.';
 
-export const reviewSubAgentGuidance = `   Sub-agent delegation — apply when a sub-agent tool (Task or Agent) is available:
+export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a sub-agent tool (Task or Agent) is available, delegation is mandatory:
+   - Do not investigate inline when a sub-agent tool is available. Dispatch the sub-agents described
+     below before composing the trace and before validating any candidate issue, even when the diff
+     is small or the repository has few files. The only inline reading you do is re-reading the lines
+     a sub-agent cited.
+   - Every brief you give a sub-agent must require file:line citations with the exact quote of each
+     cited line for every claim it reports, and must say that uncited claims will be discarded. A brief
+     must not ask the sub-agent to assign severity or risk, or to downgrade or discard an issue; it asks
+     for evidence, citations and recommendations only.
    - Sub-agents are only responsible for discovery: inspect the code, collect evidence and citations,
      and provide suggestions and recommendations. They must not make final review judgments.
      The main agent must assess evidence and citations gathered by sub-agents for consistency and
