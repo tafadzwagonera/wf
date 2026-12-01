@@ -45,6 +45,14 @@ describe('buildReviewPrompt', () => {
     expect(reviewInstructions).toContain('or prescribing a solution with confidence');
   });
 
+  it('keeps evidence and citation judgment with the main review agent', () => {
+    expect(reviewInstructions).toContain('Only the main agent');
+    expect(reviewInstructions.replaceAll(/\s+/g, ' ')).toContain(
+      'assesses evidence and citations gathered by sub-agents for consistency and potential user impact'
+    );
+    expect(reviewInstructions.replaceAll(/\s+/g, ' ')).toContain('adjusts the severity of a review issue');
+  });
+
   it('includes mirrored-nesting phrase in trace principles', () => {
     const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
     expect(prompt).toContain('mirror the callStack nesting');
@@ -157,8 +165,9 @@ describe('buildReviewPrompt', () => {
       'the callers or entry points, and the guard, gate or config that decides how often the path runs',
     );
     expect(flattened).toContain('the viewport position and timing');
-    expect(flattened).toContain('Downgrade risk when that evidence shows the path is rare');
-    expect(flattened).toContain('discard the issue when the path is unreachable');
+    expect(flattened).toContain('main agent decides whether that evidence shows the path is rare');
+    expect(flattened).toContain('then adjusts risk or severity');
+    expect(flattened).toContain('or discards the issue');
   });
 
   it('shows a low-risk warning code issue and a low-risk info UI issue in the schema example', () => {
@@ -287,9 +296,18 @@ describe('reviewSubAgentGuidance', () => {
     expect(reviewSubAgentGuidance).toContain('Without a sub-agent tool');
     expect(reviewSubAgentGuidance).toContain('working hypothesis');
     expect(reviewSubAgentGuidance).toContain('"evidence"');
-    expect(reviewSubAgentGuidance).toContain('downgrade');
+    expect(reviewSubAgentGuidance).toContain('downgrading');
     expect(reviewSubAgentGuidance).toContain('"quote"');
     expect(reviewSubAgentGuidance).toContain('Report one issue per location');
+  });
+
+  it('limits review sub-agents to discovery and recommendations', () => {
+    expect(reviewSubAgentGuidance).toContain('only responsible for discovery');
+    expect(reviewSubAgentGuidance).toContain('suggestions and recommendations');
+    expect(reviewSubAgentGuidance).toContain('main agent must assess');
+    expect(reviewSubAgentGuidance.replaceAll(/\s+/g, ' ')).toContain(
+      'evidence and citations gathered by sub-agents for consistency and potential user impact'
+    );
   });
 });
 
@@ -320,6 +338,13 @@ describe('planSubAgentGuidance', () => {
     expect(planSubAgentGuidance).toContain('working hypothesis');
     expect(planSubAgentGuidance).toContain('"evidence"');
     expect(planSubAgentGuidance).toContain('A failed assumption is itself a risk');
+  });
+
+  it('limits plan sub-agents to discovery and leaves risk classification to the main agent', () => {
+    expect(planSubAgentGuidance).toContain('only responsible for discovery');
+    expect(planSubAgentGuidance).toContain('suggestions and recommendations');
+    expect(planSubAgentGuidance).toContain('main agent must assess');
+    expect(planSubAgentGuidance).toContain('classify a plan risk as an assumption');
   });
 });
 

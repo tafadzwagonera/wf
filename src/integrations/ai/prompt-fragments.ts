@@ -90,6 +90,10 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
 
 export const planSubAgentGuidance = `   Sub-agent delegation — apply when a sub-agent tool (Task or Agent) is available and the ticket
    spans multiple repositories or distinct areas of one repository:
+   - Sub-agents are only responsible for discovery: inspect the code, collect evidence and citations,
+     and provide suggestions and recommendations. They must not make the plan's final judgments.
+     Only the main agent must assess whether the evidence and citations are consistent and what the
+     potential user impact is, then decide whether to classify a plan risk as an assumption.
    - Before finalizing affectedFiles and steps, delegate verification of the pre-computed discovery
      context to parallel read-only sub-agents: one confirms each reuse candidate's scope still matches
      this ticket, one traces the real call sites and consumers for each repository or area the plan
@@ -101,9 +105,10 @@ export const planSubAgentGuidance = `   Sub-agent delegation — apply when a su
    - Require every affected file, call site, and convention a sub-agent reports to cite file:line
      evidence it actually read; discard unevidenced claims and re-read the cited lines yourself
      before adopting a surprising one.
-   - Keep only validated hypotheses: discard a refuted or unconfirmed risk, or honestly downgrade
-     its severity and risk probability when the evidence only partially supports it, and populate
-     each surviving risk's "evidence" array with the citations that substantiated it.
+   - Keep only hypotheses supported by the sub-agent's discovery: report refuting or partial evidence
+     and recommendations, but leave the decision to discard a risk, classify it as an assumption, or
+     assess its severity and probability to the main agent. Populate each surviving risk's "evidence"
+     array with the citations that substantiated it.
    - Compose affectedFiles, affectedFilesContext, and step descriptions only from substantiated findings.
    - For a single-repo, single-area ticket, perform the same verification and hypothesis
      validation inline with your read-only tools instead — delegation only pays off when the
@@ -180,6 +185,10 @@ export const buildPlanTestConventionsBlock = (hasTestInfra: boolean): string => 
 export const reviewInstructions = `   Review principles — apply judgment to each area:
 1. Summarize the intent and scope of the changes
 2. Surface issues by severity (error, warning, info) — flag what matters, skip noise
+   Only the main agent assesses evidence and citations gathered by sub-agents for consistency and
+   potential user impact. Sub-agents may discover issues and provide suggestions and
+   recommendations, but the main agent decides whether their evidence supports a finding and adjusts
+   the severity of a review issue when the evidence or user impact warrants it.
    For each issue also estimate "risk": the probability (0 to 1) that ${REVIEW_RISK_EXPOSURE}.
    Estimate risk by asking: how often does the triggering input or state occur in real use; how many users
    are exposed (everyone, one market, an admin only); do guards, validation, feature gating or config
@@ -235,6 +244,11 @@ export const EVIDENCE_REQUIREMENT_RULE = 'Evidence rule: every warning or error 
 export const CROSS_REPO_CITATION_RULE = 'Cross-repository citations: when a "Related repositories" section is present, cite code in a context repository as <repo-basename>/<path> (for example repo-b/src/client.ts); code in the reviewed repository keeps its repository-relative path.';
 
 export const reviewSubAgentGuidance = `   Sub-agent delegation — apply when a sub-agent tool (Task or Agent) is available:
+   - Sub-agents are only responsible for discovery: inspect the code, collect evidence and citations,
+     and provide suggestions and recommendations. They must not make final review judgments.
+     The main agent must assess evidence and citations gathered by sub-agents for consistency and
+     potential user impact, then decide whether a discovered concern is a review issue and adjust its
+     severity.
    - Before composing the trace, delegate codebase investigation to parallel read-only sub-agents:
      one walks the concrete call stack outward from each changed entry point, one records the
      state captures and mutations along those frames, and one hunts execution-flow anomalies —
@@ -244,15 +258,16 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — apply when a 
      under "issues", dispatch a read-only sub-agent to validate it against the actual code and
      report the file:line evidence that confirms or refutes it, including the evidence that bounds
      frequency: the callers or entry points, and the guard, gate or config that decides how often the
-     path runs; for UI claims, the viewport position and timing. Downgrade risk when that evidence shows
-     the path is rare, downgrade severity when the effect is not perceptible, and
-     discard the issue when the path is unreachable.
+     path runs; for UI claims, the viewport position and timing. The main agent decides whether that
+     evidence shows the path is rare, the effect is not perceptible, or the path is unreachable, and
+     then adjusts risk or severity (including downgrading it) or discards the issue.
    - Require every frame, capture, mutation, and anomaly a sub-agent reports to cite file:line
      evidence it actually read; discard unevidenced claims and re-read the cited lines yourself
      before adopting a surprising one.
-   - Keep only validated hypotheses: discard a refuted or unconfirmed issue, or honestly
-     downgrade its severity and risk when the evidence only partially supports it, and populate
-     each surviving issue's "evidence" array with the citations that substantiated it.
+   - Keep only hypotheses supported by the sub-agent's discovery: report refuting or partial evidence
+     and recommendations, but leave the decision to discard an issue or adjust its severity and risk
+     to the main agent. Populate each surviving issue's "evidence" array with the citations that
+     substantiated it.
    - Give every citation a "quote": the exact text of the cited line, copied from the file after
      re-reading it. The tool drops any citation whose quote is not found on or near that line.
    - ${EVIDENCE_REQUIREMENT_RULE}
