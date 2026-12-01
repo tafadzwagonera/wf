@@ -41,17 +41,17 @@ describe('buildReviewPrompt', () => {
   });
 
   it('keeps the issue message plain and applies the constructive tone only to the suggestion', () => {
-    expect(reviewInstructions).toContain('Keep the issue "message" a plain statement');
-    expect(reviewInstructions).toContain('tone guidance never softens or rewrites it');
-    expect(reviewInstructions).toContain('Use a constructive tone only in the "suggestion"');
-    expect(reviewInstructions).toContain('question whether the implementation is intentional');
+    expect(reviewInstructions).toContain('State the issue "message" plainly');
+    expect(reviewInstructions).toContain('Tone guidance never softens or rewrites it');
+    expect(reviewInstructions).toContain('Apply a constructive tone only to the "suggestion"');
+    expect(reviewInstructions).toContain('ask whether the implementation is intentional');
     expect(reviewInstructions).toContain('or prescribing a solution with confidence');
   });
 
   it('offers suggestions that rest on unconfirmed assumptions conditionally', () => {
     expect(reviewInstructions).toContain('rests on an assumption the diff cannot confirm');
     expect(reviewInstructions).toContain('offer it conditionally and name the assumption');
-    expect(reviewInstructions).toContain('reasonable in one codebase and unwelcome in another');
+    expect(reviewInstructions).toContain('welcome in one codebase and unwelcome in another');
   });
 
   it('keeps evidence and citation judgment with the main review agent', () => {
