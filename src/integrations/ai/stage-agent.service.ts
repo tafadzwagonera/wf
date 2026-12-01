@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Agent, OpenAIProvider, Runner, setTracingExportApiKey, tool } from '@openai/agents';
 import type { JsonSchemaDefinition } from '@openai/agents';
 import { z } from 'zod';
+import { readFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -238,8 +239,16 @@ const formatCodexProgressMessage = (message: CodexCliMessage): string | null => 
   return null;
 };
 
+const subAgentToolNames = new Set(['Task', 'Agent']);
+
+type SubAgentBriefs = Map<string, string>;
+
+const readSubAgentDescription = (input: Record<string, unknown>): string =>
+  typeof input.description === 'string' && input.description.trim() !== '' ? input.description : 'sub-agent';
+
 const summarizeAnthropicToolInput = (name: string, input: Record<string, unknown>): string | null => {
   if (name === 'Bash') return typeof input.command === 'string' ? input.command : null;
+  if (subAgentToolNames.has(name)) return readSubAgentDescription(input);
   if (!['Read', 'Grep', 'Glob'].includes(name)) return Object.keys(input).length === 0 ? null : JSON.stringify(input);
   const pathLike = input.file_path ?? input.pattern;
   return typeof pathLike === 'string' ? pathLike : null;
@@ -248,16 +257,31 @@ const summarizeAnthropicToolInput = (name: string, input: Record<string, unknown
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
-const formatAnthropicToolUseBlock = (block: Record<string, unknown>, label: string): string[] => {
+type ToolActivityContext = { label: string; subAgentBriefs?: SubAgentBriefs };
+
+const formatSubAgentBrief = (
+  block: { id: string; name: string; input: Record<string, unknown> }, context: ToolActivityContext
+): string[] => {
+  if (!context.subAgentBriefs || !subAgentToolNames.has(block.name) || typeof block.input.prompt !== 'string') return [];
+  const description = readSubAgentDescription(block.input);
+  context.subAgentBriefs.set(block.id, description);
+  return [`  [${context.label}] Sub-agent brief (${description}):\n${block.input.prompt}`];
+};
+
+const formatAnthropicToolUseBlock = (block: Record<string, unknown>, context: ToolActivityContext): string[] => {
   if (block.type !== 'tool_use' || typeof block.id !== 'string' || typeof block.name !== 'string') return [];
   if (!isRecord(block.input)) return [];
   const summary = summarizeAnthropicToolInput(block.name, block.input);
   if (summary === null) return [];
-  return [`  [${label}] Running: ${block.name}(${truncateCodexText(summary, 80)})`];
+  const typedBlock = { id: block.id, name: block.name, input: block.input };
+  return [
+    `  [${context.label}] Running: ${block.name}(${truncateCodexText(summary, 80)})`,
+    ...formatSubAgentBrief(typedBlock, context),
+  ];
 };
 
-const formatAnthropicToolUseBlocks = (blocks: Record<string, unknown>[], label: string): string[] =>
-  blocks.flatMap(block => formatAnthropicToolUseBlock(block, label));
+const formatAnthropicToolUseBlocks = (blocks: Record<string, unknown>[], context: ToolActivityContext): string[] =>
+  blocks.flatMap(block => formatAnthropicToolUseBlock(block, context));
 
 const readToolResultText = (content: unknown): string => {
   if (typeof content === 'string') return content;
@@ -268,22 +292,84 @@ const readToolResultText = (content: unknown): string => {
     .join(' ');
 };
 
-const formatAnthropicToolResultBlock = (block: Record<string, unknown>, label: string): string[] => {
-  if (block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') return [];
-  if (block.is_error !== true) return [];
-  const text = readToolResultText(block.content).trim();
-  if (text === '') return [];
-  return [`  [${label}] Tool failed: ${truncateCodexText(text, 60)}`];
+const BACKGROUND_LAUNCH_ACK_PREFIX = 'Async agent launched successfully';
+
+const formatSubAgentReport = (toolUseId: string, text: string, context: ToolActivityContext): string[] => {
+  const description = context.subAgentBriefs?.get(toolUseId);
+  if (description === undefined) return [];
+  if (text.startsWith(BACKGROUND_LAUNCH_ACK_PREFIX)) return [];
+  context.subAgentBriefs?.delete(toolUseId);
+  return [`  [${context.label}] Sub-agent report (${description}):\n${text}`];
 };
 
-const formatAnthropicToolResultBlocks = (blocks: Record<string, unknown>[], label: string): string[] =>
-  blocks.flatMap(block => formatAnthropicToolResultBlock(block, label));
+const parseTranscriptLine = (line: string): Record<string, unknown> | undefined => {
+  try {
+    const parsed: unknown = JSON.parse(line);
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
-const formatAnthropicToolActivity = (message: Record<string, unknown>, label: string): string[] => {
+const readAssistantText = (entry: Record<string, unknown>): string => {
+  if (entry.type !== 'assistant' || !isRecord(entry.message)) return '';
+  const content = entry.message.content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .filter(isRecord)
+    .map(block => (block.type === 'text' && typeof block.text === 'string' ? block.text : ''))
+    .filter(text => text !== '')
+    .join('\n');
+};
+
+const readLastAssistantText = (transcript: string): string => {
+  const texts = transcript
+    .split('\n')
+    .map(parseTranscriptLine)
+    .filter((entry): entry is Record<string, unknown> => entry !== undefined)
+    .map(readAssistantText)
+    .filter(text => text.trim() !== '');
+  return texts.at(-1)?.trim() ?? '';
+};
+
+const readBackgroundReport = (outputFile: unknown, summary: unknown): string => {
+  const fallback = typeof summary === 'string' ? summary.trim() : '';
+  if (typeof outputFile !== 'string') return fallback;
+  try {
+    const report = readLastAssistantText(readFileSync(outputFile, 'utf8'));
+    return report === '' ? fallback : report;
+  } catch {
+    return fallback;
+  }
+};
+
+const formatSubAgentNotification = (message: Record<string, unknown>, context: ToolActivityContext): string[] => {
+  if (message.type !== 'system' || message.subtype !== 'task_notification') return [];
+  if (typeof message.tool_use_id !== 'string') return [];
+  const description = context.subAgentBriefs?.get(message.tool_use_id);
+  if (description === undefined) return [];
+  context.subAgentBriefs?.delete(message.tool_use_id);
+  const report = readBackgroundReport(message.output_file, message.summary);
+  if (report === '') return [];
+  return [`  [${context.label}] Sub-agent report (${description}):\n${report}`];
+};
+
+const formatAnthropicToolResultBlock = (block: Record<string, unknown>, context: ToolActivityContext): string[] => {
+  if (block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') return [];
+  const text = readToolResultText(block.content).trim();
+  if (text === '') return [];
+  if (block.is_error !== true) return formatSubAgentReport(block.tool_use_id, text, context);
+  return [`  [${context.label}] Tool failed: ${truncateCodexText(text, 60)}`];
+};
+
+const formatAnthropicToolResultBlocks = (blocks: Record<string, unknown>[], context: ToolActivityContext): string[] =>
+  blocks.flatMap(block => formatAnthropicToolResultBlock(block, context));
+
+const formatAnthropicToolActivity = (message: Record<string, unknown>, context: ToolActivityContext): string[] => {
   const content = isRecord(message.message) ? message.message.content : undefined;
   if (!Array.isArray(content)) return [];
   const blocks = content.filter(isRecord);
-  return [...formatAnthropicToolUseBlocks(blocks, label), ...formatAnthropicToolResultBlocks(blocks, label)];
+  return [...formatAnthropicToolUseBlocks(blocks, context), ...formatAnthropicToolResultBlocks(blocks, context)];
 };
 
 const extractTextBlockContent = (block: unknown): string => {
@@ -804,6 +890,7 @@ type CliPassAccumulator = {
   sessionId: string | undefined;
   source: CliPassResult['source'];
   stopReason: string | undefined;
+  subAgentBriefs: SubAgentBriefs;
 };
 
 const applyCliResultToAcc = (acc: CliPassAccumulator, message: ClaudeCliMessage): void => {
@@ -823,16 +910,24 @@ const observeProviderSessionId = (
 };
 
 const emitAnthropicProgressLines = (
-  message: Record<string, unknown>, label: string, onProgress?: StageProgressCallback
+  message: Record<string, unknown>, context: ToolActivityContext, onProgress?: StageProgressCallback
 ): void => {
   if (!onProgress) return;
-  const curatedLine = formatAnthropicProgressMessage(message as never, label);
-  const lines = [...(curatedLine ? [curatedLine] : []), ...formatAnthropicToolActivity(message, label)];
+  const curatedLine = formatAnthropicProgressMessage(message as never, context.label);
+  const lines = [
+    ...(curatedLine ? [curatedLine] : []),
+    ...formatAnthropicToolActivity(message, context),
+    ...formatSubAgentNotification(message, context),
+  ];
   for (const line of lines) onProgress(line);
 };
 
-const emitCliProgress = (message: ClaudeCliMessage, onProgress?: StageProgressCallback): void =>
-  emitAnthropicProgressLines(message as Record<string, unknown>, CLI_STAGE_LABEL, onProgress);
+const emitCliProgress = (
+  message: ClaudeCliMessage, subAgentBriefs: SubAgentBriefs, onProgress?: StageProgressCallback
+): void =>
+  emitAnthropicProgressLines(
+    message as Record<string, unknown>, { label: CLI_STAGE_LABEL, subAgentBriefs }, onProgress
+  );
 
 const accumulateCliMessage = (
   acc: CliPassAccumulator, message: ClaudeCliMessage, onProgress?: StageProgressCallback,
@@ -840,7 +935,7 @@ const accumulateCliMessage = (
 ): void => {
   acc.sessionId = observeProviderSessionId(message.session_id, acc.sessionId, onProviderSessionId);
   acc.costUsd = (message as { total_cost_usd?: number }).total_cost_usd ?? acc.costUsd;
-  emitCliProgress(message, onProgress);
+  emitCliProgress(message, acc.subAgentBriefs, onProgress);
   const assistantText = extractAssistantText(message);
   if (assistantText) acc.lastAssistantText = assistantText;
   applyCliResultToAcc(acc, message);
@@ -860,6 +955,11 @@ const finalizeCliPass = (acc: CliPassAccumulator): CliPassResult => {
   };
 };
 
+const createCliPassAccumulator = (): CliPassAccumulator => ({
+  result: '', source: undefined, stopReason: undefined, sessionId: undefined, lastAssistantText: '', diagnostics: [],
+  subAgentBriefs: new Map(),
+});
+
 const processCliPassMessages = async (
   args: string[],
   repoDir: string,
@@ -869,7 +969,7 @@ const processCliPassMessages = async (
   onProgress?: StageProgressCallback,
   onProviderSessionId?: ProviderSessionIdCallback
 ): Promise<CliPassResult> => {
-  const acc: CliPassAccumulator = { result: '', source: undefined, stopReason: undefined, sessionId: undefined, lastAssistantText: '', diagnostics: [] };
+  const acc = createCliPassAccumulator();
   for await (const message of spawnCli(args, repoDir, prompt, undefined, wallClockTimeoutMs, inactivityTimeoutMs)) {
     accumulateCliMessage(acc, message, onProgress, onProviderSessionId);
   }
@@ -1091,7 +1191,7 @@ const extractAnthropicResultMessage = (
   message: Record<string, unknown>, onProgress?: StageProgressCallback
 ): string | undefined => {
   if ((message as { type: string }).type !== 'result') {
-    emitAnthropicProgressLines(message, ANTHROPIC_AGENT_LABEL, onProgress);
+    emitAnthropicProgressLines(message, { label: ANTHROPIC_AGENT_LABEL }, onProgress);
     return undefined;
   }
   const result = message as AnthropicResultMessage;

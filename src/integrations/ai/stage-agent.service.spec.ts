@@ -1,5 +1,8 @@
 import { ConfigService } from '@nestjs/config';
 import chalk from 'chalk';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { existsSync } from 'node:fs';
 import { buildAnthropicBaseOptions, buildRipgrepCommand, StageAgentService, buildSanitisedJsonSchema, extractCliResultContent } from './stage-agent.service';
 import { AiProviderError, ExecutionError } from '../../common/utils/errors';
@@ -2438,6 +2441,136 @@ describe('StageAgentService', () => {
       await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys', onProgress });
 
       expect(onProgress.mock.calls).toEqual([['  [claude-cli] Running: Bash(ls)']]);
+    });
+
+    it('narrates the full sub-agent brief and report for Task tool calls', async () => {
+      const brief = 'Trace callers of refund().\nCite file:line evidence only.';
+      const report = 'refund() is called from src/api.js:12 behind an admin flag.';
+      async function* taskStream() {
+        yield {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 't1', name: 'Task', input: { description: 'Trace callers', prompt: brief } }] },
+        };
+        yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: report }] }] } };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      spawnCli.mockReturnValue(taskStream());
+      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const onProgress = jest.fn();
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys', onProgress });
+
+      expect(spawnCli).toHaveBeenCalledTimes(1);
+      expect(spawnCli).toHaveBeenCalledWith([], expect.any(String), 'test', undefined, expect.any(Number), undefined);
+      expect(onProgress.mock.calls).toEqual([
+        ['  [claude-cli] Running: Task(Trace callers)'],
+        [`  [claude-cli] Sub-agent brief (Trace callers):\n${brief}`],
+        [`  [claude-cli] Sub-agent report (Trace callers):\n${report}`],
+      ]);
+    });
+
+    it('narrates a background sub-agent report from its task notification', async () => {
+      const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-subagent-output-'));
+      const outputFile = path.join(outputDir, 'task.output');
+      const transcript = [
+        { type: 'user', message: { role: 'user', content: 'Trace refund().' } },
+        { type: 'attachment' },
+        { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: {} }] } },
+        { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'r1', content: 'ok' }] } },
+        {
+          type: 'assistant',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'text', text: 'Full report: refund() is only reachable' },
+              { type: 'text', text: 'behind the admin flag (src/api.js:12).' },
+            ],
+          },
+        },
+      ];
+      fs.writeFileSync(outputFile, transcript.map(entry => JSON.stringify(entry)).join('\n'));
+      async function* backgroundTaskStream() {
+        yield {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 't1', name: 'Agent', input: { description: 'Trace callers', prompt: 'Trace refund().' } }] },
+        };
+        yield {
+          type: 'user',
+          message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'Async agent launched successfully.\nagentId: abc' }] }] },
+        };
+        yield { type: 'system', subtype: 'task_notification', tool_use_id: 't1', status: 'completed', summary: 'short', output_file: outputFile };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      spawnCli.mockReturnValue(backgroundTaskStream());
+      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const onProgress = jest.fn();
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys', onProgress });
+      fs.rmSync(outputDir, { recursive: true, force: true });
+
+      expect(spawnCli).toHaveBeenCalledTimes(1);
+      expect(spawnCli).toHaveBeenCalledWith([], expect.any(String), 'test', undefined, expect.any(Number), undefined);
+      expect(onProgress.mock.calls).toEqual([
+        ['  [claude-cli] Running: Agent(Trace callers)'],
+        ['  [claude-cli] Sub-agent brief (Trace callers):\nTrace refund().'],
+        ['  [claude-cli] Sub-agent report (Trace callers):\nFull report: refund() is only reachable\nbehind the admin flag (src/api.js:12).'],
+      ]);
+    });
+
+    it('falls back to the task notification summary when the output file is unreadable', async () => {
+      async function* backgroundTaskStream() {
+        yield {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 't1', name: 'Task', input: { description: 'Trace callers', prompt: 'Trace refund().' } }] },
+        };
+        yield {
+          type: 'user',
+          message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'Async agent launched successfully.\nagentId: abc' }] },
+        };
+        yield { type: 'system', subtype: 'task_notification', tool_use_id: 't1', status: 'completed', summary: 'Only the summary survived.', output_file: '/nonexistent/task.output' };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      spawnCli.mockReturnValue(backgroundTaskStream());
+      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const onProgress = jest.fn();
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys', onProgress });
+
+      expect(spawnCli).toHaveBeenCalledTimes(1);
+      expect(spawnCli).toHaveBeenCalledWith([], expect.any(String), 'test', undefined, expect.any(Number), undefined);
+      expect(onProgress.mock.calls.at(-1)).toEqual(['  [claude-cli] Sub-agent report (Trace callers):\nOnly the summary survived.']);
+    });
+
+    it('only narrates the start of an SDK sub-agent task', async () => {
+      async function* taskStream() {
+        yield {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 't1', name: 'Task', input: { description: 'Trace callers', prompt: 'Trace refund().' } }] },
+        };
+        yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'Report' }] } };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      const mockQuery = jest.fn().mockReturnValue(Object.assign(taskStream(), { close: jest.fn() }));
+      mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+      const service = new StageAgentService(createAnthropicPlanConfigService('agent'));
+      const onProgress = jest.fn();
+
+      const runner = (service as any).runAnthropicStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys', onProgress });
+
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+      expect(mockQuery).toHaveBeenCalledWith({
+        prompt: 'test',
+        options: expect.objectContaining({
+          model: 'claude-sonnet-4-6',
+          canUseTool: expect.any(Function),
+          env: expect.objectContaining({ ANTHROPIC_API_KEY: 'test-key' }),
+        }),
+      });
+      expect(onProgress.mock.calls).toEqual([['  [claude-agent-sdk] Running: Task(Trace callers)']]);
     });
 
     it('narrates tool starts and results for the Anthropic Agent SDK plan path', async () => {
