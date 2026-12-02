@@ -62,7 +62,7 @@ const defaultReviewGuidelines = [
   'Ripple effects: Identify subtle breakage across module boundaries, in downstream consumers, or that compounds over time.',
   'Scope & necessity: Reject unrelated refactors, unnecessary abstractions, and changes beyond the stated objective; flag added code, parameters, or abstractions that are unused, speculative, or unreachable.',
   'Security: Check for exposed secrets, injection vectors, missing auth/authz guards, and unsafe deserialization.',
-  'Testing: Require test coverage for new code paths, edge cases, and failure scenarios.',
+  'Testing: Require tests for new code paths, edge cases, and failure scenarios. Hold test code to production standards: flag assertions that mirror current output rather than a requirement, and tests that would still pass with the behaviour broken.',
 ];
 
 const formatContextReposSection = (contextDirs: string[]): string =>
