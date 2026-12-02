@@ -77,6 +77,7 @@ const wfConfigExtensions = ['.ts', '.mts', '.js', '.mjs', '.json', '.yaml', '.ym
 
 type ReviewLoopContext = {
   resumeProviderSessionId?: string;
+  loadedSkills?: string[];
   priorStageSummary?: string;
   forkSession?: boolean;
   estimatedComplexity?: string;
@@ -194,6 +195,19 @@ type ImplementSessionContext = {
   loadedSkills?: string[];
   priorStageSummary?: string;
   onRecords?: RecordsCallback;
+};
+
+type ImplementStageResult = {
+  implementerResult: ImplementerResult | undefined;
+  sessionState: SessionState | undefined;
+  earlyReturn: boolean;
+  expandedRepos: (string | undefined)[];
+  primaryRepoSessionId?: string;
+};
+
+type ResolutionSessionContext = {
+  resumeProviderSessionId?: string;
+  loadedSkills: string[];
 };
 
 type SessionRef = {
@@ -1492,7 +1506,6 @@ export class IssueCommand extends CommandRunner {
     );
   }
 
-  // eslint-disable-next-line max-lines-per-function
   private async executeImplementStage(
     ticketArtifact: TicketArtifact,
     planArtifact: PlanArtifact,
@@ -1500,15 +1513,21 @@ export class IssueCommand extends CommandRunner {
     options: IssueOptions,
     sessionState: SessionState | undefined,
     primaryRepo: string | undefined
-  ): Promise<{
-    implementerResult: ImplementerResult | undefined;
-    sessionState: SessionState | undefined;
-    earlyReturn: boolean;
-    expandedRepos: (string | undefined)[];
-    primaryRepoSessionId?: string;
-  }> {
+  ): Promise<ImplementStageResult> {
     const { sessionContext, sessionState: started } = await this.prepareStageSession(sessionState, 'implement');
-    sessionState = started;
+    return this.runImplementStage(ticketArtifact, planArtifact, repos, options, sessionContext, primaryRepo, started);
+  }
+
+  // eslint-disable-next-line max-lines-per-function
+  private async runImplementStage(
+    ticketArtifact: TicketArtifact,
+    planArtifact: PlanArtifact,
+    repos: (string | undefined)[],
+    options: IssueOptions,
+    sessionContext: ImplementSessionContext,
+    primaryRepo: string | undefined,
+    sessionState: SessionState | undefined
+  ): Promise<ImplementStageResult> {
     const expandedRepos = await this.prepareImplementRepos(repos, planArtifact, options);
     const result = await this.runImplementLoop(
       ticketArtifact, planArtifact, expandedRepos, options, sessionContext, primaryRepo, sessionState
@@ -1979,29 +1998,65 @@ export class IssueCommand extends CommandRunner {
       severityFilter: ReviewSeverityFilter; reviewContext: ReviewRepoContext;
     }
   ): Promise<void> {
-    const { options, planArtifact } = reviewContext;
     const repoDir = resolveRepoBasePath(repo);
     const repoName = path.basename(repoDir);
     const resolutionTicket = buildReviewResolutionTicket({
-      reviewArtifact, originalPlan: planArtifact, severityFilter, repoName });
+      reviewArtifact, originalPlan: reviewContext.planArtifact, severityFilter, repoName });
     const lifecycleFields = { parent: 'review', ticket: resolutionTicket.ticketKey, repo: repoName };
+    const planSession = this.resolveResolutionPlanSession(repo, reviewArtifact, reviewContext);
     const resolutionPlan = await runNestedStage(
-      'plan', lifecycleFields, () => this.planReviewResolution(resolutionTicket, reviewContext, repoDir)
+      'plan', lifecycleFields, () => this.planReviewResolution(resolutionTicket, reviewContext, repoDir, planSession)
     );
-    await runNestedStage('implement', lifecycleFields, () => this.executeImplementStage(
-      resolutionTicket, resolutionPlan, [repo], { ...options, noBranch: true, stayOnCurrentBranch: true },
-      undefined, repo
+    await runNestedStage('implement', lifecycleFields, () => this.implementReviewResolution(
+      resolutionTicket, resolutionPlan, repo, reviewContext.options,
+      this.resolveResolutionImplementSession(resolutionPlan, planSession)
     ));
   }
 
+  private implementReviewResolution(
+    resolutionTicket: TicketArtifact, resolutionPlan: PlanArtifact, repo: string | undefined,
+    options: IssueOptions, implementSession: ResolutionSessionContext
+  ): Promise<ImplementStageResult> {
+    return this.runImplementStage(
+      resolutionTicket, resolutionPlan, [repo], { ...options, noBranch: true, stayOnCurrentBranch: true },
+      implementSession, repo, undefined
+    );
+  }
+
   private planReviewResolution(
-    resolutionTicket: TicketArtifact, reviewContext: ReviewRepoContext, repoDir: string
+    resolutionTicket: TicketArtifact, reviewContext: ReviewRepoContext, repoDir: string,
+    planSession: ResolutionSessionContext
   ): Promise<PlanArtifact> {
     const { isCustomSource, options } = reviewContext;
     return this.agents.planner.execute(resolutionTicket, {
       action: 'fix', skipExisting: false, repoDir, affectedRepositories: [path.basename(repoDir)],
-      sourceKind: isCustomSource ? 'custom' : 'ticket', silent: options?.silent,
+      sourceKind: isCustomSource ? 'custom' : 'ticket', silent: options?.silent, ...planSession,
     });
+  }
+
+  private resolveResolutionPlanSession(
+    repo: string | undefined, reviewArtifact: ReviewArtifact, reviewContext: ReviewRepoContext
+  ): ResolutionSessionContext {
+    if (!reviewArtifact.sessionId || !this.canContinueStageSession('review', 'plan')) return { loadedSkills: [] };
+    const reviewSession = this.scopeSessionContextToRepo(reviewContext.sessionContext, repo, reviewContext.primaryRepo);
+    const loadedSkills = reviewSession.resumeProviderSessionId ? reviewSession.loadedSkills ?? [] : [];
+    return { resumeProviderSessionId: reviewArtifact.sessionId, loadedSkills };
+  }
+
+  private resolveResolutionImplementSession(
+    resolutionPlan: PlanArtifact, planSession: ResolutionSessionContext
+  ): ResolutionSessionContext {
+    if (!resolutionPlan.sessionId || !this.canContinueStageSession('plan', 'implement')) return { loadedSkills: [] };
+    const planSkills = getLoadedWfConfig().stages?.plan?.skills ?? [];
+    const priorSkills = planSession.resumeProviderSessionId ? planSession.loadedSkills : [];
+    const loadedSkills = [...new Set([...priorSkills, ...planSkills])];
+    return { resumeProviderSessionId: resolutionPlan.sessionId, loadedSkills };
+  }
+
+  private canContinueStageSession(fromStage: string, toStage: string): boolean {
+    const from = this.resolveStageFingerprint(fromStage);
+    const to = this.resolveStageFingerprint(toStage);
+    return isResumableBackend(to) && from.provider === to.provider && from.backend === to.backend;
   }
 
   /**

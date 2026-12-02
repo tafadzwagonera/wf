@@ -101,7 +101,7 @@ import {
 } from '../../common/utils/detect-reuse-candidates';
 import type { AgentStageName, ProviderSessionIdCallback, StageProgressCallback } from '../../common/types/agent.schema';
 import { resolveProviderModel } from './adapters/shared-routing';
-import { buildSkillPromptFragment } from '../../skills';
+import { buildSkillPromptFragment, buildSkillReminder } from '../../skills';
 import { estimateLlmCostUsd } from './llm-cost';
 import { buildSanitisedJsonSchema, normalizeOpenAiJsonSchema, serializeOpenAiJsonSchema } from './schema/openai-json-schema';
 export { buildSanitisedJsonSchema } from './schema/openai-json-schema';
@@ -540,6 +540,7 @@ type GeneratePlanParams = {
   priorPlans?: PriorPlanContext;
   reuseCandidates?: ReuseCandidateContext;
   skillNames?: string[];
+  loadedSkillNames?: string[];
   testInfra?: TestInfraContext;
   ticketKey?: string;
   uiDesignScreenshots?: string[];
@@ -598,7 +599,7 @@ const resolvePlanPromptOpts = (
     discoveryBlock: buildPlanDiscoveryBlock(params),
     testInfraSection: params.testInfra ? formatTestInfraPromptSection(params.testInfra, packageManager) : '',
     hasNodeInfra: params.testInfra?.ecosystems.some(e => e.ecosystem === 'node') ?? false,
-    skillNames: params.skillNames, packageManager, backend, color,
+    skillNames: params.skillNames, loadedSkillNames: params.loadedSkillNames, packageManager, backend, color,
   };
 };
 
@@ -621,6 +622,7 @@ type PlanPromptBodyOpts = {
   repoExample: string;
   retryFeedbackBlock: string;
   skillNames?: string[];
+  loadedSkillNames?: string[];
   testInfraSection: string;
   ticketKey?: string;
 };
@@ -647,10 +649,12 @@ When an optional field has no value, omit it from the JSON entirely. Do not use 
 
 ${JSON_OUTPUT_RULES}`;
 
+const buildPlanSkillFragment = async (opts: PlanPromptBodyOpts): Promise<string> => opts.skillNames?.length
+  ? await buildSkillPromptFragment(opts.skillNames, opts.backend, opts.color)
+  : '';
+
 const buildPlanPromptBody = async (opts: PlanPromptBodyOpts): Promise<string> => {
-  const skillFragment = opts.skillNames?.length
-    ? await buildSkillPromptFragment(opts.skillNames, opts.backend, opts.color)
-    : '';
+  const skillFragment = await buildPlanSkillFragment(opts);
   return [
     buildPlanPromptPreamble(opts),
     opts.testInfraSection,
@@ -660,6 +664,7 @@ const buildPlanPromptBody = async (opts: PlanPromptBodyOpts): Promise<string> =>
     planSubAgentGuidance,
     buildPlanJsonSchemaExample(opts),
     skillFragment,
+    buildSkillReminder(opts.loadedSkillNames),
   ].join('\n');
 };
 

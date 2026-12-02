@@ -14,6 +14,12 @@ export type ScenarioResponse = { text: string; editFile?: string };
 export type ScenarioRole = 'review' | 'plan' | 'implement';
 export type Scenario = Record<ScenarioRole, ScenarioResponse[]>;
 
+export type HarnessOptions = {
+  planSkills?: string[];
+  implementSkills?: string[];
+  fromStage?: 'plan' | 'review';
+};
+
 export type ResolutionHarness = {
   tempRoot: string;
   repoDir: string;
@@ -21,6 +27,7 @@ export type ResolutionHarness = {
   homeDir: string;
   artifactDir: string;
   countFile: string;
+  options: HarnessOptions;
 };
 
 const fakeClaudeSource = `#!/usr/bin/env node
@@ -55,14 +62,15 @@ if (response.editFile) {
 emit({ type: 'result', subtype: 'success', is_error: false, result: response.text, session_id: 'sess-' + n, num_turns: 1 });
 `;
 
-const config = [
+const buildConfig = (options: HarnessOptions): string => [
   'module.exports = {',
   '  ai: [',
   "    { provider: 'anthropic', model: 'claude-sonnet-4-6', default: true, apiKey: 'test-key' },",
   '  ],',
   '  stages: {',
-  "    plan: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6' },",
-  "    implement: { provider: 'anthropic', backend: 'cli' },",
+  "    plan: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6',"
+  + ` skills: ${JSON.stringify(options.planSkills ?? [])} },`,
+  `    implement: { provider: 'anthropic', backend: 'cli', skills: ${JSON.stringify(options.implementSkills ?? [])} },`,
   "    review: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6' },",
   '  },',
   '};',
@@ -74,8 +82,8 @@ const runGit = (cwd: string, args: string[]): void => {
   if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
 };
 
-const initRepoWithUncommittedChange = (repoDir: string): void => {
-  fs.writeFileSync(path.join(repoDir, 'wf.config.js'), config, 'utf-8');
+const initRepoWithUncommittedChange = (repoDir: string, options: HarnessOptions): void => {
+  fs.writeFileSync(path.join(repoDir, 'wf.config.js'), buildConfig(options), 'utf-8');
   fs.writeFileSync(path.join(repoDir, 'greeter.js'), "exports.greet = () => 'hello';\n", 'utf-8');
   runGit(repoDir, ['init']);
   runGit(repoDir, ['config', 'user.email', 'smoke@example.com']);
@@ -107,18 +115,22 @@ const writeScenarioFiles = (harness: ResolutionHarness, scenario: Scenario): voi
   );
   fs.writeFileSync(path.join(harness.binDir, 'claude'), fakeClaudeSource, { mode: 0o755 });
   fs.writeFileSync(path.join(harness.artifactDir, CUSTOM_SOURCE_FILE), '# Spec\n\nSmoke source.\n');
-  seedPlanArtifact({
-    artifactDir: harness.artifactDir, sourceName: 'spec', action: 'fix', plan: originalPlan, sourceKind: 'custom',
-  });
-  initRepoWithUncommittedChange(harness.repoDir);
+  if (harness.options.fromStage !== 'plan') {
+    seedPlanArtifact({
+      artifactDir: harness.artifactDir, sourceName: 'spec', action: 'fix', plan: originalPlan, sourceKind: 'custom',
+    });
+  }
+  initRepoWithUncommittedChange(harness.repoDir, harness.options);
 };
 
-export const setupResolutionHarness = (prefix: string, scenario: Scenario): ResolutionHarness => {
+export const setupResolutionHarness = (
+  prefix: string, scenario: Scenario, options: HarnessOptions = {}
+): ResolutionHarness => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const homeDir = path.join(tempRoot, 'home');
   const harness: ResolutionHarness = {
     tempRoot, homeDir, repoDir: path.join(tempRoot, REPO_NAME), binDir: path.join(tempRoot, 'bin'),
-    artifactDir: path.join(homeDir, '.wf', REPO_NAME), countFile: path.join(tempRoot, 'spawn-count.txt'),
+    artifactDir: path.join(homeDir, '.wf', REPO_NAME), countFile: path.join(tempRoot, 'spawn-count.txt'), options,
   };
   writeScenarioFiles(harness, scenario);
   return harness;
@@ -142,10 +154,27 @@ export const buildResolutionPlanResponse = (): ScenarioResponse => ({
 
 export const buildImplementResponse = (): ScenarioResponse => ({ text: 'done', editFile: 'greeter.js' });
 
-const issueArgv = (): string[] => [
+const issueArgv = (harness: ResolutionHarness): string[] => [
   'node', distMainPath, 'issue', '--action', 'fix', '--custom-plan', CUSTOM_SOURCE_FILE,
-  '--repos', REPO_NAME, '--from', 'review', '--to', 'review',
+  '--repos', REPO_NAME, '--from', harness.options.fromStage ?? 'review', '--to', 'review', '--no-branch',
 ];
+
+export type SpawnPrompt = { spawn: number; role: ScenarioRole; text: string; resumes: string | undefined };
+
+const classifyRole = (text: string): ScenarioRole => {
+  if (text.includes('You are a code reviewer')) return 'review';
+  return text.includes('software architect') ? 'plan' : 'implement';
+};
+
+export const listSpawnPrompts = (harness: ResolutionHarness): SpawnPrompt[] => fs.readdirSync(harness.tempRoot)
+  .map(name => /^prompt-(\d+)\.txt$/.exec(name)?.[1])
+  .filter((spawn): spawn is string => spawn !== undefined)
+  .map(Number)
+  .sort((a, b) => a - b)
+  .map(spawn => {
+    const text = fs.readFileSync(path.join(harness.tempRoot, `prompt-${spawn}.txt`), 'utf-8');
+    return { spawn, role: classifyRole(text), text, resumes: /^--resume\n(sess-\d+)/m.exec(text)?.[1] };
+  });
 
 export const runIssueInPty = (
   harness: ResolutionHarness, steps: PtyStep[], timeoutSeconds = 120
@@ -180,7 +209,8 @@ const writePtyScenarioFile = (
   timeoutSeconds: number, outputPath: string, resultPath: string,
 ): void => {
   fs.writeFileSync(scenarioPath, JSON.stringify({
-    argv: issueArgv(), cwd: harness.repoDir, env, cols: 160, rows: 40, timeoutSeconds, steps, outputPath, resultPath,
+    argv: issueArgv(harness), cwd: harness.repoDir, env, cols: 160, rows: 40, timeoutSeconds, steps,
+    outputPath, resultPath,
   }));
 };
 

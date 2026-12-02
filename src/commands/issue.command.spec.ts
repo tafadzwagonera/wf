@@ -4897,6 +4897,96 @@ describe('IssueCommand', () => {
       expect(reviewArtifacts.at(-1)).toBe(second);
     });
 
+    describe('resolution stages continue the review provider session', () => {
+      const useResumableBackends = (command: unknown) => {
+        (command as any).configService.get = jest.fn((key: string, defaultValue?: unknown) => {
+          if (key === 'tracker') return 'jira';
+          if (key === 'ai.provider') return 'anthropic';
+          if (/^stages\.(?:plan|implement|review)\.backend$/.test(key)) return 'cli';
+          return defaultValue;
+        });
+      };
+
+      beforeEach(() => {
+        (getLoadedWfConfig as jest.Mock).mockReturnValue({
+          tracker: 'jira', stages: { plan: { skills: ['writing-plans', 'test-driven-development'] } },
+        });
+      });
+
+      afterEach(() => {
+        (getLoadedWfConfig as jest.Mock).mockReturnValue({ tracker: 'jira' });
+      });
+
+      it('resumes the review session for the plan and the plan session for the implement, skipping loaded skills', async () => {
+        const first = { ...createMockReviewArtifact([errorIssue]), sessionId: 'review-session' };
+        const { command, planner, implementer } = await buildResolutionCommand([
+          first, createMockReviewArtifact([], 'second'),
+        ]);
+        useResumableBackends(command);
+        planner.execute.mockResolvedValue({
+          plan: {
+            action: 'fix', summary: 'p', estimatedComplexity: 'low', steps: [],
+            affectedFiles: ['repo-a/src/a.ts'], affectedRepositories: ['repo-a'],
+          },
+          action: 'fix', path: '/p.json', sessionId: 'resolution-plan-session',
+        });
+        answer('resolve-all');
+
+        await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext({
+          primaryRepo: 'repo-a',
+          sessionContext: {
+            resumeProviderSessionId: 'review-session',
+            loadedSkills: ['test-driven-development', 'coding-style'],
+          },
+        }), undefined);
+
+        expect(planner.execute).toHaveBeenCalledTimes(1);
+        expect(planner.execute.mock.calls[0][1]).toMatchObject({
+          resumeProviderSessionId: 'review-session', loadedSkills: ['test-driven-development', 'coding-style'],
+        });
+        expect(implementer.execute).toHaveBeenCalledTimes(1);
+        expect(implementer.execute.mock.calls[0][2]).toMatchObject({
+          resumeProviderSessionId: 'resolution-plan-session',
+          loadedSkills: ['test-driven-development', 'coding-style', 'writing-plans'],
+        });
+      });
+
+      it('starts fresh sessions and loads every skill when the plan backend cannot resume', async () => {
+        const first = { ...createMockReviewArtifact([errorIssue]), sessionId: 'review-session' };
+        const { command, planner, implementer } = await buildResolutionCommand([
+          first, createMockReviewArtifact([], 'second'),
+        ]);
+        answer('resolve-all');
+
+        await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext({
+          sessionContext: { resumeProviderSessionId: 'review-session', loadedSkills: ['test-driven-development'] },
+        }), undefined);
+
+        expect(planner.execute).toHaveBeenCalledTimes(1);
+        expect(planner.execute.mock.calls[0][1]).not.toHaveProperty('resumeProviderSessionId');
+        expect(planner.execute.mock.calls[0][1].loadedSkills).toEqual([]);
+        expect(implementer.execute).toHaveBeenCalledTimes(1);
+        expect(implementer.execute.mock.calls[0][2]).not.toHaveProperty('resumeProviderSessionId');
+        expect(implementer.execute.mock.calls[0][2].loadedSkills).toEqual([]);
+      });
+
+      it('resumes the review session but loads every skill when the review itself ran in a fresh session', async () => {
+        const first = { ...createMockReviewArtifact([errorIssue]), sessionId: 'review-session' };
+        const { command, planner } = await buildResolutionCommand([first, createMockReviewArtifact([], 'second')]);
+        useResumableBackends(command);
+        answer('resolve-all');
+
+        await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext({
+          sessionContext: { loadedSkills: ['test-driven-development'] },
+        }), undefined);
+
+        expect(planner.execute).toHaveBeenCalledTimes(1);
+        expect(planner.execute.mock.calls[0][1]).toMatchObject({
+          resumeProviderSessionId: 'review-session', loadedSkills: [],
+        });
+      });
+    });
+
     it('writes nested plan and implement stage markers to the file log on resolve-all', async () => {
       const { command } = await buildResolutionCommand([
         createMockReviewArtifact([errorIssue]), createMockReviewArtifact([], 'second'),

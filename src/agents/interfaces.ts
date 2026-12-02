@@ -59,6 +59,8 @@ export interface PlannerOptions {
   onProgress?: (line: string) => void;
   uiDesignScreenshots?: string[];
   figma?: boolean;
+  resumeProviderSessionId?: string;
+  loadedSkills?: string[];
 }
 
 export interface ReviewerOptions {

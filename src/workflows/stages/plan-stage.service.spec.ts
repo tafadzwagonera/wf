@@ -421,6 +421,7 @@ describe('PlanStageService', () => {
       options: { action: 'fix', uiDesignScreenshots: ['/abs/design.png', '/abs/nav.png'] },
       testInfra: { ecosystems: [] },
       skillIds: [],
+      loadedSkillIds: [],
       skillRules: [],
     };
 
@@ -1734,6 +1735,43 @@ describe('PlanStageService', () => {
       const service = module.get(PlanStageService);
       await expect(service.generatePlan('body', { action: 'fix' }))
         .rejects.toThrow('does not support the "plan" stage');
+    });
+
+    it('loads only the skills missing from the resumed provider session', async () => {
+      registerSkill({ id: 'test-driven-development', stages: ['plan', 'implement'] });
+      registerSkill({ id: 'writing-plans', stages: ['plan'] });
+      const { service, stageAgentService } = await buildService(true);
+      const configService = (service as any).configService as { get: jest.Mock };
+      configService.get.mockImplementation((key: string) =>
+        key === 'stages.plan.skills' ? ['test-driven-development', 'writing-plans'] : undefined
+      );
+
+      await service.generatePlan('# PROJ-RESUME: Test', {
+        action: 'fix', resumeProviderSessionId: 'review-session', loadedSkills: ['test-driven-development'],
+      });
+
+      expect(stageAgentService.generatePlan).toHaveBeenCalledTimes(1);
+      expect(stageAgentService.generatePlan).toHaveBeenCalledWith(expect.objectContaining({
+        skillNames: ['writing-plans'], loadedSkillNames: ['test-driven-development'],
+        resumeProviderSessionId: 'review-session',
+      }));
+    });
+
+    it('loads every skill when loadedSkills is given without a resumed provider session', async () => {
+      registerSkill({ id: 'test-driven-development', stages: ['plan', 'implement'] });
+      registerSkill({ id: 'writing-plans', stages: ['plan'] });
+      const { service, stageAgentService } = await buildService(true);
+      const configService = (service as any).configService as { get: jest.Mock };
+      configService.get.mockImplementation((key: string) =>
+        key === 'stages.plan.skills' ? ['test-driven-development', 'writing-plans'] : undefined
+      );
+
+      await service.generatePlan('# PROJ-FRESH: Test', { action: 'fix', loadedSkills: ['test-driven-development'] });
+
+      expect(stageAgentService.generatePlan).toHaveBeenCalledTimes(1);
+      expect(stageAgentService.generatePlan).toHaveBeenCalledWith(expect.objectContaining({
+        skillNames: ['test-driven-development', 'writing-plans'], loadedSkillNames: undefined,
+      }));
     });
 
     it('omits skillNames from context when no skills are configured', async () => {

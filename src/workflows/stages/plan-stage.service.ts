@@ -6,7 +6,7 @@ import chalk from 'chalk';
 import inquirer from 'inquirer';
 import { AiService, ResolutionPlan } from '../../integrations/ai/ai.service';
 import { StageAgentService } from '../../integrations/ai/stage-agent.service';
-import { resolveSkills, collectQualityRules } from '../../skills';
+import { resolveSkills, collectQualityRules, splitSkillsByLoaded, logSkippedSkill } from '../../skills';
 import type { SkillQualityRule } from '../../skills/skill.types';
 import {
   buildPlanArtifactFilename,
@@ -44,6 +44,7 @@ interface PlanGenerationContext {
   options: GeneratePlanOptions;
   testInfra: TestInfraContext;
   skillIds: string[];
+  loadedSkillIds: string[];
   skillRules: SkillQualityRule[];
 }
 
@@ -62,6 +63,7 @@ interface GeneratePlanOptions {
   onProgress?: (line: string) => void;
   priorStageSummary?: string;
   resumeProviderSessionId?: string;
+  loadedSkills?: string[];
   testInfra?: TestInfraContext;
 }
 
@@ -259,6 +261,7 @@ export class PlanStageService {
       action: options.action, ticketKey: ticket.ticketKey,
       affectedRepositories: options.affectedRepositories, onProgress: options.onProgress,
       figmaLinks, uiDesignScreenshots: options.uiDesignScreenshots, repoDir: options.repoDir,
+      resumeProviderSessionId: options.resumeProviderSessionId, loadedSkills: options.loadedSkills,
     };
   }
 
@@ -439,13 +442,20 @@ export class PlanStageService {
     const testInfra = detectTestInfra(repoDir);
     const conventions = options.conventions ?? detectRepoConventions(repoDir);
     const discovery = this.resolveCorrelationDiscovery(ticketContent, repoDir, options);
-    const skillIds = this.configService.get<string[]>('stages.plan.skills') ?? [];
-    const skills = skillIds.length
-      ? await resolveSkills(skillIds, { interactive: this.isInteractiveSession(), stage: 'plan' })
-      : [];
-    const skillRules = collectQualityRules(skills);
+    const skillRules = await this.resolveSkillRulesForPlan();
     const planOptions = { ...options, repoDir, conventions, ...discovery };
-    return { ticketContent, options: planOptions, testInfra, skillIds, skillRules };
+    const { toLoad, alreadyLoaded } = this.skipLoadedSkills(options);
+    return {
+      ticketContent, options: planOptions, testInfra, skillIds: toLoad, loadedSkillIds: alreadyLoaded, skillRules,
+    };
+  }
+
+  private skipLoadedSkills(options: GeneratePlanOptions): { toLoad: string[]; alreadyLoaded: string[] } {
+    const skillIds = this.configService.get<string[]>('stages.plan.skills') ?? [];
+    const loadedSkills = options.resumeProviderSessionId ? options.loadedSkills ?? [] : [];
+    const split = splitSkillsByLoaded(skillIds, loadedSkills);
+    for (const id of split.alreadyLoaded) logSkippedSkill(id, 'planner', chalk.cyan);
+    return split;
   }
 
   private resolveCorrelationDiscovery(
@@ -503,7 +513,7 @@ export class PlanStageService {
   }
 
   private buildAgentPlanParams(ctx: PlanGenerationContext, feedback?: string[]) {
-    const { options: o, ticketContent, testInfra, skillIds } = ctx;
+    const { options: o, ticketContent, testInfra, skillIds, loadedSkillIds } = ctx;
     return {
       action: o.action, issueContent: ticketContent, planQualityFeedback: feedback,
       ticketKey: o.ticketKey, affectedRepositories: o.affectedRepositories, testInfra,
@@ -511,6 +521,7 @@ export class PlanStageService {
       crossRepoPatterns: o.crossRepoPatterns, figmaLinks: o.figmaLinks, uiDesignScreenshots: o.uiDesignScreenshots,
       reuseCandidates: o.reuseCandidates,
       skillNames: skillIds.length ? skillIds : undefined,
+      loadedSkillNames: loadedSkillIds.length ? loadedSkillIds : undefined,
       onProgress: o.onProgress, priorStageSummary: o.priorStageSummary,
       resumeProviderSessionId: o.resumeProviderSessionId,
     };

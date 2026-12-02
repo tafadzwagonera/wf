@@ -128,7 +128,7 @@ Two stage-specific behaviours key off the loaded skills: the plan stage runs eac
 
 Skill text is pasted into the prompt, so a skill the provider session already holds is not pasted again. Three rules decide what a prompt carries:
 
-- **First prompt**: skips skills in the resumed session's `loadedSkills`, but only when a resume ID is set. A new session, or a repo that does not resume, gets every skill in full.
+- **First prompt**: skips skills in the resumed session's `loadedSkills`, but only when a resume ID is set. A new session, or a repo that does not resume, gets every skill in full. This applies to the implement stage and to the review-resolution plan, which resumes the review's session and sends a ``Follow the loaded skill: `a`.`` reminder for what it skipped.
 - **Continuation passes**: re-send the full text, so a compacted session gets the skills back.
 - **Fix rounds**: send a one-line reminder, ``Follow the loaded skills: `a`, `b` and `c`.``, not the text.
 
