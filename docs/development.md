@@ -16,6 +16,9 @@ yarn install
 # Build the project (compiles TypeScript to dist/)
 yarn build
 
+# One-time setup for UI verification during review: download Chromium for the pinned Playwright
+yarn playwright:install
+
 # Build and smoke-test the standalone binary (dist-bundle/wf)
 yarn build:sea && yarn smoke:binary
 ```

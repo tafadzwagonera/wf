@@ -1,5 +1,6 @@
 import * as path from 'node:path';
-import { REVIEW_RISK_EXPOSURE } from '../../common/constant';
+import { MAX_UI_PROBE_SCENARIOS, MAX_UI_PROBE_STEPS, REVIEW_RISK_EXPOSURE } from '../../common/constant';
+import type { UiEvidencePromptInput, UiProbeScenarioResult } from '../../common/types/ui-probe.schema';
 import { JSON_OUTPUT_RULES } from './json-output-rules';
 import { FigmaFrameContext, FigmaNodeLayout } from '../figma/figma-rest.client';
 
@@ -123,7 +124,7 @@ export const planSubAgentGuidance = `   Sub-agent delegation — apply when a su
      classify a plan risk as an assumption, or assess its severity and probability.
      A failed assumption is itself a risk — report it with the evidence that disproved it.
      Populate each surviving risk's "evidence" array with the citations that substantiated it.
-   - ${subAgentEvidenceRule}
+     - ${subAgentEvidenceRule}
    - Compose affectedFiles, affectedFilesContext, and step descriptions only from substantiated findings.
    - For a single-repo, single-area ticket, perform the same verification and hypothesis
      validation inline with your read-only tools instead — delegation only pays off when the
@@ -304,7 +305,7 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a su
      validation inline with your read-only tools.`;
 
 export const reviewOutputSchema = `Return ONLY a valid JSON object. Reference:
-{"summary":"Rename display label from X to Y across all user-facing text.","issues":[{"severity":"warning","risk":0.8,"message":"Missing null check on result of repository.find() before property access.","file":"src/service.ts","line":42,"quote":"const user = await repository.find(id);","suggestion":"Guard against an undefined result before reading its fields.","evidence":[{"file":"src/repository.ts","line":88,"quote":"return rows.find(row => row.id === id);","note":"find() returns undefined when no row matches"}]},{"severity":"info","risk":0.4,"message":"Unused import spans multiple lines.","file":"src/utils.ts","line":10,"endLine":14},{"severity":"info","risk":0.2,"message":"Log message change loses diagnostic value."},{"severity":"warning","origin":"documentation","message":"New comment restates the code instead of explaining a non-obvious constraint.","file":"src/service.ts","line":55,"evidence":[{"file":"src/service.ts","line":55,"quote":"// Increment the counter by one","note":"the comment repeats the statement below it"}]},{"severity":"warning","risk":0.15,"message":"Retry handler is missing for the payment webhook, which is only reached when the gated legacy-billing flag is enabled for a single market.","file":"src/billing.ts","line":120,"evidence":[{"file":"src/billing.ts","line":120,"quote":"await client.post(webhookUrl, payload);","note":"the webhook call has no retry wrapper"}]},{"severity":"info","risk":0.2,"message":"Badge insertion causes a brief layout shift below the first screen, seen only by in-market visitors about a second after load.","file":"src/badge.ts","line":30}],"traceProvenance":"evidence-based","callStack":[{"frame":"Service.method(params)","children":[{"frame":"Helper.transform(input)","children":[]}]}],"stateTransition":{"from":"entry-frame","to":"exit-frame","steps":[{"frame":"Service.method(params)","captured":[{"name":"dep","value":"Dep { ... }"}],"changes":[{"name":"dep","before":"old","after":"new"}],"children":[{"frame":"Helper.transform(input)","captured":[],"changes":[{"name":"result","before":null,"after":"transformed"}],"children":[]}]}]},"suggestions":["Extract predicate into a named helper for readability."],"approvalReason":"...","approved":true}
+{"summary":"Rename display label from X to Y across all user-facing text.","issues":[{"severity":"warning","risk":0.8,"message":"Missing null check on result of repository.find() before property access.","file":"src/service.ts","line":42,"quote":"const user = await repository.find(id);","suggestion":"Guard against an undefined result before reading its fields.","evidence":[{"file":"src/repository.ts","line":88,"quote":"return rows.find(row => row.id === id);","note":"find() returns undefined when no row matches"}]},{"severity":"info","risk":0.4,"message":"Unused import spans multiple lines.","file":"src/utils.ts","line":10,"endLine":14},{"severity":"info","risk":0.2,"message":"Log message change loses diagnostic value."},{"severity":"warning","origin":"documentation","message":"New comment restates the code instead of explaining a non-obvious constraint.","file":"src/service.ts","line":55,"evidence":[{"file":"src/service.ts","line":55,"quote":"// Increment the counter by one","note":"the comment repeats the statement below it"}]},{"severity":"warning","risk":0.15,"message":"Retry handler is missing for the payment webhook, which is only reached when the gated legacy-billing flag is enabled for a single market.","file":"src/billing.ts","line":120,"evidence":[{"file":"src/billing.ts","line":120,"quote":"await client.post(webhookUrl, payload);","note":"the webhook call has no retry wrapper"}]},{"severity":"info","risk":0.2,"message":"Badge insertion causes a brief layout shift below the first screen, seen only by in-market visitors about a second after load.","file":"src/badge.ts","line":30,"uiEvidence":[{"scenario":"cart-badge","file":"screenshot-1.png","note":"badge appears only after the list renders"}]}],"traceProvenance":"evidence-based","callStack":[{"frame":"Service.method(params)","children":[{"frame":"Helper.transform(input)","children":[]}]}],"stateTransition":{"from":"entry-frame","to":"exit-frame","steps":[{"frame":"Service.method(params)","captured":[{"name":"dep","value":"Dep { ... }"}],"changes":[{"name":"dep","before":"old","after":"new"}],"children":[{"frame":"Helper.transform(input)","captured":[],"changes":[{"name":"result","before":null,"after":"transformed"}],"children":[]}]}]},"suggestions":["Extract predicate into a named helper for readability."],"approvalReason":"...","approved":true}
 
 Prefer an absolute line number. Degrade to a line range (line + endLine) when the issue spans multiple lines. Omit line and endLine entirely when the issue cannot be pinned to specific lines.
 Populate each issue's "evidence" array with the file:line citations that substantiated it during validation.
@@ -317,19 +318,71 @@ When an optional field has no value, omit it from the JSON entirely. Do not use 
 
 ${JSON_OUTPUT_RULES}`;
 
+const describeUiScenarioStatus = (scenario: UiProbeScenarioResult): string => {
+  const passedCount = scenario.steps.filter(step => step.status === 'passed').length;
+  const failedStep = scenario.steps.find(step => step.status === 'failed');
+  switch (scenario.status) {
+    case 'passed':
+      return `PASSED ${passedCount}/${scenario.steps.length}`;
+    case 'failed':
+      return `FAILED at step ${failedStep?.index ?? 0}: ${failedStep?.error ?? scenario.error ?? 'unknown error'}`;
+    case 'timeout':
+      return 'TIMEOUT';
+    default:
+      return `ERROR: ${scenario.error ?? 'unknown error'}`;
+  }
+};
+
+const listUiScenarioFiles = (scenario: UiProbeScenarioResult): string[] => [
+  ...scenario.steps.flatMap(step => [step.screenshot, step.snapshot]),
+  scenario.finalScreenshot,
+  scenario.finalSnapshot,
+  'console.json',
+  'result.json',
+].filter((file): file is string => Boolean(file));
+
+const formatUiScenarioBullet = (scenario: UiProbeScenarioResult, evidenceDir: string): string => {
+  const files = listUiScenarioFiles(scenario).map(file => path.join(evidenceDir, scenario.slug, file));
+  return `- ${scenario.slug} (${scenario.name}) ${describeUiScenarioStatus(scenario)}\n  Files:\n`
+    + files.map(file => `    - ${file}`).join('\n');
+};
+
+const UI_EVIDENCE_CITABLE_FILES_RULE = 'Cite only screenshot-*.png and snapshot-*.txt files in uiEvidence; '
+  + 'result.json and console.json are for reading and are not accepted as citations.';
+
+export const buildUiEvidencePromptSection = (input?: UiEvidencePromptInput): string => {
+  if (!input) return '';
+  const bullets = input.scenarios.map(scenario => formatUiScenarioBullet(scenario, input.evidenceDir));
+  return [
+    '\n## UI verification evidence',
+    `wf ran browser scenarios against the working tree served at ${input.baseUrl}. Evidence folder: ${input.evidenceDir}`,
+    'You may read these files: read text files first (snapshot-*.txt, console.json, result.json) and open PNGs with your '
+    + 'file reader when a visual check matters.',
+    ...(bullets.length > 0 ? bullets : ['- No scenarios were run.']),
+    'A failed scenario is a lead, not a verdict: confirm it against the code and the snapshot before reporting it.',
+    UI_EVIDENCE_CITABLE_FILES_RULE,
+    'When a file substantiates an issue, cite it in the issue\'s "uiEvidence" array as '
+    + '{"scenario":"<slug>","file":"<file name in that scenario folder>","note":"what it shows"}.',
+  ].join('\n');
+};
+
 type ReviewPromptParams = {
   diff: string;
   guidelines: string[];
   figmaContextSection?: string;
+  uiEvidence?: UiEvidencePromptInput;
 };
 
-export const buildReviewPrompt = ({ diff, guidelines, figmaContextSection }: ReviewPromptParams): string => {
+export const buildReviewPrompt = (
+  { diff, guidelines, figmaContextSection, uiEvidence }: ReviewPromptParams,
+): string => {
   const numberedGuidelines = guidelines.map((g, i) => (i + 1) + '. ' + g).join('\n');
   return [
     `\nCode Changes:\n\`\`\`\n${diff}\n\`\`\``,
     `\nReview Guidelines:\n${numberedGuidelines}`,
     `\n${reviewInstructions}`,
     ...(figmaContextSection ? [figmaContextSection] : []),
+    ...(uiEvidence ? [buildUiEvidencePromptSection(uiEvidence)] : []),
     reviewTraceGuidance,
     reviewSubAgentGuidance,
     `\n${reviewOutputSchema}`,
@@ -426,3 +479,40 @@ export function buildUiDesignComplianceSystemPromptSection(
   if (!context.figmaLinks?.length && !context.uiDesignScreenshots?.length) return '';
   return '**UI design compliance (survives compaction)**\nDesign reference is active for this task. Implement the UI to strictly match the design provided — Figma frames or screenshots as listed. Every spacing value, colour token, typography rule, and layout property must come from the design reference or from existing design system conventions already in the repository. Never invent new CSS classes, Tailwind utilities, or style values not grounded in the design reference or the codebase design system.';
 }
+
+export const uiProbePlanningSystemPrompt
+  = 'Inspect the repository with read-only tools only; do not start servers, write files or edit code. '
+    + 'Return JSON only, matching the enforced schema, and plan browser checks for the changes in the user message.';
+
+type UiProbePlanningPromptParams = {
+  diff: string;
+  guidelines: string[];
+  ticketContext: string;
+  baseUrl: string;
+};
+
+const uiProbeDslGuidance = `Each scenario is {"name":"short title","route":"/path","steps":[...]}. Steps run in order; each is one of:
+- {"action":"goto","route":"/path"}
+- {"action":"click","selector":"..."}
+- {"action":"fill","selector":"...","value":"..."}
+- {"action":"press","key":"Enter","selector":"..."} (selector optional)
+- {"action":"expectText","text":"...","selector":"..."} (waits for the text, selector optional)
+- {"action":"expectVisible","selector":"..."}
+- {"action":"screenshot"}
+Example: {"scenarios":[{"name":"cart badge","route":"/cart","steps":[{"action":"click","selector":"[data-testid=add]"},{"action":"expectText","text":"1 item"},{"action":"screenshot"}]}]}`;
+
+export const buildUiProbePlanningPrompt = (
+  { diff, guidelines, ticketContext, baseUrl }: UiProbePlanningPromptParams,
+): string => [
+  `The app from the working tree is running at ${baseUrl}. Plan browser scenarios that check the UI behaviour changed by the diff below.`,
+  'Read the routes, components and test ids in the repository so every route and selector you use exists.',
+  `\nTicket context:\n${ticketContext}`,
+  `\nReview guidelines:\n${guidelines.map((guideline, index) => `${index + 1}. ${guideline}`).join('\n')}`,
+  `\nCode Changes:\n\`\`\`\n${diff}\n\`\`\``,
+  `\n${uiProbeDslGuidance}`,
+  `Limits: at most ${MAX_UI_PROBE_SCENARIOS} scenarios and ${MAX_UI_PROBE_STEPS} steps per scenario.`,
+  'Routes start with /; a route is never a full URL. Prefer data-testid and role selectors; never use generated class names.',
+  'A final screenshot and accessibility snapshot are taken automatically after every scenario.',
+  'Return {"scenarios":[]} when nothing in the diff is reachable in a browser.',
+  `\n${JSON_OUTPUT_RULES}`,
+].join('\n');

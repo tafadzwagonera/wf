@@ -7,6 +7,9 @@
   - Backends: `standard` sends the image inline via the provider API (anthropic or openai); `cli` runs Claude CLI (anthropic) or Codex CLI (openai) with the image path in the prompt; `agent` runs the Anthropic Agent SDK with the image directory readable. `agent` with openai and any other provider are skipped with a warning.
   - Makes one sequential call per screenshot, so it costs roughly N times a single call on the resolved model.
   - Findings are printed, logged under `design-check`, and stored in the implement run file as `designConformance`. They never fail the run.
+- `stages.review.ui` — optional browser check of the review diff with pinned Playwright; off unless `serve` is set, and it runs only with `stages.review.backend: 'cli'` and an anthropic review provider (the default review backend is `agent`, so set it); other setups and the SEA binary print one `[ui-verification]` skip line
+  - `serve.command` is required; `serve.port` (default 47193, also set as `PORT` and substituted for `{port}` in the command) and `serve.url` (default `http://127.0.0.1:<port>`) are optional; `serve.readyTimeoutMs` (default 60000) and `scenarioTimeoutMs` (default 60000) are positive integers; no other keys are accepted
+  - Adds one planning call per review, starts and stops the dev server, and stores evidence under `~/.wf/<repo>/<tracker>/<TICKET>-review-evidence/`. Needs `yarn playwright:install` once. See `docs/ui-verification.md`.
 - `atlassian`, `slack`, `git`, `branching`, `state`, `log`, `app`, `workflows`, `output`
 
 ## Environment variables

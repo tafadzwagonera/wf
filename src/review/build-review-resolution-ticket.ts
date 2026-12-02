@@ -2,7 +2,7 @@ import * as path from 'node:path';
 import type { PlanArtifact, ReviewArtifact, TicketArtifact } from '../common/types/agent.schema';
 import type { FileEntry } from '../common/types/ai.schema';
 import type { CodeIssue } from '../common/types/review.schema';
-import { formatEvidenceCitation, formatIssueFileLocation } from '../common/types/review.schema';
+import { formatEvidenceCitation, formatIssueFileLocation, formatUiEvidenceCitation } from '../common/types/review.schema';
 import { normalizeFileEntries } from '../integrations/ai/ai.service';
 import { formatPlanRisk } from '../common/utils/plan-risk';
 import { formatIssueSeverityLabel, resolveDisplayedSeverity } from './risk-adjusted-severity';
@@ -48,7 +48,10 @@ const formatIssueRow = (issue: CodeIssue): string => {
   const evidence = issue.evidence?.length
     ? [`  - Evidence: ${issue.evidence.map(formatEvidenceCitation).join('; ')}`]
     : [];
-  return [head, ...suggestion, ...evidence].join('\n');
+  const uiEvidence = issue.uiEvidence?.length
+    ? [`  - UI evidence: ${issue.uiEvidence.map(formatUiEvidenceCitation).join('; ')}`]
+    : [];
+  return [head, ...suggestion, ...evidence, ...uiEvidence].join('\n');
 };
 
 const buildIssuesSection = (issues: CodeIssue[]): string =>

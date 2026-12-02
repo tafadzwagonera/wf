@@ -5,7 +5,7 @@ import { formatApprovalVerdict } from '../../review/derive-approval';
 import {
   formatIssueSeverityLabel, isBlockingIssue, resolveDisplayedSeverity,
 } from '../../review/risk-adjusted-severity';
-import { formatEvidenceCitation, formatIssueFileLocation } from '../types/review.schema';
+import { formatEvidenceCitation, formatIssueFileLocation, formatUiEvidenceCitation } from '../types/review.schema';
 import { formatReviewCallStack, formatReviewStateTransition } from '../../integrations/ai/review-trace';
 import type { CodeIssue, CodeReview } from '../types/review.schema';
 import {
@@ -101,6 +101,16 @@ export class ReviewPresenter {
     console.log(chalk.gray('    Evidence: ' + evidence.map(formatEvidenceCitation).join('; ')));
   }
 
+  private displayAllEvidence(issue: CodeIssue): void {
+    this.displayEvidence(issue.evidence);
+    this.displayUiEvidence(issue.uiEvidence);
+  }
+
+  private displayUiEvidence(uiEvidence: CodeIssue['uiEvidence']): void {
+    if (!uiEvidence?.length) return;
+    console.log(chalk.gray('    UI evidence: ' + uiEvidence.map(formatUiEvidenceCitation).join('; ')));
+  }
+
   private displayIssueRows(rows: ReturnType<typeof buildCodeReviewPresentation>['issueRows']): void {
     if (rows.length === 0) {
       console.log(chalk.green('\n✔ No issues found'));
@@ -112,7 +122,7 @@ export class ReviewPresenter {
       const color = this.resolveSeverityColor(severity);
       console.log(color('  [' + formatIssueSeverityLabel(issue) + '] ' + issue.message));
       if (issue.file) console.log(chalk.gray('    File: ' + formatIssueFileLocation(issue)));
-      this.displayEvidence(issue.evidence);
+      this.displayAllEvidence(issue);
       if (suggestion) console.log(chalk.cyan('    Suggestion: ' + suggestion));
     }
   }

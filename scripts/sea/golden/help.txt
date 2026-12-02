@@ -39,10 +39,10 @@ Commands:
                          `stages.create` is verification-only and rejects
                          provider, model, backend, or skills configuration.
                          Internal-only sections (`### Unit Test Scope`, `####
-                         Dependencies`, `### Affected Repositories`, `####
-                         References`) are stripped before posting; `### Risks &
-                         Assumptions` is preserved. Both `--dry-run` and live
-                         creates run the ADF safety analysis.
+                         Dependencies`, `### Risks & Assumptions`, `### Affected
+                         Repositories`, `#### References`) are stripped before
+                         posting. Both `--dry-run` and live creates run the ADF
+                         safety analysis.
   issue:fetch             Fetch ticket description from a tracker. NB: This
                          command will override the locally generated artifact
                          with the ticket description fetched from the specified
@@ -164,52 +164,51 @@ Commands:
                          constraints survive context compaction. Plan complexity
                          is computed deterministically from plan size (targeted
                          writes, steps, phases, new repositories) combined with
-                         the highest risk-adjusted risk tier; the model
-                         does not estimate it. A complexity-gated commit policy
-                         controls whether the backend may self-commit:
-                         low-complexity plans permit a single commit; medium and
-                         high plans block commits and rewind any self-made
-                         commits via git reset --soft, re-staging the content so
-                         issue:commit handles the final message. Enforcement
-                         always runs even if the backend throws, and any git
-                         safety-check failure (shallow repo, detached HEAD,
-                         missing upstream) is logged and treated as a skip
-                         rather than an error. Rename and removal work is
-                         verified against the needle: every backend is told to
-                         search it case-insensitively across the whole
-                         repository (docs, specs, config, env files and CI
-                         included) until zero matches remain, and the OpenAI
-                         search tool skips binary files, node_modules, dist and
-                         .git. Plan entries with status `to-delete` are orphaned
-                         files the agent should delete; the Anthropic Agent SDK
-                         backend provides a path-guarded DeleteFile tool, and a
-                         deleted file counts as done in the continuation loop.
-                         Run issue:fetch then issue:plan before calling this
-                         command for ticket-backed workflows. When a hashed plan
-                         artifact is provided, the action is inferred from the
-                         filename/manifest and `--action` becomes optional, but
-                         any supplied action is still validated against the
-                         resolved artifact. Before implementation, the command
-                         runs an interactive branch creation workflow: prompts
-                         to create a new branch or stay on the current one, then
-                         only checks the working tree for uncommitted changes
-                         when a pull is needed. When staying on the current
-                         branch, the user is asked whether to pull; stashing is
-                         only triggered if a pull is accepted. When creating a
-                         new branch, uncommitted changes are stashed before
-                         pulling the source branch (dev or main). After each
-                         pull, runs a dependency install via the detected
-                         package manager (bun, pnpm, yarn, or npm); use
-                         --skip-install to suppress. The install is skipped
-                         automatically, with no warning, when the repo has no
-                         package.json (e.g. Terraform-only repos). Failures are
-                         surfaced as warnings and never abort the command.
-                         Generated branch names exceeding 100 characters are
-                         automatically truncated at the nearest word boundary.
-                         Use --silent to auto-stash without prompting; branch
-                         selection and naming still prompt when a TTY is
-                         available. Use --no-branch to skip branch creation and
-                         work directly on the current branch. Use
+                         the highest risk-adjusted risk tier; the model does not
+                         estimate it. A complexity-gated commit policy controls
+                         whether the backend may self-commit: low-complexity
+                         plans permit a single commit; medium and high plans
+                         block commits and rewind any self-made commits via git
+                         reset --soft, re-staging the content so issue:commit
+                         handles the final message. Enforcement always runs even
+                         if the backend throws, and any git safety-check failure
+                         (shallow repo, detached HEAD, missing upstream) is
+                         logged and treated as a skip rather than an error.
+                         Rename and removal work is verified against the needle:
+                         every backend is told to search it case-insensitively
+                         across the whole repository (docs, specs, config, env
+                         files and CI included) until zero matches remain, and
+                         the OpenAI search tool skips binary files,
+                         node_modules, dist and .git. Plan entries with status
+                         `to-delete` are orphaned files the agent should delete;
+                         the Anthropic Agent SDK backend provides a path-guarded
+                         DeleteFile tool, and a deleted file counts as done in
+                         the continuation loop. Run issue:fetch then issue:plan
+                         before calling this command for ticket-backed
+                         workflows. When a hashed plan artifact is provided, the
+                         action is inferred from the filename/manifest and
+                         `--action` becomes optional, but any supplied action is
+                         still validated against the resolved artifact. Before
+                         implementation, the command runs an interactive branch
+                         creation workflow: prompts to create a new branch or
+                         stay on the current one, then only checks the working
+                         tree for uncommitted changes when a pull is needed.
+                         When staying on the current branch, the user is asked
+                         whether to pull; stashing is only triggered if a pull
+                         is accepted. When creating a new branch, uncommitted
+                         changes are stashed before pulling the source branch
+                         (dev or main). After each pull, runs a dependency
+                         install via the detected package manager (bun, pnpm,
+                         yarn, or npm); use --skip-install to suppress. The
+                         install is skipped automatically, with no warning, when
+                         the repo has no package.json (e.g. Terraform-only
+                         repos). Failures are surfaced as warnings and never
+                         abort the command. Generated branch names exceeding 100
+                         characters are automatically truncated at the nearest
+                         word boundary. Use --silent to auto-stash without
+                         prompting; branch selection and naming still prompt
+                         when a TTY is available. Use --no-branch to skip branch
+                         creation and work directly on the current branch. Use
                          --branch-name-pattern to override the enforced branch
                          name validation regex from git.branchNamePattern
                          config. Branch names are validated when the branch is
@@ -541,43 +540,37 @@ Commands:
                          format it was written in, and regenerating with
                          `--force` under a different format replaces the stale
                          variant so each ticket keeps exactly one review
-                         artifact. In multi-repo runs the artifact gains a
-                         repo-scope suffix —
+                         artifact. In `wf issue` multi-repo runs the artifact
+                         gains a repo-scope suffix —
                          `<ticket>-<repo-basename>-review.<ext>`, one file per
                          repository — so each repo's cached result is stored
                          independently and the first repository's cached review
                          is never served to subsequent repositories in the same
-                         run; mono-repo runs stay unscoped so the artifact
-                         shares its stem with the commit-description sidecar.
-                         The review rubric includes Accessibility (roles, focus
+                         run; standalone `issue:review` never adds the suffix,
+                         and mono-repo runs stay unscoped so the artifact shares
+                         its stem with the commit-description sidecar. The
+                         review rubric includes Accessibility (roles, focus
                          states, screen-reader operability), Scope & necessity
                          (replaces the former separate Scope and Necessity
                          criteria), and Pattern grounding (checks flagged
                          patterns against actual codebase conventions before
-                         raising an issue) among its default criteria. The
-                         verdict follows risk-adjusted severity: each issue
-                         carries a `risk` (the probability, 0 to 1, that a real
-                         user of the live system encounters the issue, given how
-                         often the triggering input or state occurs in
-                         production, how many users reach it, and whether
-                         guards, gating or config make it rare or unreachable)
-                         that weights its severity, and a review that contains
-                         any issue still at `error` after risk adjustment is
-                         recorded as Changes requested even when the model
-                         returned `approved: true`. Issues at warning or info
-                         after risk adjustment do not block approval; an issue
-                         without a risk keeps its reported severity. Reviews are
-                         enriched with detected repo conventions (linter,
-                         formatter, language, TypeScript config) and structured
-                         verification results; for eligible PR and
-                         single-repository reviews, lint, typecheck, and test
-                         run live in an invocation-scoped disposable git
-                         worktree after the exact reviewed diff is applied,
-                         leaving the target repository untouched. Verification
-                         records passed, failed, or not-run status and are
-                         persisted beside the review in Markdown, JSON, and YAML
-                         output. Use `--skip-verification` to bypass it. Blank
-                         or blocked AI review responses fail fast with
+                         raising an issue) among its default criteria. Approval
+                         requires no model veto (the reason is recorded in
+                         `approvalReason`) and no non-documentation warning or
+                         error with `risk` of 0.2 or above (a missing risk
+                         counts as 1, and unverified issues still count);
+                         risk-adjusted severity is shown inline but does not
+                         decide the verdict. Reviews are enriched with detected
+                         repo conventions (linter, formatter, language,
+                         TypeScript config) and structured verification results;
+                         for eligible PR and single-repository reviews, lint,
+                         typecheck, and test run live in an invocation-scoped
+                         disposable git worktree after the exact reviewed diff
+                         is applied, leaving the target repository untouched.
+                         Verification records passed, failed, or not-run status
+                         and are persisted beside the review in Markdown, JSON,
+                         and YAML output. Use `--skip-verification` to bypass
+                         it. Blank or blocked AI review responses fail fast with
                          provider-aware diagnostics instead of generic parse
                          errors; Codex CLI schema/configuration rejections
                          preserve the provider detail and are not reported as
@@ -608,19 +601,19 @@ Commands:
                          unaffected. That failure warning is always logged at
                          WARN with context `sonar-stage` and is not hidden by
                          `--silent`. Use `--sonar-only` to run only the
-                         SonarQube scan for local repositories; it skips AI
-                         review, verification, Figma, comments, and chat, prints
-                         findings directly, exits 0 for clean or finding-bearing
-                         scans, and propagates scan/setup failures through the
-                         normal error handler. CLI-backed review sessions send a
-                         final human-readable epilogue after parsing the JSON
-                         review; Claude CLI forks that epilogue session, while
-                         Codex CLI resumes the same session because its JSON
-                         exec path has no fork flag. Runs a Figma
-                         design-conformance check when `stages.review.figma` is
-                         `true` or `--figma` is passed; Figma frame links
-                         captured from the ticket description during
-                         `issue:plan` are stored in the plan manifest and
+                         SonarQube scan for the anchor (first `-r`) repository;
+                         it skips AI review, verification, Figma, comments, and
+                         chat, prints findings directly, exits 0 for clean or
+                         finding-bearing scans, and propagates scan/setup
+                         failures through the normal error handler. CLI-backed
+                         review sessions send a final human-readable epilogue
+                         after parsing the JSON review; Claude CLI forks that
+                         epilogue session, while Codex CLI resumes the same
+                         session because its JSON exec path has no fork flag.
+                         Runs a Figma design-conformance check when
+                         `stages.review.figma` is `true` or `--figma` is passed;
+                         Figma frame links captured from the ticket description
+                         during `issue:plan` are stored in the plan manifest and
                          re-read at review time to fetch design context via the
                          Figma REST API, injecting frame name, dimensions, and
                          screenshot URL into the review prompt so the reviewer
@@ -653,7 +646,15 @@ Commands:
                          `is_error` responses or spawn errors are surfaced in
                          the console log with the first line of the extracted
                          diagnostic so the root cause is visible without opening
-                         a log file.
+                         a log file. When `stages.review.ui` is configured, the
+                         backend is `cli` and the provider is `anthropic`, a
+                         local-changes review (never a pull request diff) starts
+                         the configured dev server, runs Playwright browser
+                         scenarios proposed by a read-only planning call, and
+                         gives the reviewer the screenshots and snapshots as
+                         evidence it can cite; any problem is logged to the
+                         agent log, prints one `[ui-verification]` skip line
+                         unless `--silent` is set, and the review continues.
   issue                   Complete workflow: fetch, plan, implement, review, and
                          commit. Use --from and --to to control stage range.
                          Pass --repos to specify repositories: the first repo

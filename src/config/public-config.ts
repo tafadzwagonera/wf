@@ -14,6 +14,7 @@ export type {
   WfPlanSkillName,
   WfPlanStageConfig,
   WfReviewStageConfig,
+  WfReviewUiConfig,
   WfVerificationConditionsConfig,
 } from '../common/types/config.schema';
 

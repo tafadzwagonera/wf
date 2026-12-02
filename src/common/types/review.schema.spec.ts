@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
   codeIssueSchema, codeReviewModelOutputSchema, codeReviewSchema, formatIssueFileLocation,
-  reviewTraceStateNodeSchema,
+  formatUiEvidenceCitation, reviewTraceStateNodeSchema,
 } from './review.schema';
 import { buildSanitisedJsonSchema } from '../../integrations/ai/schema/openai-json-schema';
 
@@ -470,5 +470,34 @@ describe('formatIssueFileLocation', () => {
     [{ file: 'a.ts', line: 4, endLine: 9 }, 'a.ts:4-9'],
   ])('formats %j as %j', (issue, expected) => {
     expect(formatIssueFileLocation(issue)).toBe(expected);
+  });
+});
+
+describe('codeIssueSchema uiEvidence', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('parses uiEvidence citations and formats them with scenario, file and note', () => {
+    const issue = codeIssueSchema.parse({
+      severity: 'warning',
+      message: 'Title is missing',
+      uiEvidence: [{ scenario: 'title', file: 'screenshot-1.png', note: 'no heading rendered' }, { scenario: 'cart', file: 'snapshot-final.txt' }],
+    });
+    expect(issue.uiEvidence).toHaveLength(2);
+    expect(issue.uiEvidence?.map(formatUiEvidenceCitation)).toEqual([
+      'title/screenshot-1.png — no heading rendered',
+      'cart/snapshot-final.txt',
+    ]);
+  });
+
+  it('treats null uiEvidence as absent', () => {
+    expect(codeIssueSchema.parse({ severity: 'info', message: 'm', uiEvidence: null }).uiEvidence).toBeUndefined();
+  });
+
+  it('keeps uiEvidence in the model output schema', () => {
+    const parsed = codeReviewModelOutputSchema.parse({
+      summary: 's', approved: true, suggestions: [],
+      issues: [{ severity: 'info', message: 'm', uiEvidence: [{ scenario: 'a', file: 'b.png' }] }],
+    });
+    expect(parsed.issues[0].uiEvidence).toEqual([{ scenario: 'a', file: 'b.png' }]);
   });
 });

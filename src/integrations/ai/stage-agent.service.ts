@@ -40,6 +40,7 @@ import {
   investigatorSubAgentInstructions,
 } from './prompt-fragments';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
+import type { UiEvidencePromptInput } from '../../common/types/ui-probe.schema';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { DEFAULT_ANTHROPIC_MODEL, DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constant';
 import { STALL_THRESHOLD } from './adapters/verification-report';
@@ -461,6 +462,7 @@ type OpenAiStreamProgress = {
 type ReviewCodeOpts = {
   forkSession?: boolean; figmaContextSection?: string; screenshots?: UiDesignScreenshot[];
   contextRepoDirs?: string[];
+  uiEvidence?: UiEvidencePromptInput;
   onProviderSessionId?: ProviderSessionIdCallback;
 };
 
@@ -1532,7 +1534,9 @@ export class StageAgentService {
     resumeProviderSessionId?: string, onProgress?: StageProgressCallback, opts?: ReviewCodeOpts,
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
     const systemPrompt = this.buildReviewSystemPrompt(opts?.screenshots);
-    const prompt = buildReviewPrompt({ diff, guidelines, figmaContextSection: opts?.figmaContextSection });
+    const prompt = buildReviewPrompt({
+      diff, guidelines, figmaContextSection: opts?.figmaContextSection, uiEvidence: opts?.uiEvidence,
+    });
     const base = { prompt, systemPrompt, repoDir, priorStageSummary, resumeProviderSessionId, onProgress };
     const { content: response, sessionId, modelUsed } = await this.runReviewStagePrompt(base, opts);
     const parsed = await this.parseStageReviewResponse(
@@ -1547,7 +1551,8 @@ export class StageAgentService {
   ) {
     return this.runStagePrompt({
       stage: 'review', ...base, forkSession: opts?.forkSession, screenshots: opts?.screenshots,
-      readDirs: opts?.contextRepoDirs, onProviderSessionId: opts?.onProviderSessionId,
+      readDirs: [...(opts?.contextRepoDirs ?? []), ...(opts?.uiEvidence ? [opts.uiEvidence.evidenceDir] : [])],
+      onProviderSessionId: opts?.onProviderSessionId,
     });
   }
 

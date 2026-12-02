@@ -35,9 +35,10 @@ import { printCommandHeader } from '../common/utils/command-header.helper';
 import { ReviewStageService } from '../workflows/stages/review-stage.service';
 import { ConversationService } from '../integrations/ai/conversation/conversation.service';
 import { ConversationContext } from '../common/types/conversation.schema';
-import { formatEvidenceCitation } from '../common/types/review.schema';
+import { formatEvidenceCitation, formatUiEvidenceCitation } from '../common/types/review.schema';
 import { SessionService } from '../common/session/session.service';
-import { deriveReviewArtifactPath } from '../common/utils/plan-artifact';
+import { deriveRepoReviewScope } from '../common/utils/derive-repo-review-scope';
+import { deriveReviewArtifactPath, deriveReviewEvidenceDir } from '../common/utils/plan-artifact';
 import { retryOnTransient } from '../common/utils/retry-on-transient';
 import chalk from 'chalk';
 import * as fs from 'node:fs';
@@ -93,6 +94,7 @@ interface ReviewTarget {
   adapterName?: string;
   commentRef?: string;
   repoCount?: number;
+  uiEvidenceDir?: string;
 }
 
 interface ReviewChatOptions {
@@ -203,7 +205,8 @@ const loadCriteriaFromFile = (filePath: string, baseDir: string): string[] => {
     + 'CLI-backed review sessions send a final human-readable epilogue after parsing the JSON review; Claude CLI forks that epilogue session, while Codex CLI resumes the same session because its JSON exec path has no fork flag. '
     + 'Runs a Figma design-conformance check when `stages.review.figma` is `true` or `--figma` is passed; Figma frame links captured from the ticket description during `issue:plan` are stored in the plan manifest and re-read at review time to fetch design context via the Figma REST API, injecting frame name, dimensions, and screenshot URL into the review prompt so the reviewer model can evaluate visual conformance against the original frames. If all frame fetches fail despite valid links being present, a WARN is written to the on-disk agent log to distinguish network or token failures from the links-absent case. '
     + 'When `--ui-design-screenshots` was passed to `issue:plan` or `issue`, the resolved screenshot paths are stored in the plan artifact; at review time those paths are re-read and handed to the reviewer — base64-encoded as multimodal prompt content for API-backed providers, or as filesystem paths appended to the prompt (with each screenshot directory granted via `--add-dir`) for the Claude CLI backend — so the reviewer can check UI conformance against the original design files. '
-    + 'When the review diff exceeds the summarisation threshold (default 80 000 chars), oversized per-file patches are batched into as few CLI calls as possible — grouping files within a 60 000-character chunk budget — rather than one call per file; each batch call returns `=== FILE: <path> ===`-delimited summaries and paths are normalised on both sides to avoid OS separator mismatches. Configure `stages.review.maxDiffLength` (integer ≥ 1) to override the 80 000-character threshold and `stages.review.epilogueTimeoutMs` (integer ≥ 0, default 30 000 ms) to adjust the CLI epilogue spawn timeout. Epilogue failures from `is_error` responses or spawn errors are surfaced in the console log with the first line of the extracted diagnostic so the root cause is visible without opening a log file.',
+    + 'When the review diff exceeds the summarisation threshold (default 80 000 chars), oversized per-file patches are batched into as few CLI calls as possible — grouping files within a 60 000-character chunk budget — rather than one call per file; each batch call returns `=== FILE: <path> ===`-delimited summaries and paths are normalised on both sides to avoid OS separator mismatches. Configure `stages.review.maxDiffLength` (integer ≥ 1) to override the 80 000-character threshold and `stages.review.epilogueTimeoutMs` (integer ≥ 0, default 30 000 ms) to adjust the CLI epilogue spawn timeout. Epilogue failures from `is_error` responses or spawn errors are surfaced in the console log with the first line of the extracted diagnostic so the root cause is visible without opening a log file. '
+    + 'When `stages.review.ui` is configured, the backend is `cli` and the provider is `anthropic`, a local-changes review (never a pull request diff) starts the configured dev server, runs Playwright browser scenarios proposed by a read-only planning call, and gives the reviewer the screenshots and snapshots as evidence it can cite; any problem is logged to the agent log, prints one `[ui-verification]` skip line unless `--silent` is set, and the review continues.',
   arguments: '[pr-url]',
   options: { isDefault: false },
 })
@@ -497,7 +500,7 @@ export class IssueReviewCommand extends CommandRunner {
     const result = await this.buildReviewTargets(source, repoInputs, options);
     if (result.earlyExit) return;
 
-    const reviewable = result.targets.filter(t => t.diff.trim().length > 0);
+    const reviewable = this.selectReviewableTargets(result);
     if (reviewable.length === 0) {
       this.printNoChangesWarning(options);
       return;
@@ -755,6 +758,29 @@ export class IssueReviewCommand extends CommandRunner {
     console.log(chalk.gray('Make sure you have changes to review (commits, staged, or unstaged)\n'));
   }
 
+  private selectReviewableTargets(result: { targets: ReviewTarget[]; reviewPath?: string }): ReviewTarget[] {
+    const targets = result.targets.filter(t => t.diff.trim().length > 0);
+    return targets.map(target => {
+      const siblingRepoDirs = targets
+        .filter(other => other !== target && other.repoDir)
+        .map(other => other.repoDir as string);
+      return this.withUiEvidenceDir(target, result.reviewPath, siblingRepoDirs);
+    });
+  }
+
+  private withUiEvidenceDir(
+    target: ReviewTarget, reviewPath: string | undefined, siblingRepoDirs: string[]
+  ): ReviewTarget {
+    if (!target.repoDir || target.commentRef || target.adapterName) return target;
+    if (!reviewPath) {
+      return { ...target, uiEvidenceDir: path.join(resolveCustomArtifactDir(target.repoDir), 'review-evidence', 'latest') };
+    }
+    const repoScope = siblingRepoDirs.length > 0
+      ? deriveRepoReviewScope({ repoDir: target.repoDir, siblingDirs: siblingRepoDirs })
+      : undefined;
+    return { ...target, uiEvidenceDir: deriveReviewEvidenceDir(reviewPath, repoScope) };
+  }
+
   private async executeReviews(targets: ReviewTarget[],
     extraCriteria: string[] | null, options?: IssueReviewOptions): Promise<ReviewedTarget[]> {
     const reviewed: ReviewedTarget[] = [];
@@ -807,7 +833,7 @@ export class IssueReviewCommand extends CommandRunner {
       extraCriteria: extraCriteria ?? undefined,
       replaceCriteria: Boolean(options?.replaceCriteria),
       additionalContextSections: this.buildAdditionalContextSections(stageResults.sonarResult),
-      repoDir: target.repoDir,
+      repoDir: target.repoDir, uiEvidenceDir: target.uiEvidenceDir,
       contextRepoDirs: options?.contextRepoDirs,
       resumeProviderSessionId: options?.sessionId,
       priorStageSummary: options?.priorStageSummary,
@@ -1872,6 +1898,7 @@ export class IssueReviewCommand extends CommandRunner {
       lines.push('', (i + 1) + '. [' + formatIssueSeverityLabel(issue) + '] ' + issue.message);
       if (issue.file) lines.push('   File: ' + issue.file + lineRef);
       if (issue.evidence?.length) lines.push('   Evidence: ' + issue.evidence.map(formatEvidenceCitation).join('; '));
+      if (issue.uiEvidence?.length) lines.push('   UI evidence: ' + issue.uiEvidence.map(formatUiEvidenceCitation).join('; '));
       if (suggestion) lines.push('   Suggestion: ' + suggestion);
     }
     return lines.join('\n') + '\n';

@@ -87,6 +87,13 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/bootstrap/ui-probe/*.js'],
+    extends: [tseslint.configs.disableTypeChecked],
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+    },
+  },
+  {
     files: ['**/*.spec.ts'],
     rules: {
       'max-lines-per-function': 'off',

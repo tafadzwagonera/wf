@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -14,10 +14,13 @@ import { StageAgentService, buildSanitisedJsonSchema } from '../../integrations/
 import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
 import { deriveApproval, formatApprovalVerdict } from '../../review/derive-approval';
 import { listDeletedDiffFiles } from '../../common/utils/commit-diff-stat';
+import type { UiVerificationResult } from '../../review/ui-verification-stage.service';
+import { UiVerificationStageService } from '../../review/ui-verification-stage.service';
+import { applyUiEvidence } from '../../review/apply-ui-evidence';
 import { verifyReviewEvidence } from '../../review/verify-review-evidence';
 import type { ReadFileLines } from '../../review/verify-review-evidence';
 import { batchSummarySchema } from '../../common/types/batch-summary.schema';
-import { formatEvidenceCitation, formatIssueFileLocation } from '../../common/types/review.schema';
+import { formatEvidenceCitation, formatIssueFileLocation, formatUiEvidenceCitation } from '../../common/types/review.schema';
 import { formatIssueSeverityLabel } from '../../review/risk-adjusted-severity';
 import {
   splitDiffByFile,
@@ -35,6 +38,7 @@ import { isAiProviderErrorLike } from '../../common/utils/errors';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { buildMultiRepoFileReader, buildRepoFileReader } from '../../common/utils/build-repo-file-reader';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
+import type { UiEvidencePromptInput } from '../../common/types/ui-probe.schema';
 
 const batchSummarisationSystemPrompt
   = "Summarize each file's diff from the user message as concise Markdown bullets. "
@@ -76,7 +80,7 @@ type AgentReviewOpts = Parameters<StageAgentService['reviewCode']>[6];
 const toAgentReviewOpts = (options: ReviewDiffOptions): AgentReviewOpts => ({
   forkSession: options.forkSession, figmaContextSection: options.figmaContextSection,
   screenshots: options.screenshots, onProviderSessionId: options.onProviderSessionId,
-  contextRepoDirs: options.contextRepoDirs,
+  contextRepoDirs: options.contextRepoDirs, uiEvidence: options.uiEvidence,
 });
 
 interface ReviewDiffOptions {
@@ -94,6 +98,8 @@ interface ReviewDiffOptions {
   figmaContextSection?: string;
   screenshots?: UiDesignScreenshot[];
   commentPolicyEnabled?: boolean;
+  uiEvidenceDir?: string;
+  uiEvidence?: UiEvidencePromptInput;
 }
 
 @Injectable()
@@ -101,7 +107,8 @@ export class ReviewStageService {
   constructor(
     private readonly aiService: AiService,
     private readonly configService: ConfigService,
-    private readonly stageAgentService: StageAgentService
+    private readonly stageAgentService: StageAgentService,
+    @Optional() private readonly uiVerificationStageService?: UiVerificationStageService,
   ) {}
 
   async reviewDiff(
@@ -113,7 +120,29 @@ export class ReviewStageService {
     const segments = splitDiffByFile(diff);
     const processedDiff = await this.summariseReviewDiff(segments, threshold, options);
     this.signalOversizedSummarisedDiff(processedDiff, options.onProgress, threshold);
-    return this.executeReview(processedDiff, guidelines, reviewOptions);
+    return this.executeReviewWithUiVerification(processedDiff, guidelines, reviewOptions);
+  }
+
+  private async executeReviewWithUiVerification(
+    diff: string, guidelines: string[], options: ReviewDiffOptions,
+  ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
+    const ui = await this.runUiVerification(diff, guidelines, options);
+    try {
+      return await this.executeReview(diff, guidelines, { ...options, uiEvidence: ui?.evidence });
+    } finally {
+      await ui?.stop();
+    }
+  }
+
+  private async runUiVerification(
+    diff: string, guidelines: string[], options: ReviewDiffOptions,
+  ): Promise<UiVerificationResult | undefined> {
+    const { repoDir, uiEvidenceDir } = options;
+    if (!this.uiVerificationStageService || !repoDir || !uiEvidenceDir) return undefined;
+    return this.uiVerificationStageService.runIfEnabled({
+      diff, guidelines, ticketContext: options.context, repoDir, evidenceDir: uiEvidenceDir,
+      onProgress: options.onProgress,
+    });
   }
 
   private withContextRepos(options: ReviewDiffOptions): ReviewDiffOptions {
@@ -281,8 +310,8 @@ export class ReviewStageService {
   private verifyIssueEvidence(review: CodeReview, diff: string, options: ReviewDiffOptions): CodeReview {
     const { repoDir, contextRepoDirs = [] } = options;
     const readFileLines = repoDir ? this.buildEvidenceReader(repoDir, contextRepoDirs) : () => undefined;
-    const verified = verifyReviewEvidence(review, readFileLines, listDeletedDiffFiles(diff));
-    if (verified.droppedCount > 0) {
+    const verified = this.verifyEvidenceWithUiCitations(review, diff, readFileLines, options.uiEvidenceDir);
+    if (verified.droppedCount) {
       appendToLogFile(
         'WARN',
         `review-stage.evidence_dropped count=${verified.droppedCount} repoDir=${repoDir} contextRepos=${contextRepoDirs.length}`,
@@ -290,6 +319,13 @@ export class ReviewStageService {
       );
     }
     return this.enforceEvidence(verified.review, verified.unverifiedIssueIndexes, repoDir);
+  }
+
+  private verifyEvidenceWithUiCitations(
+    review: CodeReview, diff: string, readFileLines: ReadFileLines, uiEvidenceDir: string | undefined,
+  ): ReturnType<typeof verifyReviewEvidence> {
+    const verified = verifyReviewEvidence(review, readFileLines, listDeletedDiffFiles(diff));
+    return uiEvidenceDir ? applyUiEvidence(verified, { evidenceDir: uiEvidenceDir }) : verified;
   }
 
   private buildEvidenceReader(repoDir: string, contextRepoDirs: string[]): ReadFileLines {
@@ -460,6 +496,7 @@ export class ReviewStageService {
       `- [${formatIssueSeverityLabel(issue)}] ${issue.message}${location}`,
       suggestion ? `  - Suggestion: ${suggestion}` : null,
       issue.evidence?.length ? '  - Evidence: ' + issue.evidence.map(formatEvidenceCitation).join('; ') : null,
+      issue.uiEvidence?.length ? '  - UI evidence: ' + issue.uiEvidence.map(formatUiEvidenceCitation).join('; ') : null,
     ];
     return lines.filter((line): line is string => line != null).join('\n');
   }

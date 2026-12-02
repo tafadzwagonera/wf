@@ -563,6 +563,18 @@ describe('IssueReviewCommand', () => {
       );
     });
 
+    it('passes a repo-scoped latest UI evidence directory when no ticket is given', async () => {
+      const { command, reviewStageService } = await buildCommand();
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('anchor diff');
+
+      await command.run([], { repos: ['anchor'], silent: true });
+
+      expect(reviewStageService.reviewDiff).toHaveBeenCalledWith(
+        'anchor diff',
+        expect.objectContaining({ uiEvidenceDir: expect.stringMatching(/anchor[\\/]review-evidence[\\/]latest$/) })
+      );
+    });
+
     it('treats a repeated anchor as no context', async () => {
       const { command, reviewStageService } = await buildCommand();
       jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('anchor diff');
@@ -904,6 +916,52 @@ describe('IssueReviewCommand', () => {
           context: expect.stringContaining('ticket PROJ-575'),
         })
       );
+    });
+
+    it.each([
+      [[], '/wf/app/jira/PROJ-575-review.md', '/wf/app/jira/PROJ-575-review-evidence'],
+      [['/mock/other'], '/wf/app/jira/PROJ-575-review.md', '/wf/app/jira/PROJ-575-anchor-review-evidence'],
+    ])('derives the ticket UI evidence directory with siblings %j', async (siblingRepoDirs, reviewPath, expected) => {
+      const { command } = await buildCommand();
+      const target = { title: 't', diff: 'd', context: 'c', repoDir: '/mock/anchor' };
+
+      const stamped = (command as any).withUiEvidenceDir(target, reviewPath, siblingRepoDirs);
+
+      expect(stamped.uiEvidenceDir).toBe(expected);
+    });
+
+    it('leaves the UI evidence directory unset for a target without a local repository', async () => {
+      const { command } = await buildCommand();
+
+      const stamped = (command as any).withUiEvidenceDir({ title: 't', diff: 'd', context: 'c' }, '/wf/a-review.md', []);
+
+      expect(stamped.uiEvidenceDir).toBeUndefined();
+    });
+
+    it.each([
+      ['a pull request comment reference', { commentRef: 'https://bitbucket.org/workspace/repo/pull-requests/160' }],
+      ['a pull request adapter', { adapterName: 'bitbucket' }],
+    ])('leaves the UI evidence directory unset for a target with %s', async (_label, prTarget) => {
+      const { command } = await buildCommand();
+      const target = { title: 't', diff: 'd', context: 'c', repoDir: '/mock/anchor', ...prTarget };
+
+      const stamped = (command as any).withUiEvidenceDir(target, '/wf/a-review.md', []);
+
+      expect(stamped.uiEvidenceDir).toBeUndefined();
+    });
+
+    it('does not pass a UI evidence directory when reviewing a discovered pull request', async () => {
+      const { command, reviewStageService, adapters } = await buildCommand();
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('local diff');
+      adapters.bitbucketAdapter.findPullRequestsByTicketKey.mockResolvedValue([
+        'https://bitbucket.org/workspace/repo/pull-requests/160',
+      ]);
+      adapters.bitbucketAdapter.getPullRequestDiff.mockResolvedValue('diff 160');
+
+      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
+
+      expect(reviewStageService.reviewDiff).toHaveBeenCalledTimes(1);
+      expect(reviewStageService.reviewDiff.mock.calls[0][1].uiEvidenceDir).toBeUndefined();
     });
 
     it('reviews open pull request diffs instead of local changes when PRs are discovered', async () => {
@@ -1453,6 +1511,20 @@ describe('IssueReviewCommand', () => {
 
       expect(block).toContain('   File: a.ts:1\n   Evidence: b.ts:7 \u2014 returns undefined; c.ts:2\n');
       expect(block.match(/Evidence:/g)).toHaveLength(1);
+    });
+
+    it('writes a UI evidence line under an issue carrying UI citations', async () => {
+      const { command } = await buildCommand();
+      const rows = [{
+        issue: {
+          severity: 'warning', message: 'WITH', file: 'a.ts', line: 1,
+          uiEvidence: [{ scenario: 'title', file: 'screenshot-1.png', note: 'no h1' }],
+        },
+      }];
+
+      const block = (command as any).formatBlockIssues(rows) as string;
+
+      expect(block).toContain('   UI evidence: title/screenshot-1.png \u2014 no h1\n');
     });
 
     it('writes the new review sections in the expected order', async () => {

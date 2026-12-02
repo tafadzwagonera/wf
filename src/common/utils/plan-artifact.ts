@@ -9,6 +9,7 @@ import { estimatePlanComplexity } from './estimate-plan-complexity';
 import { formatPlanRisk, normalizePlanRisks } from './plan-risk';
 import type { ResolutionAction, TicketArtifact } from '../types/agent.schema';
 import { resolveCustomArtifactDir } from '../../agents/utils';
+import { UI_EVIDENCE_DIR_SUFFIX } from '../constant';
 import type {
   PlanArtifactFormat, PlanArtifactManifest, PlanArtifactReference, PlanTokenResolution,
 } from '../types/plan-artifact.schema';
@@ -25,6 +26,17 @@ export const deriveReviewArtifactPath = (
   const stem = ext ? ticketPath.slice(0, -ext.length) : ticketPath;
   const suffix = repoScope ? `-${repoScope}-review.${format}` : `-review.${format}`;
   return stem + suffix;
+};
+
+export const deriveReviewEvidenceDir = (reviewArtifactPath: string, repoScope?: string): string => {
+  const ext = path.extname(reviewArtifactPath);
+  const stem = ext ? reviewArtifactPath.slice(0, -ext.length) : reviewArtifactPath;
+  if (!repoScope) return stem + UI_EVIDENCE_DIR_SUFFIX;
+  const reviewSuffix = '-review';
+  const scopedStem = stem.endsWith(reviewSuffix)
+    ? `${stem.slice(0, -reviewSuffix.length)}-${repoScope}${reviewSuffix}`
+    : `${stem}-${repoScope}`;
+  return scopedStem + UI_EVIDENCE_DIR_SUFFIX;
 };
 
 const validActions: Set<string> = new Set(['feature', 'fix', 'investigate']);

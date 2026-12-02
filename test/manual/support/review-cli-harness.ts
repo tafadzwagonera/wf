@@ -25,24 +25,32 @@ if (process.argv[2] === '--version') {
   console.log('2.1.316 (Claude Code)');
   process.exit(0);
 }
-const { review, countFile, promptDir } = JSON.parse(fs.readFileSync(path.join(here, 'scenario.json'), 'utf8'));
+const { review, probePlan, countFile, promptDir } = JSON.parse(fs.readFileSync(path.join(here, 'scenario.json'), 'utf8'));
 fs.appendFileSync(countFile, 'x\\n');
 const n = fs.readFileSync(countFile, 'utf8').split('\\n').filter(Boolean).length;
 let input = '';
 process.stdin.on('data', chunk => { input += chunk; });
 process.stdin.on('end', () => {
   fs.writeFileSync(path.join(promptDir, n + '.txt'), process.argv.slice(2).join('\\n') + '\\n' + input);
-  console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(review), session_id: 'sess-' + n, num_turns: 1 }));
+  const schemaIndex = process.argv.indexOf('--json-schema');
+  const isProbePlan = probePlan && schemaIndex >= 0 && String(process.argv[schemaIndex + 1]).includes('"scenarios"');
+  const payload = isProbePlan ? probePlan : review;
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(payload), session_id: 'sess-' + n, num_turns: 1 }));
 });
 `;
 
-const buildConfig = (): string => [
+export type ReviewHarnessOptions = {
+  probePlan?: Record<string, unknown>;
+  extraReviewConfig?: string;
+};
+
+const buildConfig = (extraReviewConfig = ''): string => [
   'module.exports = {',
   '  ai: [',
   "    { provider: 'anthropic', model: 'claude-sonnet-4-6', default: true, apiKey: 'test-key' },",
   '  ],',
   '  stages: {',
-  "    review: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6' },",
+  `    review: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6'${extraReviewConfig ? `, ${extraReviewConfig}` : ''} },`,
   '  },',
   '};',
   '',
@@ -65,10 +73,12 @@ const makeDirectories = (harness: ReviewHarness): void => {
   for (const dir of dirs) fs.mkdirSync(dir, { recursive: true });
 };
 
-const installFakeClaude = (harness: ReviewHarness, review: Record<string, unknown>): void => {
+const installFakeClaude = (
+  harness: ReviewHarness, review: Record<string, unknown>, probePlan?: Record<string, unknown>,
+): void => {
   const { countFile, promptDir } = harness;
   fs.writeFileSync(harness.countFile, '');
-  fs.writeFileSync(path.join(harness.binDir, 'scenario.json'), JSON.stringify({ review, countFile, promptDir }));
+  fs.writeFileSync(path.join(harness.binDir, 'scenario.json'), JSON.stringify({ review, probePlan, countFile, promptDir }));
   fs.writeFileSync(path.join(harness.binDir, 'claude'), fakeClaudeSource, { mode: 0o755 });
 };
 
@@ -79,8 +89,8 @@ const runGit = (repoDir: string, args: string[]): void => {
   }
 };
 
-const initGitRepoWithUncommittedChange = (harness: ReviewHarness): void => {
-  fs.writeFileSync(path.join(harness.repoDir, 'wf.config.js'), buildConfig(), 'utf-8');
+const initGitRepoWithUncommittedChange = (harness: ReviewHarness, extraReviewConfig?: string): void => {
+  fs.writeFileSync(path.join(harness.repoDir, 'wf.config.js'), buildConfig(extraReviewConfig), 'utf-8');
   fs.writeFileSync(path.join(harness.repoDir, 'greeter.js'), "exports.greet = () => 'hello';\n", 'utf-8');
   runGit(harness.repoDir, ['init']);
   runGit(harness.repoDir, ['config', 'user.email', 'smoke@example.com']);
@@ -90,11 +100,13 @@ const initGitRepoWithUncommittedChange = (harness: ReviewHarness): void => {
   fs.writeFileSync(path.join(harness.repoDir, 'greeter.js'), "exports.greet = () => 'hello there';\n", 'utf-8');
 };
 
-export const setupReviewHarness = (prefix: string, review: Record<string, unknown>): ReviewHarness => {
+export const setupReviewHarness = (
+  prefix: string, review: Record<string, unknown>, options: ReviewHarnessOptions = {},
+): ReviewHarness => {
   const harness = createLayout(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   makeDirectories(harness);
-  installFakeClaude(harness, review);
-  initGitRepoWithUncommittedChange(harness);
+  installFakeClaude(harness, review, options.probePlan);
+  initGitRepoWithUncommittedChange(harness, options.extraReviewConfig);
   return harness;
 };
 

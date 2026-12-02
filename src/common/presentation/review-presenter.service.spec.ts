@@ -184,6 +184,24 @@ describe('ReviewPresenter', () => {
     );
   });
 
+  it('renders a UI evidence line for an issue carrying UI citations', () => {
+    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const presenter = new ReviewPresenter();
+
+    presenter.displayReview({
+      ...mockReview,
+      issues: [{
+        severity: 'warning',
+        message: 'Heading missing',
+        uiEvidence: [{ scenario: 'title', file: 'screenshot-1.png', note: 'no h1' }],
+      }],
+    });
+
+    expect(consoleLogSpy).toHaveBeenCalledWith(
+      expect.stringContaining('UI evidence: title/screenshot-1.png \u2014 no h1')
+    );
+  });
+
   it('renders colorized call stack tree when call stack has nodes', () => {
     const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();

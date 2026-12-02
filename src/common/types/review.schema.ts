@@ -105,6 +105,17 @@ export type EvidenceCitation = z.infer<typeof evidenceCitationSchema>;
 export const formatEvidenceCitation = (citation: EvidenceCitation): string =>
   citation.file + ':' + citation.line + (citation.note ? ' — ' + citation.note : '');
 
+export const uiEvidenceCitationSchema = z.object({
+  scenario: z.string().describe('scenario slug, the folder name under the UI evidence directory'),
+  file: z.string().describe('file name inside the scenario folder, e.g. screenshot-1.png or snapshot-final.txt'),
+  note: nullableOptional(z.string()),
+});
+
+export type UiEvidenceCitation = z.infer<typeof uiEvidenceCitationSchema>;
+
+export const formatUiEvidenceCitation = (citation: UiEvidenceCitation): string =>
+  citation.scenario + '/' + citation.file + (citation.note ? ' — ' + citation.note : '');
+
 export const codeIssueSchema = z.object({
   severity: codeIssueSeveritySchema,
   risk: nullableOptional(riskProbabilitySchema)
@@ -120,6 +131,8 @@ export const codeIssueSchema = z.object({
   suggestion: nullableOptional(z.string()),
   evidence: nullableOptional(z.array(evidenceCitationSchema))
     .describe('file:line citations that substantiated this issue during hypothesis validation'),
+  uiEvidence: nullableOptional(z.array(uiEvidenceCitationSchema))
+    .describe('files from the UI verification evidence folder that substantiated this issue'),
   unverified: nullableOptional(z.boolean())
     .describe('set by wf when a warning or error lacks a verified citation; it keeps its severity and shows as info'),
 });

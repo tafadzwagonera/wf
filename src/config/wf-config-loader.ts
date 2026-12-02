@@ -732,6 +732,7 @@ const normalizeReviewStageConfig = (
   if (reviewConfig?.epilogueTimeoutMs !== undefined) normalized.epilogueTimeoutMs = reviewConfig.epilogueTimeoutMs;
   if (reviewConfig?.sonar !== undefined) normalized.sonar = reviewConfig.sonar;
   if (reviewConfig?.figma !== undefined) normalized.figma = reviewConfig.figma;
+  if (reviewConfig?.ui !== undefined) normalized.ui = reviewConfig.ui;
   return normalized;
 };
 

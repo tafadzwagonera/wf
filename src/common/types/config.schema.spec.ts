@@ -396,3 +396,68 @@ describe('normalizedReviewStageConfigSchema', () => {
     expect(result.success).toBe(true);
   });
 });
+
+describe('wfReviewStageConfigSchema ui', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  const serve = { command: 'yarn dev', url: 'http://127.0.0.1:4173' };
+
+  it('accepts a minimal ui.serve block', () => {
+    const result = wfReviewStageConfigSchema.safeParse({ provider: 'anthropic', ui: { serve } });
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts readyTimeoutMs and scenarioTimeoutMs', () => {
+    const result = wfReviewStageConfigSchema.safeParse({
+      provider: 'anthropic',
+      ui: { serve: { ...serve, readyTimeoutMs: 120_000 }, scenarioTimeoutMs: 30_000 },
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts ui.serve with only a command and leaves url and port unset', () => {
+    const result = wfReviewStageConfigSchema.safeParse({ provider: 'anthropic', ui: { serve: { command: 'yarn dev' } } });
+    expect(result.success && result.data.ui?.serve).toEqual({ command: 'yarn dev' });
+  });
+
+  it('accepts a port and rejects a port outside 1 to 65535', () => {
+    const parse = (port: number) =>
+      wfReviewStageConfigSchema.safeParse({ provider: 'anthropic', ui: { serve: { command: 'yarn dev', port } } });
+    expect(parse(47193).success).toBe(true);
+    expect(parse(0).success).toBe(false);
+    expect(parse(70000).success).toBe(false);
+  });
+
+  it('rejects a port that disagrees with the url port and accepts one that matches', () => {
+    const parse = (port: number) => wfReviewStageConfigSchema.safeParse({
+      provider: 'anthropic', ui: { serve: { command: 'yarn dev', port, url: 'http://127.0.0.1:4173' } },
+    });
+    expect(parse(4173).success).toBe(true);
+    const mismatch = parse(5555);
+    expect(mismatch.success).toBe(false);
+    expect(!mismatch.success && mismatch.error.issues[0].path).toEqual(['ui', 'serve', 'port']);
+  });
+
+  it('rejects ui.serve without a command', () => {
+    const result = wfReviewStageConfigSchema.safeParse({ provider: 'anthropic', ui: { serve: { url: serve.url } } });
+    expect(result.success).toBe(false);
+  });
+
+  it.each([
+    ['ui', { serve, extra: 1 }],
+    ['ui.serve', { serve: { ...serve, extra: 1 } }],
+  ])('rejects unknown keys in %s', (_label, ui) => {
+    const result = wfReviewStageConfigSchema.safeParse({ provider: 'anthropic', ui });
+    expect(result.success).toBe(false);
+  });
+
+  it('accepts ui in the normalized review config', () => {
+    const result = normalizedReviewStageConfigSchema.safeParse({
+      provider: 'anthropic',
+      model: 'claude-sonnet-4-20250514',
+      backend: 'cli',
+      ui: { serve },
+    });
+    expect(result.success && result.data.ui).toEqual({ serve });
+  });
+});

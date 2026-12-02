@@ -189,6 +189,10 @@ export const COMMAND_DOCS = {
         command: 'wf issue:review --ticket-key PROJ-2971 --figma',
       },
       {
+        comment: 'Check UI changes in a browser during review; needs stages.review.ui and backend cli in wf.config',
+        command: 'wf issue:review --ticket-key PROJ-2971 -r app',
+      },
+      {
         comment: 'Override plan manifest Figma links with explicit frame URLs',
         command: 'wf issue:review --ticket-key PROJ-2971 --figma https://figma.com/design/abc/Page?node-id=1-1',
       },
