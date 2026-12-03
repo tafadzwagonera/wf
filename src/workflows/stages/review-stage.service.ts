@@ -8,6 +8,7 @@ import {
   CodeReview,
   requireAiResponseContent,
 } from '../../integrations/ai/ai.service';
+import type { CodeIssueSeverity } from '../../common/types/review.schema';
 import { formatReviewCallStack, formatReviewStateTransition } from '../../integrations/ai/review-trace';
 import { ReviewArtifact, TicketArtifact } from '../../agents/interfaces';
 import { StageAgentService, buildSanitisedJsonSchema } from '../../integrations/ai/stage-agent.service';
@@ -319,7 +320,7 @@ export class ReviewStageService {
         'review-stage',
       );
     }
-    return this.enforceEvidence(verified.review, verified.unverifiedIssueIndexes, repoDir);
+    return this.enforceEvidence(verified.review, verified.unverifiedIssueIndexes, verified.evidenceDemotions, repoDir);
   }
 
   private verifyEvidenceWithUiCitations(
@@ -338,18 +339,35 @@ export class ReviewStageService {
   private enforceEvidence(
     review: CodeReview,
     unverifiedIssueIndexes: number[],
+    evidenceDemotions: Array<{ index: number; demoteTo: CodeIssueSeverity }>,
     repoDir: string | undefined,
   ): CodeReview {
-    if (unverifiedIssueIndexes.length === 0) return review;
+    if (!repoDir) return this.logEnforcementSkipped(review, unverifiedIssueIndexes.length);
+    const updated = unverifiedIssueIndexes.length > 0
+      ? this.enforceUnverifiedDemotions(review, unverifiedIssueIndexes, repoDir)
+      : review;
+    if (evidenceDemotions.length === 0) return updated;
+    this.logEvidenceTierDemoted(evidenceDemotions.length, repoDir);
+    return this.applyEvidenceDemotions(updated, evidenceDemotions);
+  }
+
+  private enforceUnverifiedDemotions(
+    review: CodeReview,
+    unverifiedIssueIndexes: number[],
+    repoDir: string,
+  ): CodeReview {
     const count = unverifiedIssueIndexes.length;
-    if (!repoDir) return this.logEnforcementSkipped(review, count);
     appendToLogFile('WARN', `review-stage.evidence_demoted count=${count} repoDir=${repoDir}`, 'review-stage');
     return this.demoteUnverifiedIssues(review, unverifiedIssueIndexes);
   }
 
+  private logEvidenceTierDemoted(count: number, repoDir: string): void {
+    appendToLogFile('WARN', `review-stage.evidence_tier_demoted count=${count} repoDir=${repoDir}`, 'review-stage');
+  }
+
   private logEnforcementSkipped(review: CodeReview, count: number): CodeReview {
     const message = `review-stage.evidence_enforcement_skipped unverified=${count} reason=no_repo_dir`;
-    appendToLogFile('WARN', message, 'review-stage');
+    if (count > 0) appendToLogFile('WARN', message, 'review-stage');
     return review;
   }
 
@@ -357,6 +375,21 @@ export class ReviewStageService {
     const issues = review.issues.map((issue, index) =>
       unverifiedIssueIndexes.includes(index) ? { ...issue, unverified: true } : issue
     );
+    const approved = typeof review.modelApproved === 'boolean'
+      ? deriveApproval(issues, review.modelApproved)
+      : review.approved;
+    return { ...review, issues, approved };
+  }
+
+  private applyEvidenceDemotions(
+    review: CodeReview,
+    evidenceDemotions: Array<{ index: number; demoteTo: CodeIssueSeverity }>,
+  ): CodeReview {
+    const demotionByIndex = new Map(evidenceDemotions.map(d => [d.index, d.demoteTo]));
+    const issues = review.issues.map((issue, index) => {
+      const demoteTo = demotionByIndex.get(index);
+      return demoteTo ? { ...issue, evidenceDemotion: demoteTo } : issue;
+    });
     const approved = typeof review.modelApproved === 'boolean'
       ? deriveApproval(issues, review.modelApproved)
       : review.approved;

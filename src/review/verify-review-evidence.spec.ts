@@ -1,4 +1,4 @@
-import { verifyReviewEvidence } from './verify-review-evidence';
+import { verifyReviewEvidence, verifyEntryPointTrace, verifyConcreteTrigger, checkGraduatedEvidence } from './verify-review-evidence';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createTempDir } from '../common/testing/temp-dir';
@@ -284,5 +284,285 @@ describe('verifyReviewEvidence across repositories', () => {
     const { review } = verifyReviewEvidence(buildReview([citation]), buildReader(), noDeletedFiles);
 
     expect(review.issues[0].evidence).toBeUndefined();
+  });
+});
+
+describe('verifyEntryPointTrace', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('returns verified true when every step quote matches', () => {
+    const trace = {
+      entryPoint: 'POST /api/users',
+      steps: [
+        { file: 'src/a.ts', line: 3, quote: 'export const compile' },
+        { file: 'src/a.ts', line: 4, quote: 'return a;' },
+      ],
+    };
+
+    const result = verifyEntryPointTrace(trace, readLines);
+
+    expect(result.verified).toBe(true);
+  });
+
+  it('returns verified false when a step quote does not match', () => {
+    const trace = {
+      entryPoint: 'POST /api/users',
+      steps: [
+        { file: 'src/a.ts', line: 3, quote: 'export const compile' },
+        { file: 'src/a.ts', line: 4, quote: 'nowhere to be found' },
+      ],
+    };
+
+    const result = verifyEntryPointTrace(trace, readLines);
+
+    expect(result.verified).toBe(false);
+  });
+
+  it('returns verified false when a step file cannot be read', () => {
+    const trace = {
+      entryPoint: 'POST /api/users',
+      steps: [
+        { file: 'src/missing.ts', line: 1, quote: 'const a' },
+      ],
+    };
+
+    const result = verifyEntryPointTrace(trace, readLines);
+
+    expect(result.verified).toBe(false);
+  });
+
+  it('returns verified false when a step has no quote', () => {
+    const trace = {
+      entryPoint: 'POST /api/users',
+      steps: [
+        { file: 'src/a.ts', line: 3 } as never,
+      ],
+    };
+
+    const result = verifyEntryPointTrace(trace, readLines);
+
+    expect(result.verified).toBe(false);
+  });
+});
+
+describe('verifyConcreteTrigger', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('returns verified false when triggerPath is not provided', () => {
+    const trigger = {
+      input: 'x',
+      expectedOutput: 'y',
+      actualOutput: 'z',
+    };
+
+    const result = verifyConcreteTrigger(trigger, readLines);
+
+    expect(result.verified).toBe(false);
+  });
+
+  it('returns verified true when triggerPath citations all match', () => {
+    const trigger = {
+      input: 'x',
+      expectedOutput: 'y',
+      actualOutput: 'z',
+      triggerPath: [
+        { file: 'src/a.ts', line: 3, quote: 'export const compile' },
+      ],
+    };
+
+    const result = verifyConcreteTrigger(trigger, readLines);
+
+    expect(result.verified).toBe(true);
+  });
+
+  it('returns verified false when a triggerPath quote does not match', () => {
+    const trigger = {
+      input: 'x',
+      expectedOutput: 'y',
+      actualOutput: 'z',
+      triggerPath: [
+        { file: 'src/a.ts', line: 3, quote: 'nowhere' },
+      ],
+    };
+
+    const result = verifyConcreteTrigger(trigger, readLines);
+
+    expect(result.verified).toBe(false);
+  });
+});
+
+describe('checkGraduatedEvidence', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('returns empty object for info severity', () => {
+    const issue = { severity: 'info' as const, message: 'm' };
+
+    const result = checkGraduatedEvidence(issue, readLines);
+
+    expect(result).toEqual({});
+  });
+
+  it('returns empty object for documentation issue', () => {
+    const issue = { severity: 'warning' as const, message: 'm', origin: 'documentation' as const };
+
+    const result = checkGraduatedEvidence(issue, readLines);
+
+    expect(result).toEqual({});
+  });
+
+  it('returns demoteTo info for warning without verified entryPointTrace', () => {
+    const issue = { severity: 'warning' as const, message: 'm' };
+
+    const result = checkGraduatedEvidence(issue, readLines);
+
+    expect(result).toEqual({ demoteTo: 'info' });
+  });
+
+  it('returns empty object for warning with verified entryPointTrace', () => {
+    const issue = {
+      severity: 'warning' as const,
+      message: 'm',
+      entryPointTrace: {
+        entryPoint: 'POST /api/x',
+        steps: [{ file: 'src/a.ts', line: 3, quote: 'export const compile' }],
+      },
+    };
+
+    const result = checkGraduatedEvidence(issue, readLines);
+
+    expect(result).toEqual({});
+  });
+
+  it('returns demoteTo warning for error with verified trace but no trigger', () => {
+    const issue = {
+      severity: 'error' as const,
+      message: 'm',
+      entryPointTrace: {
+        entryPoint: 'POST /api/x',
+        steps: [{ file: 'src/a.ts', line: 3, quote: 'export const compile' }],
+      },
+    };
+
+    const result = checkGraduatedEvidence(issue, readLines);
+
+    expect(result).toEqual({ demoteTo: 'warning' });
+  });
+
+  it('returns demoteTo info for error with neither trace nor trigger', () => {
+    const issue = { severity: 'error' as const, message: 'm' };
+
+    const result = checkGraduatedEvidence(issue, readLines);
+
+    expect(result).toEqual({ demoteTo: 'info' });
+  });
+
+  it('returns empty object for error with verified trace and trigger', () => {
+    const issue = {
+      severity: 'error' as const,
+      message: 'm',
+      entryPointTrace: {
+        entryPoint: 'POST /api/x',
+        steps: [{ file: 'src/a.ts', line: 3, quote: 'export const compile' }],
+      },
+      concreteTrigger: {
+        input: 'x',
+        expectedOutput: 'y',
+        actualOutput: 'z',
+        triggerPath: [{ file: 'src/a.ts', line: 4, quote: 'return a;' }],
+      },
+    };
+
+    const result = checkGraduatedEvidence(issue, readLines);
+
+    expect(result).toEqual({});
+  });
+
+  it('returns demoteTo warning for error with verified trace but unverified trigger', () => {
+    const issue = {
+      severity: 'error' as const,
+      message: 'm',
+      entryPointTrace: {
+        entryPoint: 'POST /api/x',
+        steps: [{ file: 'src/a.ts', line: 3, quote: 'export const compile' }],
+      },
+      concreteTrigger: {
+        input: 'x',
+        expectedOutput: 'y',
+        actualOutput: 'z',
+      },
+    };
+
+    const result = checkGraduatedEvidence(issue, readLines);
+
+    expect(result).toEqual({ demoteTo: 'warning' });
+  });
+});
+
+describe('verifyReviewEvidence with graduated evidence', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('includes evidenceDemotions in result when warning lacks entryPointTrace', () => {
+    const review: CodeReview = {
+      summary: 's',
+      issues: [{ severity: 'warning', message: 'm' }],
+      suggestions: [],
+      approved: true,
+    };
+
+    const result = verifyReviewEvidence(review, readLines, noDeletedFiles);
+
+    expect(result.evidenceDemotions).toEqual([{ index: 0, demoteTo: 'info' }]);
+  });
+
+  it('includes evidenceDemotions when error lacks both trace and trigger', () => {
+    const review: CodeReview = {
+      summary: 's',
+      issues: [{ severity: 'error', message: 'm' }],
+      suggestions: [],
+      approved: true,
+    };
+
+    const result = verifyReviewEvidence(review, readLines, noDeletedFiles);
+
+    expect(result.evidenceDemotions).toEqual([{ index: 0, demoteTo: 'info' }]);
+  });
+
+  it('includes no evidenceDemotions for fully evidenced error', () => {
+    const review: CodeReview = {
+      summary: 's',
+      issues: [{
+        severity: 'error',
+        message: 'm',
+        entryPointTrace: {
+          entryPoint: 'x',
+          steps: [{ file: 'src/a.ts', line: 3, quote: 'export const compile' }],
+        },
+        concreteTrigger: {
+          input: 'x',
+          expectedOutput: 'y',
+          actualOutput: 'z',
+          triggerPath: [{ file: 'src/a.ts', line: 4, quote: 'return a;' }],
+        },
+      }],
+      suggestions: [],
+      approved: true,
+    };
+
+    const result = verifyReviewEvidence(review, readLines, noDeletedFiles);
+
+    expect(result.evidenceDemotions).toEqual([]);
+  });
+
+  it('returns empty evidenceDemotions array by default', () => {
+    const review: CodeReview = {
+      summary: 's',
+      issues: [{ severity: 'info', message: 'm' }],
+      suggestions: [],
+      approved: true,
+    };
+
+    const result = verifyReviewEvidence(review, readLines, noDeletedFiles);
+
+    expect(result.evidenceDemotions).toEqual([]);
   });
 });

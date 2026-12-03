@@ -1,11 +1,16 @@
-import type { CodeIssue, CodeReview, EvidenceCitation } from '../common/types/review.schema';
+import type { CodeIssue, CodeReview, CodeIssueSeverity, EvidenceCitation, EntryPointTrace, ConcreteTrigger } from '../common/types/review.schema';
 import { isDocumentationIssue } from './risk-adjusted-severity';
 
 const EVIDENCE_LINE_WINDOW = 10;
 
 export type ReadFileLines = (file: string) => string[] | undefined;
 
-export type VerifiedReviewEvidence = { review: CodeReview; droppedCount: number; unverifiedIssueIndexes: number[] };
+export type VerifiedReviewEvidence = {
+  review: CodeReview;
+  droppedCount: number;
+  unverifiedIssueIndexes: number[];
+  evidenceDemotions: Array<{ index: number; demoteTo: CodeIssueSeverity }>;
+};
 
 const offsetsNearestFirst = Array.from(
   { length: EVIDENCE_LINE_WINDOW * 2 + 1 },
@@ -74,14 +79,54 @@ const verifyIssue = (
   issue: CodeIssue,
   readLines: ReadFileLines,
   deletedFiles: ReadonlySet<string>,
-): { issue: CodeIssue; droppedCount: number; unverified: boolean } => {
+): { issue: CodeIssue; droppedCount: number; unverified: boolean; demotion?: CodeIssueSeverity } => {
   const evidence = verifyIssueEvidence(issue, readLines);
   const { droppedCount: lineDroppedCount, ...position } = verifyIssueLine(issue, readLines);
+  const graduated = checkGraduatedEvidence({ ...issue, ...position, evidence: evidence.value }, readLines);
   return {
     issue: { ...issue, ...position, evidence: evidence.value },
     droppedCount: evidence.droppedCount + lineDroppedCount,
     unverified: isUnverified(issue, evidence.value, deletedFiles),
+    demotion: graduated.demoteTo,
   };
+};
+
+const allCitationsVerified = (citations: EvidenceCitation[] | undefined, readLines: ReadFileLines): boolean =>
+  !!citations?.length && citations.every(citation => verifyCitation(citation, readLines).status === 'verified');
+
+export const verifyEntryPointTrace = (trace: EntryPointTrace, readLines: ReadFileLines): { verified: boolean } => ({
+  verified: allCitationsVerified(trace.steps, readLines),
+});
+
+export const verifyConcreteTrigger = (trigger: ConcreteTrigger, readLines: ReadFileLines): { verified: boolean } => ({
+  verified: allCitationsVerified(trigger.triggerPath, readLines),
+});
+
+const checkWarningEvidence = (issue: CodeIssue, readLines: ReadFileLines): { demoteTo?: CodeIssueSeverity } => {
+  const hasVerifiedTrace = issue.entryPointTrace
+    && verifyEntryPointTrace(issue.entryPointTrace, readLines).verified;
+  return hasVerifiedTrace ? {} : { demoteTo: 'info' };
+};
+
+const checkErrorEvidence = (issue: CodeIssue, readLines: ReadFileLines): { demoteTo?: CodeIssueSeverity } => {
+  const hasVerifiedTrace = issue.entryPointTrace
+    && verifyEntryPointTrace(issue.entryPointTrace, readLines).verified;
+  if (!hasVerifiedTrace) return { demoteTo: 'info' };
+  const hasVerifiedTrigger = issue.concreteTrigger
+    && verifyConcreteTrigger(issue.concreteTrigger, readLines).verified;
+  return hasVerifiedTrigger ? {} : { demoteTo: 'warning' };
+};
+
+export const checkGraduatedEvidence = (
+  issue: CodeIssue,
+  readLines: ReadFileLines,
+): { demoteTo?: CodeIssueSeverity } => {
+  if (isDocumentationIssue(issue)) return {};
+  switch (issue.severity) {
+    case 'warning': return checkWarningEvidence(issue, readLines);
+    case 'error': return checkErrorEvidence(issue, readLines);
+    default: return {};
+  }
 };
 
 const memoise = (readLines: ReadFileLines): ReadFileLines => {
@@ -92,14 +137,27 @@ const memoise = (readLines: ReadFileLines): ReadFileLines => {
   };
 };
 
+const buildVerifiedResult = (
+  review: CodeReview,
+  results: ReturnType<typeof verifyIssue>[],
+): VerifiedReviewEvidence => ({
+  review: { ...review, issues: results.map(result => result.issue) },
+  droppedCount: results.reduce((total, result) => total + result.droppedCount, 0),
+  unverifiedIssueIndexes: results.flatMap((result, index) => (result.unverified ? [index] : [])),
+  evidenceDemotions: results.flatMap((result, index) =>
+    (result.demotion ? [{ index, demoteTo: result.demotion }] : [])
+  ),
+});
+
 /**
  * Keep only issue evidence and issue lines whose quoted text is really on the cited line (or within a few lines).
  *
  * @param review - Parsed review whose issues may carry evidence citations
  * @param readFileLines - Returns a file's lines, or undefined when the file cannot be read
- * @param deletedFiles - Files the reviewed diff deletes; a citation into one of them exempts its issue from demotion
- * @returns Review with verified citations and issue lines (corrected to the quoted text), the number dropped, and
- * the indexes of non-documentation warnings and errors left with no verified citation and no deleted-file citation
+ * @param deletedFiles - Files the reviewed diff deletes; citations into deleted files exempt issues from demotion
+ * @returns Review with verified citations and lines (corrected to quoted text), dropped count,
+ * unverified warning/error indexes without verified citations, and evidence demotions for issues
+ * lacking their severity tier's proof
  */
 export const verifyReviewEvidence = (
   review: CodeReview,
@@ -108,9 +166,5 @@ export const verifyReviewEvidence = (
 ): VerifiedReviewEvidence => {
   const readLines = memoise(readFileLines);
   const results = review.issues.map(issue => verifyIssue(issue, readLines, deletedFiles));
-  return {
-    review: { ...review, issues: results.map(result => result.issue) },
-    droppedCount: results.reduce((total, result) => total + result.droppedCount, 0),
-    unverifiedIssueIndexes: results.flatMap((result, index) => (result.unverified ? [index] : [])),
-  };
+  return buildVerifiedResult(review, results);
 };

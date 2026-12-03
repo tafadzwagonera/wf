@@ -142,6 +142,12 @@ export const planFileListingInstructions = `3. Files that will be **modified** �
 
 export const planChangePrinciple = `Change principle: propose the most effective and sustainable change scoped to the ticket, including renames and cleanups that the change itself makes necessary. When a step extracts a helper, every remaining inline copy is migrated or deferred by name. Limit verification to files edited by this plan. Prefer changes that are replaceable or deletable without cascading effects.`;
 
+export const EVIDENCE_REQUIREMENT_RULE = 'Evidence rule: every warning or error carries at least one evidence citation (documentation findings are exempt); for something missing, cite the line where it would live and quote the code that lacks it; report a finding you cannot cite as "info" or as "Unverified assumption: ...".';
+
+export const GRADUATED_EVIDENCE_RULE = 'Graduated evidence rule: evidence requirements match severity tier — info needs a citation, warning also needs an entryPointTrace (call chain from user-reachable entry point like a route or CLI command to the issue, with file:line:quote at each step), error also needs a concreteTrigger (specific input/state producing wrong output, with a triggerPath of file:line:quote citations tracing the code path; a trigger without a triggerPath does not count). Issues lacking their tier\'s proof are demoted one tier at a time, not discarded.';
+
+export const CROSS_REPO_CITATION_RULE = 'Cross-repository citations: when a "Related repositories" section is present, cite code in a context repository as <repo-basename>/<path> (for example repo-b/src/client.ts); code in the reviewed repository keeps its repository-relative path.';
+
 /**
  * Format the Figma discovery block for the plan prompt.
  *
@@ -224,6 +230,7 @@ export const reviewInstructions = `   Review principles — apply judgment to ea
    Leave "approved" true when your issues alone explain the rejection; the tool derives the verdict
    from them. Set "approved" to false only to veto, for a concern you cannot pin to a line, and always say why in
    "approvalReason"; a veto without a reason is rejected and re-requested.
+   ${GRADUATED_EVIDENCE_RULE}
    Still report documentation issues — code comments, README.md, and Markdown specs — but
    never attach a risk score to them: they carry no probability of runtime or compile-time
    failure, so report severity alone and omit the "risk" field entirely from the JSON for
@@ -256,10 +263,6 @@ export const reviewTraceGuidance = `   Trace principles — use judgment, not me
    - Prefer honest provenance: label "unavailable" with empty structures rather than
      fabricating a path you cannot trace confidently.`;
 
-export const EVIDENCE_REQUIREMENT_RULE = 'Evidence rule: every warning or error carries at least one evidence citation (documentation findings are exempt); for something missing, cite the line where it would live and quote the code that lacks it; report a finding you cannot cite as "info" or as "Unverified assumption: ...".';
-
-export const CROSS_REPO_CITATION_RULE = 'Cross-repository citations: when a "Related repositories" section is present, cite code in a context repository as <repo-basename>/<path> (for example repo-b/src/client.ts); code in the reviewed repository keeps its repository-relative path.';
-
 export const investigatorSubAgentInstructions = `You are a read-only investigator sub-agent. Answer only the brief you are given.
 Use only these tools: read_file, list_files, search_files, run_readonly_command. Never modify anything.
 - Every claim cites file:line together with the exact quote of that line, copied after reading it via read_file.
@@ -268,7 +271,9 @@ Use only these tools: read_file, list_files, search_files, run_readonly_command.
 - Never recommend keeping, downgrading or discarding anything: do not downgrade or discard.
 Report in these sections, compactly:
 Findings: one entry per claim with file:line, quote, note.
-Refuting or partial evidence: entries in the same format.
+Entry-point traces: call chains from user-reachable entry points (routes, handlers, CLI commands) to the issue location, with file:line:quote for each step.
+Triggering inputs: specific inputs or state values that produce wrong output, with any code path citations (file:line:quote) showing how the trigger reaches the issue.
+Refuting or partial evidence: entries with file:line, quote, note.
 Recommendations: further places to look or checks to run.
 Unverified: anything you could not confirm with a cited line.`;
 
@@ -280,21 +285,27 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a su
    - ${subAgentBriefRule}
    - Before composing the trace, delegate codebase investigation to parallel read-only sub-agents:
      one walks the concrete call stack outward from each changed entry point, one records the
-     state captures and mutations along those frames, and one hunts execution-flow anomalies —
+     state captures and mutations along those frames, one hunts execution-flow anomalies —
      incorrect or needlessly complex flow, dead or unreachable code, impossible states,
-     contradictory guards, and other subtle bugs the diff introduces or exposes.
+     contradictory guards, and other subtle bugs the diff introduces or exposes, and one traces
+     entry-point call chains and concrete triggering inputs for high-impact findings (warnings and errors).
    - Treat every candidate issue as a working hypothesis, not a finding: before it may appear
      under "issues", dispatch a read-only sub-agent to validate it against the actual code and
      report the file:line evidence that confirms or refutes it, including the evidence that bounds
      frequency: the callers or entry points, and the guard, gate or config that decides how often the
-     path runs; for UI claims, the viewport position and timing. The main agent decides whether that
-     evidence shows the path is rare, the effect is not perceptible, or the path is unreachable, and
-     then adjusts risk or severity (including downgrading it) or discards the issue. Populate each
-     surviving issue's "evidence" array with the citations that substantiated it.
+     path runs; for UI claims, the viewport position and timing. For warnings and errors, also request
+     entry-point traces (call chains from user-reachable entry points like routes or CLI commands to the issue,
+     with file:line:quote at each step) and concrete triggering inputs (specific input/state values producing
+     wrong output with file:line:quote citations tracing the code path). The main agent decides whether that evidence shows the path
+     is rare, the effect is not perceptible, or the path is unreachable, and then adjusts risk or severity
+     (including downgrading it) or discards the issue. Populate each surviving issue's "evidence" array with the
+     citations that substantiated it, and include "entryPointTrace" and "concreteTrigger" on issues that meet the
+     threshold for those fields.
    - ${subAgentEvidenceRule}
    - Give every citation a "quote": the exact text of the cited line, copied from the file after
      re-reading it. The tool drops any citation whose quote is not found on or near that line.
    - ${EVIDENCE_REQUIREMENT_RULE}
+   - ${GRADUATED_EVIDENCE_RULE}
    - ${CROSS_REPO_CITATION_RULE}
    - Report one issue per location: never merge findings from several files or places into one
      issue; file and line must point at the code the issue is about. Give every issue a "quote":
@@ -305,11 +316,12 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a su
      validation inline with your read-only tools.`;
 
 export const reviewOutputSchema = `Return ONLY a valid JSON object. Reference:
-{"summary":"Rename display label from X to Y across all user-facing text.","issues":[{"severity":"warning","risk":0.8,"message":"Missing null check on result of repository.find() before property access.","file":"src/service.ts","line":42,"quote":"const user = await repository.find(id);","suggestion":"Guard against an undefined result before reading its fields.","evidence":[{"file":"src/repository.ts","line":88,"quote":"return rows.find(row => row.id === id);","note":"find() returns undefined when no row matches"}]},{"severity":"info","risk":0.4,"message":"Unused import spans multiple lines.","file":"src/utils.ts","line":10,"endLine":14},{"severity":"info","risk":0.2,"message":"Log message change loses diagnostic value."},{"severity":"warning","origin":"documentation","message":"New comment restates the code instead of explaining a non-obvious constraint.","file":"src/service.ts","line":55,"evidence":[{"file":"src/service.ts","line":55,"quote":"// Increment the counter by one","note":"the comment repeats the statement below it"}]},{"severity":"warning","risk":0.15,"message":"Retry handler is missing for the payment webhook, which is only reached when the gated legacy-billing flag is enabled for a single market.","file":"src/billing.ts","line":120,"evidence":[{"file":"src/billing.ts","line":120,"quote":"await client.post(webhookUrl, payload);","note":"the webhook call has no retry wrapper"}]},{"severity":"info","risk":0.2,"message":"Badge insertion causes a brief layout shift below the first screen, seen only by in-market visitors about a second after load.","file":"src/badge.ts","line":30,"uiEvidence":[{"scenario":"cart-badge","file":"screenshot-1.png","note":"badge appears only after the list renders"}]}],"traceProvenance":"evidence-based","callStack":[{"frame":"Service.method(params)","children":[{"frame":"Helper.transform(input)","children":[]}]}],"stateTransition":{"from":"entry-frame","to":"exit-frame","steps":[{"frame":"Service.method(params)","captured":[{"name":"dep","value":"Dep { ... }"}],"changes":[{"name":"dep","before":"old","after":"new"}],"children":[{"frame":"Helper.transform(input)","captured":[],"changes":[{"name":"result","before":null,"after":"transformed"}],"children":[]}]}]},"suggestions":["Extract predicate into a named helper for readability."],"approvalReason":"...","approved":true}
+{"summary":"Rename display label from X to Y across all user-facing text.","issues":[{"severity":"warning","risk":0.8,"message":"Missing null check on result of repository.find() before property access.","file":"src/service.ts","line":42,"quote":"const user = await repository.find(id);","suggestion":"Guard against an undefined result before reading its fields.","entryPointTrace":{"entryPoint":"POST /api/users/:id","steps":[{"file":"src/controller.ts","line":10,"quote":"async handleRequest(id)"},{"file":"src/service.ts","line":35,"quote":"const user = repository.find(id);"}]},"evidence":[{"file":"src/repository.ts","line":88,"quote":"return rows.find(row => row.id === id);","note":"find() returns undefined when no row matches"}]},{"severity":"error","risk":0.9,"message":"Array index not bounds-checked before access.","file":"src/parser.ts","line":55,"quote":"return items[index];","suggestion":"Add bounds check before accessing the array.","entryPointTrace":{"entryPoint":"parse(data)","steps":[{"file":"src/parser.ts","line":40,"quote":"function parse(data)"},{"file":"src/parser.ts","line":50,"quote":"for (const item of data)"}]},"concreteTrigger":{"input":"items=[1,2,3], index=10","expectedOutput":"RangeError for an out-of-bounds index","actualOutput":"undefined, because the index is never bounds-checked","triggerPath":[{"file":"src/parser.ts","line":55,"quote":"return items[index];"}]},"evidence":[{"file":"src/parser.ts","line":55,"quote":"return items[index];","note":"array access without bounds check"}]},{"severity":"info","risk":0.4,"message":"Unused import spans multiple lines.","file":"src/utils.ts","line":10,"endLine":14},{"severity":"info","risk":0.2,"message":"Log message change loses diagnostic value."},{"severity":"warning","origin":"documentation","message":"New comment restates the code instead of explaining a non-obvious constraint.","file":"src/service.ts","line":55,"evidence":[{"file":"src/service.ts","line":55,"quote":"// Increment the counter by one","note":"the comment repeats the statement below it"}]},{"severity":"warning","risk":0.15,"message":"Retry handler is missing for the payment webhook, which is only reached when the gated legacy-billing flag is enabled for a single market.","file":"src/billing.ts","line":120,"evidence":[{"file":"src/billing.ts","line":120,"quote":"await client.post(webhookUrl, payload);","note":"the webhook call has no retry wrapper"}]},{"severity":"info","risk":0.2,"message":"Badge insertion causes a brief layout shift below the first screen, seen only by in-market visitors about a second after load.","file":"src/badge.ts","line":30,"uiEvidence":[{"scenario":"cart-badge","file":"screenshot-1.png","note":"badge appears only after the list renders"}]}],"traceProvenance":"evidence-based","callStack":[{"frame":"Service.method(params)","children":[{"frame":"Helper.transform(input)","children":[]}]}],"stateTransition":{"from":"entry-frame","to":"exit-frame","steps":[{"frame":"Service.method(params)","captured":[{"name":"dep","value":"Dep { ... }"}],"changes":[{"name":"dep","before":"old","after":"new"}],"children":[{"frame":"Helper.transform(input)","captured":[],"changes":[{"name":"result","before":null,"after":"transformed"}],"children":[]}]}]},"suggestions":["Extract predicate into a named helper for readability."],"approvalReason":"...","approved":true}
 
 Prefer an absolute line number. Degrade to a line range (line + endLine) when the issue spans multiple lines. Omit line and endLine entirely when the issue cannot be pinned to specific lines.
 Populate each issue's "evidence" array with the file:line citations that substantiated it during validation.
 ${EVIDENCE_REQUIREMENT_RULE}
+${GRADUATED_EVIDENCE_RULE}
 ${CROSS_REPO_CITATION_RULE}
 Give every citation a "quote" holding the exact text of the cited line, copied from the file; the tool drops citations whose quote is not found on or within ten lines of that line.
 Report one issue per location; never merge findings from several files into one issue.

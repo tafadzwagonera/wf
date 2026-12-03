@@ -15,6 +15,7 @@ const createMockVerified = (issues: CodeIssue[], unverifiedIssueIndexes: number[
   review: { summary: 's', issues, suggestions: [], approved: true } as CodeReview,
   droppedCount: 0,
   unverifiedIssueIndexes,
+  evidenceDemotions: [],
 });
 
 const buildEvidenceDir = (): string => {

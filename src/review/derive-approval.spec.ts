@@ -164,6 +164,28 @@ describe('deriveApproval', () => {
     });
   });
 
+  describe('evidence demotion', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('returns true when an error is demoted to info and falls below the gate', () => {
+      const issues = [
+        { severity: 'error' as const, message: 'Critical issue', file: 'src/test.ts', line: 1, evidenceDemotion: 'info' as const },
+      ];
+      const result = deriveApproval(issues, true);
+      expect(result).toBe(true);
+    });
+
+    it('returns false when an error is demoted to warning and still blocks', () => {
+      const issues = [
+        { severity: 'error' as const, message: 'Issue', file: 'src/test.ts', line: 1, risk: 0.5, evidenceDemotion: 'warning' as const },
+      ];
+      const result = deriveApproval(issues, true);
+      expect(result).toBe(false);
+    });
+  });
+
   describe('model approval value handling', () => {
     afterEach(() => {
       jest.restoreAllMocks();

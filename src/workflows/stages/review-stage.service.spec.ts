@@ -364,12 +364,17 @@ describe('ReviewStageService', () => {
         expect(review.approved).toBe(false);
       });
 
-      it('keeps an evidence-backed error blocking', async () => {
+      it('keeps an evidence-backed error blocking when it has entryPointTrace and concreteTrigger', async () => {
         const { service, aiService } = await buildService();
         (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({
           approved: false,
           issues: [{
             severity: 'error', message: 'm', evidence: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }],
+            entryPointTrace: { entryPoint: 'x', steps: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }] },
+            concreteTrigger: {
+              input: 'x', expectedOutput: 'y', actualOutput: 'z',
+              triggerPath: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }],
+            },
           }],
         }));
 
@@ -379,6 +384,7 @@ describe('ReviewStageService', () => {
 
         expect(review.issues[0].severity).toBe('error');
         expect(review.issues[0].unverified).toBeUndefined();
+        expect(review.issues[0].evidenceDemotion).toBeUndefined();
         expect(review.approved).toBe(false);
       });
 
@@ -389,15 +395,27 @@ describe('ReviewStageService', () => {
         }],
       });
 
-      it('exempts an error whose cited file is deleted in the diff', async () => {
+      it('exempts an error whose cited file is deleted in the diff when it has entryPointTrace and concreteTrigger', async () => {
         const { service, aiService } = await buildService();
-        (aiService.reviewCode as jest.Mock).mockResolvedValue(missingFileReview());
+        (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({
+          approved: false,
+          issues: [{
+            severity: 'error', message: 'm',
+            evidence: [{ file: 'src/missing.ts', line: 1, quote: 'const a' }],
+            entryPointTrace: { entryPoint: 'x', steps: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }] },
+            concreteTrigger: {
+              input: 'x', expectedOutput: 'y', actualOutput: 'z',
+              triggerPath: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }],
+            },
+          }],
+        }));
         const diff = 'diff --git a/src/missing.ts b/src/missing.ts\ndeleted file mode 100644\n+++ /dev/null\n';
 
         const { review } = await service.reviewDiff(diff, { context: 'ticket PROJ-1: Evidence', repoDir: buildRepo() });
 
         expect(review.issues[0].severity).toBe('error');
         expect(review.issues[0].unverified).toBeUndefined();
+        expect(review.issues[0].evidenceDemotion).toBeUndefined();
         expect(review.approved).toBe(false);
       });
 
@@ -423,6 +441,49 @@ describe('ReviewStageService', () => {
         expect(review.issues[0].severity).toBe('error');
         expect(review.issues[0].unverified).toBeUndefined();
         expect(loggedMessages(logSpy).some(message => message.includes('review-stage.evidence_enforcement_skipped')))
+          .toBe(true);
+      });
+
+      it('keeps evidence tiers untouched when no repository directory is known', async () => {
+        const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        const { service, aiService } = await buildService();
+        (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({
+          approved: false,
+          modelApproved: false,
+          issues: [{
+            severity: 'warning', message: 'm', file: 'src/a.ts', line: 1,
+            evidence: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }],
+            entryPointTrace: { entryPoint: 'x', steps: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }] },
+          }],
+        }));
+
+        const { review } = await service.reviewDiff('diff --git a/file b/file', { context: 'ticket PROJ-1: Evidence' });
+
+        expect(review.issues[0].evidenceDemotion).toBeUndefined();
+        expect(review.approved).toBe(false);
+        expect(loggedMessages(logSpy).some(message => message.includes('review-stage.evidence_tier_demoted')))
+          .toBe(false);
+      });
+
+      it('demotes a cited error without an entry-point trace to info and approves the review', async () => {
+        const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        const { service, aiService } = await buildService();
+        (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({
+          approved: false,
+          issues: [{
+            severity: 'error', message: 'm', file: 'src/a.ts', line: 1,
+            evidence: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }],
+          }],
+        }));
+
+        const { review } = await service.reviewDiff('diff --git a/file b/file', {
+          context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
+        });
+
+        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'error', evidenceDemotion: 'info' }));
+        expect(review.issues[0].unverified).toBeUndefined();
+        expect(review.approved).toBe(true);
+        expect(loggedMessages(logSpy).some(message => message.includes('review-stage.evidence_tier_demoted count=1')))
           .toBe(true);
       });
 
