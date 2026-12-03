@@ -22,6 +22,7 @@ import {
 import type { StreamedRunResult, RunState } from '@openai/agents';
 import { OpenAIResponsesCompactionSession } from '@openai/agents-openai';
 import chalk from 'chalk';
+import { estimateLlmCostUsd, formatLlmCostLine } from '../llm-cost';
 import { appendToLogFile } from '../../../common/logger/log-file-writer';
 import * as fs from 'node:fs/promises';
 import { exec } from 'node:child_process';
@@ -367,30 +368,6 @@ export const parseRetryDelayMs = (error: unknown): number => {
   if (Number.isNaN(value) || value <= 0) return DEFAULT_RETRY_DELAY_IN_MS;
   const unit = (match[2] ?? 's').toLowerCase();
   return unit === 'ms' ? Math.ceil(value) : Math.ceil(value * 1000);
-};
-
-type OpenAiModelPricing = { inputPerMToken: number; cachedInputPerMToken: number; outputPerMToken: number };
-
-const openaiPricing: Record<string, OpenAiModelPricing> = {
-  'gpt-4.1': { inputPerMToken: 2, cachedInputPerMToken: 0.5, outputPerMToken: 8 },
-  'gpt-4.1-mini': { inputPerMToken: 0.4, cachedInputPerMToken: 0.1, outputPerMToken: 1.6 },
-  'gpt-4.1-nano': { inputPerMToken: 0.1, cachedInputPerMToken: 0.025, outputPerMToken: 0.4 },
-  'o4-mini': { inputPerMToken: 1.1, cachedInputPerMToken: 0.275, outputPerMToken: 4.4 },
-  'gpt-4o': { inputPerMToken: 2.5, cachedInputPerMToken: 1.25, outputPerMToken: 10 },
-  'gpt-4o-mini': { inputPerMToken: 0.15, cachedInputPerMToken: 0.075, outputPerMToken: 0.6 },
-  'gpt-5-mini': { inputPerMToken: 0.25, cachedInputPerMToken: 0.025, outputPerMToken: 2 },
-  'gpt-5.1-codex-mini': { inputPerMToken: 0.25, cachedInputPerMToken: 0.025, outputPerMToken: 2 },
-};
-
-export const estimateOpenAiCostUsd = (
-  model: string, inputTokens: number, outputTokens: number, cachedInputTokens: number
-): number | null => {
-  const pricing = openaiPricing[model];
-  if (!pricing) return null;
-  const uncached = inputTokens - cachedInputTokens;
-  return (uncached / 1_000_000) * pricing.inputPerMToken
-    + (cachedInputTokens / 1_000_000) * pricing.cachedInputPerMToken
-    + (outputTokens / 1_000_000) * pricing.outputPerMToken;
 };
 
 const checkDuplicateConstructor = (
@@ -1053,9 +1030,15 @@ const throwOnRunError = (
 const logUsageSummary = (summary: OpenAiUsageSummary, model: string): void => {
   if (summary.totalTokens <= 0) return;
   const cached = summary.cachedInputTokens > 0 ? ` (${summary.cachedInputTokens} cached)` : '';
-  console.log(chalk.cyan(`  [openai-agent] Usage: ${summary.inputTokens} input${cached} / ${summary.outputTokens} output tokens`));
-  const cost = estimateOpenAiCostUsd(model, summary.inputTokens, summary.outputTokens, summary.cachedInputTokens);
-  if (cost !== null) console.log(chalk.cyan(`  [openai-agent] Cost: ~$${cost.toFixed(4)} USD`));
+  console.log(chalk.cyan(`  [${OPENAI_AGENT_LABEL}] Usage: ${summary.inputTokens} input${cached} / ${summary.outputTokens} output tokens`));
+  const estimate = estimateLlmCostUsd('openai', model, {
+    uncachedInputTokens: Math.max(0, summary.inputTokens - summary.cachedInputTokens),
+    cachedInputTokens: summary.cachedInputTokens,
+    outputTokens: summary.outputTokens,
+  });
+  if (estimate && estimate.totalUsd > 0) {
+    console.log(chalk.cyan(formatLlmCostLine({ label: OPENAI_AGENT_LABEL, heading: 'Cost', estimate })));
+  }
 };
 
 const logFinalOutput = (finalOutput: string): void => {

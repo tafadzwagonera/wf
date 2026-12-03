@@ -17,7 +17,7 @@ import {
 } from './adapters/anthropic-agent.adapter';
 import { isUnavailableModelError } from './adapters/ai-provider-error.classify';
 import {
-  estimateOpenAiCostUsd, extractUsageFromEvent, OPENAI_AGENT_LABEL,
+  extractUsageFromEvent, OPENAI_AGENT_LABEL,
   formatProgressMessage as formatOpenAiProgressMessage,
 } from './adapters/openai-agent.adapter';
 import { loadAnthropicAgentSdk } from './adapters/load-anthropic-agent-sdk';
@@ -916,8 +916,18 @@ interface CodexStageResultOpts {
   inactivityTimeoutMs?: number;
 }
 
+const estimateOpenAiStageCostUsd = (
+  model: string,
+  counts: { inputTokens: number; outputTokens: number; cachedInputTokens: number },
+): number | undefined => estimateLlmCostUsd('openai', model, {
+  uncachedInputTokens: Math.max(0, counts.inputTokens - counts.cachedInputTokens),
+  cachedInputTokens: counts.cachedInputTokens,
+  outputTokens: counts.outputTokens,
+})?.totalUsd;
+
 const computeCodexCostUsd = (model: string | undefined, state: CodexStageResultState): number | undefined =>
-  estimateLlmCostUsd('openai', model, { inputTokens: state.inputTokens, outputTokens: state.outputTokens }) ?? undefined;
+  estimateLlmCostUsd('openai', model, { uncachedInputTokens: state.inputTokens, outputTokens: state.outputTokens })
+    ?.totalUsd;
 
 const processCodexStageResult = async (
   args: string[], repoDir: string, fullPrompt: string, stage: AgentStageName,
@@ -1942,9 +1952,7 @@ export class StageAgentService {
     for await (const event of streamedRun) this.accumulateOpenAiStreamEvent({ event, onProgress, progress });
     if (streamedRun.error) throw new AiProviderError(`OpenAI agent run failed: ${this.extractStreamError(streamedRun.error)}`);
     const content = serializeOpenAiFinalOutput(streamedRun.finalOutput);
-    const costUsd = model
-      ? estimateOpenAiCostUsd(model, counts.inputTokens, counts.outputTokens, counts.cachedInputTokens) ?? undefined
-      : undefined;
+    const costUsd = model ? estimateOpenAiStageCostUsd(model, counts) : undefined;
     return { content, costUsd };
   }
 

@@ -28,6 +28,7 @@ import type {
 import { loadAnthropicAgentSdk } from './load-anthropic-agent-sdk';
 import { isNodeOnPath, locateClaudeExecutable } from './locate-claude-executable';
 import { isSeaRuntime } from '../../../common/utils/runtime-assets';
+import { estimateAnthropicModelUsageCost, formatLlmCostLine } from '../llm-cost';
 import { buildSkillPromptFragment } from '../../../skills';
 import { detectVerificationStatus, resolveSkippedSteps, printVerificationReport, STALL_THRESHOLD } from './verification-report';
 import { logFileSummary } from './file-summary';
@@ -478,15 +479,24 @@ const runSdkSession = async (
   }
 };
 
+const logSdkCost = (result: SDKResultMessage, heading: string): void => {
+  const estimate = estimateAnthropicModelUsageCost(result.modelUsage);
+  if (estimate && estimate.totalUsd > 0) {
+    console.log(chalk.cyan(formatLlmCostLine({ label: ANTHROPIC_AGENT_LABEL, heading, estimate })));
+    return;
+  }
+  if (result.total_cost_usd > 0) {
+    console.log(chalk.cyan(`  [${ANTHROPIC_AGENT_LABEL}] ${heading}: $${result.total_cost_usd.toFixed(4)} USD`));
+  }
+};
+
 const logSdkUsage = (result: SDKResultMessage): void => {
   const usage = result.usage;
   if (usage) {
     const cachedLabel = usage.cache_read_input_tokens == null ? '' : ` (${usage.cache_read_input_tokens} cached)`;
     console.log(chalk.cyan(`  [${ANTHROPIC_AGENT_LABEL}] Usage: ${usage.input_tokens} input${cachedLabel} / ${usage.output_tokens} output tokens`));
   }
-  if (result.total_cost_usd > 0) {
-    console.log(chalk.cyan(`  [${ANTHROPIC_AGENT_LABEL}] Cost: $${result.total_cost_usd.toFixed(4)} USD`));
-  }
+  logSdkCost(result, 'Cost');
 };
 
 const logSdkSummary = (result: SDKResultMessage): void => {
@@ -519,9 +529,7 @@ const validateAndLogPassResult = (iterationResult: SDKResultMessage, passNumber:
     console.log(chalk.yellow(`  [${ANTHROPIC_AGENT_LABEL}] Pass ${passNumber + 1} completed with errors — continuing to next pass`));
   }
   console.log(chalk.green(`  [${ANTHROPIC_AGENT_LABEL}] Pass ${passNumber + 1} completed in ${iterationResult.num_turns} turn(s).`));
-  if (iterationResult.total_cost_usd > 0) {
-    console.log(chalk.cyan(`  [${ANTHROPIC_AGENT_LABEL}] Pass ${passNumber + 1} cost: $${iterationResult.total_cost_usd.toFixed(4)} USD`));
-  }
+  logSdkCost(iterationResult, `Pass ${passNumber + 1} cost`);
   return iterationResult.session_id;
 };
 

@@ -56,6 +56,7 @@ import {
   spawnCli,
   type ClaudeCliMessage,
 } from './claude-cli-runner';
+import { estimateAnthropicModelUsageCost, formatLlmCostLine } from '../llm-cost';
 import { buildSkillPromptFragment } from '../../../skills';
 
 const CLI_ADAPTER_LABEL = 'claude-cli';
@@ -208,15 +209,24 @@ const describeCliFailure = (message: ClaudeCliMessage): string => {
   return parts.length ? parts.join(' | ') : 'unknown error';
 };
 
+const logCliCost = (message: ClaudeCliMessage, heading: string): void => {
+  const estimate = estimateAnthropicModelUsageCost(message.modelUsage);
+  if (estimate && estimate.totalUsd > 0) {
+    console.log(chalk.cyan(formatLlmCostLine({ label: CLI_ADAPTER_LABEL, heading, estimate })));
+    return;
+  }
+  if (message.total_cost_usd && message.total_cost_usd > 0) {
+    console.log(chalk.cyan(`  [${CLI_ADAPTER_LABEL}] ${heading}: $${message.total_cost_usd.toFixed(4)} USD`));
+  }
+};
+
 const logCliResult = (message: ClaudeCliMessage, sessionId: string | undefined): void => {
   if (message.is_error) throw new AiProviderError(`Claude CLI failed: ${describeCliFailure(message)}`);
   logCliResultSummary(message);
   if (message.num_turns) {
     console.log(chalk.green(`  [${CLI_ADAPTER_LABEL}] Agent completed in ${message.num_turns} turn(s).`));
   }
-  if (message.total_cost_usd && message.total_cost_usd > 0) {
-    console.log(chalk.cyan(`  [${CLI_ADAPTER_LABEL}] Cost: $${message.total_cost_usd.toFixed(4)} USD`));
-  }
+  logCliCost(message, 'Cost');
   if (sessionId) {
     console.log(chalk.gray(`  [${CLI_ADAPTER_LABEL}] Provider session: ${sessionId}`));
   }
@@ -262,9 +272,7 @@ const logContinuationPassResult = (passNumber: number, message: ClaudeCliMessage
     ? chalk.yellow(`  [${CLI_ADAPTER_LABEL}] Pass ${passNumber} completed with errors — continuing`)
     : chalk.green(`  [${CLI_ADAPTER_LABEL}] Pass ${passNumber} completed in ${message.num_turns ?? '?'} turn(s).`);
   console.log(outcome);
-  if (message.total_cost_usd && message.total_cost_usd > 0) {
-    console.log(chalk.cyan(`  [${CLI_ADAPTER_LABEL}] Pass ${passNumber} cost: $${message.total_cost_usd.toFixed(4)} USD`));
-  }
+  logCliCost(message, `Pass ${passNumber} cost`);
 };
 
 type StallCheckParams = {

@@ -8,7 +8,6 @@ import {
   extractUsageFromEvent,
   formatProgressMessage,
   parseRetryDelayMs,
-  estimateOpenAiCostUsd,
   validateTypeScriptEdit,
   OpenAIAgentAdapter,
   oaiImplementTail,
@@ -521,33 +520,6 @@ describe('OpenAIAgentAdapter', () => {
 
     it('returns default when no delay pattern is found', () => {
       expect(parseRetryDelayMs(new Error('Rate limited'))).toBe(30_000);
-    });
-  });
-
-  describe('estimateOpenAiCostUsd', () => {
-    it('estimates cost for gpt-4.1-mini', () => {
-      // 100K input (no cache), 10K output
-      // input: 100K/1M * $0.40 = $0.04, output: 10K/1M * $1.60 = $0.016
-      const cost = estimateOpenAiCostUsd('gpt-4.1-mini', 100_000, 10_000, 0);
-      expect(cost).toBeCloseTo(0.056, 4);
-    });
-
-    it('discounts cached input tokens', () => {
-      // 100K input total, 60K cached, 40K uncached, 10K output
-      // uncached: 40K/1M * $0.40 = $0.016, cached: 60K/1M * $0.10 = $0.006, output: $0.016
-      const cost = estimateOpenAiCostUsd('gpt-4.1-mini', 100_000, 10_000, 60_000);
-      expect(cost).toBeCloseTo(0.038, 4);
-    });
-
-    it('estimates cost for gpt-4.1', () => {
-      // 50K input, 5K output
-      // input: 50K/1M * $2.00 = $0.10, output: 5K/1M * $8.00 = $0.04
-      const cost = estimateOpenAiCostUsd('gpt-4.1', 50_000, 5_000, 0);
-      expect(cost).toBeCloseTo(0.14, 4);
-    });
-
-    it('returns null for unknown models', () => {
-      expect(estimateOpenAiCostUsd('gpt-99', 100_000, 10_000, 0)).toBeNull();
     });
   });
 
@@ -1456,6 +1428,59 @@ describe('OpenAIAgentAdapter', () => {
       const logCalls = consoleSpy.mock.calls.map(call => String(call[0]));
       expect(logCalls.some(message => message.includes('Agent completed in 3 turn(s)'))).toBe(true);
       expect(logCalls.some(message => message.includes('Usage: 1000 input / 500 output tokens'))).toBe(true);
+    });
+
+    it('logs the input and output cost split without an approximation marker', async () => {
+      const repoDir = createManagedTempDir('openai-cost-split');
+      fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+      const mockRunResult = makeStreamedRun(
+        [
+          makeRawModelEvent({
+            type: 'response_done',
+            response: {
+              usage: {
+                inputTokens: 100_000,
+                outputTokens: 10_000,
+                totalTokens: 110_000,
+                inputTokensDetails: { cachedTokens: 60_000 },
+              },
+            },
+          }),
+        ],
+        'Done.'
+      );
+      mockRunner.mockImplementation(() => ({
+        run: jest.fn(async () => mockRunResult),
+        config: {},
+      }));
+      const adapter = await createAdapter({ 'stages.implement.model': 'gpt-4.1-mini' });
+      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      await adapter.generateAndVerify(makeParams(repoDir));
+
+      const costLines = consoleSpy.mock.calls.map(call => String(call[0])).filter(message => message.includes('Cost:'));
+      expect(costLines).toHaveLength(1);
+      expect(costLines[0]).not.toContain('~');
+      const match = /\[openai-agent\] Cost: input \(USD \$(\d+\.\d{4})\) \/ output \(USD \$(\d+\.\d{4})\)/.exec(costLines[0]);
+      expect(Number(match?.[1])).toBeCloseTo(0.022, 4);
+      expect(Number(match?.[2])).toBeCloseTo(0.016, 4);
+    });
+
+    it('prints no cost line when there is no usage', async () => {
+      const repoDir = createManagedTempDir('openai-cost-none');
+      fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+      const mockRunResult = makeStreamedRun([], 'Done.');
+      mockRunner.mockImplementation(() => ({
+        run: jest.fn(async () => mockRunResult),
+        config: {},
+      }));
+      const adapter = await createAdapter({ 'stages.implement.model': 'gpt-4.1-mini' });
+      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      await adapter.generateAndVerify(makeParams(repoDir));
+
+      const costLines = consoleSpy.mock.calls.map(call => String(call[0])).filter(message => message.includes('Cost:'));
+      expect(costLines).toHaveLength(0);
     });
 
     it('passes a compaction session to Runner.run()', async () => {

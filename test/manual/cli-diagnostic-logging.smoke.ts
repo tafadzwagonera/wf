@@ -118,11 +118,23 @@ function checkToolUseLogs(lines: string[]): void {
   assert('Failed tool_result logs Verification failed', lines.some(l => /Verification failed.*npm run lint/.test(l)), `no match in: ${lines.filter(l => /Verification/.test(l)).join(' | ') || '(none)'}`);
 }
 
+const splitCostMessage: Record<string, unknown> = {
+  type: 'result',
+  result: 'done',
+  num_turns: 1,
+  total_cost_usd: 0.01,
+  modelUsage: { 'claude-sonnet-5-5': { inputTokens: 5000, outputTokens: 2000, cacheReadInputTokens: 1500 } },
+};
+
+function checkSplitCostLog(splitLines: string[]): void {
+  assert('Result with modelUsage logs input/output cost split', splitLines.some(l => /Cost: input \(USD \$0\.0103\) \/ output \(USD \$0\.0200\)/.test(l)), `no match in: ${splitLines.filter(l => /Cost/.test(l)).join(' | ') || '(none)'}`);
+}
+
 function checkMetaLogs(lines: string[], noSessionLines: string[]): void {
   assert('Read tool_use logs tool activity', lines.some(l => /Read.*package\.json/.test(l)), `no match in: ${lines.filter(l => /Read/.test(l)).join(' | ') || '(none)'}`);
   assert('rate_limit_event logs via SDK-compatible path', lines.some(l => /Rate limit/.test(l)), `no match in: ${lines.filter(l => /[Rr]ate/.test(l)).join(' | ') || '(none)'}`);
   assert('Result logs turn count', lines.some(l => /Agent completed in 5 turn/.test(l)), `no match in: ${lines.filter(l => /turn/.test(l)).join(' | ') || '(none)'}`);
-  assert('Result logs cost', lines.some(l => /Cost.*\$0\.1200/.test(l)), `no match in: ${lines.filter(l => /Cost/.test(l)).join(' | ') || '(none)'}`);
+  assert('Usage-less result falls back to total cost line', lines.some(l => /Cost: \$0\.1200 USD/.test(l)), `no match in: ${lines.filter(l => /Cost/.test(l)).join(' | ') || '(none)'}`);
   assert('Result logs session ID', lines.some(l => /Provider session:.*s1/.test(l)), `no match in: ${lines.filter(l => /[Ss]ession/.test(l)).join(' | ') || '(none)'}`);
   assert('No Session: line when session_id is absent', noSessionLines.filter(l => /Session:/.test(l)).length === 0, `unexpected match in: ${noSessionLines.filter(l => /Session/.test(l)).join(' | ')}`);
 }
@@ -131,7 +143,9 @@ async function main(): Promise<void> {
   console.log(chalk.bold('\nCLI diagnostic logging smoke test\n'));
   const lines = await runWithMessages(diagnosticMessages);
   const noSessionLines = await runWithMessages([{ type: 'result', result: 'done', num_turns: 1, total_cost_usd: 0.01 }]);
+  const splitLines = await runWithMessages([splitCostMessage]);
   checkToolUseLogs(lines);
+  checkSplitCostLog(splitLines);
   checkMetaLogs(lines, noSessionLines);
   summarise(counts);
 }

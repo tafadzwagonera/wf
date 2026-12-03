@@ -79,7 +79,17 @@ import { UiDesignScreenshotsStageService } from '../../review/ui-design-screensh
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
 import { agentStageNameSchema } from '../../common/types/agent.schema';
 import { estimateLlmCostUsd } from './llm-cost';
+
 import type { StageAgentService } from './stage-agent.service';
+
+const estimateResponseCostUsd = (
+  provider: string,
+  model: string,
+  usage: AIResponse['usage'],
+): number | undefined => usage && estimateLlmCostUsd(provider, model, {
+  uncachedInputTokens: usage.inputTokens,
+  outputTokens: usage.outputTokens,
+})?.totalUsd;
 
 export const STAGE_AGENT_SERVICE_TOKEN = 'StageAgentService' as const;
 
@@ -1088,7 +1098,7 @@ export class AiService {
     try {
       const provider = response.provider ?? 'unknown';
       const model = response.model ?? 'unknown';
-      const cost = response.costUsd ?? estimateLlmCostUsd(provider, model, response.usage);
+      const cost = response.costUsd ?? estimateResponseCostUsd(provider, model, response.usage);
       const costStr = cost == null ? 'n/a' : `$${cost.toFixed(4)}`;
       this.logger.info(`llm.adapter resolved-provider=${provider} resolved-model=${model}`, 'llm-adapter');
       appendToLogFile('INFO', `llm.adapter resolved-provider=${provider} resolved-model=${model} cost=${costStr}`, 'llm-adapter');

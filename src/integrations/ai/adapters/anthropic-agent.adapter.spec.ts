@@ -498,6 +498,14 @@ describe('AnthropicAgentAdapter', () => {
         cache_creation: null,
       };
       (resultWithCost as any).total_cost_usd = 0.0234;
+      (resultWithCost as any).modelUsage = {
+        'claude-sonnet-5-5': {
+          inputTokens: 5000,
+          outputTokens: 2000,
+          cacheReadInputTokens: 1500,
+          cacheCreationInputTokens: 0,
+        },
+      };
       const mockSession = makeSdkSession([resultWithCost]);
       const mockQuery = jest.fn().mockReturnValue(mockSession);
       mockSdkModule({
@@ -515,7 +523,36 @@ describe('AnthropicAgentAdapter', () => {
             message.includes('Usage: 5000 input') && message.includes('1500 cached') && message.includes('2000 output')
         )
       ).toBe(true);
-      expect(logCalls.some(message => message.includes('Cost:') && message.includes('$0.0234'))).toBe(true);
+      const costLines = logCalls.filter(message => message.includes('Cost:'));
+      expect(costLines).toHaveLength(1);
+      const match = /input \(USD \$(\d+\.\d{4})\) \/ output \(USD \$(\d+\.\d{4})\)/.exec(costLines[0]);
+      expect(Number(match?.[1])).toBeCloseTo(0.0103, 4);
+      expect(Number(match?.[2])).toBeCloseTo(0.02, 4);
+    });
+
+    it('falls back to the total cost line when modelUsage is absent', async () => {
+      const resultWithCost = makeResultSuccess();
+      (resultWithCost as any).total_cost_usd = 0.0234;
+      mockSdkModule({ query: jest.fn().mockReturnValue(makeSdkSession([resultWithCost])) } as never);
+      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      const adapter = await createAdapter();
+      await adapter.generateAndVerify(makeParams());
+
+      const costLines = consoleSpy.mock.calls.map(call => String(call[0])).filter(message => message.includes('Cost:'));
+      expect(costLines).toHaveLength(1);
+      expect(costLines[0]).toContain('Cost: $0.0234 USD');
+    });
+
+    it('prints no cost line when total cost is zero', async () => {
+      mockSdkModule({ query: jest.fn().mockReturnValue(makeSdkSession([makeResultSuccess()])) } as never);
+      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      const adapter = await createAdapter();
+      await adapter.generateAndVerify(makeParams());
+
+      const costLines = consoleSpy.mock.calls.map(call => String(call[0])).filter(message => message.includes('Cost:'));
+      expect(costLines).toHaveLength(0);
     });
 
     it('reads mechanical model from stages.implement.models.mechanical config', async () => {

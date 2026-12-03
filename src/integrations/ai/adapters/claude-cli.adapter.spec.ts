@@ -1488,6 +1488,67 @@ describe('ClaudeCliAdapter', () => {
     expect(mockSpawnCli.mock.calls[0][2]).toContain('- /tmp/design.png');
   });
 
+  describe('cost line', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    const runWithResult = async (result: Record<string, unknown>): Promise<string[]> => {
+      mockSpawnCli.mockReturnValue(
+        (async function* () {
+          yield { type: 'result', result: 'done', session_id: 's1', num_turns: 1, ...result };
+        })()
+      );
+      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const adapter = await createAdapter();
+      await adapter.generateAndVerify({
+        ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
+        planArtifact: {
+          plan: { action: 'fix', summary: 'test', steps: [{ description: 'step 1' }], estimatedComplexity: 'low', affectedFiles: [], affectedRepositories: [] },
+          action: 'fix', path: '/tmp/p.json',
+        },
+        options: { trackerName: 'jira', repoDir: '/repo' },
+        verificationScripts: [],
+        repoFiles: [],
+        repoName: 'repo',
+        trackedFilePaths: [],
+      });
+      return consoleSpy.mock.calls.map(call => String(call[0])).filter(line => line.includes('Cost:'));
+    };
+
+    it('prints the input and output split when modelUsage is present', async () => {
+      const costLines = await runWithResult({
+        total_cost_usd: 0.0234,
+        modelUsage: {
+          'claude-sonnet-5-5': {
+            inputTokens: 5000,
+            outputTokens: 2000,
+            cacheReadInputTokens: 1500,
+            cacheCreationInputTokens: 0,
+          },
+        },
+      });
+
+      expect(costLines).toHaveLength(1);
+      const match = /input \(USD \$(\d+\.\d{4})\) \/ output \(USD \$(\d+\.\d{4})\)/.exec(costLines[0]);
+      expect(Number(match?.[1])).toBeCloseTo(0.0103, 4);
+      expect(Number(match?.[2])).toBeCloseTo(0.02, 4);
+    });
+
+    it('falls back to the total cost line when modelUsage is absent', async () => {
+      const costLines = await runWithResult({ total_cost_usd: 0.0234 });
+
+      expect(costLines).toHaveLength(1);
+      expect(costLines[0]).toContain('Cost: $0.0234 USD');
+    });
+
+    it('prints no cost line when total cost is zero', async () => {
+      const costLines = await runWithResult({ total_cost_usd: 0 });
+
+      expect(costLines).toHaveLength(0);
+    });
+  });
+
   describe('continuation pass design screenshots', () => {
     afterEach(() => {
       jest.restoreAllMocks();

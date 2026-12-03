@@ -38,6 +38,12 @@ export interface ClaudeCliMessage {
     output_tokens: number;
     cache_read_input_tokens?: number;
   };
+  modelUsage?: Record<string, {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadInputTokens?: number;
+    cacheCreationInputTokens?: number;
+  }>;
   tool_name?: string;
   last_tool_name?: string;
   files?: Array<{ filename: string }>;
