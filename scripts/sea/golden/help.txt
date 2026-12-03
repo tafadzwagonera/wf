@@ -646,15 +646,18 @@ Commands:
                          `is_error` responses or spawn errors are surfaced in
                          the console log with the first line of the extracted
                          diagnostic so the root cause is visible without opening
-                         a log file. When `stages.review.ui` is configured, the
-                         backend is `cli` and the provider is `anthropic`, a
-                         local-changes review (never a pull request diff) starts
-                         the configured dev server, runs Playwright browser
-                         scenarios proposed by a read-only planning call, and
-                         gives the reviewer the screenshots and snapshots as
-                         evidence it can cite; any problem is logged to the
-                         agent log, prints one `[ui-verification]` skip line
-                         unless `--silent` is set, and the review continues.
+                         a log file. When `stages.review.verifyUi` is `true` or
+                         an object, or `--verify-ui` is passed, the backend is
+                         `cli` and the provider is `anthropic`, a local-changes
+                         review (never a pull request diff) starts the dev
+                         server (inferred as `<package manager> dev --port
+                         47193` unless `serve.command` is set), runs Playwright
+                         browser scenarios proposed by a read-only planning
+                         call, and gives the reviewer the screenshots and
+                         snapshots as evidence it can cite; any problem is
+                         logged to the agent log, prints one `[ui-verification]`
+                         skip line unless `--silent` is set, and the review
+                         continues.
   issue                   Complete workflow: fetch, plan, implement, review, and
                          commit. Use --from and --to to control stage range.
                          Pass --repos to specify repositories: the first repo
@@ -665,5 +668,7 @@ Commands:
                          resolved artifact. When `--session-id` is provided, the
                          command resumes saved workflow metadata and rejects a
                          redundant positional plan token.
+  setup:playwright        Install the wf-owned Playwright and Chromium under
+                         ~/.wf/playwright for UI verification.
 
 Use wf <command> --help for command-specific details.

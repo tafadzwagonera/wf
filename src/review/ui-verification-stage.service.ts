@@ -9,13 +9,17 @@ import type {
   UiEvidencePromptInput, UiProbeDriverInput, UiProbePlan, UiProbeScenarioResult,
 } from '../common/types/ui-probe.schema';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
+import { isSeaRuntime } from '../common/utils/runtime-assets';
 import { slugify } from '../agents/utils';
 import { resolveDefaultStageBackend } from '../config/stage-backend-defaults';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import { DevServerHandle, startDevServer } from './dev-server';
-import { UiProbeDriverOutcome, computeDriverTimeoutMs, runUiProbeDriver } from './ui-probe-driver-runner';
+import {
+  UiProbeDriverOutcome, computeDriverTimeoutMs, resolveNodeExecutable, runUiProbeDriver,
+} from './ui-probe-driver-runner';
+import { ensurePlaywrightReady } from './ui-probe-playwright-install';
 import { planUiProbes } from './ui-probe-planner';
-import { resolveUiServe } from './resolve-ui-serve';
+import { EnabledVerifyUiConfig, ResolvedUiServe, resolveUiServe } from './resolve-ui-serve';
 import { UiProbeRuntime, resolveUiProbeRuntime } from './ui-probe-runtime';
 
 const LOG_CONTEXT = 'ui-verification';
@@ -27,6 +31,7 @@ export interface UiVerificationParams {
   ticketContext: string;
   repoDir: string;
   evidenceDir: string;
+  force?: boolean;
   onProgress?: StageProgressCallback;
 }
 
@@ -58,6 +63,19 @@ const buildUniqueSlugs = (plan: UiProbePlan): UiProbeDriverInput['scenarios'] =>
   });
 };
 
+const buildDriverInput = ({ baseUrl, ui, plan }: {
+  baseUrl: string; ui: WfReviewUiConfig; plan: UiProbePlan;
+}): UiProbeDriverInput => ({
+  baseUrl,
+  scenarioTimeoutMs: ui.scenarioTimeoutMs ?? UI_PROBE_SCENARIO_TIMEOUT_MS,
+  scenarios: buildUniqueSlugs(plan),
+});
+
+const withPlaywrightRoot = (runtime: UiProbeRuntime, playwrightRoot: string | undefined): UiProbeRuntime => ({
+  ...runtime,
+  playwrightRoot: playwrightRoot ?? runtime.playwrightRoot,
+});
+
 const describeScenario = (scenario: UiProbeScenarioResult): string => `${scenario.slug} ${scenario.status}`;
 
 @Injectable()
@@ -68,14 +86,20 @@ export class UiVerificationStageService {
   ) {}
 
   async runIfEnabled(params: UiVerificationParams): Promise<UiVerificationResult | undefined> {
-    const ui = this.configService.get<WfReviewUiConfig>('stages.review.ui');
-    if (!ui) {
-      appendToLogFile('DEBUG', 'ui-verification.disabled reason=stages.review.ui not configured', LOG_CONTEXT);
+    const verifyUi = this.resolveVerifyUi(params.force);
+    if (!verifyUi) {
+      appendToLogFile('DEBUG', 'ui-verification.disabled reason=stages.review.verifyUi not enabled', LOG_CONTEXT);
       return undefined;
     }
     const gateReason = this.resolveGateReason();
     if (gateReason) return this.skip(gateReason, params);
-    return this.execute(ui, params);
+    return this.execute(verifyUi, params);
+  }
+
+  private resolveVerifyUi(force: boolean | undefined): EnabledVerifyUiConfig | undefined {
+    const configured = this.configService.get<EnabledVerifyUiConfig | false>('stages.review.verifyUi');
+    if (!force) return configured || undefined;
+    return typeof configured === 'object' ? configured : true;
   }
 
   private resolveGateReason(): string | undefined {
@@ -95,29 +119,55 @@ export class UiVerificationStageService {
     return undefined;
   }
 
-  private async execute(ui: WfReviewUiConfig, params: UiVerificationParams): Promise<UiVerificationResult | undefined> {
-    const runtime = await attempt('UI probe runtime', resolveUiProbeRuntime);
-    if (!runtime.ok) return this.skip(runtime.reason, params);
-    const prepared = await attempt('evidence folder', () => this.recreateEvidenceDir(params.evidenceDir));
+  private async execute(
+    verifyUi: EnabledVerifyUiConfig, params: UiVerificationParams,
+  ): Promise<UiVerificationResult | undefined> {
+    const ui: WfReviewUiConfig = typeof verifyUi === 'object' ? verifyUi : {};
+    const prepared = await this.prepare(verifyUi, params);
     if (!prepared.ok) return this.skip(prepared.reason, params);
-    const server = await this.startServer(ui, params);
+    const { runtime, serve } = prepared.value;
+    params.onProgress?.(`${PROGRESS_PREFIX} serving with: ${serve.command}`);
+    const server = await this.startServer(ui, serve, params);
     if (!server.ok) return this.skip(server.reason, params);
-    params.onProgress?.(`${PROGRESS_PREFIX} dev server ready at ${this.baseUrl(ui)}`);
-    return this.probeWithServer({ ui, params, runtime: runtime.value, server: server.value });
+    params.onProgress?.(`${PROGRESS_PREFIX} dev server ready at ${serve.url}`);
+    return this.probeWithServer({ ui, serve, params, runtime, server: server.value });
   }
 
-  private baseUrl(ui: WfReviewUiConfig): string {
-    return resolveUiServe(ui.serve).url;
+  private async prepare(
+    verifyUi: EnabledVerifyUiConfig, params: UiVerificationParams,
+  ): Promise<Attempt<{ runtime: UiProbeRuntime; serve: ResolvedUiServe }>> {
+    const runtime = await attempt('UI probe runtime', resolveUiProbeRuntime);
+    if (!runtime.ok) return runtime;
+    const node = await attempt('Node.js lookup', resolveNodeExecutable);
+    if (!node.ok) return node;
+    const serve = resolveUiServe(verifyUi, params.repoDir);
+    if (!serve.ok) return serve;
+    const playwright = await this.ensurePlaywright(params);
+    if (!playwright.ok) return playwright;
+    const folder = await attempt('evidence folder', () => this.recreateEvidenceDir(params.evidenceDir));
+    if (!folder.ok) return folder;
+    return { ok: true, value: { runtime: withPlaywrightRoot(runtime.value, playwright.value), serve: serve.value } };
   }
 
-  private startServer(ui: WfReviewUiConfig, params: UiVerificationParams): Promise<Attempt<DevServerHandle>> {
-    const serve = resolveUiServe(ui.serve);
+  private async ensurePlaywright(params: UiVerificationParams): Promise<Attempt<string | undefined>> {
+    if (!isSeaRuntime()) return { ok: true, value: undefined };
+    const result = await ensurePlaywrightReady({
+      onInstalling: version => params.onProgress?.(`${PROGRESS_PREFIX} installing Playwright ${version} and Chromium`),
+      onWaitingForLock: lockPath =>
+        params.onProgress?.(`${PROGRESS_PREFIX} waiting for another wf install to finish (lock: ${lockPath})`),
+    });
+    return result.ok ? { ok: true, value: result.playwrightRoot } : result;
+  }
+
+  private startServer(
+    ui: WfReviewUiConfig, serve: ResolvedUiServe, params: UiVerificationParams,
+  ): Promise<Attempt<DevServerHandle>> {
     return attempt('dev server', () => startDevServer({
       command: serve.command,
       url: serve.url,
       cwd: params.repoDir,
-      readyTimeoutMs: ui.serve.readyTimeoutMs ?? DEV_SERVER_READY_TIMEOUT_MS,
-      env: { PORT: String(serve.port) },
+      readyTimeoutMs: ui.serve?.readyTimeoutMs ?? DEV_SERVER_READY_TIMEOUT_MS,
+      env: serve.env,
     }));
   }
 
@@ -127,12 +177,13 @@ export class UiVerificationStageService {
   }
 
   private async probeWithServer(context: {
-    ui: WfReviewUiConfig; params: UiVerificationParams; runtime: UiProbeRuntime; server: DevServerHandle;
+    ui: WfReviewUiConfig; serve: ResolvedUiServe; params: UiVerificationParams;
+    runtime: UiProbeRuntime; server: DevServerHandle;
   }): Promise<UiVerificationResult | undefined> {
-    const { ui, params, runtime, server } = context;
-    const result = await this.planAndRun(ui, params, runtime);
+    const { ui, serve, params, runtime, server } = context;
+    const result = await this.planAndRun({ ui, baseUrl: serve.url, params, runtime });
     if (result.ok && result.value.length > 0) {
-      const evidence = { evidenceDir: params.evidenceDir, baseUrl: this.baseUrl(ui), scenarios: result.value };
+      const evidence = { evidenceDir: params.evidenceDir, baseUrl: serve.url, scenarios: result.value };
       return { evidence, stop: () => this.stopServer(server) };
     }
     await this.stopServer(server);
@@ -144,35 +195,33 @@ export class UiVerificationStageService {
     if (!stopped.ok) appendToLogFile('WARN', `ui-verification.stop_failed reason=${stopped.reason}`, LOG_CONTEXT);
   }
 
-  private planProbes(ui: WfReviewUiConfig, params: UiVerificationParams): Promise<Attempt<UiProbePlan>> {
+  private planProbes(baseUrl: string, params: UiVerificationParams): Promise<Attempt<UiProbePlan>> {
     return attempt('probe planning', () => planUiProbes({
       stageAgentService: this.stageAgentService,
       diff: params.diff,
       guidelines: params.guidelines,
       ticketContext: params.ticketContext,
       repoDir: params.repoDir,
-      baseUrl: this.baseUrl(ui),
+      baseUrl,
     }));
   }
 
-  private async planAndRun(
-    ui: WfReviewUiConfig, params: UiVerificationParams, runtime: UiProbeRuntime,
-  ): Promise<Attempt<UiProbeScenarioResult[]>> {
-    const plan = await this.planProbes(ui, params);
+  private async planAndRun(context: {
+    ui: WfReviewUiConfig; baseUrl: string; params: UiVerificationParams; runtime: UiProbeRuntime;
+  }): Promise<Attempt<UiProbeScenarioResult[]>> {
+    const { params } = context;
+    const plan = await this.planProbes(context.baseUrl, params);
     if (!plan.ok) return plan;
     if (plan.value.scenarios.length === 0) return { ok: true, value: [] };
     params.onProgress?.(`${PROGRESS_PREFIX} running ${plan.value.scenarios.length} scenario(s)`);
-    return this.runDriver(ui, params, runtime, plan.value);
+    return this.runDriver({ ...context, plan: plan.value });
   }
 
-  private async runDriver(
-    ui: WfReviewUiConfig, params: UiVerificationParams, runtime: UiProbeRuntime, plan: UiProbePlan,
-  ): Promise<Attempt<UiProbeScenarioResult[]>> {
-    const input: UiProbeDriverInput = {
-      baseUrl: this.baseUrl(ui),
-      scenarioTimeoutMs: ui.scenarioTimeoutMs ?? UI_PROBE_SCENARIO_TIMEOUT_MS,
-      scenarios: buildUniqueSlugs(plan),
-    };
+  private async runDriver(context: {
+    ui: WfReviewUiConfig; baseUrl: string; params: UiVerificationParams; runtime: UiProbeRuntime; plan: UiProbePlan;
+  }): Promise<Attempt<UiProbeScenarioResult[]>> {
+    const { ui, baseUrl, params, runtime, plan } = context;
+    const input = buildDriverInput({ baseUrl, ui, plan });
     const outcome = await attempt('probe driver', () => runUiProbeDriver({
       runtime, input, evidenceDir: params.evidenceDir, timeoutMs: computeDriverTimeoutMs(input),
     }));

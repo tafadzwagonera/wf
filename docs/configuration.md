@@ -73,14 +73,14 @@ The sections below cover the larger settings: [Stage Options](#stage-options), [
 - `stages.generate`, `stages.plan`, and `stages.review` accept `outputFormat?: 'json' | 'md' | 'yaml' | 'yml'` to override the default format for the stage (generate=md, plan=json, review=md). For `stages.review`, it also sets the file extension and format of the saved ticket review (`<ticket>-review.<format>`). When reading, `wf` finds the review in any format.
 - `stages.review` accepts `maxDiffLength?: number` (whole number, 1 or more, default 80 000). A diff longer than this is split and summarised before it is sent to the model. Large patches are grouped into as few CLI calls as possible, within a 60 000-character budget per chunk. The number of calls depends on the number of chunks, not the number of files.
 - `stages.review` accepts `epilogueTimeoutMs?: number` (whole number, 0 or more, default 30 000). It is the time limit for the final CLI step that turns the structured review JSON into readable text. It applies only when `backend` is `cli`. Set it to `0` to remove the limit. Lower it when speed matters more than completeness.
-- `stages.review` accepts `ui?: { serve: { command: string; port?: number; url?: string; readyTimeoutMs?: number }; scenarioTimeoutMs?: number }` (strict). It turns on [UI verification](#ui-verification) and needs `backend: 'cli'`.
+- `stages.review` accepts `verifyUi?: boolean | { serve?: { command?: string; port?: number; url?: string; readyTimeoutMs?: number }; scenarioTimeoutMs?: number }` (the object is strict). `true`, or an object without `serve.command`, turns on [UI verification](#ui-verification) with an inferred dev server, `--verify-ui` turns it on for one run, and it needs `backend: 'cli'`. The old `ui` key fails config loading with a message naming `stages.review.verifyUi`.
 
 ### UI Verification
 
-- `stages.review.ui.serve.command` is the shell command that starts your dev server, run from the reviewed repository, and is the only required key. `serve.port` (whole number, 1 to 65535) defaults to `47193`, a port chosen to stay clear of common dev servers. wf sets `PORT` to it and replaces every `{port}` in the command, so `yarn dev --port {port}` works. `serve.url` is the address wf waits on and defaults to `http://127.0.0.1:<port>`. If you set only `url`, the port comes from it. If you set both, the ports must match or the config fails to load. Any HTTP reply counts as ready.
+- Without `serve.command`, wf runs `${pm} dev --port ${port}` from the reviewed repository, where `${pm}` is the package manager detected from the repository root lockfile (`npm run dev -- --port 47193` for npm). A `package.json` without a `dev` script skips with "add a dev script or set stages.review.verifyUi.serve.command". The default suits Nuxt, Next, Vite and Angular; repos whose dev script does not take `--port`, and multi-package workspaces, keep the object form. `stages.review.verifyUi.serve.command` is the shell command that starts your dev server and may use the `${pm}` and `${port}` placeholders, so `${pm} dev:local --port ${port}` works. A bare `{port}` in `serve.command` is rejected with a hint to use `${port}`. `serve.port` (whole number, 1 to 65535) defaults to `47193`, a port chosen to stay clear of common dev servers. wf also sets `PORT` to it. `serve.url` is the address wf waits on and defaults to `http://127.0.0.1:<port>`. If you set only `url`, the port comes from it. If you set both, the ports must match or the config fails to load. Any HTTP reply counts as ready.
 - `serve.readyTimeoutMs` (whole number, 1 or more, default 60 000) is how long wf waits for the server. `scenarioTimeoutMs` (whole number, 1 or more, default 60 000) is the time limit for each browser scenario.
-- UI verification runs only when `stages.review.backend` is `'cli'` and the review provider is `anthropic`. The default review backend is `agent`, so you must set `backend: 'cli'` yourself. Any other setup, and the single-binary build, is logged to the agent log, prints one `[ui-verification]` skip line unless `--silent` is set, and the review carries on. It runs only for local-changes reviews, not for PR-diff targets such as a PR URL or discovered PRs, and only `screenshot-*.png` and `snapshot-*.txt` citations clear the unverified demotion.
-- Playwright is pinned in `package.json`. Run `yarn playwright:install` once to download Chromium. See [UI Verification](ui-verification.md) for the full flow.
+- UI verification runs only when `stages.review.backend` is `'cli'` and the review provider is `anthropic`. The default review backend is `agent`, so you must set `backend: 'cli'` yourself. Any other setup is logged to the agent log, prints one `[ui-verification]` skip line unless `--silent` is set, and the review carries on. It runs only for local-changes reviews, not for PR-diff targets such as a PR URL or discovered PRs, and only `screenshot-*.png` and `snapshot-*.txt` citations clear the unverified demotion.
+- Playwright is pinned in `package.json`. The npm install needs `yarn playwright:install` once; the single binary installs its own copy under `~/.wf/playwright`. See [UI Verification](ui-verification.md) for the full flow.
 
 
 ## Stage Skills
@@ -314,9 +314,9 @@ export default defineConfig({
       provider: 'anthropic',
       backend: 'cli',
       inactivityTimeoutMs: 600000,
-      ui: {
+      verifyUi: {
         serve: {
-          command: 'yarn dev --port {port}',
+          command: '${pm} dev --port ${port}',
           port: 47193,
           readyTimeoutMs: 120000,
         },

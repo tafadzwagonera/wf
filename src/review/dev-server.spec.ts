@@ -97,7 +97,7 @@ describe('startDevServer', () => {
     try {
       await expect(startDevServer({
         command: 'node -e "process.exit(0)"', url, cwd: createTempDir('dev-server'), readyTimeoutMs: 5000,
-      })).rejects.toThrow(`Something already answers at ${url}; stop it or change stages.review.ui.serve.url`);
+      })).rejects.toThrow(`Something already answers at ${url}; stop it or change stages.review.verifyUi.serve.url`);
     } finally {
       await new Promise<void>(resolve => existing.close(() => resolve()));
     }

@@ -3,7 +3,7 @@
  *
  * Run (after `yarn build && yarn playwright:install`): nr test:manual issue-review-ui-verification-cli.smoke
  *
- * Scenario: a user has `stages.review.ui.serve` configured and reviews an uncommitted edit in a temp git repo
+ * Scenario: a user has `stages.review.verifyUi.serve` configured and reviews an uncommitted edit in a temp git repo
  * through the compiled CLI. A fake `claude` binary answers the read-only probe-planning call with one scenario and
  * the main review call with an issue that cites a screenshot. wf starts a tiny static server from the config, runs
  * the scenario in Chromium, hands the evidence folder to the review turn, and stops the server afterwards. A second
@@ -17,6 +17,10 @@
  *   5. The written review has `UI evidence: title/screenshot-1.png` and the issue is not marked unverified
  *   6. The dev-server port no longer answers after the command exits
  *   7. With `backend: 'agent'` no probe call is made and the agent log contains `ui-verification.skip`
+ *   8. With only `backend: 'cli'`, `--verify-ui` infers `yarn dev --port 47193` from package.json, prints it, keeps a
+ *      screenshot-final.png, and sends one probe call naming http://127.0.0.1:47193
+ *   9. Without the flag and without `verifyUi`, no probe call is made and no `[ui-verification]` line prints
+ *  10. The old `ui` config key fails the review with a message naming `stages.review.verifyUi`
  *
  * Wire up: support/review-cli-harness.ts (temp git repo, fake `claude` on PATH, isolated HOME).
  * Teardown: the harness temp root is removed via cleanupReviewHarness.
@@ -83,7 +87,7 @@ const answers = (url: string): Promise<boolean> =>
   fetch(url, { signal: AbortSignal.timeout(1000) }).then(() => true, () => false);
 
 const buildUiConfig = (port: number, backend: 'cli' | 'agent'): string =>
-  `backend: '${backend}', ui: { serve: { command: 'node server.js', url: 'http://127.0.0.1:${port}', readyTimeoutMs: 30000 }, scenarioTimeoutMs: 30000 }`;
+  `backend: '${backend}', verifyUi: { serve: { command: 'node server.js', url: 'http://127.0.0.1:${port}', readyTimeoutMs: 30000 }, scenarioTimeoutMs: 30000 }`;
 
 const setupHarness = async (backend: 'cli' | 'agent'): Promise<{ harness: ReviewHarness; port: number }> => {
   const port = await findFreePort();
@@ -162,12 +166,73 @@ async function runAgentScenario(): Promise<void> {
   }
 }
 
+const INFERRED_PORT = 47193;
+
+const inferredServerSource = [
+  "const http = require('node:http');",
+  "const port = Number(process.argv[process.argv.indexOf('--port') + 1]);",
+  "http.createServer((req, res) => res.end('<h1 data-testid=\"title\">hello there</h1>')).listen(port, '127.0.0.1');",
+  '',
+].join('\n');
+
+const setupInferredHarness = (extraReviewConfig?: string): ReviewHarness => {
+  const harness = setupReviewHarness('wf-review-ui-verify-flag-', review, { probePlan, extraReviewConfig });
+  fs.writeFileSync(path.join(harness.repoDir, 'server.js'), inferredServerSource);
+  fs.writeFileSync(path.join(harness.repoDir, 'package.json'), JSON.stringify({ scripts: { dev: 'node server.js' } }));
+  fs.writeFileSync(path.join(harness.repoDir, 'yarn.lock'), '');
+  return harness;
+};
+
+async function runVerifyUiFlagScenario(): Promise<void> {
+  const harness = setupInferredHarness();
+  try {
+    const result = runReviewCli(harness, ['--verify-ui', '--skip-verification', '--output', 'review.md'], 180_000);
+    const output = stripVTControlCharacters(result.output);
+    assert('--verify-ui review exits 0', result.exitCode === 0, output.slice(0, 800));
+    assert('the inferred command is printed', output.includes(`[ui-verification] serving with: yarn dev --port ${INFERRED_PORT}`),
+      output.slice(0, 800));
+    verifyProbeCall(harness, INFERRED_PORT);
+    assert('screenshot-final.png is kept', fs.existsSync(path.join(evidenceDir(harness), 'title', 'screenshot-final.png')));
+    assert('the inferred dev-server port is released', !(await answers(`http://127.0.0.1:${INFERRED_PORT}`)));
+  } finally {
+    cleanupReviewHarness(harness);
+  }
+}
+
+function runNoFlagScenario(): void {
+  const harness = setupInferredHarness();
+  try {
+    const result = runReviewCli(harness, ['--skip-verification', '--output', 'review.md'], 120_000);
+    const output = stripVTControlCharacters(result.output);
+    assert('review without the flag exits 0', result.exitCode === 0, output.slice(0, 800));
+    assert('no probe call without the flag', callsWithSchema(harness).length === 0);
+    assert('no [ui-verification] line without the flag', !output.includes('[ui-verification]'), output.slice(0, 800));
+  } finally {
+    cleanupReviewHarness(harness);
+  }
+}
+
+function runOldKeyScenario(): void {
+  const harness = setupInferredHarness("ui: { serve: { command: 'node server.js' } }");
+  try {
+    const result = runReviewCli(harness, ['--skip-verification'], 120_000);
+    const output = stripVTControlCharacters(result.output);
+    assert('the old ui key fails the review', result.exitCode === 1, `exit ${result.exitCode}: ${output.slice(0, 600)}`);
+    assert('the failure names stages.review.verifyUi', output.includes('stages.review.verifyUi'), output.slice(0, 600));
+  } finally {
+    cleanupReviewHarness(harness);
+  }
+}
+
 async function main(): Promise<void> {
   console.log('\n issue:review UI verification (precondition: yarn build && yarn playwright:install)\n');
   withEnv({ PLAYWRIGHT_BROWSERS_PATH: resolveBrowsersPath() });
   try {
     await runCliScenario();
     await runAgentScenario();
+    await runVerifyUiFlagScenario();
+    runNoFlagScenario();
+    runOldKeyScenario();
   } finally {
     restoreEnv();
   }

@@ -78,6 +78,7 @@ export interface ReviewerOptions {
   estimatedComplexity?: string;
   passCount?: number;
   sonar?: boolean;
+  verifyUi?: boolean;
   figma?: boolean;
   commentPolicy?: boolean;
   trackerName?: string;

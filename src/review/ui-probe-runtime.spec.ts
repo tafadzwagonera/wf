@@ -1,8 +1,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { ConfigurationError } from '../common/utils/errors';
+import * as os from 'os';
 import * as runtimeAssets from '../common/utils/runtime-assets';
 import { resolveUiProbeRuntime } from './ui-probe-runtime';
+
+jest.mock('os', () => {
+  const actualOs = jest.requireActual<typeof import('os')>('os');
+  return { ...actualOs, homedir: jest.fn() };
+});
 
 const projectRoot = path.join(__dirname, '..', '..');
 
@@ -27,9 +32,27 @@ describe('resolveUiProbeRuntime', () => {
     expect(manifest.dependencies.playwright).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
-  it('throws ConfigurationError in the single-binary build', () => {
+  it('extracts the driver and points at ~/.wf/playwright in the single-binary build', () => {
     jest.spyOn(runtimeAssets, 'isSeaRuntime').mockReturnValue(true);
-    expect(() => resolveUiProbeRuntime()).toThrow(ConfigurationError);
-    expect(() => resolveUiProbeRuntime()).toThrow('UI verification is not available in the single-binary build yet');
+    jest.mocked(os.homedir).mockReturnValue('/home/tester');
+    const mockExtract = jest.spyOn(runtimeAssets, 'extractRuntimeAsset').mockImplementation(({ destPath }) => destPath);
+
+    const runtime = resolveUiProbeRuntime();
+
+    expect(runtime).toEqual({
+      driverPath: '/home/tester/.wf/bin/ui-probe/ui-probe-driver.js',
+      playwrightRoot: '/home/tester/.wf/playwright',
+    });
+    expect(mockExtract).toHaveBeenCalledTimes(1);
+    expect(mockExtract.mock.calls[0][0]).toEqual({
+      assetKey: 'ui-probe-driver.js',
+      destPath: '/home/tester/.wf/bin/ui-probe/ui-probe-driver.js',
+      mode: 0o644,
+    });
+  });
+
+  it('uses the asset key that sea-config.json bundles for the driver', () => {
+    const seaConfig = JSON.parse(fs.readFileSync(path.join(projectRoot, 'scripts', 'sea', 'sea-config.json'), 'utf8'));
+    expect(seaConfig.assets['ui-probe-driver.js']).toBe('src/bootstrap/ui-probe/ui-probe-driver.js');
   });
 });

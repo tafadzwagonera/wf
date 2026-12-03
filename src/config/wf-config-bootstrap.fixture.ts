@@ -185,11 +185,7 @@ const stageExtraCases: FieldCase[] = [
   stageExtra('review', 'figma', true),
   stageExtra('review', 'maxDiffLength', 9001),
   stageExtra('review', 'epilogueTimeoutMs', 9002),
-  stageExtra('review', 'ui.serve.command', 'yarn dev'),
-  stageExtra('review', 'ui.serve.port', 4173),
-  stageExtra('review', 'ui.serve.url', 'http://127.0.0.1:4173'),
-  stageExtra('review', 'ui.serve.readyTimeoutMs', 90_000),
-  stageExtra('review', 'ui.scenarioTimeoutMs', 45_000),
+  stageExtra('review', 'verifyUi', true),
   plain('stages.create.verificationConditions.policyFile', 'create-policy.md'),
   plain('stages.create.verificationConditions.scripts', { build: 'yarn build' }),
 ];
@@ -209,6 +205,17 @@ const stageSpecialCases: FieldCase[] = [
     reason: 'normalizeWfConfig throws because the fetch stage cannot be overridden',
     expectations: [],
     rejection: { rawConfig: { stages: { fetch: 'x' } }, message: /fetch stage cannot be overridden/ },
+  }),
+  fieldCase({
+    schemaPath: 'stages.review.ui',
+    fixtures: [],
+    kind: 'rejectedAtLoad',
+    reason: 'the raw schema rejects the old ui key so it is never silently stripped',
+    expectations: [],
+    rejection: {
+      rawConfig: { stages: { review: { provider: 'anthropic', ui: { serve: { command: 'yarn dev' } } } } },
+      message: /stages\.review\.ui.*stages\.review\.verifyUi/,
+    },
   }),
 ];
 

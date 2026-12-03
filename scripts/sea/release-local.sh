@@ -11,6 +11,7 @@ mkdir -p "$INSTALL_DIR"
 rm -f "$INSTALL_DIR/wf"
 cp dist-bundle/wf "$INSTALL_DIR/wf"
 "$INSTALL_DIR/wf" issue:cowsay
+"$INSTALL_DIR/wf" setup:playwright || echo 'Playwright install failed; wf will retry on the first --verify-ui review'
 
 case ":$PATH:" in
   *":$INSTALL_DIR:"*)

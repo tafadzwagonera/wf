@@ -189,8 +189,8 @@ export const COMMAND_DOCS = {
         command: 'wf issue:review --ticket-key PROJ-2971 --figma',
       },
       {
-        comment: 'Check UI changes in a browser during review; needs stages.review.ui and backend cli in wf.config',
-        command: 'wf issue:review --ticket-key PROJ-2971 -r app',
+        comment: 'Check UI changes in a browser during review; needs backend cli in wf.config, and the dev server is inferred from package.json',
+        command: 'wf issue:review --ticket-key PROJ-2971 -r app --verify-ui',
       },
       {
         comment: 'Override plan manifest Figma links with explicit frame URLs',
@@ -321,6 +321,15 @@ export const COMMAND_DOCS = {
       {
         comment: 'Look up the sources for a generated artifact hash',
         command: 'wf issue:generate:lookup 1a2b3c4d',
+      },
+    ],
+  },
+  'setup:playwright': {
+    summary: 'Install the wf-owned Playwright and Chromium under ~/.wf/playwright for UI verification.',
+    examples: [
+      {
+        comment: 'Install or repair Playwright and Chromium (needs node and npm on PATH)',
+        command: 'wf setup:playwright',
       },
     ],
   },

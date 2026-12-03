@@ -177,6 +177,7 @@ export class ReviewerAgent {
       additionalContextSections: this.buildAdditionalContextSections(inputs.sonarResult),
       repoDir,
       uiEvidenceDir: deriveReviewEvidenceDir(deriveReviewArtifactPath(ticket.path, this.deriveRepoScope(options))),
+      verifyUi: options.verifyUi,
       contextRepoDirs: options.contextRepoDirs,
       resumeProviderSessionId: options.resumeProviderSessionId,
       priorStageSummary: options.priorStageSummary,

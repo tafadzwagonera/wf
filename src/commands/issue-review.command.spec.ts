@@ -575,6 +575,70 @@ describe('IssueReviewCommand', () => {
       );
     });
 
+    it('parses --verify-ui from the command line as true', async () => {
+      const { command } = await buildCommand();
+      expect(command.parseVerifyUi()).toBe(true);
+    });
+
+    it('forwards --verify-ui to the review stage as verifyUi true', async () => {
+      const { command, reviewStageService } = await buildCommand();
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('anchor diff');
+
+      await command.run([], { repos: ['anchor'], silent: true, verifyUi: command.parseVerifyUi() });
+
+      expect(reviewStageService.reviewDiff).toHaveBeenCalledTimes(1);
+      expect(reviewStageService.reviewDiff.mock.calls[0][1].verifyUi).toBe(true);
+    });
+
+    it('leaves verifyUi undefined for the review stage when the flag is absent', async () => {
+      const { command, reviewStageService } = await buildCommand();
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('anchor diff');
+
+      await command.run([], { repos: ['anchor'], silent: true });
+
+      expect(reviewStageService.reviewDiff).toHaveBeenCalledTimes(1);
+      expect(reviewStageService.reviewDiff.mock.calls[0][1].verifyUi).toBeUndefined();
+    });
+
+    describe('--verify-ui note', () => {
+      const verifyUiLines = (mockOnProgress: jest.Mock): string[] =>
+        mockOnProgress.mock.calls.map(([line]) => String(line)).filter(line => line.includes('--verify-ui'));
+
+      it('explains that --verify-ui is ignored for a PR diff target', async () => {
+        const { command } = await buildCommand();
+        const mockOnProgress = jest.fn();
+
+        (command as any).noteIgnoredVerifyUi({ title: 'T', diff: 'diff', context: 'ctx' }, { verifyUi: true }, mockOnProgress);
+
+        expect(mockOnProgress).toHaveBeenCalled();
+        const lines = verifyUiLines(mockOnProgress);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toContain('working tree');
+      });
+
+      it.each([
+        ['a local target', { title: 'T', diff: 'diff', context: 'ctx', uiEvidenceDir: '/tmp/evidence' }, true],
+        ['a PR diff target without the flag', { title: 'T', diff: 'diff', context: 'ctx' }, undefined],
+      ])('stays silent about --verify-ui for %s', async (_name, target, verifyUi) => {
+        const { command } = await buildCommand();
+        const mockOnProgress = jest.fn();
+
+        (command as any).noteIgnoredVerifyUi(target, { verifyUi }, mockOnProgress);
+
+        expect(verifyUiLines(mockOnProgress)).toHaveLength(0);
+      });
+
+      it('prints the note through reviewSingleTarget for a PR diff target', async () => {
+        const { command, reviewStageService } = await buildCommand();
+        const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+        await (command as any).reviewSingleTarget({ title: 'T', diff: 'diff', context: 'ctx' }, null, { verifyUi: true });
+
+        expect(reviewStageService.reviewDiff).toHaveBeenCalledTimes(1);
+        expect(logSpy.mock.calls.some(([line]) => String(line).includes('--verify-ui'))).toBe(true);
+      });
+    });
+
     it('treats a repeated anchor as no context', async () => {
       const { command, reviewStageService } = await buildCommand();
       jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('anchor diff');

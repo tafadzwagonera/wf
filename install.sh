@@ -80,6 +80,8 @@ chmod 755 "$INSTALL_DIR/wf.tmp"
 mv -f "$INSTALL_DIR/wf.tmp" "$INSTALL_DIR/wf"
 echo "wf install: installed $INSTALL_DIR/wf"
 
+"$INSTALL_DIR/wf" setup:playwright || echo 'Playwright install failed; wf will retry on the first --verify-ui review'
+
 case ":$PATH:" in
   *":$INSTALL_DIR:"*) ;;
   *) echo "wf install: add $INSTALL_DIR to PATH, for example: export PATH=\"$INSTALL_DIR:\$PATH\"" ;;

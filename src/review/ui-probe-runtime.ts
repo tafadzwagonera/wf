@@ -1,17 +1,25 @@
+import * as os from 'os';
 import * as path from 'path';
-import { ConfigurationError } from '../common/utils/errors';
-import { isSeaRuntime } from '../common/utils/runtime-assets';
+import { extractRuntimeAsset, isSeaRuntime } from '../common/utils/runtime-assets';
+import { resolvePlaywrightRoot } from './ui-probe-playwright-install';
 
 export interface UiProbeRuntime {
   driverPath: string;
   playwrightRoot: string;
 }
 
+const SEA_DRIVER_ASSET_KEY = 'ui-probe-driver.js';
+
+const extractSeaDriver = (): string =>
+  extractRuntimeAsset({
+    assetKey: SEA_DRIVER_ASSET_KEY,
+    destPath: path.join(os.homedir(), '.wf', 'bin', 'ui-probe', 'ui-probe-driver.js'),
+    mode: 0o644,
+  });
+
 export const resolveUiProbeRuntime = (): UiProbeRuntime => {
   if (isSeaRuntime()) {
-    throw new ConfigurationError(
-      'UI verification is not available in the single-binary build yet; use the npm install of wf',
-    );
+    return { driverPath: extractSeaDriver(), playwrightRoot: resolvePlaywrightRoot() };
   }
   return {
     driverPath: path.join(__dirname, '..', 'bootstrap', 'ui-probe', 'ui-probe-driver.js'),

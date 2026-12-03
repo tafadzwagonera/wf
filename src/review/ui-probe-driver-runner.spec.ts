@@ -1,8 +1,18 @@
+import * as childProcess from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { createTempDir } from '../common/testing/temp-dir';
 import { UiProbeDriverInput } from '../common/types/ui-probe.schema';
-import { runUiProbeDriver } from './ui-probe-driver-runner';
+import * as logFileWriter from '../common/logger/log-file-writer';
+import { restoreEnv, withEnv } from '../common/testing/env';
+import * as findExecutable from '../common/utils/find-executable-on-path';
+import * as runtimeAssets from '../common/utils/runtime-assets';
+import { resolveNodeExecutable, runUiProbeDriver } from './ui-probe-driver-runner';
+
+jest.mock('child_process', () => {
+  const actualChildProcess = jest.requireActual<typeof import('child_process')>('child_process');
+  return { ...actualChildProcess, spawn: jest.fn(actualChildProcess.spawn) };
+});
 
 const fakeDriverSource = `
 const fs = require('fs');
@@ -45,7 +55,10 @@ const setup = () => {
 };
 
 describe('runUiProbeDriver', () => {
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    restoreEnv();
+    jest.restoreAllMocks();
+  });
 
   it('returns completed scenarios read from result files and passes the Playwright root env', async () => {
     const { runtime, evidenceDir } = setup();
@@ -76,7 +89,6 @@ describe('runUiProbeDriver', () => {
 
   it.each([
     [2, 'bad arguments'],
-    [3, 'yarn playwright:install'],
     [4, 'Chromium failed to launch: hint-sentinel'],
   ])('maps exit code %i to a reason naming the fix', async (code, expected) => {
     const { runtime, evidenceDir } = setup();
@@ -85,6 +97,29 @@ describe('runUiProbeDriver', () => {
     expect(outcome.status).toBe('failed');
     expect(outcome.status === 'failed' && outcome.reason).toContain(expected);
     expect(outcome.scenarios).toHaveLength(2);
+  });
+
+  it.each([[3], [4]])('exit code %i tells single-binary users to run wf setup:playwright', async code => {
+    const { runtime, evidenceDir } = setup();
+    const mockIsSea = jest.spyOn(runtimeAssets, 'isSeaRuntime').mockReturnValue(true);
+    withEnv({ WF_NODE_PATH: process.execPath });
+    const input = createMockInput({ fakeExitCode: code });
+    const outcome = await runUiProbeDriver({ runtime, input, evidenceDir, timeoutMs: 15_000 });
+    expect(mockIsSea).toHaveBeenCalled();
+    expect(outcome.status).toBe('failed');
+    const reason = outcome.status === 'failed' ? outcome.reason : '';
+    expect(reason).toContain('wf setup:playwright');
+    expect(reason).not.toContain('yarn');
+  });
+
+  it.each([[3], [4]])('exit code %i tells npm users to run yarn playwright:install', async code => {
+    const { runtime, evidenceDir } = setup();
+    const mockIsSea = jest.spyOn(runtimeAssets, 'isSeaRuntime').mockReturnValue(false);
+    const input = createMockInput({ fakeExitCode: code });
+    const outcome = await runUiProbeDriver({ runtime, input, evidenceDir, timeoutMs: 15_000 });
+    expect(mockIsSea).toHaveBeenCalled();
+    expect(outcome.status).toBe('failed');
+    expect(outcome.status === 'failed' && outcome.reason).toContain('yarn playwright:install');
   });
 
   it('kills a hanging driver after the timeout and keeps partial results', async () => {
@@ -99,5 +134,109 @@ describe('runUiProbeDriver', () => {
     expect(pids).toHaveLength(2);
     await new Promise(resolve => setTimeout(resolve, 300));
     for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow();
+  });
+});
+
+describe('resolveNodeExecutable', () => {
+  afterEach(() => {
+    restoreEnv();
+    jest.restoreAllMocks();
+  });
+
+  it('uses the current executable outside the single-binary build', () => {
+    jest.spyOn(runtimeAssets, 'isSeaRuntime').mockReturnValue(false);
+    expect(resolveNodeExecutable()).toBe(process.execPath);
+  });
+
+  it('prefers WF_NODE_PATH in the single-binary build', () => {
+    jest.spyOn(runtimeAssets, 'isSeaRuntime').mockReturnValue(true);
+    withEnv({ WF_NODE_PATH: process.execPath });
+    expect(resolveNodeExecutable()).toBe(process.execPath);
+  });
+
+  it('fails with a plain message when WF_NODE_PATH points to a missing file', () => {
+    jest.spyOn(runtimeAssets, 'isSeaRuntime').mockReturnValue(true);
+    const mockFind = jest.spyOn(findExecutable, 'findExecutableOnPath').mockReturnValue('/usr/local/bin/node');
+    const missing = path.join(createTempDir('node-path-missing'), 'node');
+    withEnv({ WF_NODE_PATH: missing });
+
+    expect(() => resolveNodeExecutable()).toThrow(`Node.js was not found at WF_NODE_PATH (${missing})`);
+    expect(mockFind.mock.calls).toHaveLength(0);
+  });
+
+  it('fails with a plain message when WF_NODE_PATH points to a non-executable file', () => {
+    jest.spyOn(runtimeAssets, 'isSeaRuntime').mockReturnValue(true);
+    const mockFind = jest.spyOn(findExecutable, 'findExecutableOnPath').mockReturnValue('/usr/local/bin/node');
+    const plain = path.join(createTempDir('node-path-plain'), 'node');
+    fs.writeFileSync(plain, '');
+    fs.chmodSync(plain, 0o644);
+    withEnv({ WF_NODE_PATH: plain });
+
+    expect(() => resolveNodeExecutable()).toThrow(`Node.js was not found at WF_NODE_PATH (${plain})`);
+    expect(mockFind.mock.calls).toHaveLength(0);
+  });
+
+  it('falls back to node on PATH in the single-binary build', () => {
+    jest.spyOn(runtimeAssets, 'isSeaRuntime').mockReturnValue(true);
+    withEnv({ WF_NODE_PATH: undefined });
+    const mockFind = jest.spyOn(findExecutable, 'findExecutableOnPath').mockReturnValue('/usr/local/bin/node');
+
+    expect(resolveNodeExecutable()).toBe('/usr/local/bin/node');
+    expect(mockFind).toHaveBeenCalledTimes(1);
+    expect(mockFind.mock.calls[0]).toEqual(['node']);
+  });
+
+  it('fails with a plain message when no node is available in the single-binary build', () => {
+    jest.spyOn(runtimeAssets, 'isSeaRuntime').mockReturnValue(true);
+    withEnv({ WF_NODE_PATH: undefined });
+    jest.spyOn(findExecutable, 'findExecutableOnPath').mockReturnValue(undefined);
+    expect(() => resolveNodeExecutable()).toThrow('Node.js was not found on PATH');
+  });
+});
+
+describe('runUiProbeDriver diagnostics', () => {
+  afterEach(() => {
+    restoreEnv();
+    jest.restoreAllMocks();
+  });
+
+  it('spawns the executable resolved from WF_NODE_PATH in the single-binary build', async () => {
+    const { runtime, evidenceDir } = setup();
+    const nodeLink = path.join(path.dirname(evidenceDir), 'node-link');
+    fs.symlinkSync(process.execPath, nodeLink);
+    jest.spyOn(runtimeAssets, 'isSeaRuntime').mockReturnValue(true);
+    withEnv({ WF_NODE_PATH: nodeLink });
+    const mockSpawn = jest.mocked(childProcess.spawn);
+    mockSpawn.mockClear();
+
+    await runUiProbeDriver({ runtime, input: createMockInput(), evidenceDir, timeoutMs: 15_000 });
+
+    expect(mockSpawn).toHaveBeenCalledTimes(1);
+    expect(mockSpawn.mock.calls[0][0]).toBe(nodeLink);
+    expect((mockSpawn.mock.calls[0][1] as string[])[0]).toBe(runtime.driverPath);
+  });
+
+  it('spawns the resolved node executable with the driver path first', async () => {
+    const { runtime, evidenceDir } = setup();
+    const mockSpawn = jest.mocked(childProcess.spawn);
+    mockSpawn.mockClear();
+
+    await runUiProbeDriver({ runtime, input: createMockInput(), evidenceDir, timeoutMs: 15_000 });
+
+    expect(mockSpawn).toHaveBeenCalledTimes(1);
+    const [executable, args, options] = mockSpawn.mock.calls[0] as [string, string[], { env: NodeJS.ProcessEnv }];
+    expect(executable).toBe(process.execPath);
+    expect(args[0]).toBe(runtime.driverPath);
+    expect(options.env.WF_PLAYWRIGHT_ROOT).toBe('/fake/root');
+  });
+
+  it('logs the node executable and Playwright root at DEBUG before spawning', async () => {
+    const { runtime, evidenceDir } = setup();
+    const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockReturnValue(undefined);
+
+    await runUiProbeDriver({ runtime, input: createMockInput(), evidenceDir, timeoutMs: 15_000 });
+
+    const debugLines = mockLog.mock.calls.filter(([level]) => level === 'DEBUG').map(([, message]) => message);
+    expect(debugLines).toContain(`ui-probe-driver.spawn node=${process.execPath} playwrightRoot=/fake/root`);
   });
 });

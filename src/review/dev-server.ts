@@ -112,7 +112,7 @@ const collectOutput = (child: ChildProcess): (() => string) => {
 
 const assertUrlIsFree = async (url: string): Promise<void> => {
   if (!(await answers(url))) return;
-  throw new ExecutionError(`Something already answers at ${url}; stop it or change stages.review.ui.serve.url`);
+  throw new ExecutionError(`Something already answers at ${url}; stop it or change stages.review.verifyUi.serve.url`);
 };
 
 const awaitReady = async (

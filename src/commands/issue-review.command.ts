@@ -75,6 +75,7 @@ interface IssueReviewOptions {
   silent?: boolean;
   sessionId?: string;
   sonar?: boolean;
+  verifyUi?: boolean;
   sonarOnly?: boolean;
   figma?: string[];
   skipVerification?: boolean;
@@ -206,7 +207,7 @@ const loadCriteriaFromFile = (filePath: string, baseDir: string): string[] => {
     + 'Runs a Figma design-conformance check when `stages.review.figma` is `true` or `--figma` is passed; Figma frame links captured from the ticket description during `issue:plan` are stored in the plan manifest and re-read at review time to fetch design context via the Figma REST API, injecting frame name, dimensions, and screenshot URL into the review prompt so the reviewer model can evaluate visual conformance against the original frames. If all frame fetches fail despite valid links being present, a WARN is written to the on-disk agent log to distinguish network or token failures from the links-absent case. '
     + 'When `--ui-design-screenshots` was passed to `issue:plan` or `issue`, the resolved screenshot paths are stored in the plan artifact; at review time those paths are re-read and handed to the reviewer — base64-encoded as multimodal prompt content for API-backed providers, or as filesystem paths appended to the prompt (with each screenshot directory granted via `--add-dir`) for the Claude CLI backend — so the reviewer can check UI conformance against the original design files. '
     + 'When the review diff exceeds the summarisation threshold (default 80 000 chars), oversized per-file patches are batched into as few CLI calls as possible — grouping files within a 60 000-character chunk budget — rather than one call per file; each batch call returns `=== FILE: <path> ===`-delimited summaries and paths are normalised on both sides to avoid OS separator mismatches. Configure `stages.review.maxDiffLength` (integer ≥ 1) to override the 80 000-character threshold and `stages.review.epilogueTimeoutMs` (integer ≥ 0, default 30 000 ms) to adjust the CLI epilogue spawn timeout. Epilogue failures from `is_error` responses or spawn errors are surfaced in the console log with the first line of the extracted diagnostic so the root cause is visible without opening a log file. '
-    + 'When `stages.review.ui` is configured, the backend is `cli` and the provider is `anthropic`, a local-changes review (never a pull request diff) starts the configured dev server, runs Playwright browser scenarios proposed by a read-only planning call, and gives the reviewer the screenshots and snapshots as evidence it can cite; any problem is logged to the agent log, prints one `[ui-verification]` skip line unless `--silent` is set, and the review continues.',
+    + 'When `stages.review.verifyUi` is `true` or an object, or `--verify-ui` is passed, the backend is `cli` and the provider is `anthropic`, a local-changes review (never a pull request diff) starts the dev server (inferred as `<package manager> dev --port 47193` unless `serve.command` is set), runs Playwright browser scenarios proposed by a read-only planning call, and gives the reviewer the screenshots and snapshots as evidence it can cite; any problem is logged to the agent log, prints one `[ui-verification]` skip line unless `--silent` is set, and the review continues.',
   arguments: '[pr-url]',
   options: { isDefault: false },
 })
@@ -811,16 +812,22 @@ export class IssueReviewCommand extends CommandRunner {
       { diff: target.diff, force: options?.commentPolicy });
 
     const preReview = await buildPreReviewContext(target, {
-      ticketKey: options?.ticketKey,
-      silent: options?.silent,
-      skipVerification: options?.skipVerification,
+      ticketKey: options?.ticketKey, silent: options?.silent, skipVerification: options?.skipVerification,
     });
+    this.noteIgnoredVerifyUi(target, options, onProgress);
     const diffOptions = this.buildReviewDiffOptions(target, preReview.context, extraCriteria, options, onProgress, {
       sonarResult, figmaResult, commentPolicyEnabled: commentPolicyResult !== undefined,
     });
     const { review } = await this.reviewStageService.reviewDiff(target.diff, diffOptions);
     const reviewed = mergeCommentPolicyIssues(review, commentPolicyResult);
     return Object.assign(reviewed, { verification: preReview.verification });
+  }
+
+  private noteIgnoredVerifyUi(
+    target: ReviewTarget, options: IssueReviewOptions | undefined, onProgress: ((line: string) => void) | undefined
+  ): void {
+    if (!options?.verifyUi || target.uiEvidenceDir) return;
+    onProgress?.('[ui-verification] skipped: --verify-ui needs a local working tree and is ignored for PR diff targets');
   }
 
   private buildReviewDiffOptions(
@@ -833,7 +840,7 @@ export class IssueReviewCommand extends CommandRunner {
       extraCriteria: extraCriteria ?? undefined,
       replaceCriteria: Boolean(options?.replaceCriteria),
       additionalContextSections: this.buildAdditionalContextSections(stageResults.sonarResult),
-      repoDir: target.repoDir, uiEvidenceDir: target.uiEvidenceDir,
+      repoDir: target.repoDir, uiEvidenceDir: target.uiEvidenceDir, verifyUi: options?.verifyUi,
       contextRepoDirs: options?.contextRepoDirs,
       resumeProviderSessionId: options?.sessionId,
       priorStageSummary: options?.priorStageSummary,
@@ -1152,6 +1159,14 @@ export class IssueReviewCommand extends CommandRunner {
     description: 'Enable the SonarQube CLI scan, overriding stages.review.sonar config',
   })
   parseSonar(): boolean {
+    return true;
+  }
+
+  @Option({
+    flags: '--verify-ui',
+    description: 'Verify UI changes in a browser during review, overriding stages.review.verifyUi config; needs backend cli and provider anthropic',
+  })
+  parseVerifyUi(): boolean {
     return true;
   }
 

@@ -100,6 +100,7 @@ interface ReviewDiffOptions {
   commentPolicyEnabled?: boolean;
   uiEvidenceDir?: string;
   uiEvidence?: UiEvidencePromptInput;
+  verifyUi?: boolean;
 }
 
 @Injectable()
@@ -141,7 +142,7 @@ export class ReviewStageService {
     if (!this.uiVerificationStageService || !repoDir || !uiEvidenceDir) return undefined;
     return this.uiVerificationStageService.runIfEnabled({
       diff, guidelines, ticketContext: options.context, repoDir, evidenceDir: uiEvidenceDir,
-      onProgress: options.onProgress,
+      force: options.verifyUi, onProgress: options.onProgress,
     });
   }
 

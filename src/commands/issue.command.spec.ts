@@ -2702,6 +2702,65 @@ describe('IssueCommand', () => {
         expect.objectContaining({ sonar: true })
       );
     });
+
+    it('forwards --verify-ui flag to reviewer.execute', async () => {
+      const mockReviewerExecute = jest.fn().mockResolvedValue(null);
+      const mockOrchestrator = {
+        fetcher: {
+          loadFromDisk: jest.fn().mockReturnValue({
+            ticketKey: 'PROJ-123', content: '# PROJ-123\n\nTest',
+            path: '/tmp/consumer-app/jira/PROJ-123.md',
+          }),
+        },
+        reviewer: { execute: mockReviewerExecute, persistArtifact: jest.fn() },
+      };
+
+      const command = await buildTestCommand(mockOrchestrator);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      await (command as any).runReviewForRepo(undefined, {
+        trackerName: 'jira',
+        ticketKey: 'PROJ-123',
+        isCustomSource: false,
+        isMultiRepo: false,
+        options: { verifyUi: command.parseVerifyUi() },
+        planArtifact: undefined,
+        repos: [undefined],
+        sessionContext: {},
+        ticketArtifact: { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/consumer-app/jira/PROJ-123.md' },
+      });
+
+      expect(mockReviewerExecute).toHaveBeenCalledTimes(1);
+      expect(mockReviewerExecute.mock.calls[0][1].verifyUi).toBe(true);
+    });
+
+    it('parses --verify-ui from the command line as true', async () => {
+      const command = await buildTestCommand({});
+      expect(command.parseVerifyUi()).toBe(true);
+    });
+
+    it('leaves verifyUi undefined for reviewer.execute when the flag is absent', async () => {
+      const mockReviewerExecute = jest.fn().mockResolvedValue(null);
+      const mockOrchestrator = {
+        fetcher: {
+          loadFromDisk: jest.fn().mockReturnValue({
+            ticketKey: 'PROJ-123', content: '# PROJ-123\n\nTest', path: '/tmp/consumer-app/jira/PROJ-123.md',
+          }),
+        },
+        reviewer: { execute: mockReviewerExecute, persistArtifact: jest.fn() },
+      };
+      const command = await buildTestCommand(mockOrchestrator);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      await (command as any).runReviewForRepo(undefined, {
+        trackerName: 'jira', ticketKey: 'PROJ-123', isCustomSource: false, isMultiRepo: false,
+        options: {}, planArtifact: undefined, repos: [undefined], sessionContext: {},
+        ticketArtifact: { ticketKey: 'PROJ-123', content: '# PROJ-123', path: '/tmp/consumer-app/jira/PROJ-123.md' },
+      });
+
+      expect(mockReviewerExecute).toHaveBeenCalledTimes(1);
+      expect(mockReviewerExecute.mock.calls[0][1].verifyUi).toBeUndefined();
+    });
   });
 
   describe('resolveCustomPlanToken action mismatch', () => {

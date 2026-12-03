@@ -732,7 +732,7 @@ const normalizeReviewStageConfig = (
   if (reviewConfig?.epilogueTimeoutMs !== undefined) normalized.epilogueTimeoutMs = reviewConfig.epilogueTimeoutMs;
   if (reviewConfig?.sonar !== undefined) normalized.sonar = reviewConfig.sonar;
   if (reviewConfig?.figma !== undefined) normalized.figma = reviewConfig.figma;
-  if (reviewConfig?.ui !== undefined) normalized.ui = reviewConfig.ui;
+  if (reviewConfig?.verifyUi !== undefined) normalized.verifyUi = reviewConfig.verifyUi;
   return normalized;
 };
 
@@ -1012,6 +1012,11 @@ const getValidationFieldNames = (issues: z.core.$ZodIssue[]): string[] => issues
     : [issue.path.join('.')]
 );
 
+const renamedFieldPaths = new Set(['stages.review.ui']);
+
+const getRenameHints = (issues: z.core.$ZodIssue[]): string[] =>
+  issues.filter(issue => renamedFieldPaths.has(issue.path.join('.'))).map(issue => issue.message);
+
 /**
  * Normalize user config into the runtime shape consumed by Nest ConfigService.
  *
@@ -1022,8 +1027,10 @@ export const normalizeWfConfig = (rawConfig: WfConfig = {}): NormalizedWfConfig 
   const result = wfConfigSchema.safeParse(rawConfig);
   if (!result.success) {
     const fieldNames = getValidationFieldNames(result.error.issues);
+    const hints = getRenameHints(result.error.issues);
+    const hintSuffix = hints.length > 0 ? `. ${hints.join('. ')}` : '';
     throw new ValidationError(
-      `Invalid wf config: validation failed for: ${formatFieldNames(fieldNames)}`,
+      `Invalid wf config: validation failed for: ${formatFieldNames(fieldNames)}${hintSuffix}`,
       result.error
     );
   }

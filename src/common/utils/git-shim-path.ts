@@ -1,7 +1,7 @@
-import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { appendToLogFile } from '../logger/log-file-writer';
+import { isExecutableFile } from './find-executable-on-path';
 import { extractRuntimeAsset, isSeaRuntime } from './runtime-assets';
 
 export const prependToPath = (dir: string, currentPath: string | undefined, delimiter = path.delimiter): string => {
@@ -10,20 +10,11 @@ export const prependToPath = (dir: string, currentPath: string | undefined, deli
   return `${dir}${delimiter}${currentPath}`;
 };
 
-const canExecute = (filePath: string): boolean => {
-  try {
-    fs.accessSync(filePath, fs.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 export const resolveRealGitPath = (envPath: string | undefined, shimDir: string): string | undefined => {
   for (const dir of (envPath ?? '').split(path.delimiter)) {
     if (!dir || dir === shimDir) continue;
     const candidate = path.join(dir, 'git');
-    if (canExecute(candidate)) return candidate;
+    if (isExecutableFile(candidate)) return candidate;
   }
   return undefined;
 };
@@ -50,7 +41,7 @@ const tryResolveGitShimDir = (): string | undefined => {
   }
 };
 
-const isShimExecutable = (shimDir: string): boolean => canExecute(path.join(shimDir, 'git'));
+const isShimExecutable = (shimDir: string): boolean => isExecutableFile(path.join(shimDir, 'git'));
 
 export const buildGitShimEnvOverrides = (baseEnv: NodeJS.ProcessEnv): Record<string, string> => {
   if (process.platform === 'win32') return {};

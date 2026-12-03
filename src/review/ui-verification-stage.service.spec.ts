@@ -5,25 +5,31 @@ import * as path from 'path';
 import * as logFileWriter from '../common/logger/log-file-writer';
 import { createTempDir } from '../common/testing/temp-dir';
 import { ConfigurationError, ExecutionError } from '../common/utils/errors';
+import * as runtimeAssets from '../common/utils/runtime-assets';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import { startDevServer } from './dev-server';
 import { planUiProbes } from './ui-probe-planner';
-import { computeDriverTimeoutMs, runUiProbeDriver } from './ui-probe-driver-runner';
+import { computeDriverTimeoutMs, resolveNodeExecutable, runUiProbeDriver } from './ui-probe-driver-runner';
+import { ensurePlaywrightReady } from './ui-probe-playwright-install';
 import { resolveUiProbeRuntime } from './ui-probe-runtime';
 import { UiVerificationStageService } from './ui-verification-stage.service';
 
 jest.mock('./dev-server');
 jest.mock('./ui-probe-planner');
 jest.mock('./ui-probe-runtime');
+jest.mock('./ui-probe-playwright-install');
 jest.mock('./ui-probe-driver-runner', () => ({
   ...jest.requireActual('./ui-probe-driver-runner'),
   runUiProbeDriver: jest.fn(),
+  resolveNodeExecutable: jest.fn(() => '/usr/bin/node'),
 }));
 
 const mockStartDevServer = jest.mocked(startDevServer);
 const mockPlanUiProbes = jest.mocked(planUiProbes);
 const mockRunUiProbeDriver = jest.mocked(runUiProbeDriver);
 const mockResolveUiProbeRuntime = jest.mocked(resolveUiProbeRuntime);
+const mockEnsurePlaywrightReady = jest.mocked(ensurePlaywrightReady);
+const mockResolveNodeExecutable = jest.mocked(resolveNodeExecutable);
 
 const uiConfig = { serve: { command: 'yarn dev', url: 'http://127.0.0.1:4173', readyTimeoutMs: 90_000 }, scenarioTimeoutMs: 30_000 };
 
@@ -34,7 +40,7 @@ const createMockScenarioResult = (slug: string, status: 'passed' | 'failed' = 'p
 
 const buildService = async (config: Record<string, unknown> = {}) => {
   const values: Record<string, unknown> = {
-    'stages.review.ui': uiConfig,
+    'stages.review.verifyUi': uiConfig,
     'stages.review.backend': 'cli',
     'stages.review.provider': 'anthropic',
     ...config,
@@ -62,10 +68,12 @@ describe('UiVerificationStageService', () => {
   let exitSpy: jest.SpyInstance;
   const onProgress = jest.fn();
 
-  const run = (service: UiVerificationStageService) =>
+  const run = (service: UiVerificationStageService, force?: boolean) =>
     service.runIfEnabled({
-      diff: 'DIFF', guidelines: ['g'], ticketContext: 'PROJ-1', repoDir: '/repo', evidenceDir, onProgress,
+      diff: 'DIFF', guidelines: ['g'], ticketContext: 'PROJ-1', repoDir: '/repo', evidenceDir, onProgress, force,
     });
+
+  const progressLines = (): string[] => onProgress.mock.calls.map(([line]) => String(line));
 
   const skipMessages = () => logSpy.mock.calls.filter(([, message]) => String(message).includes('ui-verification.skip'));
 
@@ -76,6 +84,10 @@ describe('UiVerificationStageService', () => {
     onProgress.mockReset();
     logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
     exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    mockResolveNodeExecutable.mockReturnValue('/usr/bin/node');
+    mockEnsurePlaywrightReady.mockResolvedValue({
+      ok: true, playwrightRoot: '/root', reason: 'current', version: '1.0.0',
+    });
     mockResolveUiProbeRuntime.mockReturnValue({ driverPath: '/d.js', playwrightRoot: '/root' });
     mockStartDevServer.mockResolvedValue({ url: uiConfig.serve.url, pid: 1, stop, outputTail: () => '' });
     mockPlanUiProbes.mockResolvedValue({ scenarios: [{ name: 'Title', route: '/', steps: [{ action: 'screenshot' }] }] });
@@ -84,8 +96,8 @@ describe('UiVerificationStageService', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  it('does nothing and logs at debug level when stages.review.ui is absent', async () => {
-    const { service } = await buildService({ 'stages.review.ui': undefined });
+  it.each([[undefined], [false]])('does nothing and logs at debug level when verifyUi is %s', async verifyUi => {
+    const { service } = await buildService({ 'stages.review.verifyUi': verifyUi });
     await expect(run(service)).resolves.toBeUndefined();
     expect(mockStartDevServer).not.toHaveBeenCalled();
     expect(logSpy).toHaveBeenCalledWith('DEBUG', expect.stringContaining('ui-verification.disabled'), 'ui-verification');
@@ -119,15 +131,101 @@ describe('UiVerificationStageService', () => {
     expect(logSpy.mock.calls[0][2]).toBe('ui-verification');
   });
 
-  it('skips when the single-binary runtime is detected', async () => {
+  it('skips when the runtime cannot be resolved', async () => {
     mockResolveUiProbeRuntime.mockImplementation(() => {
-      throw new ConfigurationError('UI verification is not available in the single-binary build yet');
+      throw new ConfigurationError('asset missing');
     });
     const { service } = await buildService();
     await expect(run(service)).resolves.toBeUndefined();
     expect(mockStartDevServer).not.toHaveBeenCalled();
-    expect(skipMessages()[0][1]).toContain('single-binary');
+    expect(skipMessages()[0][1]).toContain('asset missing');
     expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it('skips before starting the server when no node executable is found', async () => {
+    mockResolveNodeExecutable.mockImplementation(() => {
+      throw new ConfigurationError('Node.js was not found on PATH');
+    });
+    const { service } = await buildService();
+    await expect(run(service)).resolves.toBeUndefined();
+    expect(mockStartDevServer).not.toHaveBeenCalled();
+    expect(skipMessages()[0][1]).toContain('Node.js was not found on PATH');
+  });
+
+  describe('in the single-binary build', () => {
+    beforeEach(() => {
+      jest.spyOn(runtimeAssets, 'isSeaRuntime').mockReturnValue(true);
+    });
+
+    it('installs Playwright before the dev server and announces the first-run install', async () => {
+      mockEnsurePlaywrightReady.mockImplementation(async ({ onInstalling } = {}) => {
+        onInstalling?.('1.65.2');
+        return { ok: true, playwrightRoot: '/root', reason: 'missing', version: '1.65.2' };
+      });
+      const { service } = await buildService();
+
+      await run(service);
+
+      expect(mockEnsurePlaywrightReady).toHaveBeenCalledTimes(1);
+      expect(mockEnsurePlaywrightReady.mock.invocationCallOrder[0])
+        .toBeLessThan(mockStartDevServer.mock.invocationCallOrder[0]);
+      expect(progressLines()).toContain('[ui-verification] installing Playwright 1.65.2 and Chromium');
+    });
+
+    it('announces the lock wait with the lock path', async () => {
+      mockEnsurePlaywrightReady.mockImplementation(async ({ onWaitingForLock } = {}) => {
+        onWaitingForLock?.('/root/.install.lock');
+        return { ok: true, playwrightRoot: '/root', reason: 'current', version: '1.65.2' };
+      });
+      const { service } = await buildService();
+
+      await run(service);
+
+      expect(mockEnsurePlaywrightReady).toHaveBeenCalledTimes(1);
+      expect(progressLines()).toContain(
+        '[ui-verification] waiting for another wf install to finish (lock: /root/.install.lock)',
+      );
+    });
+
+    it('hands the installed Playwright root to the driver', async () => {
+      mockEnsurePlaywrightReady.mockResolvedValue({
+        ok: true, playwrightRoot: '/installed-root', reason: 'current', version: '1.0.0',
+      });
+      const { service } = await buildService();
+
+      await run(service);
+
+      expect(mockRunUiProbeDriver).toHaveBeenCalledTimes(1);
+      expect(mockRunUiProbeDriver.mock.calls[0][0].runtime).toEqual({
+        driverPath: '/d.js', playwrightRoot: '/installed-root',
+      });
+    });
+
+    it('prints no install line when the install is current', async () => {
+      const { service } = await buildService();
+      await run(service);
+      expect(mockEnsurePlaywrightReady).toHaveBeenCalledTimes(1);
+      expect(progressLines().join('\n')).not.toContain('installing Playwright');
+      expect(mockStartDevServer).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips with the install reason and never starts the dev server when the install fails', async () => {
+      mockEnsurePlaywrightReady.mockResolvedValue({ ok: false, reason: 'npm ERR! offline' });
+      const { service } = await buildService();
+
+      await expect(run(service)).resolves.toBeUndefined();
+
+      expect(mockStartDevServer).not.toHaveBeenCalled();
+      expect(skipMessages()[0][1]).toContain('npm ERR! offline');
+      expect(progressLines().join('\n')).toContain('npm ERR! offline');
+    });
+  });
+
+  it('does not touch the wf-owned Playwright install outside the single-binary build', async () => {
+    jest.spyOn(runtimeAssets, 'isSeaRuntime').mockReturnValue(false);
+    const { service } = await buildService();
+    await run(service);
+    expect(mockEnsurePlaywrightReady).not.toHaveBeenCalled();
   });
 
   it('runs the full flow and returns evidence plus the server stop function', async () => {
@@ -160,8 +258,64 @@ describe('UiVerificationStageService', () => {
     expect(onProgress.mock.calls.map(([line]) => String(line)).join('\n')).toContain('[ui-verification]');
   });
 
+  it('prints the resolved serve command once', async () => {
+    const { service } = await buildService();
+    await run(service);
+    expect(progressLines().filter(line => line.includes('serving with:'))).toEqual([
+      '[ui-verification] serving with: yarn dev',
+    ]);
+  });
+
+  it('infers the dev command from package.json when verifyUi is true', async () => {
+    const repoDir = createTempDir('ui-service-repo');
+    fs.writeFileSync(path.join(repoDir, 'package.json'), JSON.stringify({ scripts: { dev: 'vite' } }));
+    fs.writeFileSync(path.join(repoDir, 'yarn.lock'), '');
+    const { service } = await buildService({ 'stages.review.verifyUi': true });
+
+    await service.runIfEnabled({
+      diff: 'DIFF', guidelines: ['g'], ticketContext: 'PROJ-1', repoDir, evidenceDir, onProgress,
+    });
+
+    expect(mockStartDevServer).toHaveBeenCalledTimes(1);
+    expect(mockStartDevServer.mock.calls[0][0]).toMatchObject({
+      command: 'yarn dev --port 47193', url: 'http://127.0.0.1:47193', cwd: repoDir, env: { PORT: '47193' },
+    });
+    expect(progressLines()).toContain('[ui-verification] serving with: yarn dev --port 47193');
+  });
+
+  it('skips with guidance when verifyUi is true and there is no dev script', async () => {
+    const repoDir = createTempDir('ui-service-repo');
+    fs.writeFileSync(path.join(repoDir, 'package.json'), JSON.stringify({ scripts: {} }));
+    const { service } = await buildService({ 'stages.review.verifyUi': true });
+
+    await expect(service.runIfEnabled({
+      diff: 'DIFF', guidelines: ['g'], ticketContext: 'PROJ-1', repoDir, evidenceDir, onProgress,
+    })).resolves.toBeUndefined();
+
+    expect(mockStartDevServer).not.toHaveBeenCalled();
+    expect(skipMessages()[0][1]).toContain('add a dev script or set stages.review.verifyUi.serve.command');
+  });
+
+  it.each([[undefined], [false]])('runs when forced even though verifyUi is %s', async verifyUi => {
+    const repoDir = createTempDir('ui-service-repo');
+    fs.writeFileSync(path.join(repoDir, 'package.json'), JSON.stringify({ scripts: { dev: 'vite' } }));
+    const { service } = await buildService({ 'stages.review.verifyUi': verifyUi });
+
+    await service.runIfEnabled({
+      diff: 'DIFF', guidelines: ['g'], ticketContext: 'PROJ-1', repoDir, evidenceDir, onProgress, force: true,
+    });
+
+    expect(mockStartDevServer).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the configured serve block when forced', async () => {
+    const { service } = await buildService();
+    await run(service, true);
+    expect(mockStartDevServer.mock.calls[0][0]).toMatchObject({ command: 'yarn dev', readyTimeoutMs: 90_000 });
+  });
+
   it('falls back to the default port, url and PORT variable when serve has only a command', async () => {
-    const { service } = await buildService({ 'stages.review.ui': { serve: { command: 'yarn dev --port {port}' } } });
+    const { service } = await buildService({ 'stages.review.verifyUi': { serve: { command: 'yarn dev --port ${port}' } } });
     await run(service);
     expect(mockStartDevServer).toHaveBeenCalledWith({
       command: 'yarn dev --port 47193', url: 'http://127.0.0.1:47193', cwd: '/repo',

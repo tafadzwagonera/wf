@@ -8,6 +8,9 @@ import {
   UiProbeScenarioResult,
   uiProbeScenarioResultSchema,
 } from '../common/types/ui-probe.schema';
+import { ConfigurationError } from '../common/utils/errors';
+import { findExecutableOnPath, isExecutableFile } from '../common/utils/find-executable-on-path';
+import { isSeaRuntime } from '../common/utils/runtime-assets';
 import { registerSigintHandler } from '../common/utils/sigint-registry';
 import { signalProcessTree } from '../common/utils/signal-process-tree';
 import { UiProbeRuntime } from './ui-probe-runtime';
@@ -34,6 +37,20 @@ interface DriverExit {
   timedOut: boolean;
   stderrTail: string;
 }
+
+export const resolveNodeExecutable = (): string => {
+  if (!isSeaRuntime()) return process.execPath;
+  const override = process.env.WF_NODE_PATH;
+  if (override) {
+    if (isExecutableFile(override)) return override;
+    throw new ConfigurationError(
+      `Node.js was not found at WF_NODE_PATH (${override}); install Node.js or point WF_NODE_PATH to its executable`,
+    );
+  }
+  const found = findExecutableOnPath('node');
+  if (found) return found;
+  throw new ConfigurationError('Node.js was not found on PATH; install Node.js or set WF_NODE_PATH to its executable');
+};
 
 export const computeDriverTimeoutMs = (input: UiProbeDriverInput): number =>
   input.scenarios.length * input.scenarioTimeoutMs + UI_PROBE_DRIVER_TIMEOUT_GRACE_MS;
@@ -79,9 +96,18 @@ const awaitExit = (child: ChildProcess, timeoutMs: number): Promise<Omit<DriverE
     child.once('close', finish);
   });
 
+const resolveLoggedNodeExecutable = (runtime: UiProbeRuntime): string => {
+  const nodeExecutable = resolveNodeExecutable();
+  appendToLogFile(
+    'DEBUG', `ui-probe-driver.spawn node=${nodeExecutable} playwrightRoot=${runtime.playwrightRoot}`, LOG_CONTEXT,
+  );
+  return nodeExecutable;
+};
+
 const spawnDriver = async (params: RunUiProbeDriverParams, scenariosFile: string): Promise<DriverExit> => {
   const { runtime, evidenceDir, timeoutMs } = params;
-  const child = spawn(process.execPath, [runtime.driverPath, scenariosFile, evidenceDir], {
+  const nodeExecutable = resolveLoggedNodeExecutable(runtime);
+  const child = spawn(nodeExecutable, [runtime.driverPath, scenariosFile, evidenceDir], {
     cwd: evidenceDir,
     detached: true,
     stdio: ['ignore', 'ignore', 'pipe'],
@@ -92,6 +118,8 @@ const spawnDriver = async (params: RunUiProbeDriverParams, scenariosFile: string
   return { ...exit, stderrTail: stderr() };
 };
 
+const playwrightInstallHint = (): string => (isSeaRuntime() ? 'wf setup:playwright' : 'yarn playwright:install');
+
 const failureReason = ({ exitCode, timedOut, stderrTail }: DriverExit, timeoutMs: number): string | undefined => {
   if (timedOut) return `UI probe driver timed out after ${timeoutMs}ms`;
   if (exitCode === 0) return undefined;
@@ -100,9 +128,9 @@ const failureReason = ({ exitCode, timedOut, stderrTail }: DriverExit, timeoutMs
     case EXIT_BAD_ARGS:
       return `UI probe driver received bad arguments: ${detail}`;
     case EXIT_NO_PLAYWRIGHT:
-      return `Playwright is not available; run \`yarn playwright:install\` (${detail})`;
+      return `Playwright is not available; run \`${playwrightInstallHint()}\` (${detail})`;
     case EXIT_NO_BROWSER:
-      return `Chromium could not start; run \`yarn playwright:install\`. ${detail}`;
+      return `Chromium could not start; run \`${playwrightInstallHint()}\`. ${detail}`;
     default:
       return `UI probe driver exited with code ${exitCode ?? 'unknown'}: ${detail}`;
   }
