@@ -127,7 +127,7 @@ export class UiVerificationStageService {
     if (!prepared.ok) return this.skip(prepared.reason, params);
     const { runtime, serve } = prepared.value;
     params.onProgress?.(`${PROGRESS_PREFIX} serving with: ${serve.command}`);
-    const server = await this.startServer(ui, serve, params);
+    const server = await this.startServer(ui, serve);
     if (!server.ok) return this.skip(server.reason, params);
     params.onProgress?.(`${PROGRESS_PREFIX} dev server ready at ${serve.url}`);
     return this.probeWithServer({ ui, serve, params, runtime, server: server.value });
@@ -159,13 +159,11 @@ export class UiVerificationStageService {
     return result.ok ? { ok: true, value: result.playwrightRoot } : result;
   }
 
-  private startServer(
-    ui: WfReviewUiConfig, serve: ResolvedUiServe, params: UiVerificationParams,
-  ): Promise<Attempt<DevServerHandle>> {
+  private startServer(ui: WfReviewUiConfig, serve: ResolvedUiServe): Promise<Attempt<DevServerHandle>> {
     return attempt('dev server', () => startDevServer({
       command: serve.command,
       url: serve.url,
-      cwd: params.repoDir,
+      cwd: serve.cwd,
       readyTimeoutMs: ui.serve?.readyTimeoutMs ?? DEV_SERVER_READY_TIMEOUT_MS,
       env: serve.env,
     }));

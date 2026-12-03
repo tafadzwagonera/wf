@@ -1,4 +1,7 @@
 // Mock chalk before any imports
+jest.mock('../common/utils/ensure-package-manager-available', () => ({
+  ensurePackageManagerAvailable: jest.fn().mockResolvedValue({ status: 'not-applicable' }),
+}));
 jest.mock('chalk', () => {
   const identity = (s: any) => s;
   const makeChain = () => {
@@ -79,6 +82,7 @@ import { ConversationService } from '../integrations/ai/conversation/conversatio
 import { ReviewPresenter } from '../common/presentation/review-presenter.service';
 import { SessionService } from '../common/session/session.service';
 import { ErrorHandler } from '../common/utils/error-handler';
+import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 import { resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath } from '../agents/utils';
 import { ConfigurationError, ExecutionError } from '../common/utils/errors';
 import { ValidationError } from '../common/errors/app.error';
@@ -666,6 +670,31 @@ describe('IssueReviewCommand', () => {
       expect(repoInputs).toEqual([repeatedAnchor]);
       expect(options.repos).toEqual([repeatedAnchor]);
       expect(options.contextRepoDirs).toEqual([]);
+    });
+  });
+
+  describe('package manager guard', () => {
+    const mockEnsure = ensurePackageManagerAvailable as jest.Mock;
+
+    it.each([true, false])('runs once for the anchor repo, even when repeated, with silent %s', async silent => {
+      const { command } = await buildCommand();
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('anchor diff');
+      jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+      await command.run([], { repos: ['anchor', 'anchor'], silent });
+
+      expect(mockEnsure.mock.calls).toHaveLength(1);
+      expect(mockEnsure.mock.calls[0][0]).toEqual({ repoDir: '/mock/anchor', silent });
+    });
+
+    it('does not run in dry-run', async () => {
+      const { command } = await buildCommand();
+      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('anchor diff');
+      jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+      await command.run([], { repos: ['anchor'], dryRun: true });
+
+      expect(mockEnsure.mock.calls).toHaveLength(0);
     });
   });
 

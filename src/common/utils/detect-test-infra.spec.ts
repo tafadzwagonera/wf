@@ -207,14 +207,78 @@ describe('detectTestInfra', () => {
     });
   });
 
+  describe('poly repo without a root manifest', () => {
+    it('lists each child ecosystem with its directory and picks the unique Node child as primary', () => {
+      const dir = createTempRepo();
+      fs.mkdirSync(path.join(dir, 'frontend'));
+      fs.mkdirSync(path.join(dir, 'api'));
+      fs.writeFileSync(path.join(dir, 'frontend', 'package.json'), JSON.stringify({ scripts: { test: 'jest' } }));
+      fs.writeFileSync(path.join(dir, 'api', 'pyproject.toml'), '[tool.pytest.ini_options]\npytest = true');
+
+      const ctx = detectTestInfra(dir);
+
+      expect(ctx.primary).toBe('node');
+      expect(ctx.ecosystems.map(e => [e.ecosystem, e.dir])).toEqual([['python', 'api'], ['node', 'frontend']]);
+    });
+
+    it('reports a deno-only project as a node ecosystem with its tasks as scripts', () => {
+      const dir = createTempRepo();
+      fs.writeFileSync(path.join(dir, 'deno.json'), JSON.stringify({ tasks: { test: 'deno test' } }));
+
+      const ctx = detectTestInfra(dir);
+
+      expect(ctx.primary).toBe('node');
+      expect(ctx.ecosystems).toHaveLength(1);
+      expect(ctx.ecosystems[0]).toMatchObject({ ecosystem: 'node', dir: '.', scripts: { test: 'deno test' } });
+    });
+
+    it('leaves primary null when two JS children exist', () => {
+      const dir = createTempRepo();
+      for (const name of ['a', 'b']) {
+        fs.mkdirSync(path.join(dir, name));
+        fs.writeFileSync(path.join(dir, name, 'package.json'), JSON.stringify({ scripts: { test: 'jest' } }));
+      }
+
+      const ctx = detectTestInfra(dir);
+
+      expect(ctx.primary).toBeNull();
+      expect(ctx.ecosystems.map(e => e.dir)).toEqual(['a', 'b']);
+    });
+
+    it('prefixes allowed command forms with the project directory', () => {
+      const dir = createTempRepo();
+      fs.mkdirSync(path.join(dir, 'frontend'));
+      fs.writeFileSync(path.join(dir, 'frontend', 'package.json'), JSON.stringify({ scripts: { test: 'jest' } }));
+
+      const section = formatTestInfraPromptSection(detectTestInfra(dir), 'npm');
+
+      expect(section).toContain('cd frontend && npm run test -- ...');
+    });
+  });
+
+  describe('start directory below the project root', () => {
+    it('leaves the ecosystem dir undefined and emits no cd .. in generated commands', () => {
+      const dir = createTempRepo();
+      fs.mkdirSync(path.join(dir, '.git'));
+      fs.mkdirSync(path.join(dir, 'src'));
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'jest' } }));
+
+      const ctx = detectTestInfra(path.join(dir, 'src'));
+
+      expect(ctx.ecosystems).toHaveLength(1);
+      expect(ctx.ecosystems[0].dir).toBeUndefined();
+      expect(formatTestInfraPromptSection(ctx, 'npm')).not.toContain('cd ..');
+    });
+  });
+
   describe('empty repo', () => {
-    it('returns no ecosystems and defaults primary to node', () => {
+    it('returns no ecosystems and a null primary', () => {
       const dir = createTempRepo();
 
       const ctx = detectTestInfra(dir);
 
       expect(ctx.ecosystems).toHaveLength(0);
-      expect(ctx.primary).toBe('node');
+      expect(ctx.primary).toBeNull();
     });
   });
 });

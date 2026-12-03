@@ -1,4 +1,4 @@
-import { planCorrelationMatchSchema } from './detection.schema';
+import { packageManagerSchema, planCorrelationMatchSchema, repoConventionsContextSchema } from './detection.schema';
 
 const createMockCorrelationMatch = (overrides: Record<string, unknown> = {}) => ({
   summary: 'Fix PricingService timeout',
@@ -32,5 +32,20 @@ describe('planCorrelationMatchSchema', () => {
   it('rejects an unknown matchSource', () => {
     expect(planCorrelationMatchSchema.safeParse(createMockCorrelationMatch({ matchSource: 'other' })).success)
       .toBe(false);
+  });
+});
+
+describe('packageManagerSchema', () => {
+  it.each(['bun', 'deno', 'pnpm', 'yarn', 'npm'])('accepts %s', packageManager => {
+    expect(packageManagerSchema.parse(packageManager)).toBe(packageManager);
+  });
+
+  it('rejects an unknown package manager', () => {
+    expect(packageManagerSchema.safeParse('pip').success).toBe(false);
+  });
+
+  it('keeps deno as the conventions package manager', () => {
+    const parsed = repoConventionsContextSchema.shape.packageManager.parse('deno');
+    expect(parsed).toBe('deno');
   });
 });

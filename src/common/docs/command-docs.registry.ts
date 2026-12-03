@@ -76,6 +76,18 @@ export const COMMAND_DOCS = {
         comment: 'Inject explicit screenshots; paths stored in plan artifact and re-read at review time',
         command: 'wf issue:plan -k PROJ-2971 --action fix --ui-design-screenshots hero.png card.webp',
       },
+      {
+        comment: 'Print what the detectors concluded about the repo (read-only; no --action, ticket fetch or plan artifact)',
+        command: 'wf issue:plan --detect',
+      },
+      {
+        comment: 'Save the package manager and conventions report as JSON to ~/.wf/repo-a/<YYYY-MM-DD>-detect.json',
+        command: 'cd ~/Projects/repo-a && wf issue:plan --detect pm repo-conventions --save -f json',
+      },
+      {
+        comment: 'Write the detection report to an explicit file instead (cannot be combined with --save)',
+        command: 'wf issue:plan --detect test-infra --output /tmp/test-infra.md',
+      },
     ],
   },
   'issue:fetch': {

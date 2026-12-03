@@ -70,6 +70,7 @@ import { resolveDefaultStageBackend, type StageBackendDefaultStageName } from '.
 import { resolveProviderModel } from '../integrations/ai/adapters/shared-routing';
 import * as crypto from 'node:crypto';
 import { appendToLogFile } from '../common/logger/log-file-writer';
+import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 import { resolveUiDesignScreenshots } from '../common/utils/resolve-ui-design-screenshots';
 import { selectProviderSession, type ProviderSessionSelection } from '../common/utils/provider-session-prompt';
 
@@ -848,6 +849,11 @@ export class IssueCommand extends CommandRunner {
     return sessionState;
   }
 
+  private async ensurePackageManagers(repos: Array<string | undefined>, silent?: boolean): Promise<void> {
+    const repoDirs = [...new Set(repos.map(repo => resolveRepoBasePath(repo)))];
+    for (const repoDir of repoDirs) await ensurePackageManagerAvailable({ repoDir, silent });
+  }
+
   // eslint-disable-next-line max-lines-per-function
   private async runWorkflowStages(
     ctx: ResolvedWorkflowContext,
@@ -858,6 +864,9 @@ export class IssueCommand extends CommandRunner {
     const { ticketArtifact, planArtifact } = artifacts;
 
     const primaryRepo = ctx.repos[0];
+    if (stagesToRun.includes(WorkflowStage.IMPLEMENT) || stagesToRun.includes(WorkflowStage.REVIEW)) {
+      await this.ensurePackageManagers(ctx.repos, options?.silent);
+    }
     const reposDirtyBeforeImplement = await this.findReposDirtyBeforeImplement(ctx, planArtifact);
     let implementerResult: ImplementerResult | undefined;
     if (stagesToRun.includes(WorkflowStage.IMPLEMENT) && planArtifact) {

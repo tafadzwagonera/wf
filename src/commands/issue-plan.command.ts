@@ -6,7 +6,7 @@ import { LoggerService } from '../common/logger/logger.service';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
 import { buildTicketMarkdownPreview } from '../common/preview/preview.helpers';
-import { ValidationError } from '../common/utils/errors';
+import { ExecutionError, ValidationError } from '../common/utils/errors';
 import type { PlanComplexity, PlanModelOutput, PlanRisk, PlanStep } from '../common/types/ai.schema';
 import { withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
 import { estimatePlanComplexity } from '../common/utils/estimate-plan-complexity';
@@ -25,6 +25,10 @@ import { resolveUiDesignScreenshots } from '../common/utils/resolve-ui-design-sc
 import { assertReposResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, toRepoBasenames } from '../agents/utils';
 import { resolveCustomSourcePath } from '../common/utils/custom-source';
 import { parseReposOption } from './utils/repos-option';
+import {
+  isStructuredFormat, parsePlanDetectKinds, resolveSavedDetectPath, runPlanDetection, validateDetectOutputOptions,
+  writeDetectFile,
+} from './issue-plan-detect';
 import { printCommandHeader } from '../common/utils/command-header.helper';
 import type { ResolutionAction } from '../agents/interfaces';
 import { FetchStageService } from '../workflows/stages/fetch-stage.service';
@@ -58,6 +62,9 @@ interface IssuePlanOptions {
   figmaLinks?: string[];
   figma?: boolean;
   uiDesignScreenshots?: boolean | string[];
+  detect?: boolean | string[];
+  output?: string;
+  save?: boolean;
 }
 
 interface RepoAwarePlan {
@@ -179,7 +186,7 @@ const extractScriptName = (command: string): string | undefined => {
     + 'Use --force to fetch and recreate artifacts. '
     + 'Repo-scoped planning inspects prior plan artifacts anywhere under ~/.wf/<repo>/**/* and correlates them by keyword similarity so planning prompts can reuse earlier implementation context. '
     + 'Planning prompts include detected repository test conventions and ecosystem-specific verification guidance so generated steps match local test patterns and only reference allowed command forms. '
-    + 'Node verification commands use the detected package manager: npm uses `npm run <script> -- <args>`, yarn uses `yarn <script> <args>`, pnpm uses `pnpm run <script> <args>`, and bun uses `bun run <script> <args>`; the same syntax is used by validation and retry guidance. '
+    + 'Node verification commands use the detected package manager: npm uses `npm run <script> -- <args>`, yarn uses `yarn <script> <args>`, pnpm uses `pnpm run <script> <args>`, bun uses `bun run <script> <args>`, and deno uses `deno task <script> <args>`; the same syntax is used by validation and retry guidance. '
     + 'When a design system is detected, observed element class conventions (e.g. h1–h6 heading classes, grid-gap token choices, responsive grid-cols breakpoint tiers mined from real .vue/.tsx files) are included in the plan prompt; the design-system block is omitted for non-UI tickets so the prompt stays focused. '
     + 'Existing components and composables whose names share significant vocabulary with the ticket are surfaced in the plan prompt as reuse candidates so the planner can reference them before creating new files; repos that place UI files outside `app/components` or `app/composables` receive no candidates. '
     + 'Generated plans are semantically validated before they are saved: wf retries once with explicit repair feedback when a draft omits rename targets, uses a non-allowlisted verification command, or contradicts detected test conventions. '
@@ -207,8 +214,7 @@ export class IssuePlanCommand extends CommandRunner {
 
   @Option({
     flags: '-a, --action <action>',
-    description: 'Resolution action (feature|fix|investigate)',
-    required: true,
+    description: 'Resolution action (feature|fix|investigate); required unless --detect is used',
   })
   parseAction(action: string): ResolutionAction {
     const validActions: ResolutionAction[] = ['feature', 'fix', 'investigate'];
@@ -225,6 +231,30 @@ export class IssuePlanCommand extends CommandRunner {
   })
   parseCustomPlan(val: string): string {
     return val;
+  }
+
+  @Option({
+    flags: '--detect [kinds...]',
+    description: 'Read-only: print what the detectors concluded about the anchor repo, then exit without a ticket fetch, an AI call or a plan artifact. Kinds: prior-plans, repo-conventions, pm, test-infra, ui (default: all). Output format defaults to md; use -f json or -f yaml for one object keyed by kind (pm, repoConventions, testInfra, priorPlans, ui); these formats print no header or progress lines. The ui kind needs -k <key> (local ticket artifact) or -c <plan.md>. A detector that throws is reported under its kind as { error }; exit 1 only when every kind failed. With --detect, --force is accepted but detectors always run fresh.',
+  })
+  parseDetect(val: string, previous: boolean | string[] = []): string[] {
+    return [...(Array.isArray(previous) ? previous : []), val];
+  }
+
+  @Option({
+    flags: '-o, --output <path>',
+    description: 'With --detect, write the rendered detection output to this file path instead of stdout; several kinds are written to one file in the order listed. Cannot be combined with --save; an unusable path (a directory, or under a file) is a validation error',
+  })
+  parseOutput(val: string): string {
+    return val;
+  }
+
+  @Option({
+    flags: '--save',
+    description: 'With --detect, save the rendered detection output to ~/.wf/<repo>/<YYYY-MM-DD>-detect.<ext> (the extension follows -f: md by default, json, yaml or yml) instead of printing it. Cannot be combined with --output',
+  })
+  parseSave(): boolean {
+    return true;
   }
 
   @Option({
@@ -317,12 +347,20 @@ export class IssuePlanCommand extends CommandRunner {
   }
 
   async run(_: string[], options?: IssuePlanOptions): Promise<void> {
-    if (!options?.silent) {
+    const structuredDetect = Boolean(options?.detect) && isStructuredFormat(options?.format);
+    if (!options?.silent && !structuredDetect) {
       printCommandHeader('issue:plan');
+    }
+
+    if (options?.detect) {
+      await executeAsyncWithCatch({ fn: () => this.runDetect(options) });
+      return;
     }
 
     await executeAsyncWithCatch({ fn: async () => {
       await ensureWfHome();
+      this.assertDetectOnlyOptions(options);
+      this.assertActionProvided(options);
       this.validatePlanInputs(options);
       const planOptions = withDedupedRepos(options);
 
@@ -331,6 +369,56 @@ export class IssuePlanCommand extends CommandRunner {
       if (!planOptions?.ticketKey) throw new ValidationError('Provide --ticket-key <key> or --custom-plan <source.md> for a custom plan');
       await this.executeTicketPlan(planOptions.ticketKey, planOptions);
     } });
+  }
+
+  private async runDetect(options: IssuePlanOptions): Promise<void> {
+    const kinds = parsePlanDetectKinds(Array.isArray(options.detect) ? options.detect : []);
+    validateDetectOutputOptions(options);
+    const repoOptions = withDedupedRepos(options);
+    assertReposResolvable(repoOptions?.repos ?? []);
+    const repoDir = resolveRepoBasePath(repoOptions?.repos?.[0]);
+    const format = options.format ?? 'md';
+    const quiet = options.silent || isStructuredFormat(options.format);
+    const result = runPlanDetection({
+      kinds, repoDir, format, ticketText: this.readDetectTicketText(options, repoDir),
+      onProgress: quiet ? undefined : line => console.log(chalk.gray(line)),
+    });
+    this.emitDetectResult(result.rendered, { options, repoDir, format });
+    if (result.succeeded === 0 && result.failed > 0) throw new ExecutionError('Every requested detector failed');
+  }
+
+  private emitDetectResult(
+    rendered: string, target: { options: IssuePlanOptions; repoDir: string; format: OutputFormat },
+  ): void {
+    const { options, repoDir, format } = target;
+    if (options.output !== undefined) {
+      writeDetectFile(options.output, rendered);
+      return;
+    }
+    if (!options.save) {
+      console.log(rendered);
+      return;
+    }
+    const savedPath = writeDetectFile(resolveSavedDetectPath(repoDir, format), rendered);
+    console.log(options.silent ? savedPath : `${chalk.green('✔ Detection saved to:')} ${chalk.cyan(savedPath)}`);
+  }
+
+  private assertDetectOnlyOptions(options?: IssuePlanOptions): void {
+    if (options?.save) throw new ValidationError('--save requires --detect');
+  }
+
+  private readDetectTicketText(options: IssuePlanOptions, repoDir: string): string | undefined {
+    if (options.customPlan) return fs.readFileSync(options.customPlan, 'utf-8');
+    if (!options.ticketKey) return undefined;
+    const trackerName = options.tracker || this.configService.get<string>('tracker', 'jira');
+    const ticketPath = path.join(resolveArtifactDir(repoDir, trackerName), `${options.ticketKey}.md`);
+    return fs.existsSync(ticketPath) ? fs.readFileSync(ticketPath, 'utf-8') : undefined;
+  }
+
+  private assertActionProvided(options?: IssuePlanOptions): void {
+    if (!options?.action) {
+      throw new ValidationError('Missing required option --action <action> (feature|fix|investigate)');
+    }
   }
 
   private validatePlanInputs(options?: IssuePlanOptions): void {

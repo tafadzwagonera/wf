@@ -2,7 +2,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { buildSkipDirs, walkDir } from './walk-dir';
 import type { PackageManager } from './detect-repo-conventions';
-import { formatRunnerInvocation } from './verification-commands';
+import { formatRunnerInvocation, withWorkingDirectory } from './verification-commands';
+import { readNodeVersionRequests } from './collect-toolchain-warnings';
+import { resolveProjectRoots, type ProjectEcosystem, type ProjectRoot } from './resolve-project-roots';
 import type {
   DiSetupPattern,
   NodeFramework,
@@ -189,12 +191,13 @@ const parseNodeVersionFromPipelines = (repoDir: string): number | null => {
   return imageMatch ? Number.parseInt(imageMatch[1], 10) : null;
 };
 
-const resolveNodeVersion = (repoDir: string, engines: { node?: string } | undefined): number | null => {
-  const candidates = [
-    engines?.node,
-    readFileOrNull(path.join(repoDir, '.nvmrc')),
-    readFileOrNull(path.join(repoDir, '.node-version')),
-  ];
+const resolveNodeVersion = (
+  repoDir: string, engines: { node?: string } | undefined, workspaceRoot?: string,
+): number | null => {
+  const versionFileRanges = [repoDir, workspaceRoot]
+    .filter((dir): dir is string => Boolean(dir))
+    .flatMap(dir => readNodeVersionRequests(dir).map(request => request.range));
+  const candidates = [engines?.node, ...versionFileRanges];
   for (const candidate of candidates) {
     if (candidate) {
       const version = parseNodeMajor(candidate);
@@ -228,8 +231,20 @@ const buildNodeInfra = (pkg: PackageJson, repoDir: string, nodeVersionMajor: num
 /**
  * Detect Node.js test infrastructure from a repository directory.
  */
-const detectNode = (repoDir: string): NodeInfra | null => {
-  const raw = readFileOrNull(path.join(repoDir, 'package.json'));
+const readNodeManifest = (repoDir: string): string | null => {
+  const packageJson = readFileOrNull(path.join(repoDir, 'package.json'));
+  if (packageJson) return packageJson;
+  const denoJson = readFileOrNull(path.join(repoDir, 'deno.json')) ?? readFileOrNull(path.join(repoDir, 'deno.jsonc'));
+  if (!denoJson) return null;
+  try {
+    return JSON.stringify({ scripts: (JSON.parse(denoJson) as { tasks?: Record<string, string> }).tasks ?? {} });
+  } catch {
+    return null;
+  }
+};
+
+const detectNode = (repoDir: string, workspaceRoot?: string): NodeInfra | null => {
+  const raw = readNodeManifest(repoDir);
   if (!raw) return null;
   let pkg: PackageJson;
   try {
@@ -237,7 +252,7 @@ const detectNode = (repoDir: string): NodeInfra | null => {
   } catch {
     return null;
   }
-  return buildNodeInfra(pkg, repoDir, resolveNodeVersion(repoDir, pkg.engines));
+  return buildNodeInfra(pkg, repoDir, resolveNodeVersion(repoDir, pkg.engines, workspaceRoot));
 };
 
 /**
@@ -301,29 +316,36 @@ const detectGo = (repoDir: string): GoInfra | null => {
   return { ecosystem: 'go', hasGoMod: true };
 };
 
+const ecosystemDetectors: Record<ProjectEcosystem, (dir: string, project: ProjectRoot) => EcosystemInfra | null> = {
+  node: (dir, project) => detectNode(dir, project.workspaceRoot),
+  terraform: detectTerraform,
+  python: detectPython,
+  go: detectGo,
+};
+
+const withRelativeDir = (infra: EcosystemInfra, projectDir: string, repoDir: string): EcosystemInfra => {
+  const relative = path.relative(repoDir, projectDir);
+  if (relative.startsWith('..')) return infra;
+  return { ...infra, dir: relative === '' ? '.' : relative };
+};
+
+const detectProjectInfra = (project: ProjectRoot, repoDir: string): EcosystemInfra[] => {
+  const infra = ecosystemDetectors[project.ecosystem](project.dir, project);
+  return infra ? [withRelativeDir(infra, project.dir, repoDir)] : [];
+};
+
 /**
  * Detect available test infrastructure in a target repository directory.
  *
- * @param repoDir - Absolute path to the repository root
- * @returns Detected ecosystems and the primary ecosystem
+ * @param repoDir - Absolute path to the repository root, a workspace package, or a monorepo parent
+ * @returns Detected ecosystems (each with its directory when not the root) and the primary ecosystem,
+ *   or a null primary when several projects make it ambiguous
  */
 const detectTestInfra = (repoDir: string): TestInfraContext => {
-  const detectors: Array<(dir: string) => EcosystemInfra | null> = [
-    detectNode,
-    detectTerraform,
-    detectPython,
-    detectGo,
-  ];
+  const roots = resolveProjectRoots(repoDir);
+  const ecosystems = roots.projects.flatMap(project => detectProjectInfra(project, repoDir));
 
-  const ecosystems: EcosystemInfra[] = [];
-  for (const detect of detectors) {
-    const result = detect(repoDir);
-    if (result) ecosystems.push(result);
-  }
-
-  const primary = ecosystems.length > 0 ? ecosystems[0].ecosystem : 'node';
-
-  return { ecosystems, primary };
+  return { ecosystems, primary: roots.primary?.ecosystem ?? null };
 };
 
 const formatMockNamingLine = (p: NonNullable<NodeInfra['testPatterns']>): string[] => {
@@ -390,7 +412,8 @@ const formatTerraformEcoLines = (eco: TerraformInfra): string[] => {
   const backendNote = eco.hasBackendConfig ? ' with backend configuration' : '';
   return [
     `- Terraform files detected${backendNote}`,
-    '- Available commands: terraform validate, terraform plan, terraform fmt -check <file.tf ...>',
+    `- Available commands: ${['terraform validate', 'terraform plan', 'terraform fmt -check <file.tf ...>']
+      .map(command => withWorkingDirectory(command, eco.dir)).join(', ')}`,
   ];
 };
 
@@ -399,12 +422,20 @@ const formatPythonEcoLines = (eco: PythonInfra): string[] => [
   ...(eco.frameworks.length > 0 ? [`- Frameworks: ${eco.frameworks.join(', ')}`] : []),
 ];
 
-const formatEcosystemLines = (eco: EcosystemInfra): string[] => {
+const formatEcosystemLines = (eco: EcosystemInfra): string[] => [
+  ...(eco.dir && eco.dir !== '.' ? [`- ${eco.ecosystem} project directory: ${eco.dir} (run its commands with \`cd ${eco.dir} && ...\`)`] : []),
+  ...formatEcosystemBody(eco),
+];
+
+const formatEcosystemBody = (eco: EcosystemInfra): string[] => {
   switch (eco.ecosystem) {
     case 'node': return formatNodeEcoLines(eco);
     case 'terraform': return formatTerraformEcoLines(eco);
     case 'python': return formatPythonEcoLines(eco);
-    case 'go': return ['- Go module detected', '- Available commands: go test ./..., go vet ./...'];
+    case 'go': return [
+      '- Go module detected',
+      `- Available commands: ${['go test ./...', 'go vet ./...'].map(c => withWorkingDirectory(c, eco.dir)).join(', ')}`,
+    ];
   }
 };
 
@@ -426,12 +457,13 @@ const formatAllowedCommandForms = (eco: NodeInfra, packageManager: PackageManage
   '- node -e "..."',
   '- sh -c "..." / bash -c "..."',
   ...Object.entries(eco.scripts).map(
-    ([name, cmd]) => `- ${formatRunnerInvocation(packageManager, name, '...')} (runs: "${cmd}")`,
+    ([name, cmd]) => `- ${withWorkingDirectory(formatRunnerInvocation(packageManager, name, '...'), eco.dir)} (runs: "${cmd}")`,
   ),
 ];
 
 const formatVerificationRules = (ctx: TestInfraContext, packageManager: PackageManager): string[] => {
-  const nodeEco = ctx.ecosystems.find((e): e is NodeInfra => e.ecosystem === 'node');
+  const nodeEcos = ctx.ecosystems.filter((e): e is NodeInfra => e.ecosystem === 'node');
+  const nodeEco = nodeEcos[0];
   const tfEco = ctx.ecosystems.find((e): e is TerraformInfra => e.ecosystem === 'terraform');
   return [
     'Rules for verification commands:',
@@ -440,7 +472,7 @@ const formatVerificationRules = (ctx: TestInfraContext, packageManager: PackageM
     ...(nodeEco ? buildNodeVerificationRules(packageManager) : []),
     ...(tfEco ? terraformVerificationRules : []),
     '- Every command must be copy-paste-runnable from the repo root.',
-    ...(nodeEco ? formatAllowedCommandForms(nodeEco, packageManager) : []),
+    ...nodeEcos.flatMap(eco => formatAllowedCommandForms(eco, packageManager)),
   ];
 };
 
@@ -454,7 +486,7 @@ const formatTestInfraPromptSection = (ctx: TestInfraContext, packageManager: Pac
   if (ctx.ecosystems.length === 0) return 'No test infrastructure detected — use only POSIX shell commands.';
   return [
     'Available test infrastructure in this repository:',
-    `Ecosystems detected: ${ctx.ecosystems.map(e => e.ecosystem).join(', ')} (primary: ${ctx.primary})`,
+    `Ecosystems detected: ${ctx.ecosystems.map(e => e.ecosystem).join(', ')} (primary: ${ctx.primary ?? 'none; several projects, pick one explicitly'})`,
     ...ctx.ecosystems.flatMap(formatEcosystemLines),
     ...formatVerificationRules(ctx, packageManager),
   ].join('\n');

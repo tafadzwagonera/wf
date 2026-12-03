@@ -1,32 +1,47 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as YAML from 'yaml';
-import type { GitHooksContext, RepoLanguage, RepoConventionsContext } from '../types/detection.schema';
+import type {
+  GitHooksContext,
+  PackageManager as SchemaPackageManager,
+  PackageManagerSource,
+  RepoLanguage,
+  RepoConventionsContext,
+} from '../types/detection.schema';
+import { collectToolchainWarnings } from './collect-toolchain-warnings';
+import { resolveProjectRoots, type ProjectRoot, type ProjectRoots } from './resolve-project-roots';
+import { getPackageManagerChoice } from './package-manager-run-state';
 import { buildSkipDirs, walkDir } from './walk-dir';
 
 export type { RepoLanguage, RepoConventionsContext } from '../types/detection.schema';
 
-export type PackageManager = 'bun' | 'pnpm' | 'yarn' | 'npm';
+export type PackageManager = SchemaPackageManager;
 
 export const packageManagerScriptArgSeparator = (pm: PackageManager): string =>
   pm === 'npm' ? ' -- ' : ' ';
+
+export interface PackageManagerResolution {
+  packageManager: PackageManager;
+  source: PackageManagerSource;
+  roots: ProjectRoots;
+  project: ProjectRoot | null;
+  unavailableReason?: string;
+}
+
+const declaredPackageManagers: readonly PackageManager[] = ['bun', 'deno', 'pnpm', 'yarn', 'npm'];
 
 /**
  * Read the packageManager field declared in package.json, if any.
  *
  * @param pkgPath - Absolute path to package.json
- * @returns The declared package manager, or 'npm' when absent/unreadable
+ * @returns The declared package manager, or null when absent/unreadable
  */
 const detectPackageManagerFromPkgJson = (pkgPath: string): PackageManager | null => {
   try {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as Record<string, unknown>;
     const declared = pkg['packageManager'];
     if (typeof declared !== 'string') return null;
-    if (declared.startsWith('bun')) return 'bun';
-    if (declared.startsWith('pnpm')) return 'pnpm';
-    if (declared.startsWith('yarn')) return 'yarn';
-    if (declared.startsWith('npm')) return 'npm';
-    return null;
+    return declaredPackageManagers.find(pm => declared.startsWith(pm)) ?? null;
   } catch {
     return null;
   }
@@ -38,19 +53,90 @@ const resolveYarnNpmLockfileConflict = (repoDir: string): PackageManager => {
   return declared ?? 'yarn';
 };
 
-export const detectPackageManager = (repoDir: string): PackageManager => {
-  if (fs.existsSync(path.join(repoDir, 'bun.lockb'))) return 'bun';
-  if (fs.existsSync(path.join(repoDir, 'pnpm-lock.yaml'))) return 'pnpm';
+const detectFromLockfile = (dir: string): PackageManager | null => {
+  if (fs.existsSync(path.join(dir, 'deno.lock'))) return 'deno';
+  if (fs.existsSync(path.join(dir, 'bun.lockb')) || fs.existsSync(path.join(dir, 'bun.lock'))) return 'bun';
+  if (fs.existsSync(path.join(dir, 'pnpm-lock.yaml'))) return 'pnpm';
 
-  const hasYarnLock = fs.existsSync(path.join(repoDir, 'yarn.lock'));
-  const hasNpmLock = fs.existsSync(path.join(repoDir, 'package-lock.json'));
-  if (hasYarnLock && hasNpmLock) return resolveYarnNpmLockfileConflict(repoDir);
+  const hasYarnLock = fs.existsSync(path.join(dir, 'yarn.lock'));
+  const hasNpmLock = fs.existsSync(path.join(dir, 'package-lock.json'));
+  if (hasYarnLock && hasNpmLock) return resolveYarnNpmLockfileConflict(dir);
   if (hasYarnLock) return 'yarn';
-  if (hasNpmLock) return 'npm';
-
-  const pkgPath = path.join(repoDir, 'package.json');
-  return (fs.existsSync(pkgPath) ? detectPackageManagerFromPkgJson(pkgPath) : null) ?? 'npm';
+  return hasNpmLock ? 'npm' : null;
 };
+
+const detectFromWorkspaceKind = (project: ProjectRoot | null): PackageManager | null => {
+  switch (project?.workspaceKind) {
+    case 'pnpm': return 'pnpm';
+    case 'bun': return 'bun';
+    case 'deno': return 'deno';
+    case 'yarn': return 'yarn';
+    case 'npm': return 'npm';
+    case 'lerna': return project.lernaNpmClient ?? null;
+    default: return null;
+  }
+};
+
+const detectFromDenoConfig = (dir: string): PackageManager | null =>
+  fs.existsSync(path.join(dir, 'deno.json')) || fs.existsSync(path.join(dir, 'deno.jsonc')) ? 'deno' : null;
+
+const lockedWorkspaceKinds: readonly string[] = ['pnpm', 'yarn', 'bun', 'deno'];
+
+const sourceFor = (project: ProjectRoot | null, root: string, base: PackageManagerSource): PackageManagerSource => {
+  if (base === 'fallback') return base;
+  if (project?.source === 'child-dir') return 'child-dir';
+  return base === 'lockfile' && project && root !== project.dir ? 'workspace-root' : base;
+};
+
+interface RootResolution {
+  packageManager: PackageManager;
+  base: PackageManagerSource;
+}
+
+const found = (packageManager: PackageManager | null, base: PackageManagerSource): RootResolution | null =>
+  packageManager ? { packageManager, base } : null;
+
+const readDeclaredPackageManager = (root: string): PackageManager | null => {
+  const pkgPath = path.join(root, 'package.json');
+  return fs.existsSync(pkgPath) ? detectPackageManagerFromPkgJson(pkgPath) : null;
+};
+
+const resolveAtRoot = (root: string, project: ProjectRoot | null): RootResolution | null => {
+  const lockedKind = lockedWorkspaceKinds.includes(project?.workspaceKind ?? '') ? detectFromWorkspaceKind(project) : null;
+  return found(lockedKind ?? detectFromLockfile(root), 'lockfile')
+    ?? found(readDeclaredPackageManager(root), 'packageManager-field')
+    ?? found(detectFromWorkspaceKind(project), project?.workspaceKind === 'npm' ? 'fallback' : 'lockfile')
+    ?? found(detectFromDenoConfig(root), 'lockfile');
+};
+
+export const hasPackageManagerEvidence = (root: string): boolean =>
+  detectFromLockfile(root) !== null || readDeclaredPackageManager(root) !== null;
+
+const applyRunChoice = (startDir: string, detected: PackageManagerResolution): PackageManagerResolution => {
+  const choice = getPackageManagerChoice(startDir);
+  if (!choice) return detected;
+  if (choice.status === 'unavailable') return { ...detected, unavailableReason: choice.reason };
+  return { ...detected, packageManager: choice.packageManager, source: 'user-installed' };
+};
+
+/**
+ * Resolve which package manager a directory uses and why.
+ *
+ * @param startDir - Repository root, workspace package or monorepo parent
+ * @returns The package manager, the evidence class, and the projects that were resolved
+ */
+export const resolvePackageManager = (startDir: string): PackageManagerResolution => {
+  const roots = resolveProjectRoots(startDir);
+  const project = roots.primary?.ecosystem === 'node' ? roots.primary : null;
+  const root = project?.workspaceRoot ?? project?.dir ?? roots.primary?.dir ?? startDir;
+  const resolved = resolveAtRoot(root, project);
+  const detected: PackageManagerResolution = resolved
+    ? { packageManager: resolved.packageManager, source: sourceFor(project, root, resolved.base), roots, project }
+    : { packageManager: 'npm', source: 'fallback', roots, project };
+  return applyRunChoice(startDir, detected);
+};
+
+export const detectPackageManager = (repoDir: string): PackageManager => resolvePackageManager(repoDir).packageManager;
 
 const keyDependencyKeywords = [
   '@nestjs/core',
@@ -810,6 +896,7 @@ const detectErrorHandlingPaths = (sourceRoots: string[], repoDir: string, skipDi
 
 interface ConventionsInputs {
   repoDir: string;
+  packageManager: PackageManager;
   language: RepoLanguage;
   hasGoMod: boolean;
   hasTfFiles: boolean;
@@ -1267,27 +1354,108 @@ const assembleConventions = (inputs: ConventionsInputs): RepoConventionsContext 
     ...assembleStructuralConventions(inputs, langContexts),
     keyDependencies,
     errorHandlingPaths: detectErrorHandlingPaths(sourceRoots, repoDir, skipDirs),
-    packageManager: detectPackageManager(repoDir),
+    packageManager: inputs.packageManager,
     gitHooks: detectGitHooks(repoDir),
     designSystem: detectDesignSystemContext(repoDir, keyDependencies, sourceRoots, skipDirs),
   };
 };
 
+const withWorkspaceRootFallbacks = (
+  ctx: RepoConventionsContext, workspaceRoot: string | undefined, dir: string,
+): RepoConventionsContext => {
+  if (!workspaceRoot || workspaceRoot === dir) return ctx;
+  return {
+    ...ctx,
+    linter: ctx.linter ?? detectLinter(workspaceRoot),
+    formatter: ctx.formatter ?? detectFormatter(workspaceRoot),
+    gitHooks: ctx.gitHooks.length > 0 ? ctx.gitHooks : detectGitHooks(workspaceRoot),
+  };
+};
+
+const isSameProject = (a: ProjectRoot, b: ProjectRoot | null): boolean =>
+  b !== null && a.dir === b.dir && a.ecosystem === b.ecosystem;
+
+const buildSiblingProjects = (roots: ProjectRoots): RepoConventionsContext['siblingProjects'] => {
+  const siblings = roots.projects
+    .filter(p => !isSameProject(p, roots.primary))
+    .map(({ dir, ecosystem }) => ({ dir, ecosystem }));
+  return siblings.length > 0 ? siblings : undefined;
+};
+
+const buildToolchainWarnings = (
+  resolution: PackageManagerResolution, dir: string,
+): RepoConventionsContext['toolchainWarnings'] => {
+  const { project, packageManager, unavailableReason } = resolution;
+  const workspaceRoot = project?.workspaceRoot;
+  const warnings = [
+    ...(project ? collectToolchainWarnings({ projectDir: dir, workspaceRoot, packageManager }) : []),
+    ...(unavailableReason ? [unavailableReason] : []),
+  ];
+  return warnings.length > 0 ? warnings : undefined;
+};
+
+type WorkspaceFields = Pick<
+  RepoConventionsContext,
+  'projectRoot' | 'workspaceRoot' | 'workspaceKind' | 'workspaceMembers' | 'siblingProjects' | 'toolchainWarnings'
+>;
+
+const buildWorkspaceFields = (resolution: PackageManagerResolution, dir: string): WorkspaceFields => {
+  const { roots, project } = resolution;
+  const members = project?.workspaceMembers;
+  return {
+    projectRoot: roots.primary?.dir,
+    workspaceRoot: project?.workspaceRoot,
+    workspaceKind: project?.workspaceKind,
+    workspaceMembers: members?.length ? members : undefined,
+    siblingProjects: buildSiblingProjects(roots),
+    toolchainWarnings: buildToolchainWarnings(resolution, dir),
+  };
+};
+
+const detectConventionsAt = (dir: string, packageManager: PackageManager): RepoConventionsContext => {
+  const { language, hasGoMod, hasTfFiles } = detectLanguage(dir);
+  const { pkgDeps, pkgDevDeps, pkgType } = readPackageJson(dir);
+  const sourceRoots = detectSourceRoots(dir, language);
+  const allDeps = { ...pkgDeps, ...pkgDevDeps };
+  const skipDirs = buildSkipDirs(dir);
+  return assembleConventions({
+    repoDir: dir, packageManager, language, hasGoMod, hasTfFiles, sourceRoots, allDeps, pkgType, skipDirs,
+  });
+};
+
 /**
- * Detect repository coding conventions from config files in the given directory.
+ * Detect repository coding conventions from config files in the resolved project directory.
  *
- * @param repoDir - Absolute path to the repository root
+ * @param repoDir - Absolute path to the repository root, a workspace package, or a monorepo parent
  * @returns A RepoConventionsContext snapshot; never throws
  */
 export const detectRepoConventions = (repoDir: string): RepoConventionsContext => {
-  const skipDirs = buildSkipDirs(repoDir);
-  const { language, hasGoMod, hasTfFiles } = detectLanguage(repoDir);
-  const sourceRoots = detectSourceRoots(repoDir, language);
-  const { pkgDeps, pkgDevDeps, pkgType } = readPackageJson(repoDir);
-  const allDeps = { ...pkgDeps, ...pkgDevDeps };
-
-  return assembleConventions({ repoDir, language, hasGoMod, hasTfFiles, sourceRoots, allDeps, pkgType, skipDirs });
+  const resolution = resolvePackageManager(repoDir);
+  const dir = resolution.roots.primary?.dir ?? repoDir;
+  const ctx = detectConventionsAt(dir, resolution.packageManager);
+  const ambiguous = resolution.roots.primary === null && resolution.roots.projects.length > 0;
+  return {
+    ...withWorkspaceRootFallbacks(ctx, resolution.project?.workspaceRoot, dir),
+    ...(ambiguous ? { language: 'unknown' as const } : {}),
+    packageManagerSource: resolution.source,
+    ...(resolution.unavailableReason ? { packageManagerUnavailable: true } : {}),
+    ...buildWorkspaceFields(resolution, dir),
+  };
 };
+
+const hasToolingContext = (ctx: RepoConventionsContext): boolean =>
+  ctx.linter !== null
+  || ctx.formatter !== null
+  || ctx.typescript !== null
+  || ctx.go !== null
+  || ctx.python !== null
+  || ctx.terraform !== null
+  || (ctx.siblingProjects?.length ?? 0) > 0
+  || (ctx.toolchainWarnings?.length ?? 0) > 0
+  || ctx.workspaceKind !== undefined
+  || ctx.workspaceRoot !== undefined
+  || ctx.packageManagerUnavailable === true
+  || (ctx.packageManagerSource === 'fallback' && ctx.projectRoot === undefined);
 
 /**
  * Check whether a conventions context has meaningful data worth displaying.
@@ -1296,12 +1464,7 @@ export const detectRepoConventions = (repoDir: string): RepoConventionsContext =
  * @returns True if at least one section has meaningful data
  */
 export const hasMeaningfulConventionsData = (ctx: RepoConventionsContext): boolean =>
-  ctx.linter !== null
-  || ctx.formatter !== null
-  || ctx.typescript !== null
-  || ctx.go !== null
-  || ctx.python !== null
-  || ctx.terraform !== null
+  hasToolingContext(ctx)
   || ctx.folderStructure.length > 0
   || ctx.nestjsDetected
   || ctx.keyDependencies.length > 0
@@ -1388,6 +1551,48 @@ const formatPythonLine = (python: NonNullable<RepoConventionsContext['python']>)
   return `- Python tooling: ${python.tool}${formatDetailSuffix(settings)}`;
 };
 
+const workspaceScriptForms: Record<NonNullable<RepoConventionsContext['workspaceKind']>, string> = {
+  yarn: 'yarn workspace <name> <script>',
+  pnpm: 'pnpm --filter <name> <script>',
+  npm: 'npm run <script> -w <name>',
+  bun: 'bun run --filter <name> <script>',
+  lerna: 'lerna run <script> --scope <name>',
+  deno: 'deno task <script>',
+};
+
+const formatPackageManagerLine = (ctx: RepoConventionsContext): string => {
+  if (ctx.packageManagerUnavailable) {
+    return `- Package manager: ${ctx.packageManager} is UNAVAILABLE on this machine; do not plan steps that run it`;
+  }
+  return `- Package manager: ${ctx.packageManager}${ctx.packageManagerSource ? ` (source: ${ctx.packageManagerSource})` : ''}`;
+};
+
+const formatMemberList = (members: NonNullable<RepoConventionsContext['workspaceMembers']>): string =>
+  members.map(m => `${m.name} (${m.dir})`).join(', ');
+
+const formatWorkspaceLine = (ctx: RepoConventionsContext): string[] => {
+  if (!ctx.workspaceKind || !ctx.workspaceRoot) return [];
+  const form = workspaceScriptForms[ctx.workspaceKind];
+  return [`- Workspace: ${ctx.workspaceKind} at ${ctx.workspaceRoot}; run a package script with \`${form}\``];
+};
+
+const formatProjectRootLine = (ctx: RepoConventionsContext): string[] =>
+  ctx.projectRoot ? [`- Project root: ${ctx.projectRoot}`] : [];
+
+const NO_PROJECT_FOUND_LINE = '- No project manifest was found under this directory';
+
+const NO_PROJECT_CHOSEN_LINE
+  = '- No single project was chosen: several projects sit under this directory; pick one explicitly before running commands';
+
+const appendWorkspaceLines = (ctx: RepoConventionsContext, lines: string[]): void => {
+  lines.push(...formatProjectRootLine(ctx), ...formatWorkspaceLine(ctx));
+  if (ctx.workspaceMembers?.length) lines.push(`- Workspace members: ${formatMemberList(ctx.workspaceMembers)}`);
+  if (!ctx.projectRoot && ctx.siblingProjects?.length) lines.push(NO_PROJECT_CHOSEN_LINE);
+  if (!ctx.projectRoot && !ctx.siblingProjects?.length && ctx.packageManagerSource) lines.push(NO_PROJECT_FOUND_LINE);
+  for (const sibling of ctx.siblingProjects ?? []) lines.push(`- Sibling project: ${sibling.dir} (${sibling.ecosystem})`);
+  for (const warning of ctx.toolchainWarnings ?? []) lines.push(`- Toolchain warning: ${warning}`);
+};
+
 /**
  * Append language-specific and tooling lines to the prompt output.
  *
@@ -1395,7 +1600,8 @@ const formatPythonLine = (python: NonNullable<RepoConventionsContext['python']>)
  * @param lines - Mutable array of output lines
  */
 const appendToolingLines = (ctx: RepoConventionsContext, lines: string[]): void => {
-  lines.push(`- Package manager: ${ctx.packageManager}`);
+  lines.push(formatPackageManagerLine(ctx));
+  appendWorkspaceLines(ctx, lines);
   if (ctx.linter) lines.push(formatLinterLine(ctx.linter));
   if (ctx.formatter) lines.push(formatFormatterLine(ctx.formatter));
   if (ctx.typescript) lines.push(formatTypescriptLine(ctx.typescript));

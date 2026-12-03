@@ -81,6 +81,11 @@ import { FetchStageService } from '../workflows/stages/fetch-stage.service';
 import { PlanStageService } from '../workflows/stages/plan-stage.service';
 import { hashPlanArtifactSources } from '../common/utils/plan-artifact';
 import * as priorPlansModule from '../common/utils/detect-prior-plans';
+import * as conventionsModule from '../common/utils/detect-repo-conventions';
+import * as testInfraModule from '../common/utils/detect-test-infra';
+import * as verifyModule from '../common/utils/verify-package-manager';
+import * as headerModule from '../common/utils/command-header.helper';
+import * as YAML from 'yaml';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -89,6 +94,7 @@ import { createTempDir as createManagedTempDir } from '../common/testing/temp-di
 import { assertReposResolvable, resolveRepoBasePath } from '../agents/utils';
 import { ValidationError } from '../common/errors/app.error';
 import { ErrorHandler } from '../common/utils/error-handler';
+import { restoreEnv, withEnv } from '../common/testing/env';
 
 const mockCwd = '/tmp/consumer-app';
 
@@ -1815,5 +1821,275 @@ describe('IssuePlanCommand', () => {
     await command.run([], { action: 'fix', ticketKey: 'PROJ-5', repos: ['repo-a'], uiDesignScreenshots: [] });
 
     expect(resolveUiDesignScreenshots).toHaveBeenCalledWith([], expect.any(String), 'PROJ-5');
+  });
+});
+
+describe('IssuePlanCommand --detect', () => {
+  const anchorDir = '/tmp/consumer-app';
+  let logSpy: jest.SpyInstance;
+  let handleSpy: jest.SpyInstance;
+  let conventionsSpy: jest.SpyInstance;
+  let testInfraSpy: jest.SpyInstance;
+  let packageManagerSpy: jest.SpyInstance;
+  let verifySpy: jest.SpyInstance;
+  let correlationSpy: jest.SpyInstance;
+
+  const outputOf = (): string => logSpy.mock.calls.map(call => String(call[0])).join('\n');
+
+  beforeEach(() => {
+    (resolveRepoBasePath as jest.Mock).mockImplementation((repo?: string) =>
+      repo ? path.join(anchorDir, repo) : anchorDir,
+    );
+    logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    handleSpy = jest.spyOn(ErrorHandler, 'handle').mockImplementation((() => undefined) as never);
+    jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    conventionsSpy = jest.spyOn(conventionsModule, 'detectRepoConventions').mockReturnValue({
+      language: 'typescript', packageManager: 'yarn', packageManagerSource: 'lockfile', toolchainWarnings: ['Node 22 vs 24'],
+    } as never);
+    testInfraSpy = jest.spyOn(testInfraModule, 'detectTestInfra').mockReturnValue({ ecosystems: [], primary: null });
+    packageManagerSpy = jest.spyOn(conventionsModule, 'resolvePackageManager').mockReturnValue({
+      packageManager: 'yarn',
+      source: 'lockfile',
+      roots: { gitRoot: anchorDir, projects: [], primary: null },
+      project: { dir: anchorDir, ecosystem: 'node', source: 'start-dir' },
+    });
+    verifySpy = jest.spyOn(verifyModule, 'verifyPackageManager').mockReturnValue({ ok: true, version: '1.22.22' });
+    correlationSpy = jest.spyOn(priorPlansModule, 'gatherPlanCorrelation').mockReturnValue({
+      priorPlans: { plans: [], repoName: 'consumer-app' },
+      planCorrelation: { matches: [], repoName: 'consumer-app' },
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('runs every detector when no kind is given, without a ticket fetch, an AI call or a plan artifact', async () => {
+    const { command, fetchStageService, planStageService } = await buildCommand();
+
+    await command.run([], { detect: true, silent: true } as never);
+
+    expect(conventionsSpy.mock.calls.map(call => call[0])).toContain(anchorDir);
+    expect(testInfraSpy.mock.calls.map(call => call[0])).toEqual([anchorDir]);
+    expect(correlationSpy.mock.calls.map(call => call[1])).toEqual([anchorDir]);
+    expect(verifySpy.mock.calls[0][0]).toEqual({ packageManager: 'yarn', projectRoot: anchorDir });
+    for (const heading of ['## prior-plans', '## repo-conventions', '## pm', '## test-infra', '## ui']) {
+      expect(outputOf()).toContain(heading);
+    }
+    expect(outputOf()).toContain('ticket text is needed');
+    expect(fetchStageService.fetchArtifact).not.toHaveBeenCalled();
+    expect(fetchStageService.loadArtifact).not.toHaveBeenCalled();
+    expect(planStageService.generatePlan).not.toHaveBeenCalled();
+    expect(handleSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown kind with a ValidationError naming the valid kinds', async () => {
+    const { command } = await buildCommand();
+
+    await command.run([], { detect: ['bogus'], silent: true } as never);
+
+    expect(handleSpy).toHaveBeenCalledTimes(1);
+    const error = handleSpy.mock.calls[0][0];
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(error.message).toBe('Unknown detect kind: bogus. Valid kinds: prior-plans, repo-conventions, pm, test-infra, ui');
+    expect(conventionsSpy).not.toHaveBeenCalled();
+  });
+
+  it('reports one line saying ticket text is needed for ui without -k or -c', async () => {
+    const { command } = await buildCommand();
+
+    await command.run([], { detect: ['ui'], silent: true } as never);
+
+    expect(outputOf()).toBe('## ui\nticket text is needed for ui detection; pass -k <key> or -c <plan.md>');
+    expect(conventionsSpy).not.toHaveBeenCalled();
+  });
+
+  it('reports the matched terms for ui when a custom plan source supplies the ticket text', async () => {
+    const { command } = await buildCommand();
+    const sourcePath = path.join(createManagedTempDir('detect-ui'), 'source.md');
+    fs.writeFileSync(sourcePath, 'Fix the button spacing on the hero');
+
+    await command.run([], { detect: ['ui'], customPlan: sourcePath, silent: true } as never);
+
+    expect(outputOf()).toBe('## ui\nUI-relevant. Matched terms: button, spacing, hero');
+  });
+
+  it('reports a throwing detector under its kind while the others still print', async () => {
+    const { command } = await buildCommand();
+    conventionsSpy.mockImplementation(() => {
+      throw new Error('boom');
+    });
+
+    await command.run([], { detect: ['repo-conventions', 'test-infra'], format: 'json', silent: true } as never);
+
+    const parsed = JSON.parse(outputOf());
+    expect(parsed.repoConventions).toEqual({ error: 'boom' });
+    expect(parsed.testInfra).toEqual({ ecosystems: [], primary: null });
+    expect(handleSpy).not.toHaveBeenCalled();
+  });
+
+  it('fails with an ExecutionError when every requested kind failed', async () => {
+    const { command } = await buildCommand();
+    conventionsSpy.mockImplementation(() => {
+      throw new Error('boom');
+    });
+
+    await command.run([], { detect: ['repo-conventions'], format: 'json', silent: true } as never);
+
+    expect(handleSpy).toHaveBeenCalledTimes(1);
+    expect(handleSpy.mock.calls[0][0].message).toBe('Every requested detector failed');
+  });
+
+  it('writes only the requested key to --output as json', async () => {
+    const { command } = await buildCommand();
+    const outputPath = path.join(createManagedTempDir('detect-output'), 'pm.json');
+
+    await command.run([], { detect: ['pm'], format: 'json', output: outputPath, silent: true } as never);
+
+    const written = JSON.parse(fs.readFileSync(outputPath, 'utf-8'));
+    expect(Object.keys(written)).toEqual(['pm']);
+    expect(written.pm).toMatchObject({ packageManager: 'yarn', installedVersion: '1.22.22', toolchainWarnings: ['Node 22 vs 24'] });
+    expect(logSpy).not.toHaveBeenCalled();
+    expect(packageManagerSpy).toHaveBeenCalled();
+  });
+
+  describe('--save and --output destinations', () => {
+    let wfHome: string;
+
+    beforeEach(() => {
+      wfHome = createManagedTempDir('detect-home');
+      withEnv({ WF_HOME: wfHome });
+    });
+
+    afterEach(() => {
+      restoreEnv();
+    });
+
+    const savedFile = (extension: string): string =>
+      path.join(wfHome, 'consumer-app', `${new Date().toISOString().slice(0, 10)}-detect.${extension}`);
+
+    it('saves markdown by default under the wf home repo folder and prints only the path when silent', async () => {
+      const { command } = await buildCommand();
+
+      await command.run([], { detect: ['pm'], save: true, silent: true } as never);
+
+      expect(fs.readFileSync(savedFile('md'), 'utf-8')).toContain('## pm');
+      expect(logSpy.mock.calls).toEqual([[savedFile('md')]]);
+    });
+
+    it('follows -f for the saved file extension and content', async () => {
+      const { command } = await buildCommand();
+
+      await command.run([], { detect: ['pm'], save: true, format: 'json', silent: true } as never);
+
+      expect(Object.keys(JSON.parse(fs.readFileSync(savedFile('json'), 'utf-8')))).toEqual(['pm']);
+      expect(fs.existsSync(savedFile('md'))).toBe(false);
+    });
+
+    it('does not print the rendered result to stdout when saving', async () => {
+      const { command } = await buildCommand();
+
+      await command.run([], { detect: ['pm'], save: true } as never);
+
+      expect(outputOf()).not.toContain('- Package manager:');
+      expect(outputOf()).toContain('Detection saved to:');
+    });
+
+    it('rejects --save together with --output before running any detector', async () => {
+      const { command } = await buildCommand();
+
+      await command.run([], { detect: ['pm'], save: true, output: path.join(wfHome, 'x.md'), silent: true } as never);
+
+      expect(handleSpy.mock.calls[0][0]).toBeInstanceOf(ValidationError);
+      expect(handleSpy.mock.calls[0][0].message).toBe('--save cannot be used together with --output');
+      expect(conventionsSpy).not.toHaveBeenCalled();
+      expect(packageManagerSpy).not.toHaveBeenCalled();
+    });
+
+    it('rejects --save without --detect', async () => {
+      const { command } = await buildCommand();
+
+      await command.run([], { save: true, action: 'fix', ticketKey: 'PROJ-1', silent: true } as never);
+
+      expect(handleSpy.mock.calls[0][0]).toBeInstanceOf(ValidationError);
+      expect(handleSpy.mock.calls[0][0].message).toBe('--save requires --detect');
+    });
+
+    it.each([
+      ['an empty path', () => '   ', 'non-empty file path'],
+      ['a directory', () => wfHome, 'is a directory'],
+      ['a path under a file', () => {
+        const file = path.join(wfHome, 'plain.txt');
+        fs.writeFileSync(file, 'x');
+        return path.join(file, 'out.md');
+      }, 'is not a directory'],
+    ])('throws a ValidationError for --output as %s', async (_label, buildPath, fragment) => {
+      const { command } = await buildCommand();
+
+      await command.run([], { detect: ['pm'], output: buildPath(), silent: true } as never);
+
+      expect(handleSpy).toHaveBeenCalledTimes(1);
+      expect(handleSpy.mock.calls[0][0]).toBeInstanceOf(ValidationError);
+      expect(handleSpy.mock.calls[0][0].message).toContain(fragment);
+      expect(conventionsSpy).not.toHaveBeenCalled();
+    });
+
+    it('still honours --output as an explicit override and creates missing parent folders', async () => {
+      const { command } = await buildCommand();
+      const target = path.join(wfHome, 'nested', 'deep', 'custom.md');
+
+      await command.run([], { detect: ['pm'], output: target, silent: true } as never);
+
+      expect(fs.readFileSync(target, 'utf-8')).toContain('## pm');
+      expect(fs.existsSync(savedFile('md'))).toBe(false);
+    });
+  });
+
+  it('prints [detect] progress lines unless silent', async () => {
+    const { command } = await buildCommand();
+
+    await command.run([], { detect: ['pm'] } as never);
+
+    expect(logSpy.mock.calls.map(call => String(call[0]))).toContain('[detect] pm');
+  });
+
+  describe('structured output stays clean without -s', () => {
+    let headerSpy: jest.SpyInstance;
+    let stdoutSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      headerSpy = jest.spyOn(headerModule, 'printCommandHeader').mockImplementation(() => undefined);
+      stdoutSpy = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    });
+
+    const capturedStdout = (): string =>
+      [...logSpy.mock.calls, ...stdoutSpy.mock.calls].map(call => String(call[0])).join('\n');
+
+    it('prints parseable json with no header or progress lines', async () => {
+      const { command } = await buildCommand();
+
+      await command.run([], { detect: ['pm'], format: 'json' } as never);
+
+      expect(JSON.parse(capturedStdout()).pm.packageManager).toBe('yarn');
+      expect(headerSpy.mock.calls).toHaveLength(0);
+    });
+
+    it('prints parseable yaml with no header or progress lines', async () => {
+      const { command } = await buildCommand();
+
+      await command.run([], { detect: ['pm'], format: 'yaml' } as never);
+
+      expect(YAML.parse(capturedStdout()).pm.packageManager).toBe('yarn');
+      expect(headerSpy.mock.calls).toHaveLength(0);
+    });
+
+    it('keeps the header and progress line for md', async () => {
+      const { command } = await buildCommand();
+
+      await command.run([], { detect: ['pm'], format: 'md' } as never);
+
+      expect(headerSpy.mock.calls).toHaveLength(1);
+      expect(logSpy.mock.calls.map(call => String(call[0]))).toContain('[detect] pm');
+    });
   });
 });

@@ -3,12 +3,28 @@ import { planVerificationConfigSchema } from './verification.schema';
 
 export const ecosystemSchema = z.enum(['node', 'terraform', 'python', 'go']);
 
+export const packageManagerSchema = z.enum(['bun', 'deno', 'pnpm', 'yarn', 'npm']);
+
+export const packageManagerSourceSchema = z.enum([
+  'lockfile',
+  'packageManager-field',
+  'workspace-root',
+  'child-dir',
+  'fallback',
+  'user-installed',
+]);
+
+export const workspaceKindSchema = z.enum(['pnpm', 'yarn', 'npm', 'bun', 'lerna', 'deno']);
+
+export const siblingProjectSchema = z.object({ dir: z.string(), ecosystem: ecosystemSchema });
+
 export const nodeFrameworkSchema = z.enum(['jest', 'vitest', 'mocha', 'tap', 'ava']);
 
 export const diSetupPatternSchema = z.enum(['testing-module', 'factory-function']).nullable();
 
 export const nodeInfraSchema = z.object({
   ecosystem: z.literal('node'),
+  dir: z.string().optional(),
   nodeVersionMajor: z.number().nullable(),
   hasNodeTest: z.boolean(),
   frameworks: z.array(nodeFrameworkSchema),
@@ -33,18 +49,21 @@ export const nodeInfraSchema = z.object({
 
 export const terraformInfraSchema = z.object({
   ecosystem: z.literal('terraform'),
+  dir: z.string().optional(),
   hasTfFiles: z.boolean(),
   hasBackendConfig: z.boolean(),
 });
 
 export const pythonInfraSchema = z.object({
   ecosystem: z.literal('python'),
+  dir: z.string().optional(),
   frameworks: z.array(z.enum(['pytest', 'unittest', 'tox', 'nox'])),
   hasRequirementsTxt: z.boolean(),
 });
 
 export const goInfraSchema = z.object({
   ecosystem: z.literal('go'),
+  dir: z.string().optional(),
   hasGoMod: z.boolean(),
 });
 
@@ -52,7 +71,7 @@ export const ecosystemInfraSchema = z.union([nodeInfraSchema, terraformInfraSche
 
 export const testInfraContextSchema = z.object({
   ecosystems: z.array(ecosystemInfraSchema),
-  primary: ecosystemSchema,
+  primary: ecosystemSchema.nullable(),
 });
 
 export const repoLanguageSchema = z.enum(['typescript', 'javascript', 'go', 'python', 'terraform', 'unknown']);
@@ -119,7 +138,15 @@ export const repoConventionsContextSchema = z.object({
   importStyle: z.enum(['commonjs', 'esm', 'unknown']),
   keyDependencies: z.array(z.string()),
   errorHandlingPaths: z.array(z.string()),
-  packageManager: z.enum(['bun', 'pnpm', 'yarn', 'npm']).default('npm'),
+  packageManager: packageManagerSchema.default('npm'),
+  packageManagerSource: packageManagerSourceSchema.optional(),
+  packageManagerUnavailable: z.boolean().optional(),
+  projectRoot: z.string().optional(),
+  workspaceRoot: z.string().optional(),
+  workspaceKind: workspaceKindSchema.optional(),
+  workspaceMembers: z.array(z.object({ dir: z.string(), name: z.string() })).optional(),
+  siblingProjects: z.array(siblingProjectSchema).optional(),
+  toolchainWarnings: z.array(z.string()).optional(),
   gitHooks: z.array(gitHooksContextSchema).default([]),
   designSystem: z
     .object({
@@ -196,6 +223,9 @@ export type CrossRepoContext = z.infer<typeof crossRepoContextSchema>;
 export type DiSetupPattern = z.infer<typeof diSetupPatternSchema>;
 export type CrossRepoPattern = z.infer<typeof crossRepoPatternSchema>;
 export type Ecosystem = z.infer<typeof ecosystemSchema>;
+export type PackageManager = z.infer<typeof packageManagerSchema>;
+export type PackageManagerSource = z.infer<typeof packageManagerSourceSchema>;
+export type SiblingProject = z.infer<typeof siblingProjectSchema>;
 export type EcosystemInfra = z.infer<typeof ecosystemInfraSchema>;
 export type GitHooksContext = z.infer<typeof gitHooksContextSchema>;
 export type GoInfra = z.infer<typeof goInfraSchema>;

@@ -1,4 +1,7 @@
 // Mock chalk before any imports
+jest.mock('../common/utils/ensure-package-manager-available', () => ({
+  ensurePackageManagerAvailable: jest.fn().mockResolvedValue({ status: 'not-applicable' }),
+}));
 jest.mock('chalk', () => {
   const identity = (s: any) => s;
   const makeChain = () => {
@@ -107,6 +110,7 @@ import { selectProviderSession } from '../common/utils/provider-session-prompt';
 import { assertReposResolvable, resolveRepoBasePath, toRepoKeys } from '../agents/utils';
 import { ValidationError } from '../common/errors/app.error';
 import { ErrorHandler } from '../common/utils/error-handler';
+import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 
 const mockGitService = {
   getDiff: jest.fn().mockResolvedValue(''),
@@ -3305,6 +3309,66 @@ describe('IssueCommand', () => {
         expect.anything(), expect.anything(), ['repoA', 'newRepo'], expect.anything(), expect.anything(), expect.any(Boolean),
         ctx.repos
       );
+    });
+  });
+
+  describe('runWorkflowStages package manager guard', () => {
+    const mockEnsure = ensurePackageManagerAvailable as jest.Mock;
+    const planArtifact: any = {
+      action: 'fix',
+      plan: { action: 'fix', summary: '', steps: [], estimatedComplexity: 'low', affectedFiles: [], affectedRepositories: [] },
+    };
+
+    const runStages = async (stagesToRun: string[], repos: string[], silent?: boolean): Promise<void> => {
+      const command = await buildCommand();
+      jest.spyOn(command as any, 'findReposDirtyBeforeImplement').mockResolvedValue([]);
+      jest.spyOn(command as any, 'executeImplementStage').mockResolvedValue({
+        implementerResult: { type: 'implementation', hasChanges: false, branchName: null, sessionId: undefined, verificationOutcomes: [] },
+        sessionState: undefined,
+        earlyReturn: false,
+        expandedRepos: repos,
+      });
+      jest.spyOn(command as any, 'executeReviewStage').mockResolvedValue({ sessionState: undefined });
+      jest.spyOn(command as any, 'executeCommitStage').mockResolvedValue(undefined);
+      const ctx: any = { stagesToRun, options: { silent }, repos, ticketKey: 'PROJ-PM', trackerName: 'jira' };
+
+      await (command as any).runWorkflowStages(ctx, { ticketArtifact: {} as any, planArtifact }, undefined);
+    };
+
+    beforeEach(() => {
+      mockEnsure.mockClear();
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('does not run when neither implement nor review is selected', async () => {
+      await runStages(['commit'], ['repoA']);
+
+      expect(mockEnsure.mock.calls).toHaveLength(0);
+    });
+
+    it('runs once when two repos share a directory', async () => {
+      await runStages(['implement'], ['repoA', 'repoA']);
+
+      expect(mockEnsure.mock.calls).toHaveLength(1);
+      expect(mockEnsure.mock.calls[0][0].repoDir).toBe('/tmp/consumer-app/repoA');
+    });
+
+    it('runs once per distinct directory', async () => {
+      await runStages(['review'], ['repoA', 'repoB']);
+
+      expect(mockEnsure.mock.calls.map(call => call[0].repoDir)).toEqual([
+        '/tmp/consumer-app/repoA', '/tmp/consumer-app/repoB',
+      ]);
+    });
+
+    it('forwards silent when -s is set', async () => {
+      await runStages(['implement'], ['repoA'], true);
+
+      expect(mockEnsure.mock.calls).toHaveLength(1);
+      expect(mockEnsure.mock.calls[0][0].silent).toBe(true);
     });
   });
 

@@ -324,3 +324,64 @@ describe('formatCrossRepoPatternsPromptSection', () => {
     });
   });
 });
+
+describe('detectCrossRepoPatterns with a secondary repo whose JS lives in a child dir', () => {
+  let tempRoot: string;
+
+  beforeEach(() => {
+    const actual = jest.requireActual<typeof import('./detect-repo-conventions')>('./detect-repo-conventions');
+    mockDetectRepoConventions.mockReset();
+    mockDetectRepoConventions.mockImplementation(actual.detectRepoConventions);
+    mockHasMeaningfulConventionsData.mockImplementation(actual.hasMeaningfulConventionsData);
+    mockFormatRepoConventionsPromptSection.mockImplementation(actual.formatRepoConventionsPromptSection);
+    tempRoot = jest.requireActual<typeof import('node:fs')>('node:fs')
+      .mkdtempSync(jest.requireActual<typeof import('node:path')>('node:path').join(jest.requireActual<typeof import('node:os')>('node:os').tmpdir(), 'wf-cross-'));
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.requireActual<typeof import('node:fs')>('node:fs').rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  it('takes the no conventions data path for a plain single-package secondary repo', () => {
+    const fsActual = jest.requireActual<typeof import('node:fs')>('node:fs');
+    const pathActual = jest.requireActual<typeof import('node:path')>('node:path');
+    const primaryDir = pathActual.join(tempRoot, 'primary');
+    const secondaryDir = pathActual.join(tempRoot, 'plain');
+    fsActual.mkdirSync(primaryDir);
+    fsActual.mkdirSync(secondaryDir);
+    fsActual.writeFileSync(pathActual.join(primaryDir, 'package.json'), '{}');
+    fsActual.writeFileSync(pathActual.join(secondaryDir, 'package.json'), '{}');
+
+    mockHasMeaningfulConventionsData.mockClear();
+
+    const result = detectCrossRepoPatterns(primaryDir, [secondaryDir]);
+
+    expect(mockHasMeaningfulConventionsData.mock.results.map(r => r.value)).toEqual([false]);
+    expect(result.patterns).toHaveLength(0);
+  });
+
+  it('compares the child project and keeps the Python sibling in the secondary conventions', () => {
+    const fsActual = jest.requireActual<typeof import('node:fs')>('node:fs');
+    const pathActual = jest.requireActual<typeof import('node:path')>('node:path');
+    const primaryDir = pathActual.join(tempRoot, 'primary');
+    const secondaryDir = pathActual.join(tempRoot, 'flagsmith');
+    fsActual.mkdirSync(primaryDir);
+    fsActual.mkdirSync(pathActual.join(secondaryDir, 'frontend'), { recursive: true });
+    fsActual.mkdirSync(pathActual.join(secondaryDir, 'api'));
+    fsActual.writeFileSync(pathActual.join(primaryDir, 'package.json'), JSON.stringify({ devDependencies: { jest: '^30' } }));
+    fsActual.writeFileSync(pathActual.join(primaryDir, 'tsconfig.json'), '{}');
+    fsActual.writeFileSync(pathActual.join(secondaryDir, 'frontend', 'package.json'), JSON.stringify({ devDependencies: { vitest: '^1' } }));
+    fsActual.writeFileSync(pathActual.join(secondaryDir, 'api', 'pyproject.toml'), '[tool.ruff]');
+
+    const result = detectCrossRepoPatterns(primaryDir, [secondaryDir]);
+
+    expect(mockDetectRepoConventions).toHaveBeenCalledTimes(2);
+    expect(mockDetectRepoConventions.mock.calls.map(call => call[0])).toEqual([primaryDir, secondaryDir]);
+    expect(result.patterns).toHaveLength(1);
+    expect(result.patterns[0].deltas).toContain('flagsmith uses javascript (primary uses typescript)');
+    expect(result.patterns[0].conventions?.siblingProjects).toEqual([
+      { dir: pathActual.join(secondaryDir, 'api'), ecosystem: 'python' },
+    ]);
+  });
+});

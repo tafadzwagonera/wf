@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { UI_SERVE_DEFAULT_PORT } from '../common/constant';
 import { createTempDir } from '../common/testing/temp-dir';
+import { recordPackageManagerChoice, resetPackageManagerChoices } from '../common/utils/package-manager-run-state';
 import { detectPackageManager, type PackageManager } from '../common/utils/detect-repo-conventions';
 import { resolveUiServe as resolveUiServeResult, type EnabledVerifyUiConfig, type ResolvedUiServe } from './resolve-ui-serve';
 
@@ -40,6 +41,7 @@ describe('resolveUiServe', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    resetPackageManagerChoices();
     mockDetectPackageManager.mockReset();
   });
 
@@ -51,6 +53,7 @@ describe('resolveUiServe', () => {
     expectDetectedOnceFor(repoDir);
     expect(resolved).toEqual({
       command: `yarn dev --port ${UI_SERVE_DEFAULT_PORT}`,
+      cwd: repoDir,
       port: UI_SERVE_DEFAULT_PORT,
       url: `http://127.0.0.1:${UI_SERVE_DEFAULT_PORT}`,
       env: { PORT: String(UI_SERVE_DEFAULT_PORT) },
@@ -86,7 +89,7 @@ describe('resolveUiServe', () => {
 
     expectDetectedOnceFor(repoDir);
     expect(resolved).toEqual({
-      command: 'yarn dev --port 5555', port: 5555, url: 'http://127.0.0.1:5555', env: { PORT: '5555' },
+      command: 'yarn dev --port 5555', cwd: repoDir, port: 5555, url: 'http://127.0.0.1:5555', env: { PORT: '5555' },
     });
   });
 
@@ -97,8 +100,59 @@ describe('resolveUiServe', () => {
 
     expectDetectedOnceFor(repoDir);
     expect(resolved).toEqual({
-      command: 'yarn dev:local --port 5555', port: 5555, url: 'http://127.0.0.1:5555', env: { PORT: '5555' },
+      command: 'yarn dev:local --port 5555', cwd: repoDir, port: 5555, url: 'http://127.0.0.1:5555', env: { PORT: '5555' },
     });
+  });
+
+  it('serves from the Node child directory when the repo root has no package.json', () => {
+    fs.rmSync(path.join(repoDir, 'package.json'));
+    fs.mkdirSync(path.join(repoDir, 'frontend'));
+    fs.mkdirSync(path.join(repoDir, 'api'));
+    fs.writeFileSync(path.join(repoDir, 'frontend', 'package.json'), JSON.stringify({ scripts: { dev: 'vite' } }));
+    fs.writeFileSync(path.join(repoDir, 'api', 'pyproject.toml'), '');
+    givenPackageManager('npm');
+
+    const resolved = resolveUiServe(true, repoDir);
+
+    expect(resolved.cwd).toBe(path.join(repoDir, 'frontend'));
+    expect(resolved.command).toBe(`npm run dev -- --port ${UI_SERVE_DEFAULT_PORT}`);
+  });
+
+  it('skips with the recorded reason when no package manager was installed', () => {
+    givenPackageManager('yarn');
+    recordPackageManagerChoice(repoDir, { status: 'unavailable', packageManager: 'yarn', reason: 'yarn is not installed' });
+
+    const result = resolveUiServeResult(true, repoDir);
+
+    expect(result).toEqual({ ok: false, reason: 'yarn is not installed' });
+  });
+
+  it('keeps the repo root as cwd when a configured command changes directory itself', () => {
+    fs.rmSync(path.join(repoDir, 'package.json'));
+    fs.mkdirSync(path.join(repoDir, 'frontend'));
+    fs.writeFileSync(path.join(repoDir, 'frontend', 'package.json'), JSON.stringify({ scripts: { dev: 'vite' } }));
+    givenPackageManager('yarn');
+
+    const resolved = resolveUiServe({ serve: { command: 'cd frontend && yarn dev' } }, repoDir);
+
+    expect(resolved.cwd).toBe(repoDir);
+  });
+
+  it('finds the dev task in deno.json when there is no package.json', () => {
+    fs.rmSync(path.join(repoDir, 'package.json'));
+    fs.writeFileSync(path.join(repoDir, 'deno.json'), JSON.stringify({ tasks: { dev: 'deno run -A main.ts' } }));
+    givenPackageManager('deno');
+
+    const resolved = resolveUiServe(true, repoDir);
+
+    expect(resolved.command).toBe(`deno task dev --port ${UI_SERVE_DEFAULT_PORT}`);
+    expect(resolved.cwd).toBe(repoDir);
+  });
+
+  it('uses deno task for a deno project', () => {
+    givenPackageManager('deno');
+
+    expect(resolveUiServe(true, repoDir).command).toBe(`deno task dev --port ${UI_SERVE_DEFAULT_PORT}`);
   });
 
   it('rejects a bare {port} placeholder with a hint to use ${port}', () => {

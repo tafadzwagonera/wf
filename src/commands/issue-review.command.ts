@@ -2,6 +2,7 @@ import { Command, CommandRunner, Option } from 'nest-commander';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import inquirer from 'inquirer';
+import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
 import {
   AiService,
@@ -787,6 +788,7 @@ export class IssueReviewCommand extends CommandRunner {
     const reviewed: ReviewedTarget[] = [];
     for (const target of targets) {
       await initializeWfConfig(target.repoDir ?? process.cwd());
+      if (target.repoDir) await ensurePackageManagerAvailable({ repoDir: target.repoDir, silent: options?.silent });
       try {
         const review = await this.reviewSingleTarget(target, extraCriteria, options);
         if (!review) continue;

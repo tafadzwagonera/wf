@@ -1,4 +1,4 @@
-import { isUiRelevantTicket } from './detect-ui-relevance';
+import { isUiRelevantTicket, matchUiRelevantTerms } from './detect-ui-relevance';
 
 describe('isUiRelevantTicket', () => {
   afterEach(() => {
@@ -35,5 +35,20 @@ describe('isUiRelevantTicket', () => {
 
   it('returns false for an empty string', () => {
     expect(isUiRelevantTicket('')).toBe(false);
+  });
+});
+
+describe('matchUiRelevantTerms', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('lists distinct path terms first, then vocabulary terms', () => {
+    expect(matchUiRelevantTerms('Fix Button spacing in src/components/Card.vue and the button padding'))
+      .toEqual(['/components/', '.vue', 'button', 'spacing', 'card', 'padding']);
+  });
+
+  it('returns an empty list for a backend ticket', () => {
+    expect(matchUiRelevantTerms('Fix database connection timeout')).toEqual([]);
   });
 });

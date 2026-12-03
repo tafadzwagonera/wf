@@ -457,10 +457,11 @@ Commands:
                          verification commands use the detected package manager:
                          npm uses `npm run <script> -- <args>`, yarn uses `yarn
                          <script> <args>`, pnpm uses `pnpm run <script> <args>`,
-                         and bun uses `bun run <script> <args>`; the same syntax
-                         is used by validation and retry guidance. When a design
-                         system is detected, observed element class conventions
-                         (e.g. h1–h6 heading classes, grid-gap token choices,
+                         bun uses `bun run <script> <args>`, and deno uses `deno
+                         task <script> <args>`; the same syntax is used by
+                         validation and retry guidance. When a design system is
+                         detected, observed element class conventions (e.g.
+                         h1–h6 heading classes, grid-gap token choices,
                          responsive grid-cols breakpoint tiers mined from real
                          .vue/.tsx files) are included in the plan prompt; the
                          design-system block is omitted for non-UI tickets so

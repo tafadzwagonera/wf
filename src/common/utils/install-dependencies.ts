@@ -4,15 +4,31 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { detectPackageManager } from './detect-repo-conventions';
 import type { PackageManager } from './detect-repo-conventions';
+import { findExecutableOnPath } from './find-executable-on-path';
+import { getPackageManagerChoice } from './package-manager-run-state';
+import { resolveProjectRoots } from './resolve-project-roots';
+import { verifyPackageManager } from './verify-package-manager';
 import type { VerificationCommandResult } from './review-verification.types';
 
 const hasPackageJson = (repoDir: string): boolean => fs.existsSync(path.join(repoDir, 'package.json'));
+
+const resolveInstallDir = (repoDir: string): string => {
+  const { primary } = resolveProjectRoots(repoDir);
+  const nodeProject = primary?.ecosystem === 'node' ? primary : null;
+  return nodeProject?.workspaceRoot ?? nodeProject?.dir ?? repoDir;
+};
+
+const unavailableChoiceReason = (repoDir: string): string | undefined => {
+  const choice = getPackageManagerChoice(repoDir);
+  return choice?.status === 'unavailable' ? choice.reason : undefined;
+};
 
 const yarnBerryMinimumMajorVersion = 2;
 
 const installArguments = (packageManager: PackageManager, yarnVersion?: string): string[] => {
   switch (packageManager) {
     case 'bun': return ['install'];
+    case 'deno': return ['install'];
     case 'pnpm': return ['install', '--frozen-lockfile'];
     case 'npm': return ['ci'];
     case 'yarn': {
@@ -24,14 +40,6 @@ const installArguments = (packageManager: PackageManager, yarnVersion?: string):
 
 const installCommand = (packageManager: PackageManager, yarnVersion?: string): string =>
   `${packageManager} ${installArguments(packageManager, yarnVersion).join(' ')}`;
-
-const readYarnVersion = (repoDir: string): string | undefined => {
-  try {
-    return execSync('yarn --version', { cwd: repoDir, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch {
-    return undefined;
-  }
-};
 
 export type DependencyInstallResult
   = | { packageManager: PackageManager; success: true; skipped?: boolean }
@@ -47,14 +55,8 @@ export interface VerificationCommandOptions {
   maxOutputBytes: number;
 }
 
-const isPackageManagerAvailable = (packageManager: PackageManager): boolean => {
-  try {
-    execSync(`command -v ${packageManager} >/dev/null 2>&1`, { shell: '/bin/sh', stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-};
+export const isPackageManagerAvailable = (packageManager: PackageManager): boolean =>
+  findExecutableOnPath(packageManager) !== undefined;
 
 const runInstall = (
   packageManager: PackageManager, installCmd: string, repoDir: string
@@ -72,24 +74,26 @@ const runInstall = (
   }
 };
 
+const skipInstall = (packageManager: PackageManager, reason: string): DependencyInstallResult => ({
+  packageManager,
+  success: false,
+  warning: `${reason}; skipping dependency install`,
+});
+
 // Declared async so callers can `await` it uniformly; the install itself runs via execSync.
 export const installDependencies = async (repoDir: string): Promise<DependencyInstallResult> => {
   const packageManager = detectPackageManager(repoDir);
+  const installDir = resolveInstallDir(repoDir);
+  if (!hasPackageJson(installDir)) return { packageManager, success: true, skipped: true };
 
-  if (!hasPackageJson(repoDir)) {
-    return { packageManager, success: true, skipped: true };
-  }
+  const unavailableReason = unavailableChoiceReason(repoDir);
+  if (unavailableReason) return skipInstall(packageManager, unavailableReason);
 
-  if (!isPackageManagerAvailable(packageManager)) {
-    return {
-      packageManager,
-      success: false,
-      warning: `${packageManager} is not available on PATH; skipping dependency install`,
-    };
-  }
+  const verification = verifyPackageManager({ packageManager, projectRoot: installDir });
+  if (!verification.ok) return skipInstall(packageManager, verification.detail);
 
-  const yarnVersion = packageManager === 'yarn' ? readYarnVersion(repoDir) : undefined;
-  return runInstall(packageManager, installCommand(packageManager, yarnVersion), repoDir);
+  const yarnVersion = packageManager === 'yarn' ? verification.version : undefined;
+  return runInstall(packageManager, installCommand(packageManager, yarnVersion), installDir);
 };
 
 const boundedOutput = (value: string | Buffer | undefined, maxOutputBytes: number): string | undefined => {
@@ -154,19 +158,40 @@ const runVerificationInstall = (
   return installResult(packageManager, command, startedAt, install, options.maxOutputBytes);
 };
 
+const unavailableChoiceResult = (
+  packageManager: PackageManager, command: string, reason: string
+): VerificationDependencyInstallResult => ({
+  packageManager,
+  result: { command, status: 'not-run', durationMs: 0, reason },
+});
+
+const verificationPreflight = (
+  packageManager: PackageManager, installDir: string, repoDir: string
+): VerificationDependencyInstallResult | undefined => {
+  const command = installCommand(packageManager);
+  if (!hasPackageJson(installDir)) return skippedVerificationInstallResult(packageManager, command);
+  const unavailableReason = unavailableChoiceReason(repoDir);
+  return unavailableReason ? unavailableChoiceResult(packageManager, command, unavailableReason) : undefined;
+};
+
+const probeAndInstallForVerification = (
+  packageManager: PackageManager, installDir: string, options: VerificationCommandOptions
+): VerificationDependencyInstallResult => {
+  const startedAt = Date.now();
+  const availability = spawnSync(packageManager, ['--version'], commandOptions(installDir, options));
+  if (availability.error || availability.status !== 0) {
+    const command = installCommand(packageManager);
+    return unavailableInstallResult(packageManager, command, startedAt, availability, options.maxOutputBytes);
+  }
+  const yarnVersion = packageManager === 'yarn' ? String(availability.stdout).trim() : undefined;
+  return runVerificationInstall(packageManager, yarnVersion, installDir, options);
+};
+
 export const runDependencyInstallForVerification = (
   repoDir: string, options: VerificationCommandOptions
 ): VerificationDependencyInstallResult => {
   const packageManager = detectPackageManager(repoDir);
-  const fallbackCommand = installCommand(packageManager);
-
-  if (!hasPackageJson(repoDir)) return skippedVerificationInstallResult(packageManager, fallbackCommand);
-
-  const startedAt = Date.now();
-  const availability = spawnSync(packageManager, ['--version'], commandOptions(repoDir, options));
-  if (availability.error || availability.status !== 0) {
-    return unavailableInstallResult(packageManager, fallbackCommand, startedAt, availability, options.maxOutputBytes);
-  }
-  const yarnVersion = packageManager === 'yarn' ? String(availability.stdout).trim() : undefined;
-  return runVerificationInstall(packageManager, yarnVersion, repoDir, options);
+  const installDir = resolveInstallDir(repoDir);
+  return verificationPreflight(packageManager, installDir, repoDir)
+    ?? probeAndInstallForVerification(packageManager, installDir, options);
 };

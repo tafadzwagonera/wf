@@ -8,19 +8,21 @@ const npmBuiltInScripts = ['test', 'start', 'stop', 'restart'];
 
 const toInvocation = (script: string | undefined): RunnerInvocation | null => script ? { script } : null;
 
+const runnerPrefixes: Record<PackageManager, (script: string) => string> = {
+  npm: script => `npm run ${script}`,
+  yarn: script => `yarn ${script}`,
+  deno: script => `deno task ${script}`,
+  pnpm: script => `pnpm run ${script}`,
+  bun: script => `bun run ${script}`,
+};
+
 export const formatRunnerInvocation = (packageManager: PackageManager, script: string, args?: string): string => {
-  let runner: string;
-  switch (packageManager) {
-    case 'npm':
-      runner = `npm run ${script}`;
-      break;
-    case 'yarn':
-      runner = `yarn ${script}`;
-      break;
-    default: runner = `${packageManager} run ${script}`;
-  }
+  const runner = runnerPrefixes[packageManager](script);
   return args ? `${runner}${packageManagerScriptArgSeparator(packageManager)}${args}` : runner;
 };
+
+export const withWorkingDirectory = (command: string, dir: string | undefined): string =>
+  dir && dir !== '.' ? `cd ${dir} && ${command}` : command;
 
 const parseNpmInvocation = (second: string | undefined, third: string | undefined): RunnerInvocation | null => {
   if (second === 'run') return toInvocation(third);
@@ -33,11 +35,15 @@ const parseRunInvocation = (second: string | undefined, third: string | undefine
 const parseYarnInvocation = (second: string | undefined, third: string | undefined): RunnerInvocation | null =>
   toInvocation(second === 'run' ? third : second);
 
+const parseDenoInvocation = (second: string | undefined, third: string | undefined): RunnerInvocation | null =>
+  second === 'task' ? toInvocation(third) : null;
+
 const runnerParsers: Record<string, typeof parseNpmInvocation> = {
   npm: parseNpmInvocation,
   yarn: parseYarnInvocation,
   pnpm: parseRunInvocation,
   bun: parseRunInvocation,
+  deno: parseDenoInvocation,
 };
 
 export const parseRunnerInvocation = (command: string): RunnerInvocation | null => {

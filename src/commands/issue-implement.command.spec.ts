@@ -1,4 +1,7 @@
 // Mock chalk before any imports
+jest.mock('../common/utils/ensure-package-manager-available', () => ({
+  ensurePackageManagerAvailable: jest.fn().mockResolvedValue({ status: 'not-applicable' }),
+}));
 jest.mock('chalk', () => {
   const identity = (s: any) => s;
   const makeChain = () => {
@@ -86,6 +89,7 @@ import { restoreEnv, withEnv } from '../common/testing/env';
 import { assertReposResolvable, resolveRepoBasePath } from '../agents/utils';
 import { ValidationError } from '../common/errors/app.error';
 import { ErrorHandler } from '../common/utils/error-handler';
+import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 
 async function buildCommand(): Promise<IssueImplementCommand> {
   const module = await Test.createTestingModule({
@@ -754,6 +758,90 @@ describe('IssueImplementCommand', () => {
           ]),
         }),
       );
+    });
+  });
+
+  describe('package manager guard', () => {
+    const mockEnsure = ensurePackageManagerAvailable as jest.Mock;
+    const customPlanName = 'dummy-plan-1-feature.json';
+    const ticketHash = hashPlanArtifactSources(['PROJ-0001']);
+    const ticketPlanPath = path.join(getWfHomeDir(), 'repo-a', 'jira', `2026-04-16-${ticketHash}-feature-plan.json`);
+    const ticketManifestPath = buildPlanArtifactManifestPath(ticketPlanPath);
+
+    const stubCustomPlan = (): void => {
+      jest.spyOn(require('fs'), 'existsSync').mockImplementation((input: string) =>
+        String(input).endsWith(path.join('.wf', 'repo-a', customPlanName)),
+      );
+      jest.spyOn(require('fs'), 'statSync').mockReturnValue({ size: 2048, mtimeMs: Date.now() } as any);
+      jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => {});
+      jest.spyOn(require('fs'), 'readFileSync').mockReturnValue(
+        JSON.stringify({
+          action: 'feature',
+          summary: 'Implement the custom workflow',
+          steps: ['Update the implement command'],
+          affectedFiles: ['repo-a/src/commands/issue-implement.command.ts'],
+          affectedRepositories: ['repo-a'],
+        }),
+      );
+    };
+
+    const stubTicketPlan = (): void => {
+      jest.spyOn(require('fs'), 'existsSync').mockImplementation((p: string) =>
+        String(p).endsWith('PROJ-0001.md')
+        || String(p).endsWith('/jira')
+        || String(p) === ticketPlanPath
+        || String(p) === ticketManifestPath,
+      );
+      jest.spyOn(require('fs'), 'readdirSync').mockReturnValue([path.basename(ticketManifestPath)] as any);
+      jest.spyOn(require('fs'), 'statSync').mockReturnValue({ size: 2048, mtimeMs: Date.now() } as any);
+      jest.spyOn(require('fs'), 'readFileSync').mockImplementation((input: any) =>
+        String(input) === ticketManifestPath
+          ? JSON.stringify({
+              artifactPath: ticketPlanPath,
+              action: 'feature',
+              createdAt: new Date('2026-04-16T00:00:00.000Z').toISOString(),
+              format: 'json',
+              hash: ticketHash,
+              sourceKind: 'ticket',
+              sourceName: 'PROJ-0001',
+              ticketKey: 'PROJ-0001',
+            })
+          : JSON.stringify({ action: 'feature' }),
+      );
+    };
+
+    beforeEach(() => {
+      mockEnsure.mockClear();
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
+    });
+
+    it('does not run for a custom plan dry-run', async () => {
+      const command = await buildCommand();
+      stubCustomPlan();
+
+      await command.run([customPlanName], { repos: ['repo-a'], dryRun: true });
+
+      expect(mockEnsure.mock.calls).toHaveLength(0);
+    });
+
+    it('does not run for a ticket dry-run', async () => {
+      const command = await buildCommand();
+      stubTicketPlan();
+
+      await command.run([], { ticketKey: 'PROJ-0001', repos: ['repo-a'], dryRun: true });
+
+      expect(mockEnsure.mock.calls).toHaveLength(0);
+    });
+
+    it.each([true, false])('runs once with the base dir when dry-run is unset and silent is %s', async silent => {
+      const command = await buildCommand();
+      stubCustomPlan();
+
+      await command.run([customPlanName], { repos: ['repo-a'], silent });
+
+      expect(mockEnsure.mock.calls).toHaveLength(1);
+      expect(mockEnsure.mock.calls[0][0]).toEqual({ repoDir: '/tmp/consumer-app/repo-a', silent });
     });
   });
 

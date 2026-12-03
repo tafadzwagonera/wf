@@ -4,6 +4,7 @@ import {
   detectPackageManager,
   detectRepoConventions,
   formatRepoConventionsPromptSection,
+  hasMeaningfulConventionsData,
   packageManagerScriptArgSeparator,
   RepoConventionsContext,
 } from './detect-repo-conventions';
@@ -65,6 +66,29 @@ const createMockEmptyContext = (): RepoConventionsContext => ({
   errorHandlingPaths: [],
   packageManager: 'npm',
   gitHooks: [],
+});
+
+describe('hasMeaningfulConventionsData for package manager resolution fields', () => {
+  it('ignores projectRoot and packageManagerSource on a plain single-package repo', () => {
+    const ctx = { ...createMockEmptyContext(), projectRoot: REPO_DIR, packageManagerSource: 'lockfile' as const };
+
+    expect(hasMeaningfulConventionsData(ctx)).toBe(false);
+    expect(formatRepoConventionsPromptSection(ctx, 'repo')).toBe('');
+  });
+
+  it('counts a workspace root', () => {
+    const ctx = {
+      ...createMockEmptyContext(), projectRoot: REPO_DIR, workspaceRoot: REPO_DIR, workspaceKind: 'yarn' as const,
+    };
+
+    expect(hasMeaningfulConventionsData(ctx)).toBe(true);
+  });
+
+  it('counts an unavailable package manager', () => {
+    const ctx = { ...createMockEmptyContext(), packageManagerUnavailable: true };
+
+    expect(hasMeaningfulConventionsData(ctx)).toBe(true);
+  });
 });
 
 describe('detectRepoConventions', () => {
@@ -864,6 +888,18 @@ describe('detectPackageManager', () => {
     });
 
     expect(detectPackageManager(REPO_DIR)).toBe('bun');
+  });
+
+  it('returns deno when deno.lock is present', () => {
+    mockExistsSync.mockImplementation((p: fs.PathLike) => String(p) === path.join(REPO_DIR, 'deno.lock'));
+
+    expect(detectPackageManager(REPO_DIR)).toBe('deno');
+  });
+
+  it('returns deno when only deno.json is present', () => {
+    mockExistsSync.mockImplementation((p: fs.PathLike) => String(p) === path.join(REPO_DIR, 'deno.json'));
+
+    expect(detectPackageManager(REPO_DIR)).toBe('deno');
   });
 
   it('returns pnpm when pnpm-lock.yaml is present', () => {

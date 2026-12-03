@@ -9,6 +9,7 @@ import {
 } from '../integrations/ai/ai.service';
 import { headlessPipelineInstruction } from '../integrations/ai/prompt-fragments';
 import { withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
+import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
 import { printCommandHeader } from '../common/utils/command-header.helper';
 import { LoggerService } from '../common/logger/logger.service';
@@ -218,6 +219,9 @@ export class IssueImplementCommand extends CommandRunner {
       this.validateImplementInputs(identifier, runOptions);
 
       const ctx = this.resolveImplementContext(identifier, runOptions);
+      if (!runOptions?.dryRun) {
+        await ensurePackageManagerAvailable({ repoDir: ctx.baseDir, silent: runOptions?.silent });
+      }
 
       if (ctx.resolvedPlanReference?.sourceKind === 'custom' && ctx.plan) {
         return this.executeCustomPlanMode(ctx, identifier, runOptions);
