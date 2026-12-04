@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
   codeIssueSchema, codeReviewModelOutputSchema, codeReviewSchema, formatIssueFileLocation,
-  formatUiEvidenceCitation, reviewTraceStateNodeSchema,
+  formatUiEvidenceCitation, reviewTraceStateNodeSchema, issueEntryPointTraceSchema, concreteTriggerSchema,
 } from './review.schema';
 import { buildSanitisedJsonSchema } from '../../integrations/ai/schema/openai-json-schema';
 
@@ -499,5 +499,183 @@ describe('codeIssueSchema uiEvidence', () => {
       issues: [{ severity: 'info', message: 'm', uiEvidence: [{ scenario: 'a', file: 'b.png' }] }],
     });
     expect(parsed.issues[0].uiEvidence).toEqual([{ scenario: 'a', file: 'b.png' }]);
+  });
+});
+
+describe('issueEntryPointTraceSchema', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('parses entryPoint string and steps array with citations', () => {
+    const result = issueEntryPointTraceSchema.parse({
+      entryPoint: 'POST /api/users',
+      steps: [
+        { file: 'src/controller.ts', line: 10, quote: 'async handleRequest' },
+        { file: 'src/service.ts', line: 25, quote: 'validate(input)' },
+      ],
+    });
+
+    expect(result.entryPoint).toBe('POST /api/users');
+    if (!result.steps) throw new Error('steps should be defined');
+    expect(result.steps).toHaveLength(2);
+    expect(result.steps[0]).toEqual({ file: 'src/controller.ts', line: 10, quote: 'async handleRequest' });
+  });
+
+  it('treats null steps as undefined', () => {
+    const result = issueEntryPointTraceSchema.parse({
+      entryPoint: 'CLI command',
+      steps: null,
+    });
+
+    expect(result.entryPoint).toBe('CLI command');
+    expect(result.steps).toBeUndefined();
+  });
+});
+
+describe('concreteTriggerSchema', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('parses input, expectedOutput and actualOutput as strings', () => {
+    const result = concreteTriggerSchema.parse({
+      input: '{ "name": "" }',
+      expectedOutput: 'User created',
+      actualOutput: 'Error: name is required',
+    });
+
+    expect(result.input).toBe('{ "name": "" }');
+    expect(result.expectedOutput).toBe('User created');
+    expect(result.actualOutput).toBe('Error: name is required');
+  });
+
+  it('tells the model that triggerPath citations are required for an error to keep its tier', () => {
+    const triggerPathDescription = concreteTriggerSchema.shape.triggerPath.description;
+    const triggerDescription = codeIssueSchema.shape.concreteTrigger.description;
+
+    expect(triggerPathDescription).toContain('required for an error to keep its severity');
+    expect(triggerDescription).toContain('required for an error to keep its severity');
+  });
+
+  it('accepts optional triggerPath with citations', () => {
+    const result = concreteTriggerSchema.parse({
+      input: 'invalid data',
+      expectedOutput: 'validation success',
+      actualOutput: 'validation error',
+      triggerPath: [
+        { file: 'src/validate.ts', line: 5, quote: 'isValid()' },
+      ],
+    });
+
+    expect(result.triggerPath).toHaveLength(1);
+    expect(result.triggerPath?.[0]).toEqual({ file: 'src/validate.ts', line: 5, quote: 'isValid()' });
+  });
+
+  it('treats null triggerPath as undefined', () => {
+    const result = concreteTriggerSchema.parse({
+      input: 'test',
+      expectedOutput: 'ok',
+      actualOutput: 'error',
+      triggerPath: null,
+    });
+
+    expect(result.triggerPath).toBeUndefined();
+  });
+});
+
+describe('codeIssueSchema with evidence demotion fields', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('accepts entryPointTrace on a warning issue', () => {
+    const result = codeIssueSchema.parse({
+      severity: 'warning',
+      message: 'msg',
+      entryPointTrace: {
+        entryPoint: 'POST /api/x',
+        steps: [{ file: 'src/a.ts', line: 1, quote: 'x' }],
+      },
+    });
+
+    expect(result.entryPointTrace).toBeDefined();
+    expect(result.entryPointTrace?.entryPoint).toBe('POST /api/x');
+  });
+
+  it('accepts concreteTrigger on an error issue', () => {
+    const result = codeIssueSchema.parse({
+      severity: 'error',
+      message: 'msg',
+      concreteTrigger: {
+        input: 'x',
+        expectedOutput: 'y',
+        actualOutput: 'z',
+      },
+    });
+
+    expect(result.concreteTrigger).toBeDefined();
+    expect(result.concreteTrigger?.input).toBe('x');
+  });
+
+  it('accepts evidenceDemotion as a severity set by wf', () => {
+    const result = codeIssueSchema.parse({
+      severity: 'error',
+      message: 'msg',
+      evidenceDemotion: 'warning',
+    });
+
+    expect(result.evidenceDemotion).toBe('warning');
+  });
+
+  it('treats null entryPointTrace as undefined', () => {
+    const result = codeIssueSchema.parse({
+      severity: 'warning',
+      message: 'msg',
+      entryPointTrace: null,
+    });
+
+    expect(result.entryPointTrace).toBeUndefined();
+  });
+
+  it('treats null evidenceDemotion as undefined', () => {
+    const result = codeIssueSchema.parse({
+      severity: 'error',
+      message: 'msg',
+      evidenceDemotion: null,
+    });
+
+    expect(result.evidenceDemotion).toBeUndefined();
+  });
+});
+
+describe('codeIssueModelOutputSchema with evidence demotion', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('drops evidenceDemotion supplied by post-processing while keeping entryPointTrace and concreteTrigger', () => {
+    const parsed = codeReviewModelOutputSchema.parse({
+      summary: 's',
+      issues: [{
+        severity: 'error',
+        message: 'm',
+        entryPointTrace: { entryPoint: 'x', steps: [] },
+        concreteTrigger: { input: 'a', expectedOutput: 'b', actualOutput: 'c' },
+        evidenceDemotion: 'warning',
+      }],
+      suggestions: [],
+      approved: true,
+    });
+
+    expect(parsed.issues[0].entryPointTrace).toBeDefined();
+    expect(parsed.issues[0].concreteTrigger).toBeDefined();
+    expect(parsed.issues[0]).not.toHaveProperty('evidenceDemotion');
+  });
+
+  it('keeps evidenceDemotion out of the response contract sent to the model', () => {
+    const contract = JSON.stringify(z.toJSONSchema(codeReviewModelOutputSchema));
+
+    expect(contract).not.toContain('"evidenceDemotion"');
   });
 });

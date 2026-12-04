@@ -8,7 +8,7 @@ const severityByTier: Record<RiskTier, CodeIssueSeverity> = { high: 'error', med
 
 export const BLOCKING_RISK_THRESHOLD = 0.2;
 
-type RiskAssessedIssue = Pick<CodeIssue, 'severity' | 'risk' | 'origin' | 'file' | 'unverified'>;
+type RiskAssessedIssue = Pick<CodeIssue, 'severity' | 'risk' | 'origin' | 'file' | 'unverified' | 'evidenceDemotion'>;
 
 export const isDocumentationIssue = (issue: Pick<CodeIssue, 'origin' | 'file'>): boolean =>
   issue.origin === 'documentation'
@@ -28,40 +28,54 @@ export const isDocumentationIssue = (issue: Pick<CodeIssue, 'origin' | 'file'>):
 export const deriveRiskAdjustedSeverity = (issue: RiskAssessedIssue): CodeIssueSeverity => {
   if (isDocumentationIssue(issue)) return issue.severity;
   if (issue.unverified) return 'info';
-  return severityByTier[assessRiskTier({ impact: tierBySeverity[issue.severity], risk: issue.risk })];
+  const effectiveSeverity = issue.evidenceDemotion ?? issue.severity;
+  return severityByTier[assessRiskTier({ impact: tierBySeverity[effectiveSeverity], risk: issue.risk })];
 };
 
+const resolveBlockingSeverity = (issue: RiskAssessedIssue): CodeIssueSeverity =>
+  issue.unverified ? issue.severity : (issue.evidenceDemotion ?? issue.severity);
+
 /**
- * Decide whether an issue blocks approval. Judged on the model-reported severity, so
- * unverified (demoted) issues still count. A missing risk is treated as certain (1).
+ * Decide whether an issue blocks approval. When unverified, judged on the original severity.
+ * When evidence-demoted, judged on the demoted severity. A missing risk is treated as certain (1).
  * @param issue Issue carrying the model-reported severity and optional risk
  * @returns True for a non-documentation warning or error with risk at or above the threshold
  */
-export const isBlockingIssue = (issue: RiskAssessedIssue): boolean =>
-  !isDocumentationIssue(issue) && issue.severity !== 'info' && (issue.risk ?? 1) >= BLOCKING_RISK_THRESHOLD;
+export const isBlockingIssue = (issue: RiskAssessedIssue): boolean => {
+  if (isDocumentationIssue(issue)) return false;
+  return resolveBlockingSeverity(issue) !== 'info' && (issue.risk ?? 1) >= BLOCKING_RISK_THRESHOLD;
+};
 
 /**
- * Resolve the severity shown to the user: blocking issues keep their stated severity,
- * every other issue shows its risk-adjusted severity.
+ * Resolve the severity shown to the user: blocking issues keep their stated severity
+ * (or the evidence-demoted one), every other issue shows its risk-adjusted severity.
  * @param issue Issue carrying the model-reported severity and optional risk
  * @returns Severity displayed next to the issue in the review output
  */
 export const resolveDisplayedSeverity = (issue: RiskAssessedIssue): CodeIssueSeverity =>
-  isBlockingIssue(issue) ? issue.severity : deriveRiskAdjustedSeverity(issue);
+  isBlockingIssue(issue) ? resolveBlockingSeverity(issue) : deriveRiskAdjustedSeverity(issue);
+
+const getDemotionReason = (issue: RiskAssessedIssue): string | undefined => {
+  if (issue.unverified) return 'unverified';
+  if (issue.evidenceDemotion) return 'insufficient evidence';
+  return undefined;
+};
 
 /**
  * Format the severity label for an issue row, surfacing the risk and any
- * risk-driven demotion next to the model-reported severity.
+ * demotion (unverified or evidence-based) next to the model-reported severity.
  * @param issue Issue carrying the model-reported severity and optional risk
  * @returns Label such as `error`, `error (risk 0.9)`, `error → warning (risk 0.5)`,
- * `warning → info (unverified, risk 0.5, blocking)`; documentation issues never show risk or demotion
+ * `warning → info (unverified, risk 0.5, blocking)`, `error → info (insufficient evidence, risk 0.5)`;
+ * documentation issues never show risk or demotion
  */
 export const formatIssueSeverityLabel = (issue: RiskAssessedIssue): string => {
   if (isDocumentationIssue(issue)) return issue.severity;
   const adjusted = deriveRiskAdjustedSeverity(issue);
   const blockingMarker = isBlockingIssue(issue) && adjusted === 'info' ? 'blocking' : undefined;
+  const demotionReason = getDemotionReason(issue);
   const details = [
-    issue.unverified ? 'unverified' : undefined,
+    demotionReason,
     issue.risk === undefined ? undefined : `risk ${issue.risk}`,
     blockingMarker,
   ].filter(detail => detail !== undefined);

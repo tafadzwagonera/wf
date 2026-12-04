@@ -107,6 +107,24 @@ export const entryPointTraceSchema = z.array(evidenceCitationSchema)
 
 export type EntryPointTrace = z.infer<typeof entryPointTraceSchema>;
 
+export const issueEntryPointTraceSchema = z.object({
+  entryPoint: z.string().describe('user-reachable entry point (route, handler, CLI command)'),
+  steps: nullableOptional(z.array(evidenceCitationSchema))
+    .describe('call chain from entry point to issue location, each step with file:line:quote'),
+});
+
+export type IssueEntryPointTrace = z.infer<typeof issueEntryPointTraceSchema>;
+
+export const concreteTriggerSchema = z.object({
+  input: z.string().describe('specific input or state that produces wrong output'),
+  expectedOutput: z.string().describe('output the code should produce for this input'),
+  actualOutput: z.string().describe('output the code produces today for this input'),
+  triggerPath: nullableOptional(z.array(evidenceCitationSchema))
+    .describe('file:line:quote citations from entry point to triggering condition; required for an error to keep its severity'),
+});
+
+export type ConcreteTrigger = z.infer<typeof concreteTriggerSchema>;
+
 export const formatEvidenceCitation = (citation: EvidenceCitation): string =>
   citation.file + ':' + citation.line + (citation.note ? ' — ' + citation.note : '');
 
@@ -140,6 +158,12 @@ export const codeIssueSchema = z.object({
     .describe('files from the UI verification evidence folder that substantiated this issue'),
   unverified: nullableOptional(z.boolean())
     .describe('set by wf when a warning or error lacks a verified citation; it keeps its severity and shows as info'),
+  entryPointTrace: nullableOptional(issueEntryPointTraceSchema)
+    .describe('call chain from user-reachable entry point to issue location; required for warning+ tiers'),
+  concreteTrigger: nullableOptional(concreteTriggerSchema)
+    .describe('specific input/state producing wrong output with cited code path; required for an error to keep its severity'),
+  evidenceDemotion: nullableOptional(codeIssueSeveritySchema)
+    .describe('set by wf post-processing when issue lacks its severity tier\'s proof; demoted to this tier'),
 });
 
 export const reviewPresentationIssueRowSchema = z.object({
@@ -175,7 +199,7 @@ export const codeReviewSchema = z.object({
   modelApproved: nullableOptional(z.boolean()),
 });
 
-const codeIssueModelOutputSchema = codeIssueSchema.omit({ unverified: true });
+const codeIssueModelOutputSchema = codeIssueSchema.omit({ unverified: true, evidenceDemotion: true });
 
 export const codeReviewModelOutputSchema = codeReviewSchema
   .omit({ modelApproved: true })

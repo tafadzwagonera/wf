@@ -27,18 +27,23 @@ const keepCitableCitations = (
   };
 };
 
+const buildUiEvidenceResult = (
+  verified: VerifiedReviewEvidence,
+  issues: CodeIssue[],
+  droppedCount: number,
+): VerifiedReviewEvidence => ({
+  review: { ...verified.review, issues },
+  droppedCount: verified.droppedCount + droppedCount,
+  unverifiedIssueIndexes: verified.unverifiedIssueIndexes.filter(index => !issues[index].uiEvidence?.length),
+  evidenceDemotions: verified.evidenceDemotions,
+});
+
 export const applyUiEvidence = (
   verified: VerifiedReviewEvidence, { evidenceDir }: ApplyUiEvidenceOptions,
 ): VerifiedReviewEvidence => {
   const results = verified.review.issues.map(issue => keepCitableCitations(issue, evidenceDir));
   const droppedCount = results.reduce((total, result) => total + result.droppedCount, 0);
   const issues = results.map(result => result.issue);
-  const unverifiedIssueIndexes = verified.unverifiedIssueIndexes.filter(index => !issues[index].uiEvidence?.length);
   const hasUiEvidence = issues.some((issue, index) => issue !== verified.review.issues[index]);
-  if (!hasUiEvidence) return verified;
-  return {
-    review: { ...verified.review, issues },
-    droppedCount: verified.droppedCount + droppedCount,
-    unverifiedIssueIndexes,
-  };
+  return hasUiEvidence ? buildUiEvidenceResult(verified, issues, droppedCount) : verified;
 };

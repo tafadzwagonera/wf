@@ -1,5 +1,5 @@
 import {
-  deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isBlockingIssue, isDocumentationIssue,
+  deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isBlockingIssue, isDocumentationIssue, resolveDisplayedSeverity,
 } from './risk-adjusted-severity';
 
 describe('deriveRiskAdjustedSeverity', () => {
@@ -144,5 +144,82 @@ describe('isDocumentationIssue', () => {
     [{}, false],
   ] as const)('classifies %j as %s', (issue, expected) => {
     expect(isDocumentationIssue(issue)).toBe(expected);
+  });
+});
+
+describe('deriveRiskAdjustedSeverity with evidence demotion', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('applies risk weighting to demoted severity when evidenceDemotion is set', () => {
+    expect(deriveRiskAdjustedSeverity({ severity: 'error', risk: 0.5, evidenceDemotion: 'warning' })).toBe('info');
+  });
+
+  it('uses demoted severity for risk assessment, not original', () => {
+    expect(deriveRiskAdjustedSeverity({ severity: 'error', risk: 0.3, evidenceDemotion: 'warning' })).toBe('info');
+  });
+
+  it('takes unverified precedence over evidenceDemotion', () => {
+    expect(deriveRiskAdjustedSeverity({ severity: 'error', risk: 0.5, unverified: true, evidenceDemotion: 'warning' }))
+      .toBe('info');
+  });
+});
+
+describe('isBlockingIssue with evidence demotion', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('uses demoted severity for blocking decision when only evidenceDemotion is set', () => {
+    expect(isBlockingIssue({ severity: 'error', risk: 0.5, evidenceDemotion: 'info' })).toBe(false);
+  });
+
+  it('uses original severity when unverified takes precedence over evidenceDemotion', () => {
+    expect(isBlockingIssue({ severity: 'error', risk: 0.5, unverified: true, evidenceDemotion: 'info' })).toBe(true);
+  });
+
+  it('applies demoted severity blocking check', () => {
+    expect(isBlockingIssue({ severity: 'error', risk: 0.5, evidenceDemotion: 'warning' })).toBe(true);
+  });
+});
+
+describe('formatIssueSeverityLabel with evidence demotion', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('shows demotion due to insufficient evidence with risk weighting applied to demoted severity', () => {
+    expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.5, evidenceDemotion: 'warning' }))
+      .toBe('error → info (insufficient evidence, risk 0.5, blocking)');
+  });
+
+  it('shows demotion without risk when risk is undefined', () => {
+    expect(formatIssueSeverityLabel({ severity: 'warning', evidenceDemotion: 'info' }))
+      .toBe('warning → info (insufficient evidence)');
+  });
+
+  it('omits blocking marker for evidence-demoted issues below the threshold', () => {
+    expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.5, evidenceDemotion: 'info' }))
+      .toBe('error → info (insufficient evidence, risk 0.5)');
+  });
+
+  it('takes unverified over evidence demotion in label', () => {
+    expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.5, unverified: true, evidenceDemotion: 'info' }))
+      .toBe('error → info (unverified, risk 0.5, blocking)');
+  });
+});
+
+describe('resolveDisplayedSeverity with evidence demotion', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('shows the demoted severity for an evidence-demoted error that still blocks', () => {
+    expect(resolveDisplayedSeverity({ severity: 'error', evidenceDemotion: 'warning', risk: 0.5 })).toBe('warning');
+  });
+
+  it('keeps the stated severity for an unverified error that still blocks', () => {
+    expect(resolveDisplayedSeverity({ severity: 'error', unverified: true, risk: 0.5 })).toBe('error');
   });
 });
