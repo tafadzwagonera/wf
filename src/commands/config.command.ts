@@ -123,6 +123,8 @@ export class ConfigListCommand extends CommandRunner {
       'atlassian.email': this.configService.get('atlassian.email'),
       'atlassian.apiToken': this.maskSecret(this.configService.get('atlassian.apiToken')),
       'atlassian.jira.defaultProject': this.configService.get('atlassian.jira.defaultProject'),
+      'atlassian.jira.legacyApiMode': this.configService.get('atlassian.jira.legacyApiMode'),
+      'atlassian.jira.cloudId': this.configService.get('atlassian.jira.cloudId'),
       'atlassian.bitbucket.workspace': this.configService.get('atlassian.bitbucket.workspace'),
       'atlassian.bitbucket.apiToken': this.maskSecret(this.configService.get('atlassian.bitbucket.apiToken')),
     };

@@ -355,7 +355,7 @@ Reference for recreating each token with the same access level. The minimal sets
 
 Scoped tokens still inherit the account's Jira project permissions, so the account needs Browse, Create, and Edit issue permissions on the target projects.
 
-**⚠ Note:** wf calls Jira directly at `atlassian.baseUrl` (e.g. `https://yoursite.atlassian.net/rest/api/3/...`). Scoped API tokens (created via the "Select app" / "Select scopes" token flow) only authenticate against the `api.atlassian.com/ex/jira/{cloudId}/...` gateway, not the tenant domain, and will fail Basic Auth with a 401/404 against `baseUrl`. Until wf's Jira integration routes through that gateway, use a **classic API token** (no app/scope selection step) for `ATLASSIAN_JIRA_API_TOKEN`.
+**Note:** Jira uses legacy mode by default with a classic token and the site URL. Set `atlassian.jira.legacyApiMode` to `false` for a scoped token and the Atlassian gateway; optionally set `atlassian.jira.cloudId`, otherwise wf discovers it from the site's `/_edge/tenant_info` endpoint. Pass `--jira-api-mode scoped` or `--jira-api-mode legacy` to override the configuration for one command. Both modes require the site URL, account email, and Jira API token.
 
 **`ATLASSIAN_BITBUCKET_API_TOKEN`** (scoped Atlassian API token):
 

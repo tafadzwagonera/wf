@@ -195,6 +195,15 @@ describe('wf-config-loader', () => {
   describe('normalizeWfConfig', () => {
     afterEach(() => jest.restoreAllMocks());
 
+    it('defaults Jira to legacy mode', () => {
+      expect(normalizeWfConfig({}).atlassian.jira.legacyApiMode).toBe(true);
+    });
+
+    it('retains scoped Jira settings', () => {
+      const config = normalizeWfConfig({ atlassian: { jira: { legacyApiMode: false, cloudId: 'cloud-1' } } });
+      expect(config.atlassian.jira).toMatchObject({ legacyApiMode: false, cloudId: 'cloud-1' });
+    });
+
     it('rejects an invalid git.branchNamePattern regex at config load', () => {
       expect(() => normalizeWfConfig({ git: { branchNamePattern: '[' } })).toThrow(/git\.branchNamePattern/);
     });
@@ -1624,6 +1633,15 @@ describe('wf-config-loader', () => {
   describe('initializeWfConfig', () => {
     afterEach(() => {
       jest.restoreAllMocks();
+    });
+
+    it('retains Jira settings after reinitialization', async () => {
+      const cwd = createProjectRoot();
+      fs.writeFileSync(path.join(cwd, 'wf.config.js'),
+        "module.exports = { atlassian: { jira: { legacyApiMode: false, cloudId: 'cloud-1' } } };");
+      await initializeWfConfig(cwd);
+      await initializeWfConfig(cwd);
+      expect(getLoadedWfConfig().atlassian.jira).toMatchObject({ legacyApiMode: false, cloudId: 'cloud-1' });
     });
 
     it('mutates the same object reference so getLoadedWfConfig reflects the second cwd config', async () => {

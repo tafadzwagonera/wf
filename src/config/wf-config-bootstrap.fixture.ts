@@ -231,6 +231,8 @@ const atlassianCases: FieldCase[] = [
   }),
   roundTrip('atlassian.jira.apiToken', 'atlassian.jira.apiToken', 'jira-token-sentinel'),
   plain('atlassian.jira.defaultProject', 'SENT'),
+  plain('atlassian.jira.legacyApiMode', false),
+  plain('atlassian.jira.cloudId', 'cloud-id-sentinel'),
   plain('atlassian.bitbucket.workspace', 'bitbucket-workspace-sentinel'),
   plain('atlassian.bitbucket.apiToken', 'bitbucket-token-sentinel'),
 ];

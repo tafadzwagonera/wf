@@ -1,4 +1,6 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
+import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
+import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { GitService } from '../integrations/git/git.service';
@@ -31,6 +33,7 @@ import chalk from 'chalk';
 import inquirer from 'inquirer';
 
 interface IssueCommitOptions {
+  jiraApiMode?: JiraApiMode;
   message?: string;
   conventional?: boolean;
   dryRun?: boolean;
@@ -87,7 +90,16 @@ export class IssueCommitCommand extends CommandRunner {
     super();
   }
 
+  @Option({
+    flags: '--jira-api-mode <legacy|scoped>',
+    description: 'Override Jira API mode for this run',
+  })
+  parseJiraApiMode(value: string): JiraApiMode {
+    return parseJiraApiMode(value);
+  }
+
   async run(_passedParams: string[], options?: IssueCommitOptions): Promise<void> {
+    setJiraApiModeOverride(options?.jiraApiMode);
     if (!options?.silent) printCommandHeader('issue:commit');
 
     await executeAsyncWithCatch({ fn: async () => {

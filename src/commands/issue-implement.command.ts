@@ -1,4 +1,6 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
+import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
+import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -54,6 +56,7 @@ const loadPlanFile = (filePath: string): ResolutionPlan => {
 };
 
 interface IssueImplementOptions {
+  jiraApiMode?: JiraApiMode;
   branch?: boolean;
   branchNamePattern?: string;
   dryRun?: boolean;
@@ -210,7 +213,16 @@ export class IssueImplementCommand extends CommandRunner {
     return tracker;
   }
 
+  @Option({
+    flags: '--jira-api-mode <legacy|scoped>',
+    description: 'Override Jira API mode for this run',
+  })
+  parseJiraApiMode(value: string): JiraApiMode {
+    return parseJiraApiMode(value);
+  }
+
   async run([identifier]: string[], options?: IssueImplementOptions): Promise<void> {
+    setJiraApiModeOverride(options?.jiraApiMode);
     if (!options?.silent) printCommandHeader('issue:implement');
     await executeAsyncWithCatch({ fn: async () => {
       await ensureWfHome();

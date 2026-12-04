@@ -12,6 +12,9 @@ The issue API is a suite of commands for the full ticket lifecycle: fetch → pl
 Fetch ticket description from a tracker. NB: This command will override the locally generated artifact with the ticket description fetched from the specified tracker
 
 ```bash
+# Use a scoped Jira token for this run
+wf issue:fetch PROJ-2971 --jira-api-mode scoped
+
 # Fetch ticket from primary tracker
 wf issue:fetch PROJ-2971
 
@@ -25,6 +28,7 @@ wf issue:fetch PROJ-2971 --tracker jira --format md
 | ---- | ----------- |
 | `--dry-run` | Preview the fetch operation without making changes |
 | `-f, --format <format>` | Output format (json\|md\|yaml\|yml) - default: md |
+| `--jira-api-mode <legacy|scoped>` | Override Jira API mode for this run |
 | `-r, --repos <repos...>` | Space-separated repositories; only the first repo is used and additional repos are ignored with a warning. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. |
 | `-s, --silent` | Suppress decorative output and interactive prompts. Emits only the file path for piping |
 | `-t, --tracker <tracker>` | Target tracker (jira\|github\|bitbucket) |
@@ -88,6 +92,7 @@ wf issue:plan --detect test-infra --output /tmp/test-infra.md
 | `--figma` | Enable Figma link extraction; inline Figma links in the ticket are stored in the plan manifest for use by `issue:implement --figma` and `issue:review --figma`. Overrides `stages.plan.figma` config. |
 | `--force` | Force fetch and recreate ticket artifact before planning |
 | `-f, --format <format>` | Output format for plan (json\|md\|yaml\|yml) - default: json |
+| `--jira-api-mode <legacy|scoped>` | Override Jira API mode for this run |
 | `-o, --output <path>` | With --detect, write the rendered detection output to this file path instead of stdout; several kinds are written to one file in the order listed. Cannot be combined with --save; an unusable path (a directory, or under a file) is a validation error |
 | `-r, --repos <repos...>` | Space-separated list of repositories affected by this ticket (workspace/repo or repo-name). With --custom-plan only the first repository is used; the rest are ignored with a warning. Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. Every repository must resolve locally or the command exits with an error. |
 | `--save` | With --detect, save the rendered detection output to ~/.wf/<repo>/<YYYY-MM-DD>-detect.<ext> (the extension follows -f: md by default, json, yaml or yml) instead of printing it. Cannot be combined with --output |
@@ -183,6 +188,7 @@ wf issue:review --ticket-key PROJ-2971 --figma https://figma.com/design/abc/Page
 | `--figma [urls...]` | Enable Figma design-conformance check; optionally pass Figma frame URLs to override the plan manifest. Requires `figma.token` in `wf.config`. |
 | `--force` | Force recreate review artifacts, ignoring any cached files |
 | `-f, --format <format>` | Output format for --output and the cached ticket review artifact (json\|md\|yaml\|yml) - default: stages.review.outputFormat, then md |
+| `--jira-api-mode <legacy|scoped>` | Override Jira API mode for this run |
 | `-o, --output <path>` | Save review to file |
 | `--replace-criteria <path>` | Path to a markdown file whose criteria replace the default review guidelines entirely; a relative path resolves from the first --repos repository |
 | `-r, --repos <repos...>` | Space-separated repositories. The first is the anchor: the repository being reviewed and where config loads from. Every later repository is read-only context the reviewer can search for callers and shared contracts; each must exist locally, and the review stage must run on the agent or cli backend (the standard backend ignores them with a warning). Review every repository with `wf issue -r a b`. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects) |
@@ -271,6 +277,7 @@ yarn test:manual issue-update-jira-adf.smoke PROJ-3092 --description-file /Users
 | ---- | ----------- |
 | `--dry-run` | Validate without creating - preview only |
 | `-f, --format <format>` | Input format (json\|md\|yaml\|yml) - overrides file extension detection; required when reading from stdin |
+| `--jira-api-mode <legacy|scoped>` | Override Jira API mode for this run |
 | `--priority <priority>` | Override normalized ticket priority (highest\|high\|medium\|low\|lowest); Jira resolves it to an allowed project value |
 | `-r, --repos <repos...>` | Space-separated repositories; only the first repo is used for artifact lookup and others are ignored with a warning. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects) |
 | `-s, --silent` | Suppress decorative output and interactive prompts. Emits only the ticket key for piping |
@@ -325,6 +332,7 @@ wf issue:generate ./spec.md --save --silent | xargs wf issue:create
 | ---- | ----------- |
 | `--dry-run` | Preview the generate operation without making changes |
 | `-f, --format <format>` | Output format (json\|md\|yaml\|yml) - default: md |
+| `--jira-api-mode <legacy|scoped>` | Override Jira API mode for this run |
 | `-o, --output <path>` | Output file path - default: stdout |
 | `--priority <priority>` | Override ticket priority (highest\|high\|medium\|low\|lowest) |
 | `-r, --repos <repos...>` | Space-separated repositories; the first repo anchors artifact storage and read context, remaining repos provide additional read context for the AI. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. |
@@ -378,6 +386,7 @@ wf issue:commit --source 2026-10-19-reviewer-country-filter
 | ---- | ----------- |
 | `--conventional` | Force conventional commits format |
 | `--dry-run` | Preview the commit operation without making changes |
+| `--jira-api-mode <legacy|scoped>` | Override Jira API mode for this run |
 | `-m, --message <message>` | Manual commit message (bypasses AI generation) |
 | `-r, --repos <repos...>` | Space-separated repositories; only the first repo is used and additional repos are ignored with a warning. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects) |
 | `--session-id <id>` | Resume a wf session by UUID (persisted to ~/.wf/state/sessions/) |
@@ -487,6 +496,7 @@ In an interactive terminal the commit stage shows the generated commit message a
 | `--to <stage>`              | Stop at stage (inclusive). A run that ends before commit still commits for low/medium complexity plans                                             | `commit`           |
 | `--action <action>`         | Resolution action: `feature \| fix \| investigate` — required when `plan` stage runs, optional when resuming from a canonical hashed plan artifact; also scopes the diff-grounded commit description generated during the `review` stage | —                  |
 | `-t, --tracker <tracker>` | Tracker: `jira \| github \| bitbucket`                                                                                                            | `TRACKER` |
+| `--jira-api-mode <legacy\|scoped>` | Override Jira API mode for this run | configured mode |
 | `--pr`                      | Create PR after commit stage                                                                                                                       | false              |
 | `-s, --silent`              | Suppress decorative output and interactive prompts. Emits only artifact paths (per stage) for piping                                              | —                  |
 | `--force`                   | Recreate artifacts instead of using the default skip-existing behavior                                                                             | false              |
@@ -557,6 +567,7 @@ wf issue:implement -k PROJ-123 --model-routing mechanical
 | `--branch-name-pattern <pattern>` | Override the enforced branch name validation regex from git.branchNamePattern config; must compile as a valid regex |
 | `--dry-run` | Preview branch, file, and investigation work without making changes |
 | `--figma` | Force the Figma implementation pass on, fetching design context via the Figma REST API when Figma links are present in the plan manifest. Requires `figma.token` in `wf.config`. |
+| `--jira-api-mode <legacy|scoped>` | Override Jira API mode for this run |
 | `--model-routing <mode>` | Model selection strategy: auto (complexity, targeted-write, step-count, and pattern routing), default (force default model), mechanical (force cheaper model). Defaults to auto. |
 | `--no-branch` | Suppress branch creation; work directly on the current branch |
 | `-r, --repos <repos...>` | Space-separated repositories; the first repository reference anchors artifact lookup and is an execution context. The remaining repository references are execution contexts for a multi-repository issue. Implementation runs per-repo with cross-repo read context from all other repos. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. Every repository must resolve locally or the command exits with an error. |

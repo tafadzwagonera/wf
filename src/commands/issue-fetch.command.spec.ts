@@ -54,6 +54,8 @@ import { FetchStageService } from '../workflows/stages/fetch-stage.service';
 import * as os from 'os';
 import * as path from 'path';
 import { getWfHomeDir } from '../common/utils/wf-paths';
+import { getJiraApiModeOverride, resetJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
+import { ValidationError } from '../common/utils/errors';
 
 const mockCwd = '/tmp/consumer-app';
 
@@ -118,7 +120,19 @@ describe('IssueFetchCommand', () => {
 
   afterEach(() => {
     cwdSpy.mockRestore();
+    resetJiraApiModeOverride();
     jest.restoreAllMocks();
+  });
+
+  it('validates and clears the Jira API mode between invocations', async () => {
+    const { command } = await buildCommand();
+    expect(command.parseJiraApiMode('scoped')).toBe('scoped');
+    expect(command.parseJiraApiMode('legacy')).toBe('legacy');
+    expect(() => command.parseJiraApiMode('invalid')).toThrow(ValidationError);
+    await command.run(['TEST-1'], { jiraApiMode: 'scoped', dryRun: true, silent: true });
+    expect(getJiraApiModeOverride()).toBe('scoped');
+    await command.run(['TEST-1'], { dryRun: true, silent: true });
+    expect(getJiraApiModeOverride()).toBeUndefined();
   });
 
   describe('parseRepos', () => {

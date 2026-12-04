@@ -1,4 +1,6 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
+import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
+import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
 import type { PlanRisk } from '../common/types/ai.schema';
 import { formatPlanRisk } from '../common/utils/plan-risk';
 import { formatApprovalVerdict } from '../review/derive-approval';
@@ -123,6 +125,7 @@ const designConformanceOption = (options: UiDesignScreenshotsOption): { designCo
   isUiDesignScreenshotsRequested(options) ? { designConformanceRequested: true } : {};
 
 interface IssueOptions {
+  jiraApiMode?: JiraApiMode;
   action?: string;
   branch?: boolean;
   branchNamePattern?: string;
@@ -483,7 +486,16 @@ export class IssueCommand extends CommandRunner {
     return [...previous, val];
   }
 
+  @Option({
+    flags: '--jira-api-mode <legacy|scoped>',
+    description: 'Override Jira API mode for this run',
+  })
+  parseJiraApiMode(value: string): JiraApiMode {
+    return parseJiraApiMode(value);
+  }
+
   async run(passedParams: string[], options?: IssueOptions): Promise<void> {
+    setJiraApiModeOverride(options?.jiraApiMode);
     await ensureWfHome();
     if (options?.branch === false) {
       options.noBranch = true;

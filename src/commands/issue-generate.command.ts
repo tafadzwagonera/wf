@@ -1,4 +1,6 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
+import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
+import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
 import { IssueTrackerService } from '../integrations/issue-trackers/issue-tracker.service';
 import { FormatConverterService } from '../common/converters/format-converter.service';
 import { AiService, requireAiResponseContent } from '../integrations/ai/ai.service';
@@ -132,6 +134,7 @@ const SYNTHESIS_PROMPT_TEMPLATE = [
   '- JSON string values must not contain literal newline characters; use \\n for line breaks within strings.\n',
 ].join('\n');
 interface IssueGenerateOptions {
+  jiraApiMode?: JiraApiMode;
   format?: OutputFormat;
   output?: string;
   save?: boolean;
@@ -215,7 +218,16 @@ export class IssueGenerateCommand extends CommandRunner {
     super();
   }
 
+  @Option({
+    flags: '--jira-api-mode <legacy|scoped>',
+    description: 'Override Jira API mode for this run',
+  })
+  parseJiraApiMode(value: string): JiraApiMode {
+    return parseJiraApiMode(value);
+  }
+
   async run(passedParams: string[], options?: IssueGenerateOptions): Promise<void> {
+    setJiraApiModeOverride(options?.jiraApiMode);
     if (!options?.silent) {
       printCommandHeader('issue:generate');
     }

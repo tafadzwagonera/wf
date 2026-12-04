@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Command, CommandRunner, Option } from 'nest-commander';
+import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
+import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
 import { IssueTrackerService } from '../integrations/issue-trackers/issue-tracker.service';
 import { FormatConverterService } from '../common/converters/format-converter.service';
 import { ConfigService } from '@nestjs/config';
@@ -17,6 +19,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 interface IssueCreateOptions {
+  jiraApiMode?: JiraApiMode;
   format?: string;
   tracker?: string;
   repos?: string[];
@@ -295,7 +298,16 @@ export class IssueCreateCommand extends CommandRunner {
     super();
   }
 
+  @Option({
+    flags: '--jira-api-mode <legacy|scoped>',
+    description: 'Override Jira API mode for this run',
+  })
+  parseJiraApiMode(value: string): JiraApiMode {
+    return parseJiraApiMode(value);
+  }
+
   async run(passedParams: string[], options?: IssueCreateOptions): Promise<void> {
+    setJiraApiModeOverride(options?.jiraApiMode);
     if (!options?.silent) {
       printCommandHeader('issue:create');
       warnOnIgnoredRepos(options?.repos);

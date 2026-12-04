@@ -5,6 +5,7 @@ A **NestJS-based CLI** that orchestrates the `issue:*` pipeline — fetch, plan,
 ## Features
 
 - 🎯 **Jira Integration** - Create, read, update Jira tickets with Markdown ↔ ADF conversion
+- Jira defaults to classic tokens; scoped tokens use `atlassian.jira.legacyApiMode: false` and an optional `cloudId`, or `--jira-api-mode scoped` for one run. See [Jira configuration](docs/configuration.md#generate-api-tokens) for scopes and cloud ID discovery.
 - 🌳 **Git Automation** - Branch management, conventional commits, and more
 - 🤖 **AI-Powered** - Claude integration for intelligent planning and code generation
 - 🩺 **Provider-Aware Diagnostics** - Blank or blocked AI stage responses fail fast with provider/model context instead of generic parse errors

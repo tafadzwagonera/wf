@@ -1,4 +1,6 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
+import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
+import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AiService, normalizeFileEntries } from '../integrations/ai/ai.service';
@@ -49,6 +51,7 @@ import * as YAML from 'yaml';
 import chalk from 'chalk';
 
 interface IssuePlanOptions {
+  jiraApiMode?: JiraApiMode;
   action: ResolutionAction;
   customPlan?: string;
   ticketKey?: string;
@@ -346,11 +349,18 @@ export class IssuePlanCommand extends CommandRunner {
     return [...previous, val];
   }
 
+  @Option({
+    flags: '--jira-api-mode <legacy|scoped>',
+    description: 'Override Jira API mode for this run',
+  })
+  parseJiraApiMode(value: string): JiraApiMode {
+    return parseJiraApiMode(value);
+  }
+
   async run(_: string[], options?: IssuePlanOptions): Promise<void> {
+    setJiraApiModeOverride(options?.jiraApiMode);
     const structuredDetect = Boolean(options?.detect) && isStructuredFormat(options?.format);
-    if (!options?.silent && !structuredDetect) {
-      printCommandHeader('issue:plan');
-    }
+    if (!options?.silent && !structuredDetect) printCommandHeader('issue:plan');
 
     if (options?.detect) {
       await executeAsyncWithCatch({ fn: () => this.runDetect(options) });

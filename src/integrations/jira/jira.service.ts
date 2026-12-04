@@ -9,6 +9,7 @@ import { LoggerService } from '../../common/logger/logger.service';
 import { IssueTrackerConfigService } from '../issue-trackers/issue-tracker-config.service';
 import { stripInlineMarkdownDelimiters } from '../../common/utils/markdown-text';
 import { executeAsyncWithCatch } from '../../common/utils/execute-with-catch';
+import { getJiraApiModeOverride } from './jira-api-mode-override';
 
 const defaultSearchFields = [
   'assignee',
@@ -99,10 +100,16 @@ const extractJiraErrorDetail = (data: Record<string, unknown>): string =>
   || (data as { message?: string }).message
   || 'Unknown error';
 
-const mapStatusToJiraApiError = (status: number, data: Record<string, unknown>, action: string): JiraApiError => {
+const jiraAuthenticationMessage = (scoped: boolean): string => scoped
+  ? 'Authentication failed. Check your Jira email, scoped API token, and Jira scopes.'
+  : 'Authentication failed. Check your Jira email and API token.';
+
+const mapStatusToJiraApiError = (
+  status: number, data: Record<string, unknown>, action: string, scoped: boolean
+): JiraApiError => {
   switch (status) {
     case 401:
-      return new JiraApiError('Authentication failed. Check your Jira email and API token.', { status, data }, false);
+      return new JiraApiError(jiraAuthenticationMessage(scoped), { status, data }, false);
     case 403:
       return new JiraApiError('Permission denied. You may not have access to this resource.', { status, data }, false);
     case 404:
@@ -357,6 +364,7 @@ type JiraCreateField = {
 
 @Injectable()
 export class JiraService {
+  private readonly cloudIds = new Map<string, string>();
   private baseUrl?: string;
   private email?: string;
   private apiToken?: string;
@@ -393,6 +401,10 @@ export class JiraService {
   }
 
   private ensureConfigured(): void {
+    this.baseUrl = this.configService.get<string>('atlassian.baseUrl');
+    this.email = this.configService.get<string>('atlassian.email');
+    this.apiToken = this.configService.get<string>('atlassian.apiToken');
+    this.defaultProject = this.configService.get<string>('atlassian.jira.defaultProject');
     if (!this.baseUrl || !this.email || !this.apiToken) {
       throw new JiraApiError(
         'Jira is not configured. Set atlassian.baseUrl, atlassian.email, '
@@ -400,6 +412,36 @@ export class JiraService {
         null,
         false
       );
+    }
+  }
+
+  private isScoped(): boolean {
+    const override = getJiraApiModeOverride();
+    return override ? override === 'scoped' : this.configService.get<boolean>('atlassian.jira.legacyApiMode') === false;
+  }
+
+  private async getApiBaseUrl(): Promise<string> {
+    const site = (this.configService.get<string>('atlassian.baseUrl') ?? this.baseUrl ?? '').replace(/\/$/, '');
+    if (!this.isScoped()) {
+      this.logger.debug?.('Jira API mode: legacy');
+      return site;
+    }
+    const configuredCloudId = this.configService.get<string>('atlassian.jira.cloudId')?.trim();
+    const cachedCloudId = this.cloudIds.get(site);
+    const cloudId = configuredCloudId || cachedCloudId || await this.lookupCloudId(site);
+    this.logger.debug?.(`Jira API mode: scoped; cloud ID source: ${configuredCloudId ? 'config' : 'site lookup'}`);
+    return `https://api.atlassian.com/ex/jira/${encodeURIComponent(cloudId)}`;
+  }
+
+  private async lookupCloudId(site: string): Promise<string> {
+    try {
+      const response = await firstValueFrom(this.httpService.get(`${site}/_edge/tenant_info`));
+      const cloudId: unknown = response.data?.cloudId;
+      if (typeof cloudId !== 'string' || !cloudId.trim()) throw new Error('missing cloudId');
+      this.cloudIds.set(site, cloudId.trim());
+      return cloudId.trim();
+    } catch (error) {
+      throw new JiraApiError(`Failed to discover Jira cloud ID for ${site}. Configure atlassian.jira.cloudId.`, error, false);
     }
   }
 
@@ -411,13 +453,14 @@ export class JiraService {
   async resolveValidPriorityName(requested: string): Promise<string | undefined> {
     const [name] = await executeAsyncWithCatch({
       fn: async () => findMatchingPriorityName(await this.fetchJiraPriorities(), requested),
+      rethrowIf: error => error instanceof JiraApiError && !error.recoverable,
       onError: () => { this.logger.warn(buildPriorityFetchWarning(requested)); },
     });
     return name;
   }
 
   private async fetchJiraPriorities(): Promise<Array<{ id: string; name: string }>> {
-    const url = `${this.baseUrl}/rest/api/3/priority`;
+    const url = `${await this.getApiBaseUrl()}/rest/api/3/priority`;
     const response = await firstValueFrom(this.httpService.get(url, { headers: this.getAuthHeaders() }));
     return response.data;
   }
@@ -436,15 +479,20 @@ export class JiraService {
   ): Promise<string | undefined> {
     const [fromMeta, fromFallback] = await executeAsyncWithCatch<string | undefined, string | undefined>({
       fn: () => this.resolveCreatePriorityFromMetadata(projectKey, issueTypeName, requestedPriority),
-      onError: async () => {
-        this.logger.warn(
-          `Failed to resolve Jira create priority metadata for ${projectKey} ${issueTypeName} `
-          + `while resolving requested priority "${requestedPriority}". Falling back to the global priority list.`
-        );
-        return this.resolveValidPriorityName(requestedPriority);
-      },
+      rethrowIf: error => error instanceof JiraApiError && !error.recoverable,
+      onError: () => this.fallbackForPriorityMetadataError(projectKey, issueTypeName, requestedPriority),
     });
     return fromMeta ?? fromFallback;
+  }
+
+  private fallbackForPriorityMetadataError(
+    projectKey: string, issueTypeName: string, requestedPriority: string
+  ): Promise<string | undefined> {
+    this.logger.warn(
+      `Failed to resolve Jira create priority metadata for ${projectKey} ${issueTypeName} `
+      + `while resolving requested priority "${requestedPriority}". Falling back to the global priority list.`
+    );
+    return this.resolveValidPriorityName(requestedPriority);
   }
 
   /**
@@ -505,7 +553,7 @@ export class JiraService {
    * @returns Jira issue type ID, or undefined when no match is available
    */
   private async resolveCreateIssueTypeId(projectKey: string, issueTypeName: string): Promise<string | undefined> {
-    const url = `${this.baseUrl}/rest/api/3/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes`;
+    const url = `${await this.getApiBaseUrl()}/rest/api/3/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes`;
     const response = await firstValueFrom(this.httpService.get(url, { headers: this.getAuthHeaders() }));
     const issueTypes = this.extractCreateIssueTypes(response.data);
     const lowerIssueTypeName = issueTypeName.toLowerCase();
@@ -523,7 +571,7 @@ export class JiraService {
     projectKey: string,
     issueTypeId: string
   ): Promise<JiraAllowedPriority[] | undefined> {
-    const url = `${this.baseUrl}/rest/api/3/issue/createmeta/${encodeURIComponent(
+    const url = `${await this.getApiBaseUrl()}/rest/api/3/issue/createmeta/${encodeURIComponent(
       projectKey
     )}/issuetypes/${encodeURIComponent(issueTypeId)}`;
     const response = await firstValueFrom(this.httpService.get(url, { headers: this.getAuthHeaders() }));
@@ -673,7 +721,7 @@ export class JiraService {
     priorityName: string | undefined
   ): Promise<string> {
     const payload = this.buildCreatePayload({ ...request, project }, { priorityName: priorityName ?? null });
-    const url = `${this.baseUrl}/rest/api/3/issue`;
+    const url = `${await this.getApiBaseUrl()}/rest/api/3/issue`;
     const response = await firstValueFrom(this.httpService.post(url, payload, { headers: this.getAuthHeaders() }));
     this.logger.success(`Created Jira ticket: ${response.data.key}`);
     return response.data.key;
@@ -768,7 +816,7 @@ export class JiraService {
     this.ensureConfigured();
 
     try {
-      const url = `${this.baseUrl}/rest/api/3/issue/${ticketKey}`;
+      const url = `${await this.getApiBaseUrl()}/rest/api/3/issue/${ticketKey}`;
       const response = await firstValueFrom(this.httpService.get(url, { headers: this.getAuthHeaders() }));
       this.validateJiraResponse(response.data);
       return this.mapJiraFieldsToTicket(response.data);
@@ -810,7 +858,7 @@ export class JiraService {
 
     try {
       const payload = this.buildUpdatePayload(updates);
-      const url = `${this.baseUrl}/rest/api/3/issue/${ticketKey}`;
+      const url = `${await this.getApiBaseUrl()}/rest/api/3/issue/${ticketKey}`;
       await firstValueFrom(this.httpService.put(url, payload, { headers: this.getAuthHeaders() }));
 
       this.logger.success(`Updated Jira ticket: ${ticketKey}`);
@@ -823,7 +871,7 @@ export class JiraService {
     this.ensureConfigured();
 
     try {
-      const url = `${this.baseUrl}/rest/api/3/search/jql`;
+      const url = `${await this.getApiBaseUrl()}/rest/api/3/search/jql`;
       const payload = buildSearchPayload(request);
       const response = await firstValueFrom(this.httpService.post(url, payload, { headers: this.getAuthHeaders() }));
       return response.data.issues.map((issue: Record<string, unknown>) => this.mapIssueToTicket(issue));
@@ -1404,12 +1452,13 @@ export class JiraService {
 
   private handleJiraError(error: unknown, action: string): never {
     this.logger.error(`Failed to ${action}`, (error as Error)?.stack);
+    if (error instanceof JiraApiError) throw error;
     const response = (error as { response?: { status: number; data: Record<string, unknown> } }).response;
 
     if (!response) {
       throw new JiraApiError(`Failed to ${action}: ${(error as Error).message}`, error, true);
     }
 
-    throw mapStatusToJiraApiError(response.status, response.data, action);
+    throw mapStatusToJiraApiError(response.status, response.data, action, this.isScoped());
   }
 }

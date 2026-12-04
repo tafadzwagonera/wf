@@ -28,6 +28,15 @@ const stripStyleTags = (value: string): string => value.replaceAll(/<\/?(?:cyan|
 const normalizeWrappedText = (value: string): string => stripStyleTags(value).replaceAll(/\n\s*/g, ' ');
 
 describe('getHelpText', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each(['issue', 'issue:fetch', 'issue:plan', 'issue:implement', 'issue:create', 'issue:review',
+    'issue:commit', 'issue:generate'])('shows the Jira API mode option for %s', command => {
+    const helpText = getHelpText([command, '--help'], catalog);
+    expect(helpText).toContain('--jira-api-mode <legacy|scoped>');
+    expect(normalizeWrappedText(helpText)).toContain('Override Jira API mode for this run');
+  });
+
   it('returns top-level help when no command is requested', () => {
     const helpText = getHelpText(['--help'], catalog);
 

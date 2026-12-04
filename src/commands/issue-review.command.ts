@@ -1,4 +1,6 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
+import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
+import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import inquirer from 'inquirer';
@@ -63,6 +65,7 @@ import { appendToLogFile } from '../common/logger/log-file-writer';
 import { isGitHubHost } from '../integrations/issue-trackers/github/github-host';
 
 interface IssueReviewOptions {
+  jiraApiMode?: JiraApiMode;
   format?: OutputFormat;
   force?: boolean;
   output?: string;
@@ -234,7 +237,16 @@ export class IssueReviewCommand extends CommandRunner {
     super();
   }
 
+  @Option({
+    flags: '--jira-api-mode <legacy|scoped>',
+    description: 'Override Jira API mode for this run',
+  })
+  parseJiraApiMode(value: string): JiraApiMode {
+    return parseJiraApiMode(value);
+  }
+
   async run(passedParams: string[], options?: IssueReviewOptions): Promise<void> {
+    setJiraApiModeOverride(options?.jiraApiMode);
     if (!options?.silent) {
       printCommandHeader('issue:review');
     }

@@ -16,6 +16,10 @@
         "description": "Preview the commit operation without making changes"
       },
       {
+        "flags": "--jira-api-mode <legacy|scoped>",
+        "description": "Override Jira API mode for this run"
+      },
+      {
         "flags": "-m, --message <message>",
         "description": "Manual commit message (bypasses AI generation)"
       },
@@ -88,6 +92,10 @@
         "description": "Input format (json|md|yaml|yml) - overrides file extension detection; required when reading from stdin"
       },
       {
+        "flags": "--jira-api-mode <legacy|scoped>",
+        "description": "Override Jira API mode for this run"
+      },
+      {
         "flags": "--priority <priority>",
         "description": "Override normalized ticket priority (highest|high|medium|low|lowest); Jira resolves it to an allowed project value"
       },
@@ -148,6 +156,10 @@
         "description": "Output format (json|md|yaml|yml) - default: md"
       },
       {
+        "flags": "--jira-api-mode <legacy|scoped>",
+        "description": "Override Jira API mode for this run"
+      },
+      {
         "flags": "-r, --repos <repos...>",
         "description": "Space-separated repositories; only the first repo is used and additional repos are ignored with a warning. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed."
       },
@@ -161,6 +173,10 @@
       }
     ],
     "examples": [
+      {
+        "comment": "Use a scoped Jira token for this run",
+        "command": "wf issue:fetch PROJ-2971 --jira-api-mode scoped"
+      },
       {
         "comment": "Fetch ticket from primary tracker",
         "command": "wf issue:fetch PROJ-2971"
@@ -206,6 +222,10 @@
       {
         "flags": "-f, --format <format>",
         "description": "Output format (json|md|yaml|yml) - default: md"
+      },
+      {
+        "flags": "--jira-api-mode <legacy|scoped>",
+        "description": "Override Jira API mode for this run"
       },
       {
         "flags": "-o, --output <path>",
@@ -294,6 +314,10 @@
       {
         "flags": "--figma",
         "description": "Force the Figma implementation pass on, fetching design context via the Figma REST API when Figma links are present in the plan manifest. Requires `figma.token` in `wf.config`."
+      },
+      {
+        "flags": "--jira-api-mode <legacy|scoped>",
+        "description": "Override Jira API mode for this run"
       },
       {
         "flags": "--model-routing <mode>",
@@ -394,6 +418,10 @@
       {
         "flags": "-f, --format <format>",
         "description": "Output format for plan (json|md|yaml|yml) - default: json"
+      },
+      {
+        "flags": "--jira-api-mode <legacy|scoped>",
+        "description": "Override Jira API mode for this run"
       },
       {
         "flags": "-o, --output <path>",
@@ -560,6 +588,10 @@
         "description": "Output format for --output and the cached ticket review artifact (json|md|yaml|yml) - default: stages.review.outputFormat, then md"
       },
       {
+        "flags": "--jira-api-mode <legacy|scoped>",
+        "description": "Override Jira API mode for this run"
+      },
+      {
         "flags": "-o, --output <path>",
         "description": "Save review to file"
       },
@@ -706,6 +738,10 @@
       {
         "flags": "--from <stage>",
         "description": "Start from stage (fetch|plan|implement|review|commit) — defaults to `plan` when `--custom-plan` is provided, `implement` when a plan token is provided, or the saved session stage when `--session-id` is used"
+      },
+      {
+        "flags": "--jira-api-mode <legacy|scoped>",
+        "description": "Override Jira API mode for this run"
       },
       {
         "flags": "--model-routing <mode>",

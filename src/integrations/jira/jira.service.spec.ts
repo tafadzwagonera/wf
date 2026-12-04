@@ -7,6 +7,7 @@ import { LoggerService } from '../../common/logger/logger.service';
 import { JiraApiError } from '../../common/utils/errors';
 import { IssueTrackerConfigService } from '../issue-trackers/issue-tracker-config.service';
 import { WIKI_MARKUP_FIXTURES, PROSE_REFERENCE_FIXTURES } from './wiki-markup-fixtures';
+import { resetJiraApiModeOverride, setJiraApiModeOverride } from './jira-api-mode-override';
 
 describe('JiraService', () => {
   let service: JiraService;
@@ -44,6 +45,7 @@ describe('JiraService', () => {
       return config[key];
     }),
   };
+  const defaultMockGet = mockConfigService.get.getMockImplementation();
 
   const mockHttpService = {
     get: jest.fn(),
@@ -83,8 +85,194 @@ describe('JiraService', () => {
   });
 
   afterEach(() => {
+    resetJiraApiModeOverride();
+    mockConfigService.get.mockImplementation(defaultMockGet);
     jest.clearAllMocks();
     jest.restoreAllMocks();
+  });
+
+  it.each([
+    [true, 'scoped', 'https://api.atlassian.com/ex/jira/cloud-1'],
+    [false, 'legacy', 'https://test.atlassian.net'],
+    [true, undefined, 'https://test.atlassian.net'],
+    [false, undefined, 'https://api.atlassian.com/ex/jira/cloud-1'],
+  ] as const)('uses the requested mode over config %s and override %s', async (legacy, override, baseUrl) => {
+    mockConfigService.get.mockImplementation((key: string) => {
+      if (key === 'atlassian.jira.legacyApiMode') return legacy;
+      if (key === 'atlassian.jira.cloudId') return 'cloud-1';
+      return defaultMockGet?.(key);
+    });
+    mockConfigService.get.mockClear();
+    setJiraApiModeOverride(override);
+    mockHttpService.get.mockReturnValue(of({ data: [{ id: '1', name: 'High' }] }));
+    await expect(service.resolveValidPriorityName('High')).resolves.toBe('High');
+    expect(mockHttpService.get).toHaveBeenCalledTimes(1);
+    expect(mockHttpService.get.mock.calls[0]).toEqual([
+      `${baseUrl}/rest/api/3/priority`,
+      { headers: { Authorization: 'Basic dGVzdEBleGFtcGxlLmNvbTp0ZXN0LXRva2Vu',
+        'Content-Type': 'application/json', Accept: 'application/json' } },
+    ]);
+    const scoped = baseUrl.includes('api.atlassian.com');
+    const expectedKeys = override ? ['atlassian.baseUrl'] : ['atlassian.baseUrl', 'atlassian.jira.legacyApiMode'];
+    if (scoped) expectedKeys.push('atlassian.jira.cloudId');
+    expect(mockConfigService.get).toHaveBeenCalledTimes(expectedKeys.length);
+    expect(mockConfigService.get.mock.calls).toEqual(expectedKeys.map(key => [key]));
+  });
+
+  it.each([true, false])('routes priority, create metadata, and creation in legacy mode %s', async legacy => {
+    mockConfigService.get.mockImplementation((key: string) => {
+      if (key === 'atlassian.jira.legacyApiMode') return legacy;
+      if (key === 'atlassian.jira.cloudId') return 'cloud-1';
+      return defaultMockGet?.(key);
+    });
+    mockConfigService.get.mockClear();
+    mockHttpService.get.mockReturnValueOnce(of({ data: [{ id: '1', name: 'High' }] }))
+      .mockReturnValueOnce(of({ data: { issueTypes: [{ id: '42', name: 'Task' }] } }))
+      .mockReturnValueOnce(of({ data: { fields: { priority: { allowedValues: [{ name: 'High' }] } } } }));
+    mockHttpService.post.mockReturnValueOnce(of({ data: { key: 'TEST-1' } }));
+    const base = legacy ? 'https://test.atlassian.net' : 'https://api.atlassian.com/ex/jira/cloud-1';
+    const headers = { Authorization: 'Basic dGVzdEBleGFtcGxlLmNvbTp0ZXN0LXRva2Vu',
+      'Content-Type': 'application/json', Accept: 'application/json' };
+    await expect(service.resolveValidPriorityName('High')).resolves.toBe('High');
+    expect(mockHttpService.get).toHaveBeenCalledTimes(1);
+    expect(mockHttpService.get.mock.calls[0]).toEqual([`${base}/rest/api/3/priority`, { headers }]);
+    await expect(service.createTicket({ project: 'TEST', summary: 'Title', description: 'Body',
+      issueType: 'Task', priority: 'High' })).resolves.toBe('TEST-1');
+    expect(mockHttpService.get).toHaveBeenCalledTimes(3);
+    expect(mockHttpService.get.mock.calls[1]).toEqual([`${base}/rest/api/3/issue/createmeta/TEST/issuetypes`, { headers }]);
+    expect(mockHttpService.get.mock.calls[2]).toEqual([`${base}/rest/api/3/issue/createmeta/TEST/issuetypes/42`, { headers }]);
+    expect(mockHttpService.post).toHaveBeenCalledTimes(1);
+    expect(mockHttpService.post.mock.calls[0]).toEqual([`${base}/rest/api/3/issue`, expect.objectContaining({
+      fields: expect.objectContaining({ summary: 'Title', priority: { name: 'High' } }),
+    }), { headers }]);
+    expect(mockHttpService.put).not.toHaveBeenCalled();
+    expect(mockConfigService.get).toHaveBeenCalledTimes(legacy ? 12 : 16);
+    expect(mockConfigService.get.mock.calls).toContainEqual(['atlassian.baseUrl']);
+  });
+
+  it.each([true, false])('routes reads, updates, and searches in legacy mode %s', async legacy => {
+    mockConfigService.get.mockImplementation((key: string) => {
+      if (key === 'atlassian.jira.legacyApiMode') return legacy;
+      if (key === 'atlassian.jira.cloudId') return 'cloud-1';
+      return defaultMockGet?.(key);
+    });
+    mockConfigService.get.mockClear();
+    const fields = { summary: 'Title', status: { name: 'Open' }, issuetype: { name: 'Task' },
+      created: '2024-01-01', updated: '2024-01-01' };
+    mockHttpService.get.mockReturnValueOnce(of({ data: { key: 'TEST-1', id: '1', fields } }));
+    mockHttpService.put.mockReturnValueOnce(of({ data: {} }));
+    mockHttpService.post.mockReturnValueOnce(of({ data: { issues: [] } }));
+    const base = legacy ? 'https://test.atlassian.net' : 'https://api.atlassian.com/ex/jira/cloud-1';
+    const headers = { Authorization: 'Basic dGVzdEBleGFtcGxlLmNvbTp0ZXN0LXRva2Vu',
+      'Content-Type': 'application/json', Accept: 'application/json' };
+    await expect(service.getTicket('TEST-1')).resolves.toMatchObject({ key: 'TEST-1', summary: 'Title' });
+    expect(mockHttpService.get).toHaveBeenCalledTimes(1);
+    expect(mockHttpService.get.mock.calls[0]).toEqual([`${base}/rest/api/3/issue/TEST-1`, { headers }]);
+    await expect(service.updateTicket('TEST-1', { summary: 'Updated' })).resolves.toBeUndefined();
+    expect(mockHttpService.put).toHaveBeenCalledTimes(1);
+    expect(mockHttpService.put.mock.calls[0]).toEqual([
+      `${base}/rest/api/3/issue/TEST-1`, { fields: { summary: 'Updated' } }, { headers },
+    ]);
+    await expect(service.searchTickets({ jql: 'project = TEST' })).resolves.toEqual([]);
+    expect(mockHttpService.post).toHaveBeenCalledTimes(1);
+    expect(mockHttpService.post.mock.calls[0]).toEqual([
+      `${base}/rest/api/3/search/jql`, expect.objectContaining({ jql: 'project = TEST' }), { headers },
+    ]);
+    expect(mockConfigService.get).toHaveBeenCalledTimes(legacy ? 18 : 21);
+    expect(mockConfigService.get.mock.calls).toContainEqual(['atlassian.baseUrl']);
+  });
+
+  it('uses the Jira gateway when scoped mode and cloud ID are configured', async () => {
+    jest.spyOn(configService, 'get').mockImplementation((key: string) => {
+      if (key === 'atlassian.jira.legacyApiMode') return false;
+      if (key === 'atlassian.jira.cloudId') return 'cloud-1';
+      if (key === 'atlassian.baseUrl') return 'https://test.atlassian.net';
+      return undefined;
+    });
+    mockHttpService.get.mockReturnValue(of({ data: [] }));
+    await expect(service.resolveValidPriorityName('High')).resolves.toBeUndefined();
+    expect(mockHttpService.get).toHaveBeenCalledTimes(1);
+    expect(mockHttpService.get.mock.calls[0][0]).toBe('https://api.atlassian.com/ex/jira/cloud-1/rest/api/3/priority');
+  });
+
+  it('discovers the cloud ID without authentication and caches it for the site', async () => {
+    mockConfigService.get.mockImplementation((key: string) => {
+      if (key === 'atlassian.jira.legacyApiMode') return false;
+      return defaultMockGet?.(key);
+    });
+    mockHttpService.get.mockReturnValueOnce(of({ data: { cloudId: 'cloud-2' } }))
+      .mockReturnValue(of({ data: [] }));
+    await service.resolveValidPriorityName('High');
+    await service.resolveValidPriorityName('High');
+    expect(mockHttpService.get).toHaveBeenCalledTimes(3);
+    expect(mockHttpService.get.mock.calls[0]).toEqual(['https://test.atlassian.net/_edge/tenant_info']);
+    expect(mockHttpService.get.mock.calls[1][0]).toBe('https://api.atlassian.com/ex/jira/cloud-2/rest/api/3/priority');
+    expect(mockHttpService.get.mock.calls[2][0]).toBe('https://api.atlassian.com/ex/jira/cloud-2/rest/api/3/priority');
+    expect(mockHttpService.get.mock.calls[1][1].headers.Authorization).toBe('Basic dGVzdEBleGFtcGxlLmNvbTp0ZXN0LXRva2Vu');
+  });
+
+  it.each([{}, { cloudId: '' }])('rejects invalid tenant lookup data %j without retrying', async data => {
+    mockConfigService.get.mockImplementation((key: string) => {
+      if (key === 'atlassian.jira.legacyApiMode') return false;
+      return defaultMockGet?.(key);
+    });
+    mockHttpService.get.mockReturnValue(of({ data }));
+    await expect(service.resolveCreatePriorityName('TEST', 'Task', 'High'))
+      .rejects.toMatchObject({ name: 'JiraApiError', recoverable: false });
+    expect(mockHttpService.get).toHaveBeenCalledTimes(1);
+    expect(mockHttpService.get.mock.calls[0]).toEqual(['https://test.atlassian.net/_edge/tenant_info']);
+  });
+
+  it('logs and keeps the cloud ID message when the tenant lookup request fails', async () => {
+    mockConfigService.get.mockImplementation((key: string) => {
+      if (key === 'atlassian.jira.legacyApiMode') return false;
+      return defaultMockGet?.(key);
+    });
+    mockHttpService.get.mockReturnValue(throwError(() => new Error('socket hang up')));
+    await expect(service.getTicket('TEST-1')).rejects.toMatchObject({
+      name: 'JiraApiError',
+      recoverable: false,
+      message: expect.stringContaining('Failed to discover Jira cloud ID'),
+    });
+    expect(mockHttpService.get).toHaveBeenCalledTimes(1);
+    expect(mockLoggerService.error).toHaveBeenCalledWith('Failed to get ticket TEST-1', expect.any(String));
+  });
+
+  it('discovers a new cloud ID when the Jira site changes', async () => {
+    let site = 'https://first.atlassian.net';
+    mockConfigService.get.mockImplementation((key: string) => {
+      if (key === 'atlassian.jira.legacyApiMode') return false;
+      if (key === 'atlassian.baseUrl') return site;
+      return defaultMockGet?.(key);
+    });
+    mockHttpService.get.mockReturnValueOnce(of({ data: { cloudId: 'first' } }))
+      .mockReturnValueOnce(of({ data: [] }))
+      .mockReturnValueOnce(of({ data: { cloudId: 'second' } }))
+      .mockReturnValueOnce(of({ data: [] }));
+    await service.resolveValidPriorityName('High');
+    site = 'https://second.atlassian.net';
+    await service.resolveValidPriorityName('High');
+    expect(mockHttpService.get).toHaveBeenCalledTimes(4);
+    expect(mockHttpService.get.mock.calls[0]).toEqual(['https://first.atlassian.net/_edge/tenant_info']);
+    expect(mockHttpService.get.mock.calls[2]).toEqual(['https://second.atlassian.net/_edge/tenant_info']);
+    expect(mockHttpService.get.mock.calls[3][0]).toBe('https://api.atlassian.com/ex/jira/second/rest/api/3/priority');
+  });
+
+  it.each([
+    [true, 'Authentication failed. Check your Jira email and API token.'],
+    [false, 'Authentication failed. Check your Jira email, scoped API token, and Jira scopes.'],
+  ])('gives mode-specific guidance for a 401', async (legacy, message) => {
+    mockConfigService.get.mockImplementation((key: string) => {
+      if (key === 'atlassian.jira.legacyApiMode') return legacy;
+      if (key === 'atlassian.jira.cloudId') return 'cloud-1';
+      return defaultMockGet?.(key);
+    });
+    mockHttpService.get.mockReturnValue(throwError(() => ({ response: { status: 401, data: {} } })));
+    await expect(service.getTicket('TEST-1')).rejects.toMatchObject({ message, recoverable: false });
+    expect(mockHttpService.get).toHaveBeenCalledTimes(1);
+    expect(mockHttpService.get.mock.calls[0][0]).toBe(legacy
+      ? 'https://test.atlassian.net/rest/api/3/issue/TEST-1'
+      : 'https://api.atlassian.com/ex/jira/cloud-1/rest/api/3/issue/TEST-1');
   });
 
   describe('Markdown to ADF Conversion', () => {

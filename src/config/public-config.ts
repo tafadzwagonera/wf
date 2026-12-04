@@ -26,6 +26,8 @@ export interface WfAtlassianConfig {
   jira?: {
     apiToken?: string;
     defaultProject?: string;
+    legacyApiMode?: boolean;
+    cloudId?: string;
   };
   bitbucket?: {
     workspace?: string;

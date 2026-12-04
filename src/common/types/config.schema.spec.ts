@@ -57,6 +57,15 @@ describe('wfConfigSchema loader parity', () => {
     expect(wfConfigSchema.safeParse({ atlassian: { email: 'not-an-email' } }).success).toBe(false);
   });
 
+  it('retains scoped Jira settings', () => {
+    const result = wfConfigSchema.parse({ atlassian: { jira: { legacyApiMode: false, cloudId: 'cloud-1' } } });
+    expect(result.atlassian?.jira).toEqual({ legacyApiMode: false, cloudId: 'cloud-1' });
+  });
+
+  it('rejects a non-boolean Jira API mode', () => {
+    expect(wfConfigSchema.safeParse({ atlassian: { jira: { legacyApiMode: 'false' } } }).success).toBe(false);
+  });
+
   it.each(['default', 'mechanical'])('rejects an empty implement.models.%s', key => {
     const result = wfConfigSchema.safeParse({
       stages: { implement: { provider: 'anthropic', models: { [key]: '' } } },

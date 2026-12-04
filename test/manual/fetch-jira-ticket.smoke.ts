@@ -95,6 +95,7 @@ async function main(): Promise<void> {
     await fetchAndDisplay(jiraService, ticketKey);
   } catch (error: any) {
     handleFetchError(error);
+    process.exitCode = 1;
   } finally {
     await app.close();
   }

@@ -1,4 +1,6 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
+import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
+import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LoggerService } from '../common/logger/logger.service';
@@ -27,6 +29,7 @@ const warnOnIgnoredRepos = (repos?: string[]): void => {
 type OutputFormat = 'json' | 'md' | 'yaml' | 'yml';
 
 interface IssueFetchOptions {
+  jiraApiMode?: JiraApiMode;
   format?: OutputFormat;
   tracker?: string;
   repos?: string[];
@@ -101,7 +104,16 @@ export class IssueFetchCommand extends CommandRunner {
     return tracker;
   }
 
+  @Option({
+    flags: '--jira-api-mode <legacy|scoped>',
+    description: 'Override Jira API mode for this run',
+  })
+  parseJiraApiMode(value: string): JiraApiMode {
+    return parseJiraApiMode(value);
+  }
+
   async run([ticketKey]: [string], options?: IssueFetchOptions): Promise<void> {
+    setJiraApiModeOverride(options?.jiraApiMode);
     if (!options?.silent) {
       printCommandHeader('issue:fetch');
     }

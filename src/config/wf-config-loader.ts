@@ -100,6 +100,8 @@ export interface NormalizedWfConfig {
     jira: {
       apiToken?: string;
       defaultProject?: string;
+      legacyApiMode: boolean;
+      cloudId?: string;
     };
     bitbucket: {
       workspace?: string;
@@ -841,6 +843,8 @@ const buildAtlassianConfig = (validatedConfig: WfConfig, jiraApiToken: string | 
   jira: {
     apiToken: jiraApiToken,
     defaultProject: validatedConfig.atlassian?.jira?.defaultProject,
+    legacyApiMode: validatedConfig.atlassian?.jira?.legacyApiMode ?? true,
+    cloudId: validatedConfig.atlassian?.jira?.cloudId,
   },
   bitbucket: {
     workspace: validatedConfig.atlassian?.bitbucket?.workspace,

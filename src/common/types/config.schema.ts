@@ -219,6 +219,8 @@ export const wfConfigSchema = z.object({
         .object({
           apiToken: z.string().optional(),
           defaultProject: z.string().optional(),
+          legacyApiMode: z.boolean().optional(),
+          cloudId: z.string().optional(),
         })
         .optional(),
       bitbucket: z

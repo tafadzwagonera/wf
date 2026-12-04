@@ -94,6 +94,10 @@ export const COMMAND_DOCS = {
     summary: 'Fetch ticket description from a tracker.',
     examples: [
       {
+        comment: 'Use a scoped Jira token for this run',
+        command: 'wf issue:fetch PROJ-2971 --jira-api-mode scoped',
+      },
+      {
         comment: 'Fetch ticket from primary tracker',
         command: 'wf issue:fetch PROJ-2971',
       },
