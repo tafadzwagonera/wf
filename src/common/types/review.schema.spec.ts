@@ -92,7 +92,56 @@ describe('codeReviewModelOutputSchema', () => {
     suggestions: [],
     approved: true,
     modelApproved: false,
+    traceProvenance: 'unavailable',
   };
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each(['best-effort', 'evidence-based', null, undefined])(
+    'rejects empty traces with provenance %s', traceProvenance => {
+      for (const callStack of [[], null, undefined]) {
+        const result = codeReviewModelOutputSchema.safeParse({ ...modelReview, traceProvenance, callStack });
+        expect(result.success).toBe(false);
+        expect(result.error?.issues.map(issue => issue.path)).toContainEqual(['callStack']);
+      }
+    },
+  );
+
+  it('reports both missing trace and veto reason', () => {
+    const result = codeReviewModelOutputSchema.safeParse({
+      ...modelReview, approved: false, traceProvenance: 'best-effort', callStack: [],
+    });
+    expect(result.error?.issues.map(issue => issue.path)).toEqual(
+      expect.arrayContaining([['callStack'], ['approvalReason']]),
+    );
+  });
+
+  it('accepts an unavailable empty trace', () => {
+    const result = codeReviewModelOutputSchema.parse({ ...modelReview, callStack: [], stateTransition: {} });
+    expect(result.traceProvenance).toBe('unavailable');
+    expect(result.callStack).toEqual([]);
+    expect(result.stateTransition).toEqual({});
+  });
+
+  it.each(['best-effort', 'evidence-based'])('accepts a frame with provenance %s', traceProvenance => {
+    const result = codeReviewModelOutputSchema.parse({
+      ...modelReview, traceProvenance, callStack: [{ frame: 'save()' }],
+    });
+    expect(result.callStack).toEqual([{ frame: 'save()' }]);
+    expect(result.traceProvenance).toBe(traceProvenance);
+  });
+
+  it('omits tool-owned fields from the sanitized model contract', () => {
+    const schema = buildSanitisedJsonSchema(z.toJSONSchema(codeReviewModelOutputSchema));
+    if (schema === undefined) throw new Error('sanitised schema is undefined');
+    const properties = JSON.parse(schema).properties;
+    expect(properties).not.toHaveProperty('executionMode');
+    expect(properties).not.toHaveProperty('repairStrategy');
+    expect(properties).toHaveProperty('callStack');
+    expect(properties).toHaveProperty('traceProvenance');
+  });
 
   it('drops unverified and modelApproved supplied by the model', () => {
     const parsed = codeReviewModelOutputSchema.parse(modelReview);
@@ -495,7 +544,7 @@ describe('codeIssueSchema uiEvidence', () => {
 
   it('keeps uiEvidence in the model output schema', () => {
     const parsed = codeReviewModelOutputSchema.parse({
-      summary: 's', approved: true, suggestions: [],
+      summary: 's', approved: true, suggestions: [], traceProvenance: 'unavailable',
       issues: [{ severity: 'info', message: 'm', uiEvidence: [{ scenario: 'a', file: 'b.png' }] }],
     });
     expect(parsed.issues[0].uiEvidence).toEqual([{ scenario: 'a', file: 'b.png' }]);
@@ -657,6 +706,7 @@ describe('codeIssueModelOutputSchema with evidence demotion', () => {
   it('drops evidenceDemotion supplied by post-processing while keeping entryPointTrace and concreteTrigger', () => {
     const parsed = codeReviewModelOutputSchema.parse({
       summary: 's',
+      traceProvenance: 'unavailable',
       issues: [{
         severity: 'error',
         message: 'm',

@@ -262,8 +262,10 @@ export const reviewTraceGuidance = `   Trace principles — use judgment, not me
    - Record observed state in \`captured\` entries and mutations in \`changes\` entries at each frame;
      mirror the callStack nesting in \`stateTransition.steps\` — when downstream dependencies nest,
      the state tree shows the same depth, and a genuinely flat path stays flat.
-   - Prefer honest provenance: label "unavailable" with empty structures rather than
-     fabricating a path you cannot trace confidently.`;
+   - For any changed function, composable, or component, build a trace from the diff and
+     read-only file reads. Do not fabricate details that cannot be established.
+   - Use "unavailable" and empty structures only for diffs with no executable code,
+     such as documentation, configuration, or styles.`;
 
 export const investigatorSubAgentInstructions = `You are a read-only investigator sub-agent. Answer only the brief you are given.
 Use only these tools: read_file, list_files, search_files, run_readonly_command. Never modify anything.

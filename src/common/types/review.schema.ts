@@ -201,16 +201,28 @@ export const codeReviewSchema = z.object({
 
 const codeIssueModelOutputSchema = codeIssueSchema.omit({ unverified: true, evidenceDemotion: true });
 
-export const codeReviewModelOutputSchema = codeReviewSchema
-  .omit({ modelApproved: true })
-  .extend({ issues: z.array(codeIssueModelOutputSchema) })
-  .superRefine((review, context) => {
-    if (review.approved || review.approvalReason?.trim()) return;
+const requireReviewTrace = (review: z.infer<typeof codeReviewSchema>, context: z.RefinementCtx): void => {
+  if (review.traceProvenance !== 'unavailable' && !review.callStack?.length) {
     context.addIssue({
       code: 'custom',
-      path: ['approvalReason'],
-      message: 'approvalReason is required when approved is false',
+      path: ['callStack'],
+      message: 'callStack must contain a frame unless traceProvenance is unavailable',
     });
+  }
+};
+
+export const codeReviewModelOutputSchema = codeReviewSchema
+  .omit({ modelApproved: true, executionMode: true, repairStrategy: true })
+  .extend({ issues: z.array(codeIssueModelOutputSchema) })
+  .superRefine((review, context) => {
+    if (!review.approved && !review.approvalReason?.trim()) {
+      context.addIssue({
+        code: 'custom',
+        path: ['approvalReason'],
+        message: 'approvalReason is required when approved is false',
+      });
+    }
+    requireReviewTrace(review, context);
   });
 
 export type CodeIssue = z.infer<typeof codeIssueSchema>;

@@ -1643,7 +1643,9 @@ describe('StageAgentService', () => {
     });
 
     it('resumes session on review retry instead of starting fresh', async () => {
-      const validReview = JSON.stringify({ summary: 'ok', issues: [], suggestions: [], approved: true });
+      const validReview = JSON.stringify({
+        summary: 'ok', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
+      });
       async function* firstPass() {
         yield {
           type: 'assistant',
@@ -1770,6 +1772,7 @@ describe('StageAgentService', () => {
       issues: [],
       suggestions: [],
       approved: true,
+      traceProvenance: 'unavailable',
     });
     (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = jest
       .fn()
@@ -1786,6 +1789,7 @@ describe('StageAgentService', () => {
       issues: [],
       suggestions: [],
       approved: true,
+      traceProvenance: 'unavailable',
     });
     const mockRunStagePrompt = jest.fn().mockResolvedValue({ content: mockReviewJson, sessionId: undefined });
     (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
@@ -1805,6 +1809,7 @@ describe('StageAgentService', () => {
       issues: [],
       suggestions: [],
       approved: true,
+      traceProvenance: 'unavailable',
     });
     (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = jest
       .fn()
@@ -1887,6 +1892,7 @@ describe('StageAgentService', () => {
         issues: [],
         suggestions: ['Consider adding tests'],
         approved: true,
+        traceProvenance: 'unavailable',
       });
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = jest
         .fn()
@@ -2143,6 +2149,7 @@ describe('StageAgentService', () => {
       issues: [],
       suggestions: [],
       approved: true,
+      traceProvenance: 'unavailable',
     });
 
     beforeEach(() => {
@@ -2406,6 +2413,7 @@ describe('StageAgentService', () => {
       issues: [],
       suggestions: [],
       approved: true,
+      traceProvenance: 'unavailable',
     });
 
     const createAnthropicAgentReviewConfigService = (): ConfigService =>
@@ -2832,6 +2840,7 @@ describe('StageAgentService', () => {
       issues: [],
       suggestions: ['Add unit tests'],
       approved: true,
+      traceProvenance: 'unavailable',
     });
 
     it('sends epilogue turn after successful Codex CLI review', async () => {
@@ -3542,7 +3551,9 @@ describe('StageAgentService', () => {
     });
 
     it('does not validate a custom CLI schema against the built-in review schema', async () => {
-      const validReview = JSON.stringify({ summary: 'review', issues: [], suggestions: [], approved: true });
+      const validReview = JSON.stringify({
+        summary: 'review', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
+      });
       spawnCli
         .mockReturnValueOnce(makeStream({
           type: 'result', subtype: 'success', result: '{"summaries":[]}', session_id: 'chat-custom-schema',
@@ -4014,6 +4025,7 @@ describe('StageAgentService', () => {
               issues: [],
               suggestions: [],
               approved: true,
+              traceProvenance: 'unavailable',
             }),
             session_id: 'claude-review-session-99',
           };
@@ -4046,6 +4058,7 @@ describe('StageAgentService', () => {
               issues: [],
               suggestions: [],
               approved: true,
+              traceProvenance: 'unavailable',
             }),
             session_id: 'claude-review-session-100',
           };
@@ -4126,6 +4139,175 @@ describe('StageAgentService', () => {
 
       const outcome = finalize.call(service, passResult, 'plan', 1, undefined, true);
       expect(outcome.kind).toBe('completed');
+    });
+
+    it('keeps non-review structured output on the existing completion path', () => {
+      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const passResult: CliPassResultLike = {
+        result: '{"action":"fix"}', source: 'structured_output', hadContent: true,
+        diagnostics: [], sessionId: undefined, stopReason: 'end_turn',
+      };
+      const finalize = (service as unknown as { tryFinalizeCliPass: FinalizeCliPass }).tryFinalizeCliPass;
+
+      const outcome = finalize.call(service, passResult, 'plan', 1, undefined, true);
+
+      expect(outcome).toEqual({ kind: 'completed', content: '{"action":"fix"}', sessionId: undefined });
+    });
+
+    it('requests a retry for a structured review with an empty best-effort trace', () => {
+      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const passResult: CliPassResultLike = {
+        result: JSON.stringify({ summary: 'ok', issues: [], suggestions: [], approved: true,
+          traceProvenance: 'best-effort', callStack: [] }),
+        source: 'structured_output', hadContent: true, diagnostics: [], sessionId: undefined, stopReason: 'end_turn',
+      };
+      const finalize = (service as unknown as { tryFinalizeCliPass: FinalizeCliPass }).tryFinalizeCliPass;
+      const outcome = finalize.call(service, passResult, 'review', 1, undefined, true);
+      expect(outcome.kind).toBe('schema-retry');
+      if (outcome.kind === 'schema-retry') expect(outcome.issues).toContain('callStack');
+      expect(mockLog).toHaveBeenCalledTimes(2);
+      expect(mockLog.mock.calls[1][1]).toContain('callStack=0 stateTransition=absent traceProvenance=best-effort');
+    });
+
+    it('logs malformed review JSON before requesting a retry', () => {
+      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const passResult: CliPassResultLike = {
+        result: '{broken', source: 'structured_output', hadContent: true, diagnostics: [],
+        sessionId: undefined, stopReason: 'end_turn',
+      };
+      const finalize = (service as unknown as { tryFinalizeCliPass: FinalizeCliPass }).tryFinalizeCliPass;
+
+      const outcome = finalize.call(service, passResult, 'review', 1, undefined, true);
+
+      expect(outcome.kind).toBe('schema-retry');
+      expect(mockLog).toHaveBeenCalledTimes(2);
+      const rawCalls = mockLog.mock.calls.filter(call => String(call[1]).includes('review.trace.raw'));
+      expect(rawCalls).toHaveLength(1);
+      expect(rawCalls[0]).toEqual(['DEBUG', 'review.trace.raw malformed-json', 'claude-cli']);
+    });
+  });
+
+  describe('review trace retry', () => {
+    const diff = 'diff --git a/a.ts b/a.ts\n+function save() { return 1; }';
+    const emptyReview = {
+      summary: 'ok', issues: [], suggestions: [], approved: true,
+      traceProvenance: 'best-effort', callStack: [], stateTransition: null,
+    };
+
+    beforeEach(() => {
+      spawnCli.mockReset();
+      buildCliArgs.mockReset().mockReturnValue([]);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('retries an empty structured trace and returns the corrected frames', async () => {
+      const validReview = { ...emptyReview, callStack: [{ frame: 'save()' }], stateTransition: {} };
+      spawnCli.mockImplementationOnce(async function* () {
+        yield { type: 'result', subtype: 'success', structured_output: emptyReview, session_id: 'trace-session' };
+      }).mockImplementationOnce(async function* () {
+        yield { type: 'result', subtype: 'success', structured_output: validReview, session_id: 'trace-session' };
+      });
+      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      jest.spyOn(service as any, 'trySendReviewEpilogue').mockResolvedValue(undefined);
+      const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+      const result = await service.reviewCode(diff, []);
+
+      expect(result.review.callStack).toEqual([{ frame: 'save()' }]);
+      expect(spawnCli).toHaveBeenCalledTimes(2);
+      expect(buildCliArgs).toHaveBeenCalledTimes(2);
+      expect(buildCliArgs.mock.calls[1][0]).toEqual(expect.objectContaining({
+        sessionId: 'trace-session', prompt: expect.stringContaining('callStack'),
+      }));
+      const rawCalls = mockLog.mock.calls.filter(call => String(call[1]).includes('review.trace.raw'));
+      expect(rawCalls).toHaveLength(3);
+      expect(rawCalls[0][1]).toContain('callStack=0 stateTransition=absent traceProvenance=best-effort');
+      expect(rawCalls[1][1]).toContain('callStack=1 stateTransition=present traceProvenance=best-effort');
+      expect(rawCalls[2][1]).toContain('callStack=1 stateTransition=present traceProvenance=best-effort');
+      expect(mockLog).toHaveBeenCalledTimes(7);
+      expect(mockLog.mock.calls.map(call => call[1])).toContain(
+        'review.trace.sanitize missingAnchors=false reviewerAnalysis=false cleared=false',
+      );
+    });
+
+    it('reports a parse error after two empty structured traces', async () => {
+      spawnCli.mockImplementation(async function* () {
+        yield { type: 'result', subtype: 'success', structured_output: emptyReview, session_id: 'trace-session' };
+      });
+      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+      await expect(service.reviewCode(diff, [])).rejects.toMatchObject({
+        category: 'parse', message: expect.stringContaining('callStack'),
+      });
+
+      expect(spawnCli).toHaveBeenCalledTimes(2);
+      expect(buildCliArgs.mock.calls[1][0]).toEqual(expect.objectContaining({
+        sessionId: 'trace-session', prompt: expect.stringContaining('callStack'),
+      }));
+      const rawCalls = mockLog.mock.calls.filter(call => String(call[1]).includes('review.trace.raw'));
+      expect(rawCalls).toHaveLength(2);
+      expect(rawCalls[0][1]).toContain('callStack=0 stateTransition=absent traceProvenance=best-effort');
+      expect(rawCalls[1][1]).toContain('callStack=0 stateTransition=absent traceProvenance=best-effort');
+      expect(mockLog).toHaveBeenCalledTimes(5);
+    });
+
+    it('accepts an unavailable empty trace without retry', async () => {
+      spawnCli.mockImplementationOnce(async function* () {
+        yield { type: 'result', subtype: 'success', structured_output: {
+          ...emptyReview, traceProvenance: 'unavailable', stateTransition: {},
+        }, session_id: 'trace-session' };
+      });
+      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      jest.spyOn(service as any, 'trySendReviewEpilogue').mockResolvedValue(undefined);
+      const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+      const result = await service.reviewCode(diff, []);
+
+      expect(result.review.callStack).toEqual([]);
+      expect(result.review.traceProvenance).toBe('unavailable');
+      expect(result.review.stateTransition).toEqual({});
+      expect(spawnCli).toHaveBeenCalledTimes(1);
+      expect(buildCliArgs.mock.calls[0][0]).toEqual(expect.objectContaining({ jsonSchema: expect.any(String) }));
+      expect(mockLog).toHaveBeenCalledTimes(5);
+      const messages = mockLog.mock.calls.map(call => call[1]);
+      expect(messages.filter(message => String(message).includes('review.trace.raw'))).toEqual([
+        'review.trace.raw callStack=0 stateTransition=present traceProvenance=unavailable',
+        'review.trace.raw callStack=0 stateTransition=present traceProvenance=unavailable',
+      ]);
+      expect(messages).toContain('review.trace.sanitize missingAnchors=true reviewerAnalysis=false cleared=true');
+    });
+
+    it.each([
+      ['other()', true, false, true],
+      ['save() analyzed', false, true, true],
+      ['other() analyzed', true, true, true],
+      ['save()', false, false, false],
+    ])('logs stage sanitizer decisions for %s', (frame, missing, analysis, cleared) => {
+      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const raw = { ...emptyReview, callStack: [{ frame }], stateTransition: { from: 'start' } };
+      const parse = (service as any).parseAndProcessReview.bind(service);
+
+      const result = parse(diff, JSON.stringify(raw));
+
+      expect(result.callStack).toEqual(cleared ? [] : [{ frame }]);
+      expect(result.stateTransition).toEqual(cleared ? {} : { from: 'start' });
+      expect(result.traceProvenance).toBe(cleared ? 'unavailable' : 'best-effort');
+      expect(mockLog).toHaveBeenCalledTimes(2);
+      expect(mockLog.mock.calls[0][1]).toBe(
+        'review.trace.raw callStack=1 stateTransition=present traceProvenance=best-effort',
+      );
+      expect(mockLog.mock.calls[1][1]).toBe(
+        `review.trace.sanitize missingAnchors=${missing} reviewerAnalysis=${analysis} cleared=${cleared}`,
+      );
     });
   });
 
@@ -4374,6 +4556,7 @@ describe('StageAgentService', () => {
         suggestions: [],
         approved: false,
         approvalReason: 'Blocked by the reported issue',
+        traceProvenance: 'unavailable',
       });
 
       spawnCli
@@ -4416,6 +4599,7 @@ describe('StageAgentService', () => {
         issues: [],
         suggestions: [],
         approved: true,
+        traceProvenance: 'unavailable',
       }),
     });
     (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
@@ -4553,7 +4737,9 @@ describe('StageAgentService', () => {
     it('passes screenshots from opts into StagePromptParams', async () => {
       const service = new StageAgentService(createConfigService());
       const mockRunStagePrompt = jest.fn().mockResolvedValue({
-        content: JSON.stringify({ summary: 'ok', issues: [], suggestions: [], approved: true }),
+        content: JSON.stringify({
+          summary: 'ok', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
+        }),
       });
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
       const mockScreenshot = { path: '/p/a.png', mediaType: 'image/png' as const, base64: 'x' };
@@ -4569,7 +4755,9 @@ describe('StageAgentService', () => {
     it('appends UI compliance section to systemPrompt when screenshots are present', async () => {
       const service = new StageAgentService(createConfigService());
       const mockRunStagePrompt = jest.fn().mockResolvedValue({
-        content: JSON.stringify({ summary: 'ok', issues: [], suggestions: [], approved: true }),
+        content: JSON.stringify({
+          summary: 'ok', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
+        }),
       });
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
       const mockScreenshot = { path: '/p/a.png', mediaType: 'image/png' as const, base64: 'x' };
@@ -4584,7 +4772,9 @@ describe('StageAgentService', () => {
 
     it('appends screenshot paths to prompt for agent-SDK dispatch', async () => {
       const service = new StageAgentService(createConfigService());
-      const mockResponse = JSON.stringify({ summary: 'ok', issues: [], suggestions: [], approved: true });
+      const mockResponse = JSON.stringify({
+        summary: 'ok', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
+      });
       let capturedParams: unknown;
       jest.spyOn(service as any, 'runOpenAiStagePrompt').mockImplementation(async (p: unknown) => {
         capturedParams = p;

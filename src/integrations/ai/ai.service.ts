@@ -395,17 +395,52 @@ const buildTraceText = (review: CodeReview): string =>
  * @param diff Git diff used for anchor extraction
  * @returns Review with cleared trace fields when contamination is detected
  */
+const logTraceSanitization = (hasCodeAnchors: boolean, hasReviewerAnalysisLanguage: boolean): void => {
+  appendToLogFile(
+    'DEBUG',
+    `review.trace.sanitize missingAnchors=${!hasCodeAnchors} reviewerAnalysis=${hasReviewerAnalysisLanguage} `
+    + `cleared=${!hasCodeAnchors || hasReviewerAnalysisLanguage}`,
+    'review',
+  );
+};
+
 export const sanitizeCodeReviewTrace = (review: CodeReview, diff: string): CodeReview => {
   const traceText = buildTraceText(review);
   const anchors = extractReviewTraceAnchors(diff);
   const hasCodeAnchors = anchors.length > 0 && traceContainsCodeAnchors(traceText, anchors);
   const hasReviewerAnalysisLanguage = traceContainsReviewerAnalysisLanguage(traceText);
 
+  logTraceSanitization(hasCodeAnchors, hasReviewerAnalysisLanguage);
+
   if (!hasCodeAnchors || hasReviewerAnalysisLanguage) {
     return { ...review, traceProvenance: 'unavailable', callStack: [], stateTransition: {} };
   }
 
   return review;
+};
+
+const rawTraceProvenance = (review: Record<string, unknown>): string => {
+  let provenance = review.traceProvenance == null ? 'absent' : 'malformed';
+  if (typeof review.traceProvenance === 'string'
+    && ['unavailable', 'best-effort', 'evidence-based'].includes(review.traceProvenance)) {
+    provenance = review.traceProvenance;
+  }
+  return provenance;
+};
+
+export const logRawReviewTrace = (value: unknown): void => {
+  const review = value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : {};
+  let callStack = review.callStack == null ? 'absent' : 'malformed';
+  if (Array.isArray(review.callStack)) callStack = String(review.callStack.length);
+  let stateTransition = review.stateTransition == null ? 'absent' : 'malformed';
+  if (review.stateTransition && typeof review.stateTransition === 'object' && !Array.isArray(review.stateTransition)) {
+    stateTransition = 'present';
+  }
+  const provenance = rawTraceProvenance(review);
+  appendToLogFile('DEBUG', `review.trace.raw callStack=${callStack} stateTransition=${stateTransition} `
+  + `traceProvenance=${provenance}`, 'review');
 };
 
 type ReviewResponseDiagnostics = Pick<
@@ -1446,7 +1481,9 @@ export class AiService {
   }
 
   private parseAndProcessReviewContent(content: string, diff: string): CodeReview {
-    const parsed = codeReviewModelOutputSchema.parse(parseJsonResponse<CodeReview>(content));
+    const raw = parseJsonResponse<unknown>(content);
+    logRawReviewTrace(raw);
+    const parsed = codeReviewModelOutputSchema.parse(raw);
     const processedReview = postProcessCodeReview(sanitizeCodeReviewTrace(parsed, diff), diff);
     return { ...processedReview.review, executionMode: 'standard', repairStrategy: 'validation' };
   }

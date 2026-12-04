@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { AiService, parseJsonResponse } from './ai.service';
+import { AiService, parseJsonResponse, sanitizeCodeReviewTrace } from './ai.service';
 import { LoggerService } from '../../common/logger/logger.service';
 import type { LlmAdapter } from './llm-adapter.interface';
 import { AiProviderError } from '../../common/utils/errors';
@@ -9,6 +9,49 @@ import { stepFidelityResponseJsonSchema } from '../../common/types/step-spec-fid
 jest.mock('../../common/logger/log-file-writer', () => ({
   appendToLogFile: jest.fn(),
 }));
+
+describe('trace diagnostics', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('logs why an unanchored trace is cleared', () => {
+    const { appendToLogFile: mockAppendToLogFile } = jest.requireMock('../../common/logger/log-file-writer');
+    mockAppendToLogFile.mockClear();
+    const result = sanitizeCodeReviewTrace({
+      summary: 'ok', issues: [], suggestions: [], approved: true, traceProvenance: 'best-effort', callStack: [],
+    }, '');
+    expect(result.traceProvenance).toBe('unavailable');
+    expect(result.callStack).toEqual([]);
+    expect(result.stateTransition).toEqual({});
+    expect(mockAppendToLogFile).toHaveBeenCalledTimes(1);
+    expect(mockAppendToLogFile.mock.calls[0][1]).toContain('missingAnchors=true');
+    expect(mockAppendToLogFile.mock.calls[0][1]).toContain('reviewerAnalysis=false');
+  });
+
+  it.each([
+    ['save() analyzed', true, true, false],
+    ['other() analyzed', false, true, false],
+    ['save()', true, false, true],
+  ])('logs sanitizer conditions for %s', (frame, anchored, analysis, retained) => {
+    const { appendToLogFile: mockAppendToLogFile } = jest.requireMock('../../common/logger/log-file-writer');
+    mockAppendToLogFile.mockClear();
+    const review = {
+      summary: 'ok', issues: [], suggestions: [], approved: true,
+      traceProvenance: 'best-effort' as const, callStack: [{ frame }], stateTransition: { from: 'start' },
+    };
+
+    const result = sanitizeCodeReviewTrace(review, '+function save() { return 1; }');
+
+    expect(result.callStack).toEqual(retained ? review.callStack : []);
+    expect(result.stateTransition).toEqual(retained ? review.stateTransition : {});
+    expect(result.traceProvenance).toBe(retained ? 'best-effort' : 'unavailable');
+    expect(mockAppendToLogFile).toHaveBeenCalledTimes(1);
+    expect(mockAppendToLogFile.mock.calls[0][1]).toContain(`missingAnchors=${!anchored}`);
+    expect(mockAppendToLogFile.mock.calls[0][1]).toContain(`reviewerAnalysis=${analysis}`);
+    expect(mockAppendToLogFile.mock.calls[0][1]).toContain(`cleared=${!retained}`);
+  });
+});
 
 describe('AiService', () => {
   const mockLogger = {
@@ -65,12 +108,49 @@ describe('AiService', () => {
           issues: [],
           suggestions: [],
           approved: true,
+          traceProvenance: 'unavailable',
         }),
         provider: 'openai',
         model: 'gpt-5.4',
       }),
       executeWithHistory: jest.fn().mockResolvedValue({ content: 'ok' }),
     }) as unknown as jest.Mocked<LlmAdapter>;
+
+  describe('raw review diagnostics', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it.each([true, false])('logs raw fields before %s validation', accepted => {
+      const { appendToLogFile: mockAppendToLogFile } = jest.requireMock('../../common/logger/log-file-writer');
+      mockAppendToLogFile.mockClear();
+      const service = new AiService(mockLogger, createAdapter(), createConfigService());
+      const raw = {
+        summary: 'ok', issues: [], suggestions: [], approved: true, traceProvenance: 'best-effort',
+        callStack: accepted ? [{ frame: 'save()' }] : [], stateTransition: { from: 'start' },
+      };
+      const parse = (service as any).parseAndProcessReviewContent.bind(service);
+
+      if (accepted) {
+        const result = parse(JSON.stringify(raw), '+function save() { return 1; }');
+        expect(result.callStack).toEqual([{ frame: 'save()' }]);
+        expect(result.stateTransition).toEqual({ from: 'start' });
+        expect(result.traceProvenance).toBe('best-effort');
+      } else {
+        expect(() => parse(JSON.stringify(raw), '+function save() { return 1; }')).toThrow('callStack');
+      }
+
+      expect(mockAppendToLogFile).toHaveBeenCalledTimes(accepted ? 2 : 1);
+      expect(mockAppendToLogFile.mock.calls[0][1]).toContain(
+        `callStack=${accepted ? 1 : 0} stateTransition=present traceProvenance=best-effort`,
+      );
+      if (accepted) {
+        expect(mockAppendToLogFile.mock.calls[1]).toEqual([
+          'DEBUG', 'review.trace.sanitize missingAnchors=false reviewerAnalysis=false cleared=false', 'review',
+        ]);
+      }
+    });
+  });
 
   describe('provider naming', () => {
     it('returns OpenAI display and short names when ai.provider is openai', () => {
@@ -1660,6 +1740,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           issues: [],
           suggestions: ['Consider adding tests'],
           approved: true,
+          traceProvenance: 'unavailable',
         }),
         provider: 'openai',
         model: 'gpt-5.4',
@@ -1793,6 +1874,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         issues: [],
         suggestions: ['Consider adding tests'],
         approved: true,
+        traceProvenance: 'unavailable',
       });
 
       const review = await service.validateReviewJson(rawJson, 'diff --git a/file');
@@ -1811,6 +1893,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           issues: [],
           suggestions: [],
           approved: true,
+          traceProvenance: 'unavailable',
         }),
         provider: 'openai',
         model: 'gpt-5.4',
@@ -1833,6 +1916,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           issues: [],
           suggestions: [],
           approved: true,
+          traceProvenance: 'unavailable',
         }),
         provider: 'openai',
         model: 'gpt-5.4',
@@ -1870,6 +1954,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           suggestions: [],
           approved: false,
           approvalReason: 'Scope is unclear',
+          traceProvenance: 'unavailable',
         }),
         provider: 'openai',
         model: 'gpt-5.4',
@@ -1890,7 +1975,9 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
     it('re-requests a veto without approvalReason on the standard review path and returns the corrected reason', async () => {
       const adapter = createAdapter();
-      const reviewBody = { summary: 'Vetoed', issues: [], suggestions: [], approved: false };
+      const reviewBody = {
+        summary: 'Vetoed', issues: [], suggestions: [], approved: false, traceProvenance: 'unavailable',
+      };
       adapter.execute
         .mockResolvedValueOnce({ content: JSON.stringify(reviewBody), provider: 'openai', model: 'gpt-5.4' })
         .mockResolvedValueOnce({
@@ -1937,6 +2024,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         issues: [{ severity: 'info', message: 'x', file: null, line: null, endLine: null, suggestion: null }],
         suggestions: [],
         approved: true,
+        traceProvenance: 'unavailable',
       });
 
       const review = await service.validateReviewJson(rawJson, 'diff');

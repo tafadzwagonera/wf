@@ -36,6 +36,13 @@ describe('buildReviewPrompt', () => {
     jest.restoreAllMocks();
   });
 
+  it('requires grounded traces for executable changes', () => {
+    expect(reviewTraceGuidance).toContain('changed function, composable, or component');
+    expect(reviewTraceGuidance).toContain('read-only file reads');
+    expect(reviewTraceGuidance).toContain('no executable code');
+    expect(reviewTraceGuidance).toContain('Do not fabricate');
+  });
+
   it('includes frame-aligned tree guidance in trace principles', () => {
     const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
     expect(prompt).toContain('frame-aligned');

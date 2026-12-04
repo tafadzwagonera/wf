@@ -65,6 +65,7 @@ import {
   ResolutionPlan,
   PlanModelOutput,
   sanitizeCodeReviewTrace,
+  logRawReviewTrace,
 } from './ai.service';
 import type { AIRequest } from '../../common/types/ai.schema';
 import { planModelOutputSchema } from '../../common/types/ai.schema';
@@ -1051,6 +1052,7 @@ const processCliPassMessages = async (
 type CliRetryState = {
   costUsd?: number;
   lastDiagnostics: string[];
+  schemaIssues?: string;
   passNumber: number;
   schemaMisses: number;
   sessionId?: string;
@@ -1422,7 +1424,7 @@ const applySchemaRetry = (
   state: CliRetryState, stage: AgentStageName, outcome: { content: string; issues: string },
   responseValidator?: ResponseValidator
 ): true => {
-  state.schemaMisses++;
+  Object.assign(state, { schemaMisses: state.schemaMisses + 1, schemaIssues: outcome.issues });
   if (state.schemaMisses > MAX_CLI_SCHEMA_MISSES || !state.sessionId) {
     throw new AiProviderError(
       buildStageParseErrorMessage(stage, outcome.content, outcome.issues, responseValidator?.label),
@@ -1587,11 +1589,11 @@ export class StageAgentService {
   }
 
   private parseAndProcessReview(diff: string, response: string): CodeReview {
-    const parsed = codeReviewModelOutputSchema.parse(
-      parseJsonResponse<CodeReview>(
-        requireReviewResponseContent({ content: response, provider: this.resolveStageProvider('review'), model: this.resolveStageModel('review') })
-      )
+    const raw = parseJsonResponse<unknown>(
+      requireReviewResponseContent({ content: response, provider: this.resolveStageProvider('review'), model: this.resolveStageModel('review') })
     );
+    logRawReviewTrace(raw);
+    const parsed = codeReviewModelOutputSchema.parse(raw);
     return postProcessCodeReview(sanitizeCodeReviewTrace(parsed, diff), diff).review;
   }
 
@@ -2087,7 +2089,7 @@ export class StageAgentService {
 
   private async runGenericCliRetryLoop(
     stage: AgentStageName, initialSessionId: string | undefined, validate: boolean,
-    runPass: (sessionId: string | undefined, passNumber: number) => Promise<CliPassResult>,
+    runPass: (sessionId: string | undefined, passNumber: number, schemaIssues?: string) => Promise<CliPassResult>,
     responseValidator?: ResponseValidator, useStageSchema = true
   ): Promise<{ content: string; costUsd?: number; sessionId?: string }> {
     const state = makeCliRetryState(initialSessionId);
@@ -2103,7 +2105,7 @@ export class StageAgentService {
 
   private async executeCliPasses(
     state: CliRetryState, stage: AgentStageName, validate: boolean,
-    runPass: (sessionId: string | undefined, passNumber: number) => Promise<CliPassResult>,
+    runPass: (sessionId: string | undefined, passNumber: number, schemaIssues?: string) => Promise<CliPassResult>,
     responseValidator?: ResponseValidator, useStageSchema = true
   ): Promise<{ content: string; costUsd?: number; sessionId?: string }> {
     while (true) {
@@ -2119,10 +2121,10 @@ export class StageAgentService {
 
   private async runAndRecordCliPass(
     state: CliRetryState,
-    runPass: (sessionId: string | undefined, passNumber: number) => Promise<CliPassResult>
+    runPass: (sessionId: string | undefined, passNumber: number, schemaIssues?: string) => Promise<CliPassResult>
   ): Promise<CliPassResult> {
     state.passNumber++;
-    const passResult = await runPass(state.sessionId, state.passNumber);
+    const passResult = await runPass(state.sessionId, state.passNumber, state.schemaIssues);
     if (passResult.sessionId) state.sessionId = passResult.sessionId;
     if (passResult.costUsd != null) state.costUsd = (state.costUsd ?? 0) + passResult.costUsd;
     return passResult;
@@ -2133,7 +2135,8 @@ export class StageAgentService {
   ): Promise<{ content: string; costUsd?: number; sessionId?: string }> {
     return this.runGenericCliRetryLoop(
       stage, initialSessionId, Boolean(passOpts.jsonSchema),
-      (sessionId, passNumber) => this.runCliStagePass({ ...passOpts, sessionId, passNumber }),
+      (sessionId, passNumber, schemaIssues) =>
+        this.runCliStagePass({ ...passOpts, sessionId, passNumber, schemaIssues }),
       passOpts.responseValidator, true
     );
   }
@@ -2167,9 +2170,19 @@ export class StageAgentService {
     validate: boolean | undefined,
     responseValidator?: ResponseValidator, useStageSchema = true
   ): CliPassOutcome | null {
-    if (!validate || passResult.source === 'structured_output') return null;
-    this.logStructuredOutputMissing(passNumber, passResult.source, sessionId);
+    if (!validate) return null;
+    if (passResult.source === 'structured_output' && (stage !== 'review' || !useStageSchema)) return null;
+    if (stage === 'review') this.logRawReviewPass(passResult.result);
+    if (passResult.source !== 'structured_output') this.logStructuredOutputMissing(passNumber, passResult.source, sessionId);
     return this.buildCliSchemaRetryOutcome(stage, passResult.result, responseValidator, useStageSchema);
+  }
+
+  private logRawReviewPass(content: string): void {
+    try {
+      logRawReviewTrace(parseJsonResponse<unknown>(content));
+    } catch {
+      appendToLogFile('DEBUG', 'review.trace.raw malformed-json', CLI_STAGE_LABEL);
+    }
   }
 
   private logStructuredOutputMissing(
@@ -2201,11 +2214,14 @@ export class StageAgentService {
     );
   }
 
-  private async runCliStagePass(opts: CliStagePassOpts & { passNumber: number }): Promise<CliPassResult> {
+  private async runCliStagePass(
+    opts: CliStagePassOpts & { passNumber: number; schemaIssues?: string }
+  ): Promise<CliPassResult> {
     const isResume = this.isCliResumePass(opts);
     const retryPrompt = opts.jsonSchema ? cliRetryPrompt : cliChatRetryPrompt;
+    const retryWithIssues = opts.schemaIssues ? `${retryPrompt}\nValidation errors: ${opts.schemaIssues}` : retryPrompt;
     const prompt = isResume && opts.passNumber > 1
-      ? retryPrompt
+      ? retryWithIssues
       : buildClaudeStdinPrompt({ prompt: opts.prompt, screenshots: opts.screenshots });
     const args = this.buildCliStagePassArgs(opts, prompt, isResume);
     const result = await this.processCliStagePassMessages(opts, args, prompt);
