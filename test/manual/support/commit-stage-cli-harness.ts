@@ -42,7 +42,9 @@ if (schemaArg.includes('"steps"') && !schemaArg.includes('"approved"')) {
     affectedFiles: [repo + '/src/a.ts'], affectedRepositories: [repo], risks: [],
   });
 } else if (schemaArg.includes('"suggestions"') && schemaArg.includes('"approved"')) {
-  structured({ summary: 'Looks good', issues: [], suggestions: [], approved: true });
+  structured({
+    summary: 'Looks good', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
+  });
 } else {
   const countFile = path.join(__dirname, 'implement-calls.txt');
   if (!schemaArg) fs.appendFileSync(countFile, 'x');

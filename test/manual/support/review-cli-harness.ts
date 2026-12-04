@@ -34,7 +34,7 @@ process.stdin.on('end', () => {
   fs.writeFileSync(path.join(promptDir, n + '.txt'), process.argv.slice(2).join('\\n') + '\\n' + input);
   const schemaIndex = process.argv.indexOf('--json-schema');
   const isProbePlan = probePlan && schemaIndex >= 0 && String(process.argv[schemaIndex + 1]).includes('"scenarios"');
-  const payload = isProbePlan ? probePlan : review;
+  const payload = isProbePlan ? probePlan : { traceProvenance: 'unavailable', ...review };
   console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(payload), session_id: 'sess-' + n, num_turns: 1 }));
 });
 `;

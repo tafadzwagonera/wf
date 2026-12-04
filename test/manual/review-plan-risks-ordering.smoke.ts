@@ -47,7 +47,9 @@ const emit = message => console.log(JSON.stringify(message));
 const schemaIndex = process.argv.indexOf('--json-schema');
 const schemaArg = schemaIndex === -1 ? '' : process.argv[schemaIndex + 1];
 if (schemaArg.includes('"suggestions"') && schemaArg.includes('"approved"')) {
-  emit({ type: 'result', subtype: 'success', is_error: false, result: '', structured_output: { summary: 'ok', issues: [], suggestions: [], approved: true }, session_id: 's1', num_turns: 1 });
+  emit({ type: 'result', subtype: 'success', is_error: false, result: '', structured_output: {
+    summary: 'ok', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
+  }, session_id: 's1', num_turns: 1 });
 } else {
   fs.appendFileSync('src/a.ts', '// implemented\\n');
   emit({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: path.resolve('src/a.ts') } }] } });

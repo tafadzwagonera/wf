@@ -53,7 +53,9 @@ const BRIEF_PROMPT = 'Cite file:line with the exact quote for every greet() call
 const INVESTIGATOR_REPORT = 'Findings: greeter.js:1 "exports.greet = () => \'hello there\';" greeting text changed.';
 const LABEL = '[openai-agent]';
 
-const review = { summary: 'Smoke review', issues: [], suggestions: [], approved: true };
+const review = {
+  summary: 'Smoke review', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
+};
 
 const script: ScriptedOutput[] = [
   { kind: 'function_call', callId: 'call_read', name: 'read_file', args: { path: 'greeter.js' } },
