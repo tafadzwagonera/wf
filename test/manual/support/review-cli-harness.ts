@@ -15,6 +15,8 @@ export type ReviewHarness = {
   countFile: string;
 };
 
+export type ReviewScenario = Record<string, unknown> | Array<Record<string, unknown>>;
+
 export type ReviewRunResult = { exitCode: number | null; output: string };
 
 const fakeClaudeSource = `#!/usr/bin/env node
@@ -34,7 +36,8 @@ process.stdin.on('end', () => {
   fs.writeFileSync(path.join(promptDir, n + '.txt'), process.argv.slice(2).join('\\n') + '\\n' + input);
   const schemaIndex = process.argv.indexOf('--json-schema');
   const isProbePlan = probePlan && schemaIndex >= 0 && String(process.argv[schemaIndex + 1]).includes('"scenarios"');
-  const payload = isProbePlan ? probePlan : { traceProvenance: 'unavailable', ...review };
+  const reviewForCall = Array.isArray(review) ? review[Math.min(n, review.length) - 1] : review;
+  const payload = isProbePlan ? probePlan : { traceProvenance: 'unavailable', ...reviewForCall };
   console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(payload), session_id: 'sess-' + n, num_turns: 1 }));
 });
 `;
@@ -74,7 +77,7 @@ const makeDirectories = (harness: ReviewHarness): void => {
 };
 
 const installFakeClaude = (
-  harness: ReviewHarness, review: Record<string, unknown>, probePlan?: Record<string, unknown>,
+  harness: ReviewHarness, review: ReviewScenario, probePlan?: Record<string, unknown>,
 ): void => {
   const { countFile, promptDir } = harness;
   fs.writeFileSync(harness.countFile, '');
@@ -101,7 +104,7 @@ const initGitRepoWithUncommittedChange = (harness: ReviewHarness, extraReviewCon
 };
 
 export const setupReviewHarness = (
-  prefix: string, review: Record<string, unknown>, options: ReviewHarnessOptions = {},
+  prefix: string, review: ReviewScenario, options: ReviewHarnessOptions = {},
 ): ReviewHarness => {
   const harness = createLayout(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   makeDirectories(harness);

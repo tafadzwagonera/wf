@@ -27,7 +27,7 @@ const FAKE_CLAUDE_SOURCE = `#!/usr/bin/env node
 const fs = require('node:fs');
 const path = require('node:path');
 if (process.argv[2] === '--version') { console.log('2.1.316 (Claude Code)'); process.exit(0); }
-const { commits, edits } = JSON.parse(fs.readFileSync(path.join(__dirname, 'commit-agent.json'), 'utf8'));
+const { commits, edits, review, editText } = JSON.parse(fs.readFileSync(path.join(__dirname, 'commit-agent.json'), 'utf8'));
 fs.readFileSync(0, 'utf8');
 const emit = message => console.log(JSON.stringify(message));
 const structured = output => emit({
@@ -42,7 +42,7 @@ if (schemaArg.includes('"steps"') && !schemaArg.includes('"approved"')) {
     affectedFiles: [repo + '/src/a.ts'], affectedRepositories: [repo], risks: [],
   });
 } else if (schemaArg.includes('"suggestions"') && schemaArg.includes('"approved"')) {
-  structured({
+  structured(review ?? {
     summary: 'Looks good', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
   });
 } else {
@@ -50,7 +50,7 @@ if (schemaArg.includes('"steps"') && !schemaArg.includes('"approved"')) {
   if (!schemaArg) fs.appendFileSync(countFile, 'x');
   const isImplementCall = !schemaArg && fs.readFileSync(countFile, 'utf8').length === 1;
   if (edits && isImplementCall) {
-    fs.appendFileSync('src/a.ts', '// implemented\\n');
+    fs.appendFileSync('src/a.ts', editText ?? '// implemented\\n');
     emit({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: path.resolve('src/a.ts') } }] } });
     if (commits) require('node:child_process').execSync('git add -A && git commit -q -m "PROJ-4220: Agent commit"');
   }
@@ -147,6 +147,14 @@ const commitBaseline = (repoDir: string, message: string): void => {
 
 const writeAgentBehavior = (scenario: CommitScenario, behavior: { commits: boolean; edits: boolean }): void => {
   fs.writeFileSync(path.join(scenario.harness.binDir, 'commit-agent.json'), JSON.stringify(behavior));
+};
+
+export const setAgentReview = (
+  scenario: CommitScenario, review: Record<string, unknown>, editText?: string,
+): void => {
+  const behaviorPath = path.join(scenario.harness.binDir, 'commit-agent.json');
+  const behavior = JSON.parse(fs.readFileSync(behaviorPath, 'utf-8'));
+  fs.writeFileSync(behaviorPath, JSON.stringify({ ...behavior, review, editText }));
 };
 
 export const setAgentEdits = (scenario: CommitScenario, edits: boolean): void =>
