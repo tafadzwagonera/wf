@@ -75,6 +75,16 @@ const isUnverified = (
   && !verifiedEvidence?.length
   && !citesDeletedFile(issue, deletedFiles);
 
+const resolveTierDemotion = (params: {
+  issue: CodeIssue;
+  verifiedIssue: CodeIssue;
+  readLines: ReadFileLines;
+  deletedFiles: ReadonlySet<string>;
+}): CodeIssueSeverity | undefined =>
+  citesDeletedFile(params.issue, params.deletedFiles)
+    ? undefined
+    : checkGraduatedEvidence(params.verifiedIssue, params.readLines).demoteTo;
+
 const verifyIssue = (
   issue: CodeIssue,
   readLines: ReadFileLines,
@@ -82,12 +92,12 @@ const verifyIssue = (
 ): { issue: CodeIssue; droppedCount: number; unverified: boolean; demotion?: CodeIssueSeverity } => {
   const evidence = verifyIssueEvidence(issue, readLines);
   const { droppedCount: lineDroppedCount, ...position } = verifyIssueLine(issue, readLines);
-  const graduated = checkGraduatedEvidence({ ...issue, ...position, evidence: evidence.value }, readLines);
+  const verifiedIssue = { ...issue, ...position, evidence: evidence.value };
   return {
-    issue: { ...issue, ...position, evidence: evidence.value },
+    issue: verifiedIssue,
     droppedCount: evidence.droppedCount + lineDroppedCount,
     unverified: isUnverified(issue, evidence.value, deletedFiles),
-    demotion: graduated.demoteTo,
+    demotion: resolveTierDemotion({ issue, verifiedIssue, readLines, deletedFiles }),
   };
 };
 
@@ -103,19 +113,18 @@ export const verifyConcreteTrigger = (trigger: ConcreteTrigger, readLines: ReadF
   verified: allCitationsVerified(trigger.triggerPath, readLines),
 });
 
-const checkWarningEvidence = (issue: CodeIssue, readLines: ReadFileLines): { demoteTo?: CodeIssueSeverity } => {
-  const hasVerifiedTrace = issue.entryPointTrace
-    && verifyEntryPointTrace(issue.entryPointTrace, readLines).verified;
-  return hasVerifiedTrace ? {} : { demoteTo: 'info' };
-};
+const hasVerifiedTrace = (issue: CodeIssue, readLines: ReadFileLines): boolean =>
+  !!issue.entryPointTrace && verifyEntryPointTrace(issue.entryPointTrace, readLines).verified;
+
+const hasVerifiedTrigger = (issue: CodeIssue, readLines: ReadFileLines): boolean =>
+  !!issue.concreteTrigger && verifyConcreteTrigger(issue.concreteTrigger, readLines).verified;
+
+const checkWarningEvidence = (issue: CodeIssue, readLines: ReadFileLines): { demoteTo?: CodeIssueSeverity } =>
+  hasVerifiedTrace(issue, readLines) ? {} : { demoteTo: 'info' };
 
 const checkErrorEvidence = (issue: CodeIssue, readLines: ReadFileLines): { demoteTo?: CodeIssueSeverity } => {
-  const hasVerifiedTrace = issue.entryPointTrace
-    && verifyEntryPointTrace(issue.entryPointTrace, readLines).verified;
-  if (!hasVerifiedTrace) return { demoteTo: 'info' };
-  const hasVerifiedTrigger = issue.concreteTrigger
-    && verifyConcreteTrigger(issue.concreteTrigger, readLines).verified;
-  return hasVerifiedTrigger ? {} : { demoteTo: 'warning' };
+  if (!hasVerifiedTrace(issue, readLines)) return { demoteTo: 'info' };
+  return hasVerifiedTrigger(issue, readLines) ? {} : { demoteTo: 'warning' };
 };
 
 export const checkGraduatedEvidence = (

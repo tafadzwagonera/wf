@@ -561,6 +561,32 @@ describe('verifyReviewEvidence with graduated evidence', () => {
     expect(result.evidenceDemotions).toEqual([]);
   });
 
+  it.each(['warning', 'error'] as const)('does not demote a %s that cites a file the diff deletes', severity => {
+    const review: CodeReview = {
+      summary: 's',
+      issues: [{ severity, message: 'm', evidence: [{ file: 'src/removed.ts', line: 1, quote: 'const a' }] }],
+      suggestions: [],
+      approved: true,
+    };
+
+    const result = verifyReviewEvidence(review, readLines, new Set(['src/removed.ts']));
+
+    expect(result.evidenceDemotions).toEqual([]);
+  });
+
+  it('still demotes a warning that cites a surviving file without an entry-point trace', () => {
+    const review: CodeReview = {
+      summary: 's',
+      issues: [{ severity: 'warning', message: 'm', evidence: [{ file: 'src/a.ts', line: 1, quote: 'const a' }] }],
+      suggestions: [],
+      approved: true,
+    };
+
+    const result = verifyReviewEvidence(review, readLines, new Set(['src/removed.ts']));
+
+    expect(result.evidenceDemotions).toEqual([{ index: 0, demoteTo: 'info' }]);
+  });
+
   it('returns empty evidenceDemotions array by default', () => {
     const review: CodeReview = {
       summary: 's',
