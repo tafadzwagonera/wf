@@ -184,11 +184,22 @@ interface PackageJson {
   engines?: { node?: string };
 }
 
+const parseNodeVersionFromWorkflows = (repoDir: string): number | null => {
+  const workflowsDir = path.join(repoDir, '.github', 'workflows');
+  if (!fs.existsSync(workflowsDir)) return null;
+  const workflowFiles = fs.readdirSync(workflowsDir).filter(name => /\.ya?ml$/.test(name)).sort((a, b) => a.localeCompare(b));
+  for (const name of workflowFiles) {
+    const content = readFileOrNull(path.join(workflowsDir, name));
+    const versionMatch = content ? /node-version:\s*['"]?(\d+)/.exec(content) : null;
+    if (versionMatch) return Number.parseInt(versionMatch[1], 10);
+  }
+  return null;
+};
+
 const parseNodeVersionFromPipelines = (repoDir: string): number | null => {
   const pipelines = readFileOrNull(path.join(repoDir, 'bitbucket-pipelines.yml'));
-  if (!pipelines) return null;
-  const imageMatch = /image:\s*node:(\d+)/.exec(pipelines);
-  return imageMatch ? Number.parseInt(imageMatch[1], 10) : null;
+  const imageMatch = pipelines ? /image:\s*node:(\d+)/.exec(pipelines) : null;
+  return imageMatch ? Number.parseInt(imageMatch[1], 10) : parseNodeVersionFromWorkflows(repoDir);
 };
 
 const resolveNodeVersion = (

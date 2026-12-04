@@ -222,6 +222,13 @@ Do not commit an edit to a project's `.gitignore` for this. `issue:commit` fails
 
 **⚠ Note:** BitBucket app passwords were deprecated on September 9, 2025. Only API tokens are supported.
 
+**GitHub Token** (for GitHub tracker support):
+
+- Go to: GitHub Settings → Developer settings → Personal access tokens
+- Create a token with the scopes listed in [Token Scopes](#token-scopes)
+- Set `github.token` in `wf.config.*`, plus `github.defaultRepo` (`owner/repo`) so bare repo names and issue numbers resolve
+- For GitHub Enterprise, set `github.baseUrl` to the API root (for example `https://ghe.example.com/api/v3`); PR and issue URLs on that host are then treated as GitHub
+
 ## JavaScript / TypeScript Example
 
 ```ts
@@ -267,7 +274,7 @@ export default defineConfig({
   git: {
     commitFormat: 'auto',
     branchNamePattern:
-      '^(bugfix|build|chore|ci|docs|feat|feature|fix|perf|performance|refactor|revert|style|test)\\/[A-Z]+-[0-9]+__|-.+$',
+      '^(bugfix|build|chore|ci|docs|feat|feature|fix|perf|performance|refactor|revert|style|test)\\/(?:[A-Z]+-[0-9]+|[\\w.-]+\\/[\\w.-]+#[0-9]+)__|-.+$',
     protectedBranches: ['main', 'master', 'develop'],
   },
   log: {
@@ -358,6 +365,10 @@ Scoped tokens still inherit the account's Jira project permissions, so the accou
 - `write:pullrequest:bitbucket` — post PR comments, including inline review comments
 - `read:repository:bitbucket` — fetch PR diffs (`pullrequests.getDiff`); the diff endpoint reads repository content, not just PR metadata, so `read:pullrequest:bitbucket` alone returns 403
 
+**`GITHUB_TOKEN`** (personal access token; `github.token`):
+
+- `repo` — read issues and PR diffs, create issues and PRs, post PR comments including inline review comments (`pulls.createReviewComment`); fine-grained tokens need Issues and Pull requests read/write plus Contents read
+
 **`SLACK_BOT_TOKEN` / `SLACK_USER_TOKEN`** (Slack app OAuth scopes, configured at https://app.slack.com/app-settings → OAuth & Permissions):
 
 Both tokens are only used for read-only `conversations.history` and `conversations.replies` calls.
@@ -433,7 +444,7 @@ module.exports = {
     },
   },
   git: {
-    branchNamePattern: String.raw`^(bugfix|build|chore|ci|docs|feat|feature|fix|perf|performance|refactor|revert|style|test)\/[A-Z]+-[0-9]+__|-.+$`,
+    branchNamePattern: String.raw`^(bugfix|build|chore|ci|docs|feat|feature|fix|perf|performance|refactor|revert|style|test)\/(?:[A-Z]+-[0-9]+|[\w.-]+\/[\w.-]+#[0-9]+)__|-.+$`,
   },
   slack: {
     botToken: process.env.SLACK_BOT_TOKEN,
@@ -550,7 +561,7 @@ atlassian:
     workspace: your-workspace
 git:
   commitFormat: auto
-  branchNamePattern: "^(bugfix|build|chore|ci|docs|feat|feature|fix|perf|performance|refactor|revert|style|test)\\/[A-Z]+-[0-9]+__|-.+$"
+  branchNamePattern: "^(bugfix|build|chore|ci|docs|feat|feature|fix|perf|performance|refactor|revert|style|test)\\/(?:[A-Z]+-[0-9]+|[\\w.-]+\\/[\\w.-]+#[0-9]+)__|-.+$"
   protectedBranches: [main, master, develop]
 log:
   level: info

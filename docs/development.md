@@ -158,6 +158,7 @@ yarn test:e2e
 **5. "Workspace required"**
 
 - Set `atlassian.bitbucket.workspace` in `wf.config.*`, or pass `--repo workspace/repo` (full format)
+- For GitHub, set `github.defaultRepo` in `wf.config.*` so a bare repo name expands to `owner/repo`, or pass `--repo owner/repo` (full format)
 
 **6. "Codex CLI returned an error: ... aborted as stalled" (`no_progress`)**
 

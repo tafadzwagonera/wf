@@ -233,6 +233,7 @@ export const wfConfigSchema = z.object({
     .object({
       token: z.string().optional(),
       defaultRepo: z.string().optional(),
+      baseUrl: z.url().optional(),
     })
     .optional(),
   git: z

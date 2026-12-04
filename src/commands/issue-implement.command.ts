@@ -641,6 +641,9 @@ export class IssueImplementCommand extends CommandRunner {
     if (options?.ticketKey && trackerName === 'bitbucket' && !options?.repos?.length) {
       throw new ValidationError('--repos is required for Bitbucket ticket fetching');
     }
+    if (options?.ticketKey && trackerName === 'github' && /^\d+$/.test(options.ticketKey) && !getLoadedWfConfig().github?.defaultRepo) {
+      throw new ValidationError('A bare GitHub issue number requires github.defaultRepo; use owner/repo#N instead');
+    }
     if (!options?.ticketKey && !identifier) {
       throw new ValidationError('Provide --ticket-key <key> or a custom plan artifact filename');
     }

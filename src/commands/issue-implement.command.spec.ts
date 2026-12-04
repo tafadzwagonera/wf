@@ -247,6 +247,24 @@ describe('IssueImplementCommand', () => {
     });
   });
 
+  describe('GitHub ticket keys', () => {
+    it('does not require --repos for an owner/repo#N key', async () => {
+      const command = await buildCommand();
+
+      expect(() =>
+        (command as any).validateImplementInputs('', { ticketKey: 'acme/widgets#5', tracker: 'github' })
+      ).not.toThrow();
+    });
+
+    it('fails early for a bare issue number without github.defaultRepo', async () => {
+      const command = await buildCommand();
+
+      expect(() => (command as any).validateImplementInputs('', { ticketKey: '5', tracker: 'github' })).toThrow(
+        'github.defaultRepo'
+      );
+    });
+  });
+
   describe('custom plan identifier validation', () => {
     it('rejects unsupported file extensions for non-ticket identifiers', async () => {
       const command = await buildCommand();

@@ -28,7 +28,7 @@ Each `issue:*` command follows a consistent pattern:
 
 1. **Command** receives CLI args and resolves config (including repo-scoped config via `--repos`)
 2. **Agent** orchestrates the domain logic — fetching tickets, calling AI, writing artifacts
-3. **Adapters** translate between wf's internal types and external APIs (Jira REST, GitHub GraphQL, AI chat/agent SDKs)
+3. **Adapters** translate between wf's internal types and external APIs (Jira REST, GitHub REST (Octokit), AI chat/agent SDKs)
 4. **Artifacts** are written to the file system under `./<tracker>/` or `~/.wf/<repo>/`
 
 The orchestrator command (`wf issue`) chains stages together, passing artifacts forward: `fetch` output feeds `plan`, `plan` output feeds `implement`, and so on.

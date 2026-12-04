@@ -72,6 +72,7 @@ declare global {
       ATLASSIAN_JIRA_API_TOKEN?: string;
       CLAUDE_CODE_OAUTH_TOKEN?: string;
       GEMINI_API_KEY?: string;
+      GITHUB_TOKEN?: string;
       OPENAI_API_KEY?: string;
       SLACK_BOT_TOKEN?: string;
       SLACK_USER_TOKEN?: string;

@@ -1366,13 +1366,22 @@ describe('wf-config-loader', () => {
       expect((error as ValidationError).message).toMatch(/Failed to evaluate config file/);
     });
 
-    it('defaults git.branchNamePattern to the Atlassian regex', () => {
+    it('defaults git.branchNamePattern to the Atlassian and GitHub key regex', () => {
       const config = normalizeWfConfig({});
 
       expect(config.git.branchNamePattern).toBe(
-        '^(bugfix|build|chore|ci|docs|feat|feature|fix|perf|performance|refactor|revert|style|test)\\/[A-Z]+-[0-9]+__|-.+$'
+        '^(bugfix|build|chore|ci|docs|feat|feature|fix|perf|performance|refactor|revert|style|test)\\/(?:[A-Z]+-[0-9]+|[\\w.-]+\\/[\\w.-]+#[0-9]+)__|-.+$'
       );
     });
+
+    it.each(['bugfix/PROJ-1__refactor', 'bugfix/acme/widgets#5__refactor'])(
+      'default git.branchNamePattern accepts the single-word branch %s',
+      branchName => {
+        const config = normalizeWfConfig({});
+
+        expect(new RegExp(config.git.branchNamePattern).test(branchName)).toBe(true);
+      }
+    );
 
     it('defaults git.branchPrefixMapping correctly', () => {
       const config = normalizeWfConfig({});

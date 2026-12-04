@@ -30,6 +30,8 @@ describe('resolveReviewArtifactPath', () => {
     const bitbucketPath = resolveReviewArtifactPath('/tmp/test-app', 'bitbucket', 'TICKET-1');
     expect(jiraPath).toMatch(/jira\/TICKET-1-review\.md$/);
     expect(bitbucketPath).toMatch(/bitbucket\/TICKET-1-review\.md$/);
+
+    expect(resolveReviewArtifactPath('/tmp/test-app', 'github', 'TICKET-1')).toMatch(/github\/TICKET-1-review\.md$/);
   });
 });
 

@@ -435,9 +435,17 @@ export class IssuePlanCommand extends CommandRunner {
         + '  Use --ui-design-screenshots to supply local design screenshots.'
       );
     }
+    this.assertTrackerKeyResolvable(options);
+  }
+
+  private assertTrackerKeyResolvable(options?: IssuePlanOptions): void {
     const trackerName = options?.tracker || this.configService.get<string>('tracker', 'jira');
     if (options?.ticketKey && trackerName === 'bitbucket' && !options?.repos?.length) {
       throw new ValidationError('--repos is required for Bitbucket ticket fetching');
+    }
+    const isBareNumber = /^\d+$/.test(options?.ticketKey ?? '');
+    if (trackerName === 'github' && isBareNumber && !this.configService.get<string>('github.defaultRepo')) {
+      throw new ValidationError('A bare GitHub issue number requires github.defaultRepo; use owner/repo#N instead');
     }
   }
 

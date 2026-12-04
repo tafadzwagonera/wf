@@ -74,6 +74,18 @@ describe('detectTestInfra', () => {
       expect(node.nodeVersionMajor).toBe(22);
     });
 
+    it('reads node version from .github/workflows yml', () => {
+      const dir = createTempRepo();
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: {} }));
+      fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.github', 'workflows', 'ci.yml'), "steps:\n  - with:\n      node-version: '20'\n");
+
+      const ctx = detectTestInfra(dir);
+      const node = ctx.ecosystems[0];
+      if (node.ecosystem !== 'node') return;
+      expect(node.nodeVersionMajor).toBe(20);
+    });
+
     it('returns hasNodeTest false for Node < 18', () => {
       const dir = createTempRepo();
       fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: {} }));

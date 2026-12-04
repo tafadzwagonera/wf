@@ -109,6 +109,7 @@ export interface NormalizedWfConfig {
   github: {
     token?: string;
     defaultRepo?: string;
+    baseUrl?: string;
   };
   git: {
     commitFormat: 'conventional' | 'freeform' | 'auto';
@@ -851,7 +852,7 @@ const buildGitConfig = (validatedConfig: WfConfig) => ({
   commitFormat: validatedConfig.git?.commitFormat ?? 'auto',
   branchNamePattern:
     validatedConfig.git?.branchNamePattern
-    ?? String.raw`^(bugfix|build|chore|ci|docs|feat|feature|fix|perf|performance|refactor|revert|style|test)\/[A-Z]+-[0-9]+__|-.+$`,
+    ?? String.raw`^(bugfix|build|chore|ci|docs|feat|feature|fix|perf|performance|refactor|revert|style|test)\/(?:[A-Z]+-[0-9]+|[\w.-]+\/[\w.-]+#[0-9]+)__|-.+$`,
   branchPrefixMapping: {
     feature: validatedConfig.git?.branchPrefixMapping?.feature ?? 'feature',
     fix: validatedConfig.git?.branchPrefixMapping?.fix ?? 'bugfix',
@@ -952,6 +953,7 @@ const buildOutputConfigSection = (validatedConfig: WfConfig, jiraApiToken: strin
 const buildGitHubConfig = (validatedConfig: WfConfig) => ({
   token: validatedConfig.github?.token,
   defaultRepo: validatedConfig.github?.defaultRepo,
+  baseUrl: validatedConfig.github?.baseUrl,
 });
 
 const buildStateConfig = (validatedConfig: WfConfig) => ({

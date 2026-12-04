@@ -141,6 +141,9 @@ wf issue:review --ticket-key PROJ-2971 --force --tracker jira -r repo-a
 # Review a pull request and post review comments with diff-aligned inline anchors
 wf issue:review https://bitbucket.org/workspace/repo/pull-requests/160 --comment
 
+# Review a GitHub pull request and post inline review comments
+wf issue:review https://github.com/owner/repo/pull/42 --comment
+
 # Review ticket changes with SonarQube and continue on recoverable failures
 wf issue:review --ticket-key PROJ-2971 --sonar
 
@@ -708,6 +711,22 @@ wf issue:fetch 123 --tracker bitbucket --repos myworkspace/repo-a myworkspace/re
 
 - **Full format**: `workspace/repo` — explicit workspace and repository
 - **Short format**: `repo` — uses `atlassian.bitbucket.workspace` from config
+
+---
+
+## GitHub Repository
+
+GitHub commands accept `owner/repo#N` keys without `--repos`; a bare issue number or bare repo name needs `github.defaultRepo` in config.
+
+```bash
+wf issue:fetch 123 --tracker github --repos myorg/myrepo
+wf issue:plan --ticket-key myorg/myrepo#123 --tracker github
+```
+
+**Repository format:**
+
+- **Full format**: `owner/repo` — explicit owner and repository
+- **Short format**: `repo` — uses the owner from `github.defaultRepo`
 
 ---
 
