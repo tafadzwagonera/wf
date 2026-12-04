@@ -7,6 +7,7 @@ import { IssueTrackerService } from '../../integrations/issue-trackers/issue-tra
 import { FetcherOptions, TicketArtifact } from '../../agents/interfaces';
 import { resolveArtifactDir } from '../../agents/utils';
 import { ConfigurationError, FileSystemError } from '../../common/utils/errors';
+import { expandGitHubRepo } from '../../integrations/issue-trackers/github/github-host';
 
 interface FetchTicketOptions {
   trackerName: string;
@@ -75,13 +76,14 @@ ${ticket.description ?? ''}
   }
 
   private resolveTicketReference(ticketKey: string, options: FetchTicketOptions): string {
-    if (options.trackerName !== 'bitbucket' || !options.repo) {
-      return ticketKey;
-    }
+    if (!options.repo || ticketKey.includes('#')) return ticketKey;
+    if (options.trackerName === 'github') return `${expandGitHubRepo(options.repo, this.configService.get<string>('github.defaultRepo'))}#${ticketKey}`;
+    if (options.trackerName === 'bitbucket') return `${this.resolveBitbucketRepo(options.repo)}#${ticketKey}`;
+    return ticketKey;
+  }
 
-    if (options.repo.includes('/')) {
-      return `${options.repo}#${ticketKey}`;
-    }
+  private resolveBitbucketRepo(repo: string): string {
+    if (repo.includes('/')) return repo;
 
     const workspace = this.configService.get<string>('atlassian.bitbucket.workspace');
     if (!workspace) {
@@ -90,6 +92,6 @@ ${ticket.description ?? ''}
       );
     }
 
-    return `${workspace}/${options.repo}#${ticketKey}`;
+    return `${workspace}/${repo}`;
   }
 }

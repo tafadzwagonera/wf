@@ -60,6 +60,7 @@ import { CommitDescriptionStageService } from '../workflows/stages/commit-descri
 import { deriveCommitDescriptionPath } from '../common/utils/commit-description-artifact';
 import { findExistingReviewArtifact, listReviewArtifactVariants } from '../common/utils/resolve-review-summary';
 import { appendToLogFile } from '../common/logger/log-file-writer';
+import { isGitHubHost } from '../integrations/issue-trackers/github/github-host';
 
 interface IssueReviewOptions {
   format?: OutputFormat;
@@ -346,7 +347,7 @@ export class IssueReviewCommand extends CommandRunner {
     if (source && this.isUrl(source)) {
       this.dryRunPreview.previewApiCall({
         method: 'GET', endpoint: source,
-        platform: source.includes('github') ? 'GitHub' : 'Bitbucket',
+        platform: this.resolveAdapterNameForPullRequestUrl(source) === 'github' ? 'GitHub' : 'Bitbucket',
         description: 'Fetch pull request diff', estimatedResponse: '200 OK — diff content',
       });
     }
@@ -1720,7 +1721,7 @@ export class IssueReviewCommand extends CommandRunner {
    * @returns Adapter name or undefined when unsupported
    */
   private resolveAdapterNameForPullRequestUrl(url: string): string | undefined {
-    if (url.includes('github.com')) {
+    if (isGitHubHost(url, this.configService.get<string>('github.baseUrl'))) {
       return 'github';
     }
 

@@ -47,12 +47,14 @@ import {
   formatCrossRepoPatternsPromptSection,
   type CrossRepoContext,
 } from '../common/utils/detect-cross-repo-patterns';
+import { expandGitHubRepo, isGitHubHost } from '../integrations/issue-trackers/github/github-host';
 
 const MAX_SOURCE_CONTENT_LENGTH = 30_000;
 const SLACK_CHANNEL_HISTORY_LIMIT = 50;
 const SLACK_THREAD_PATH = /^\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})$/i;
 const SLACK_CHANNEL_PATH = /^\/archives\/([A-Z0-9]+)\/?$/i;
 const JIRA_BROWSE_PATH = /^\/browse\/([A-Z]+-\d+)\/?$/i;
+const GITHUB_ISSUE_PATH = /^\/([^/]+)\/([^/]+)\/issues\/(\d+)/;
 const contractionMap: ReadonlyMap<string, string> = new Map([
   ['don\'t', 'do not'],
   ['can\'t', 'cannot'],
@@ -168,6 +170,7 @@ type SlackSourceMatch = SlackThreadSourceMatch | SlackChannelSourceMatch;
 
 interface TrackerSourceMatch {
   ticketKey: string;
+  tracker?: 'github';
 }
 
 interface RepoDiscoveryContext {
@@ -557,10 +560,12 @@ export class IssueGenerateCommand extends CommandRunner {
     if (slack?.kind === 'channel') return this.fetchFromSlackChannel(source, slack.channelId, repo);
 
     const trackerMatch = this.parseTrackerSource(source);
-    if (trackerMatch) return this.fetchFromTracker(trackerMatch.ticketKey, tracker, repo);
+    if (trackerMatch) return this.fetchFromTracker(trackerMatch.ticketKey, trackerMatch.tracker ?? tracker, repo);
     if (source.startsWith('http://') || source.startsWith('https://')) return this.fetchFromUrl(source);
     if (fs.existsSync(source)) return this.fetchFromFile(source);
-    if (/^[A-Z]+-\d+$/i.test(source)) return this.fetchFromTracker(source, tracker, repo);
+    if (this.isTicketKeySource(source)) {
+      return this.fetchFromTracker(source, this.resolveKeyTracker(source, tracker), repo);
+    }
 
     throw new ValidationError(
       'Unknown source type: ' + source + '. Supported: URL, local file path, ticket key (ABC-123), Slack thread URL'
@@ -661,7 +666,7 @@ export class IssueGenerateCommand extends CommandRunner {
         : this.issueTrackerService.getDefaultAdapter();
 
       const ticketReference
-        = tracker === 'bitbucket' && repo ? this.formatBitbucketReference(ticketKey, repo, this.configService) : ticketKey;
+        = this.formatTrackerReference(ticketKey, tracker, repo);
 
       const ticket = await adapter.getTicket(ticketReference);
 
@@ -886,7 +891,7 @@ export class IssueGenerateCommand extends CommandRunner {
       || this.parseTrackerSource(source) !== null
       || source.startsWith('http://')
       || source.startsWith('https://')
-      || /^[A-Z]+-\d+$/i.test(source);
+      || this.isTicketKeySource(source);
   }
 
   /**
@@ -926,7 +931,7 @@ export class IssueGenerateCommand extends CommandRunner {
       || this.parseTrackerSource(source) !== null
       || source.startsWith('http://')
       || source.startsWith('https://')
-      || /^[A-Z]+-\d+$/i.test(source));
+      || this.isTicketKeySource(source));
   }
 
   /**
@@ -1052,6 +1057,10 @@ export class IssueGenerateCommand extends CommandRunner {
   private parseTrackerSource(source: string): TrackerSourceMatch | null {
     if (!URL.canParse(source)) return null;
     const parsedUrl = new URL(source);
+
+    if (isGitHubHost(source, this.configService.get<string>('github.baseUrl'))) {
+      return this.parseGitHubIssuePath(parsedUrl.pathname);
+    }
 
     const configuredBaseUrl = this.configService.get<string>('atlassian.baseUrl');
     const configuredHostname
@@ -1606,6 +1615,35 @@ export class IssueGenerateCommand extends CommandRunner {
     }
 
     return `${workspace}/${repo}`;
+  }
+
+  private parseGitHubIssuePath(pathname: string): TrackerSourceMatch | null {
+    const issueMatch = GITHUB_ISSUE_PATH.exec(pathname);
+    if (!issueMatch) return null;
+    return { ticketKey: `${issueMatch[1]}/${issueMatch[2]}#${issueMatch[3]}`, tracker: 'github' };
+  }
+
+  private isTicketKeySource(source: string): boolean {
+    if (/^[A-Z]+-\d+$/i.test(source)) return true;
+    if (this.isGitHubIssueKey(source)) return true;
+    return /^\d+$/.test(source) && Boolean(this.configService.get<string>('github.defaultRepo'));
+  }
+
+  private isGitHubIssueKey(source: string): boolean {
+    const [repoPart, issueNumber, ...extra] = source.split('#');
+    return extra.length === 0 && /^\d+$/.test(issueNumber ?? '') && /^[\w.-]+\/[\w.-]+$/.test(repoPart);
+  }
+
+  private resolveKeyTracker(source: string, tracker?: string): string | undefined {
+    if (this.isGitHubIssueKey(source)) return 'github';
+    return /^\d+$/.test(source) && !tracker ? 'github' : tracker;
+  }
+
+  private formatTrackerReference(ticketKey: string, tracker?: string, repo?: string): string {
+    if (!repo || ticketKey.includes('#')) return ticketKey;
+    if (tracker === 'bitbucket') return this.formatBitbucketReference(ticketKey, repo, this.configService);
+    if (tracker === 'github') return `${expandGitHubRepo(repo, this.configService.get<string>('github.defaultRepo'))}#${ticketKey}`;
+    return ticketKey;
   }
 
   /**

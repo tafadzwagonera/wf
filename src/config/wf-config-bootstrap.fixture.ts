@@ -273,6 +273,7 @@ const sharedCases: FieldCase[] = [
   ...atlassianCases,
   plain('github.token', 'github-token-sentinel'),
   plain('github.defaultRepo', 'owner/repo-sentinel'),
+  plain('github.baseUrl', 'https://ghe.example.com/api/v3'),
   ...gitCases,
   plain('slack.botToken', 'slack-bot-sentinel'),
   plain('slack.userToken', 'slack-user-sentinel'),

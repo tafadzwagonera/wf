@@ -1967,11 +1967,50 @@ describe('IssueGenerateCommand', () => {
       expect(result).toBeNull();
     });
 
-    it('returns null for non-Atlassian URLs', async () => {
+    it('returns an owner/repo#N key for GitHub issue URLs', async () => {
       const { command } = await buildCommand();
 
       const result = (command as any).parseTrackerSource('https://github.com/org/repo/issues/42');
+      expect(result).toEqual({ ticketKey: 'org/repo#42', tracker: 'github' });
+    });
+
+    it('returns null for GitHub URLs that are not issues', async () => {
+      const { command } = await buildCommand();
+
+      const result = (command as any).parseTrackerSource('https://github.com/org/repo/pull/42');
       expect(result).toBeNull();
+    });
+
+    it('returns null for unrelated non-Atlassian URLs', async () => {
+      const { command } = await buildCommand();
+
+      const result = (command as any).parseTrackerSource('https://example.com/org/repo/issues/42');
+      expect(result).toBeNull();
+    });
+
+    it.each(['org/repo#42', 'my-org/my.repo#7'])('accepts %s as a ticket key source', async key => {
+      const { command } = await buildCommand();
+
+      expect((command as any).isTicketKeySource(key)).toBe(true);
+    });
+
+    it.each([
+      ['42', undefined, 'github'],
+      ['42', 'github', 'github'],
+      ['42', 'bitbucket', 'bitbucket'],
+      ['42', 'jira', 'jira'],
+      ['org/repo#42', 'bitbucket', 'github'],
+      ['PROJ-1', 'jira', 'jira'],
+    ])('resolves the source %s with tracker %s to %s', async (source, tracker, expected) => {
+      const { command } = await buildCommand();
+
+      expect((command as any).resolveKeyTracker(source, tracker)).toBe(expected);
+    });
+
+    it('rejects a bare issue number when github.defaultRepo is unset', async () => {
+      const { command } = await buildCommand();
+
+      expect((command as any).isTicketKeySource('42')).toBe(false);
     });
 
     it('returns null for bare ticket keys', async () => {

@@ -1830,6 +1830,31 @@ describe('IssueReviewCommand', () => {
         'Normalized inline issue'
       );
     });
+
+    it('posts GitHub inline comments through the github adapter for a GitHub PR url', async () => {
+      const { command, adapters, reviewStageService } = await buildCommand();
+
+      reviewStageService.reviewDiff.mockResolvedValue({
+        review: {
+          ...mockReview,
+          issues: [{ severity: 'warning', message: 'GitHub inline issue', file: 'src/gh.ts', line: 12 }],
+          suggestions: [],
+        },
+      });
+      adapters.githubAdapter.getPullRequestDiff.mockResolvedValue('diff 12');
+
+      await command.run(['https://github.com/acme/widgets/pull/12'], { comment: true });
+
+      expect(adapters.githubAdapter.getPullRequestDiff).toHaveBeenCalledWith(
+        'https://github.com/acme/widgets/pull/12'
+      );
+      expect(adapters.githubAdapter.createInlineComment).toHaveBeenCalledWith(
+        'https://github.com/acme/widgets/pull/12',
+        'src/gh.ts',
+        12,
+        'GitHub inline issue'
+      );
+    });
   });
 
   describe('interactive follow-up chat', () => {

@@ -234,6 +234,24 @@ describe('IssuePlanCommand', () => {
     });
   });
 
+  describe('GitHub ticket keys', () => {
+    it('does not require --repos for an owner/repo#N key', async () => {
+      const { command } = await buildCommand();
+
+      expect(() =>
+        (command as any).validatePlanInputs({ ticketKey: 'acme/widgets#5', tracker: 'github' })
+      ).not.toThrow();
+    });
+
+    it('fails early for a bare issue number without github.defaultRepo', async () => {
+      const { command } = await buildCommand();
+
+      expect(() => (command as any).validatePlanInputs({ ticketKey: '5', tracker: 'github' })).toThrow(
+        'github.defaultRepo'
+      );
+    });
+  });
+
   describe('parseRepos', () => {
     it('returns trimmed repo values from variadic option input', async () => {
       const { command } = await buildCommand();

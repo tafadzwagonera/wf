@@ -172,6 +172,10 @@ export const COMMAND_DOCS = {
         command: 'wf issue:review https://bitbucket.org/workspace/repo/pull-requests/160 --comment',
       },
       {
+        comment: 'Review a GitHub pull request and post inline review comments',
+        command: 'wf issue:review https://github.com/owner/repo/pull/42 --comment',
+      },
+      {
         comment: 'Review ticket changes with SonarQube and continue on recoverable failures',
         command: 'wf issue:review --ticket-key PROJ-2971 --sonar',
       },

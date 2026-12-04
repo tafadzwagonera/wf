@@ -103,6 +103,7 @@ export class ConfigListCommand extends CommandRunner {
     return {
       'AI Settings': this.buildAiSection(),
       'Atlassian Settings': this.buildAtlassianSection(),
+      'GitHub Settings': this.buildGitHubSection(),
       'Git Settings': this.buildGitSection(),
       'System Settings': this.buildSystemSection(),
     };
@@ -123,6 +124,15 @@ export class ConfigListCommand extends CommandRunner {
       'atlassian.apiToken': this.maskSecret(this.configService.get('atlassian.apiToken')),
       'atlassian.jira.defaultProject': this.configService.get('atlassian.jira.defaultProject'),
       'atlassian.bitbucket.workspace': this.configService.get('atlassian.bitbucket.workspace'),
+      'atlassian.bitbucket.apiToken': this.maskSecret(this.configService.get('atlassian.bitbucket.apiToken')),
+    };
+  }
+
+  private buildGitHubSection(): Record<string, any> {
+    return {
+      'github.defaultRepo': this.configService.get('github.defaultRepo'),
+      'github.baseUrl': this.configService.get('github.baseUrl'),
+      'github.token': this.maskSecret(this.configService.get('github.token')),
     };
   }
 

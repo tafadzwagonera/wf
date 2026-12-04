@@ -11,6 +11,7 @@ import {
 } from '../../../common/dto/universal-ticket.dto';
 import { LoggerService } from '../../../common/logger/logger.service';
 import { IssueTrackerConfigService } from '../issue-tracker-config.service';
+import { isGitHubHost } from './github-host';
 
 const getLabelName = (label: string | { name: string }): string =>
   typeof label === 'string' ? label : label.name;
@@ -20,6 +21,7 @@ export class GitHubAdapter implements IssueTrackerAdapter {
   private readonly octokit: Octokit;
   private readonly defaultOwner?: string;
   private readonly defaultRepo?: string;
+  private readonly baseUrl?: string;
 
   constructor(
     private readonly configService: ConfigService,
@@ -28,22 +30,32 @@ export class GitHubAdapter implements IssueTrackerAdapter {
   ) {
     const token = this.configService.get<string>('github.token');
     const defaultRepo = this.configService.get<string>('github.defaultRepo');
-    this.octokit = this.initOctokit(token, Boolean(token || defaultRepo));
+    this.baseUrl = this.configService.get<string>('github.baseUrl');
     if (defaultRepo) {
-      const [owner, repo] = defaultRepo.split('/');
+      const { owner, repo } = this.splitOwnerRepo(defaultRepo, 'github.defaultRepo');
       this.defaultOwner = owner;
       this.defaultRepo = repo;
     }
+    this.octokit = this.initOctokit(token, Boolean(token || defaultRepo));
   }
 
   private initOctokit(token: string | undefined, hasPartialConfig: boolean): Octokit {
-    if (!token) {
-      if (this.issueTrackerConfig.isTrackerEnabled('github', hasPartialConfig)) {
-        this.logger.warn('GitHub token not configured. Set github.token in wf.config.*.');
-      }
-      return new Octokit();
+    if (!token && this.issueTrackerConfig.isTrackerEnabled('github', hasPartialConfig)) {
+      this.logger.warn(
+        'GitHub token not configured. Set github.token in wf.config.*; unauthenticated requests hit strict '
+        + 'rate limits and cannot access private repositories.'
+      );
     }
-    return new Octokit({ auth: token });
+    return new Octokit({ auth: token || undefined, baseUrl: this.baseUrl || undefined });
+  }
+
+  private splitOwnerRepo(value: string, label: string): { owner: string; repo: string } {
+    const parts = value.split('/');
+    const [owner, repo] = parts;
+    if (parts.length !== 2 || !owner || !repo) {
+      throw new ValidationError(`Invalid ${label} "${value}". Expected "owner/repo".`);
+    }
+    return { owner, repo };
   }
 
   async createTicket(ticket: UniversalTicket): Promise<IssueTrackerTicketReference> {
@@ -86,6 +98,7 @@ export class GitHubAdapter implements IssueTrackerAdapter {
       IssueTrackerFeature.ADD_LABELS,
       IssueTrackerFeature.ASSIGN_TICKET,
       IssueTrackerFeature.CREATE_PULL_REQUEST,
+      IssueTrackerFeature.CREATE_INLINE_COMMENT,
     ];
 
     return supportedFeatures.includes(feature);
@@ -128,7 +141,7 @@ export class GitHubAdapter implements IssueTrackerAdapter {
   }
 
   async createComment(reference: string, body: string): Promise<void> {
-    if (reference.includes('github.com') && reference.includes('/pull/')) {
+    if (isGitHubHost(reference, this.baseUrl) && reference.includes('/pull/')) {
       const { owner, repo, prNumber } = this.parsePullRequestUrl(reference);
       await this.octokit.issues.createComment({ owner, repo, issue_number: prNumber, body });
       return;
@@ -137,18 +150,54 @@ export class GitHubAdapter implements IssueTrackerAdapter {
     await this.octokit.issues.createComment({ owner, repo, issue_number: issueNumber, body });
   }
 
+  async createInlineComment(prUrl: string, filePath: string, line: number, body: string): Promise<void> {
+    const { owner, repo, prNumber } = this.parsePullRequestUrl(prUrl);
+    const { data } = await this.octokit.pulls.get({ owner, repo, pull_number: prNumber });
+    await this.octokit.pulls.createReviewComment({
+      owner,
+      repo,
+      pull_number: prNumber,
+      commit_id: data.head.sha,
+      path: filePath,
+      line,
+      side: 'RIGHT',
+      body,
+    });
+  }
+
+  async findPullRequestByTicketKey(ticketKey: string, repoOverride?: string): Promise<string | null> {
+    const urls = await this.findPullRequestsByTicketKey(ticketKey, repoOverride);
+    return urls[0] ?? null;
+  }
+
   async findPullRequestsByTicketKey(ticketKey: string, repoOverride?: string): Promise<string[]> {
     const { owner, repo } = this.parseProjectOrDefault(repoOverride);
+    const branchMatches = await this.findOpenPullRequestUrlsByBranch(owner, repo, ticketKey);
+    const titleMatches = await this.searchPullRequestUrlsByTitle(owner, repo, ticketKey);
+    const sortByNumber = (left: string, right: string) =>
+      this.extractPullRequestNumber(left) - this.extractPullRequestNumber(right) || left.localeCompare(right);
+    return [...new Set([...branchMatches, ...titleMatches])].sort(sortByNumber);
+  }
+
+  private async findOpenPullRequestUrlsByBranch(owner: string, repo: string, ticketKey: string): Promise<string[]> {
+    const openPullRequests = await this.octokit.paginate(this.octokit.pulls.list, {
+      owner, repo, state: 'open', per_page: 100,
+    });
+    return openPullRequests
+      .filter(pullRequest => this.isBranchForTicketKey(pullRequest.head?.ref, ticketKey))
+      .map(pullRequest => pullRequest.html_url);
+  }
+
+  private isBranchForTicketKey(branchRef: string | undefined, ticketKey: string): boolean {
+    if (!branchRef) return false;
+    return branchRef.endsWith(ticketKey) || branchRef.includes(`${ticketKey}__`);
+  }
+
+  private async searchPullRequestUrlsByTitle(owner: string, repo: string, ticketKey: string): Promise<string[]> {
     const response = await this.octokit.search.issuesAndPullRequests({
       q: `repo:${owner}/${repo} is:pr is:open "${ticketKey}"`, per_page: 50,
     });
-    const pullRequestUrls = new Set<string>();
-    for (const item of response.data.items) {
-      if (item.html_url?.includes('/pull/')) pullRequestUrls.add(item.html_url);
-    }
-    const sortByNumber = (left: string, right: string) =>
-      this.extractPullRequestNumber(left) - this.extractPullRequestNumber(right) || left.localeCompare(right);
-    return [...pullRequestUrls].sort(sortByNumber);
+    return response.data.items.map(item => item.html_url).filter(url => url?.includes('/pull/'));
   }
 
   async searchTickets(query: string): Promise<UniversalTicket[]> {
@@ -160,10 +209,8 @@ export class GitHubAdapter implements IssueTrackerAdapter {
   }
 
   private parseProjectOrDefault(project?: string): { owner: string; repo: string } {
-    if (project?.includes('/')) {
-      const [owner, repo] = project.split('/');
-      return { owner, repo };
-    }
+    if (project?.includes('/')) return this.splitOwnerRepo(project, 'repository');
+    if (project && this.defaultOwner) return { owner: this.defaultOwner, repo: project };
     if (this.defaultOwner && this.defaultRepo) return { owner: this.defaultOwner, repo: this.defaultRepo };
     throw new ValidationError(
       'No GitHub repository specified and no default repository configured. '
@@ -174,8 +221,8 @@ export class GitHubAdapter implements IssueTrackerAdapter {
   private parseReference(reference: string): { owner: string; repo: string; issueNumber: number } {
     if (reference.includes('/') && reference.includes('#')) {
       const [ownerRepo, number] = reference.split('#');
-      const [owner, repo] = ownerRepo.split('/');
-      return { owner, repo, issueNumber: Number.parseInt(number, 10) };
+      const { owner, repo } = this.splitOwnerRepo(ownerRepo, 'issue reference');
+      return { owner, repo, issueNumber: this.parseIssueNumber(number, reference) };
     }
 
     if (/^\d+$/.test(reference)) {
@@ -188,13 +235,18 @@ export class GitHubAdapter implements IssueTrackerAdapter {
     throw new ValidationError(`Invalid GitHub issue reference: ${reference}`);
   }
 
+  private parseIssueNumber(value: string, reference: string): number {
+    const issueNumber = Number.parseInt(value, 10);
+    if (Number.isNaN(issueNumber)) throw new ValidationError(`Invalid GitHub issue reference: ${reference}`);
+    return issueNumber;
+  }
+
   private parsePullRequestUrl(url: string): {
     owner: string;
     repo: string;
     prNumber: number;
   } {
-    // Format: https://github.com/owner/repo/pull/123
-    const match = new RegExp(/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/).exec(url);
+    const match = isGitHubHost(url, this.baseUrl) ? /\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(url) : null;
     if (!match) {
       throw new ValidationError(`Invalid GitHub PR URL: ${url}`);
     }

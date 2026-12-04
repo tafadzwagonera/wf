@@ -17,6 +17,7 @@ import { OpenAIAgentAdapter } from '../integrations/ai/adapters/openai-agent.ada
 import type { ImplementBackendSelection, ImplementRunArtifact, PlanArtifact, TicketArtifact } from './interfaces';
 import { knownSkills, registerSkill } from '../skills/skill-registry';
 import { isRepoResolvable } from './utils';
+import { normalizeWfConfig } from '../config/wf-config-loader';
 import * as detectRepoConventionsModule from '../common/utils/detect-repo-conventions';
 import * as implementVerification from '../common/utils/implement-verification';
 import { updatePlanArtifactManifestSourceBranch } from '../common/utils/plan-artifact';
@@ -400,6 +401,22 @@ describe('ImplementerAgent', () => {
         )
       ).rejects.toThrow('issue:implement only verifies a single repository');
     });
+  });
+
+  describe('GitHub ticket key branch names', () => {
+    const defaultPattern = normalizeWfConfig({}).git.branchNamePattern;
+
+    it.each(['Refactor', 'Add inline comments'])(
+      'keeps owner/repo#N unsanitised and does not warn for the summary "%s"',
+      summary => {
+        const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+        const branchName = (agent as any).generateBranchName('acme/widgets#5', summary, 'fix', 'github', defaultPattern);
+
+        expect(branchName).toMatch(/^bugfix\/acme\/widgets#5__[a-z-]+$/);
+        expect(logSpy.mock.calls.map(call => call.join(' ')).join('\n')).not.toContain('does not match pattern');
+      }
+    );
   });
 
   describe('custom branch slug', () => {

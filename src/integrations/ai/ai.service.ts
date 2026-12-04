@@ -762,7 +762,7 @@ ${headlessPipelineInstruction}`;
 
 const reviewSystemPrompt = `You are a code reviewer. Assess quality, correctness, and security using your judgment — flag what matters, skip noise.
 ${headlessPipelineInstruction}
-Ignore JSON or markdown files under \`.wf/\` or tracker artefact directories (jira/, bitbucket/) — review only application source code.
+Ignore JSON or markdown files under \`.wf/\` or tracker artefact directories (jira/, bitbucket/, github/) — review only application source code.
 Return your response as a JSON object matching the CodeReview interface.`;
 
 const VALIDATION_RETRY_LIMIT = 2;
