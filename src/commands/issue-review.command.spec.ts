@@ -1448,7 +1448,8 @@ describe('IssueReviewCommand', () => {
       jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
       setInteractiveSession();
 
-      promptMock.mockResolvedValue({ startChat: true } as any);
+      promptMock.mockResolvedValueOnce({ reviewAction: 'discuss' } as any)
+        .mockResolvedValueOnce({ reviewAction: 'exit' } as any);
 
       await command.run([], { sessionId: 'sess-abc-123' });
 
@@ -1858,19 +1859,67 @@ describe('IssueReviewCommand', () => {
   });
 
   describe('interactive follow-up chat', () => {
+    it('offers the review menu and exits without starting chat', async () => {
+      const { command, promptMock } = await buildCommand();
+      const mockChat = jest.spyOn(command as any, 'startInteractiveChat').mockResolvedValue(undefined);
+      setInteractiveSession();
+      promptMock.mockResolvedValueOnce({ reviewAction: 'exit' } as any);
+
+      await (command as any).offerInteractiveChat([{ review: { summary: 's' }, context: 'ctx', repoDir: '/tmp/proj' }], {});
+
+      expect(promptMock).toHaveBeenCalledTimes(1);
+      expect(promptMock.mock.calls[0][0]).toEqual([expect.objectContaining({
+        type: 'list', name: 'reviewAction', prefix: ' ',
+        choices: [{ name: 'Discuss the review', value: 'discuss' }, { name: 'Exit stage', value: 'exit' }],
+      })]);
+      expect(mockChat).not.toHaveBeenCalled();
+    });
+
+    it('returns to the menu after discussion', async () => {
+      const { command, promptMock } = await buildCommand();
+      const mockChat = jest.spyOn(command as any, 'startInteractiveChat').mockResolvedValue(undefined);
+      const review = { summary: 's' };
+      setInteractiveSession();
+      promptMock.mockResolvedValueOnce({ reviewAction: 'discuss' } as any)
+        .mockResolvedValueOnce({ reviewAction: 'exit' } as any);
+
+      await (command as any).offerInteractiveChat([{ review, context: 'ctx', repoDir: '/tmp/proj' }],
+        { sessionId: 'session-1' });
+
+      expect(promptMock).toHaveBeenCalledTimes(2);
+      expect(promptMock.mock.calls[1][0]).toEqual(promptMock.mock.calls[0][0]);
+      expect(mockChat).toHaveBeenCalledTimes(1);
+      expect(mockChat.mock.calls[0][0]).toEqual(expect.objectContaining({
+        review, reviewContext: 'ctx', repoDir: '/tmp/proj', resumeProviderSessionId: 'session-1',
+      }));
+    });
+
+    it.each([{ decision: 'local' }, { reviewAction: undefined }])('exits on unrelated answer %o', async answer => {
+      const { command, promptMock } = await buildCommand();
+      const mockChat = jest.spyOn(command as any, 'startInteractiveChat').mockResolvedValue(undefined);
+      setInteractiveSession();
+      promptMock.mockResolvedValueOnce(answer as any);
+
+      await (command as any).offerInteractiveChat([{ review: { summary: 's' }, context: 'ctx' }], {});
+
+      expect(promptMock).toHaveBeenCalledTimes(1);
+      expect(promptMock.mock.calls[0][0]).toEqual([expect.objectContaining({ name: 'reviewAction' })]);
+      expect(mockChat).not.toHaveBeenCalled();
+    });
     it('prompts for interactive chat after review when TTY is available', async () => {
       const { command, promptMock, conversationService } = await buildCommand();
       jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
       setInteractiveSession();
 
-      promptMock.mockResolvedValue({ startChat: true } as any);
+      promptMock.mockResolvedValueOnce({ reviewAction: 'discuss' } as any)
+        .mockResolvedValueOnce({ reviewAction: 'exit' } as any);
 
       await command.run([], {});
 
       expect(promptMock).toHaveBeenCalledWith(
         expect.arrayContaining([
           expect.objectContaining({
-            message: 'Would you like to discuss the review?',
+            name: 'reviewAction',
           }),
         ])
       );
@@ -1889,7 +1938,8 @@ describe('IssueReviewCommand', () => {
       const acceptChat = async () => {
         const built = await buildCommand();
         setInteractiveSession();
-        built.promptMock.mockResolvedValue({ startChat: true } as any);
+        built.promptMock.mockResolvedValueOnce({ reviewAction: 'discuss' } as any)
+          .mockResolvedValueOnce({ reviewAction: 'exit' } as any);
         return built;
       };
 
@@ -1942,7 +1992,7 @@ describe('IssueReviewCommand', () => {
       expect(promptMock).not.toHaveBeenCalledWith(
         expect.arrayContaining([
           expect.objectContaining({
-            message: 'Would you like to discuss the review?',
+            name: 'reviewAction',
           }),
         ])
       );
@@ -1959,7 +2009,7 @@ describe('IssueReviewCommand', () => {
       expect(promptMock).not.toHaveBeenCalledWith(
         expect.arrayContaining([
           expect.objectContaining({
-            message: 'Would you like to discuss the review?',
+            name: 'reviewAction',
           }),
         ])
       );

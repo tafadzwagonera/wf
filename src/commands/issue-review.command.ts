@@ -1005,19 +1005,25 @@ export class IssueReviewCommand extends CommandRunner {
     reviewed: ReviewedTarget[], options?: IssueReviewOptions
   ): Promise<void> {
     if (options?.silent || !this.isInteractiveSession() || reviewed.length === 0) return;
-    const { startChat } = await inquirer.prompt([{
-      type: 'confirm', name: 'startChat',
-      message: 'Would you like to discuss the review?', prefix: ' ', default: false,
-    }]);
-    if (!startChat) return;
     const last = reviewed.at(-1);
     if (!last) return;
     const repoDir = last.repoDir ?? process.cwd();
     const { conversationKey, artifactDir } = this.resolveChatConversationTarget(repoDir, options);
-    await this.startInteractiveChat({
-      review: last.review, reviewContext: last.context, repoDir, conversationKey, artifactDir,
-      resumeProviderSessionId: options?.sessionId,
-    });
+    let { reviewAction } = await this.promptReviewChatAction();
+    while (reviewAction === 'discuss') {
+      await this.startInteractiveChat({
+        review: last.review, reviewContext: last.context, repoDir, conversationKey, artifactDir,
+        resumeProviderSessionId: options?.sessionId,
+      });
+      ({ reviewAction } = await this.promptReviewChatAction());
+    }
+  }
+
+  private promptReviewChatAction(): Promise<{ reviewAction: 'discuss' | 'exit' }> {
+    return inquirer.prompt<{ reviewAction: 'discuss' | 'exit' }>([{
+      type: 'list', name: 'reviewAction', message: 'What would you like to do with the review?', prefix: ' ',
+      choices: [{ name: 'Discuss the review', value: 'discuss' }, { name: 'Exit stage', value: 'exit' }],
+    }]);
   }
 
   private resolveChatConversationTarget(
