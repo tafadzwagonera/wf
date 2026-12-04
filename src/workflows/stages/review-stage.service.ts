@@ -548,7 +548,8 @@ export class ReviewStageService {
       return 'unavailable';
     }
 
-    if ((review.executionMode === 'agent' || review.executionMode === 'cli') && !review.repairStrategy) {
+    const isBackendExecution = review.executionMode === 'agent' || review.executionMode === 'cli';
+    if (isBackendExecution && !review.repairStrategy && review.traceProvenance !== 'best-effort') {
       return 'evidence-based';
     }
 

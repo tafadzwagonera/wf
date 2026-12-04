@@ -188,6 +188,7 @@ describe('ReviewStageService', () => {
               review: {
                 ...mockReview,
                 executionMode: mockStageExecutionMode,
+                traceProvenance: 'evidence-based',
               },
             }),
             chatTurn: jest.fn().mockResolvedValue({ content: '- agent summary', session: {} }),
@@ -763,6 +764,22 @@ describe('ReviewStageService', () => {
     expect(review.executionMode).toBe('cli');
     expect(reviewMarkdown).toContain('Execution mode: cli');
     expect(reviewMarkdown).toContain('Provenance: evidence-based');
+  });
+
+  it.each(['agent', 'cli'] as const)('keeps best-effort provenance in the artifact for %s reviews', async executionMode => {
+    const { service } = await buildService();
+    const tempDir = createManagedTempDir('review-best-effort');
+    const ticketPath = path.join(tempDir, 'PROJ-130.md');
+    fs.writeFileSync(ticketPath, '# PROJ-130: Best-effort trace');
+
+    const artifact = service.createReviewArtifact(
+      { ticketKey: 'PROJ-130', content: '# PROJ-130: Best-effort trace', path: ticketPath },
+      { ...mockReview, executionMode, traceProvenance: 'best-effort' } as any
+    );
+
+    const reviewMarkdown = fs.readFileSync(artifact.path, 'utf-8');
+    expect(reviewMarkdown).toContain('Provenance: best-effort');
+    expect(reviewMarkdown).not.toContain('Provenance: evidence-based');
   });
 
   it('preserves agent execution mode when the review backend is inferred', async () => {

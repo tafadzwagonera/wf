@@ -4208,7 +4208,8 @@ describe('StageAgentService', () => {
     });
 
     it('retries an empty structured trace and returns the corrected frames', async () => {
-      const validReview = { ...emptyReview, callStack: [{ frame: 'save()' }], stateTransition: {} };
+      const validReview = { ...emptyReview, callStack: [{ frame: 'save()' }],
+        stateTransition: { steps: [{ frame: 'save()' }] } };
       spawnCli.mockImplementationOnce(async function* () {
         yield { type: 'result', subtype: 'success', structured_output: emptyReview, session_id: 'trace-session' };
       }).mockImplementationOnce(async function* () {
@@ -4293,13 +4294,13 @@ describe('StageAgentService', () => {
     ])('logs stage sanitizer decisions for %s', (frame, missing, analysis, cleared) => {
       const service = new StageAgentService(createClaudeCliReviewConfigService());
       const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
-      const raw = { ...emptyReview, callStack: [{ frame }], stateTransition: { from: 'start' } };
+      const raw = { ...emptyReview, callStack: [{ frame }], stateTransition: { steps: [{ frame }] } };
       const parse = (service as any).parseAndProcessReview.bind(service);
 
       const result = parse(diff, JSON.stringify(raw));
 
       expect(result.callStack).toEqual(cleared ? [] : [{ frame }]);
-      expect(result.stateTransition).toEqual(cleared ? {} : { from: 'start' });
+      expect(result.stateTransition).toEqual(cleared ? {} : { steps: [{ frame }] });
       expect(result.traceProvenance).toBe(cleared ? 'unavailable' : 'best-effort');
       expect(mockLog).toHaveBeenCalledTimes(2);
       expect(mockLog.mock.calls[0][1]).toBe(

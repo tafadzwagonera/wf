@@ -125,9 +125,21 @@ describe('codeReviewModelOutputSchema', () => {
     expect(result.stateTransition).toEqual({});
   });
 
+  it.each(['best-effort', 'evidence-based'])('rejects a frame without state transition steps with provenance %s',
+    traceProvenance => {
+      for (const stateTransition of [{}, { steps: [] }, null, undefined]) {
+        const result = codeReviewModelOutputSchema.safeParse({
+          ...modelReview, traceProvenance, callStack: [{ frame: 'save()' }], stateTransition,
+        });
+        expect(result.success).toBe(false);
+        expect(result.error?.issues.map(issue => issue.path)).toContainEqual(['stateTransition']);
+      }
+    });
+
   it.each(['best-effort', 'evidence-based'])('accepts a frame with provenance %s', traceProvenance => {
     const result = codeReviewModelOutputSchema.parse({
       ...modelReview, traceProvenance, callStack: [{ frame: 'save()' }],
+      stateTransition: { steps: [{ frame: 'save()' }] },
     });
     expect(result.callStack).toEqual([{ frame: 'save()' }]);
     expect(result.traceProvenance).toBe(traceProvenance);

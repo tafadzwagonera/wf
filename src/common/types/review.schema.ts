@@ -201,14 +201,23 @@ export const codeReviewSchema = z.object({
 
 const codeIssueModelOutputSchema = codeIssueSchema.omit({ unverified: true, evidenceDemotion: true });
 
+const requireTraceField = (
+  context: z.RefinementCtx,
+  field: 'callStack' | 'stateTransition',
+  isPresent: boolean,
+): void => {
+  if (isPresent) return;
+  context.addIssue({
+    code: 'custom',
+    path: [field],
+    message: `${field} must contain ${field === 'callStack' ? 'a frame' : 'a step'} unless traceProvenance is unavailable`,
+  });
+};
+
 const requireReviewTrace = (review: z.infer<typeof codeReviewSchema>, context: z.RefinementCtx): void => {
-  if (review.traceProvenance !== 'unavailable' && !review.callStack?.length) {
-    context.addIssue({
-      code: 'custom',
-      path: ['callStack'],
-      message: 'callStack must contain a frame unless traceProvenance is unavailable',
-    });
-  }
+  if (review.traceProvenance === 'unavailable') return;
+  requireTraceField(context, 'callStack', Boolean(review.callStack?.length));
+  requireTraceField(context, 'stateTransition', Boolean(review.stateTransition?.steps?.length));
 };
 
 export const codeReviewModelOutputSchema = codeReviewSchema

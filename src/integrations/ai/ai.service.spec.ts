@@ -127,14 +127,14 @@ describe('AiService', () => {
       const service = new AiService(mockLogger, createAdapter(), createConfigService());
       const raw = {
         summary: 'ok', issues: [], suggestions: [], approved: true, traceProvenance: 'best-effort',
-        callStack: accepted ? [{ frame: 'save()' }] : [], stateTransition: { from: 'start' },
+        callStack: accepted ? [{ frame: 'save()' }] : [], stateTransition: { steps: [{ frame: 'save()' }] },
       };
       const parse = (service as any).parseAndProcessReviewContent.bind(service);
 
       if (accepted) {
         const result = parse(JSON.stringify(raw), '+function save() { return 1; }');
         expect(result.callStack).toEqual([{ frame: 'save()' }]);
-        expect(result.stateTransition).toEqual({ from: 'start' });
+        expect(result.stateTransition).toEqual({ steps: [{ frame: 'save()' }] });
         expect(result.traceProvenance).toBe('best-effort');
       } else {
         expect(() => parse(JSON.stringify(raw), '+function save() { return 1; }')).toThrow('callStack');
