@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import chalk from 'chalk';
+import { DIFF_LINE_CAP, formatEditDiffLines } from '../../../common/utils/edit-diff-lines';
 
 const MAX_SNAPSHOT_FILE_BYTES = 256 * 1024;
 const GIT_TIMEOUT_IN_MS = 10_000;
@@ -47,6 +49,22 @@ export const snapshotChangedFiles = (repoDir: string): FileSnapshot => {
     if (content !== undefined) snapshot.set(relativePath, content);
   }
   return snapshot;
+};
+
+export const trySnapshotChangedFiles = (repoDir: string, label: string): FileSnapshot | null => {
+  try {
+    return snapshotChangedFiles(repoDir);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.split('\n')[0] : 'unknown error';
+    console.log(chalk.gray(`  [${label}] Diff for shell edits unavailable: ${reason}`));
+    return null;
+  }
+};
+
+export const logFileChange = ({ relativePath, action, oldText, newText }: FileChange, label: string): void => {
+  console.log(chalk.gray(`  [${label}] File ${action}: ${relativePath}`));
+  const diff = { oldText, newText, startLine: 1, maxLines: DIFF_LINE_CAP };
+  for (const line of formatEditDiffLines(diff)) console.log(line);
 };
 
 export const readHeadContent = (repoDir: string, relativePath: string): string | null => {
