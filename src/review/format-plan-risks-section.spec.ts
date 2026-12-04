@@ -87,4 +87,23 @@ describe('formatPlanRisksSection', () => {
     formatPlanRisksSection(risks);
     expect(risks.map(risk => risk.description)).toEqual(['a', 'b']);
   });
+
+  it('renders a demoted risk with both severities and an undemoted one plainly', () => {
+    const result = formatPlanRisksSection([
+      { description: 'Description', severity: 'high', risk: 0.7, evidenceDemotion: 'medium' },
+      { description: 'Other', severity: 'high', risk: 0.7 },
+    ]);
+
+    expect(result).toContain('- [high \u2192 medium, risk 0.7] Description');
+    expect(result).toContain('- [high, risk 0.7] Other');
+  });
+
+  it('sorts by the demoted tier', () => {
+    const result = formatPlanRisksSection([
+      { description: 'unverified-high', severity: 'high', unverified: true },
+      { description: 'verified-medium', severity: 'medium' },
+    ]);
+
+    expect(result.indexOf('verified-medium')).toBeLessThan(result.indexOf('unverified-high'));
+  });
 });

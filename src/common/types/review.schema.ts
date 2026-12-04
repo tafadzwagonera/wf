@@ -102,6 +102,11 @@ export const evidenceCitationSchema = z.object({
 
 export type EvidenceCitation = z.infer<typeof evidenceCitationSchema>;
 
+export const entryPointTraceSchema = z.array(evidenceCitationSchema)
+  .describe('call chain from the route, handler or command to the code the risk concerns, one file:line:quote step per hop');
+
+export type EntryPointTrace = z.infer<typeof entryPointTraceSchema>;
+
 export const formatEvidenceCitation = (citation: EvidenceCitation): string =>
   citation.file + ':' + citation.line + (citation.note ? ' — ' + citation.note : '');
 

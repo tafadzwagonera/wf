@@ -32,19 +32,21 @@ export const buildRepoFileReader = (repoDir: string): ReadFileLines => {
  * Build a reader over the anchor repository plus read-only context repositories.
  *
  * A file is read from the anchor first. Only when the anchor has no such file and the first path segment
- * equals a context repository's basename is the rest of the path read from that context repository.
+ * equals the anchor's or a context repository's basename is the rest of the path read from that repository.
  *
  * @param options - Anchor repository directory and context repository directories
  * @returns Reader that yields undefined for unreadable or out-of-root files
  */
 export const buildMultiRepoFileReader = ({ anchorDir, contextDirs }: MultiRepoFileReaderOptions): ReadFileLines => {
   const anchorRoot = path.resolve(anchorDir);
-  const contextRoots = new Map(contextDirs.map(dir => [path.basename(path.resolve(dir)), path.resolve(dir)]));
+  const prefixedRoots = new Map(
+    [...contextDirs, anchorDir].map(dir => [path.basename(path.resolve(dir)), path.resolve(dir)]),
+  );
   return file => {
     const anchorLines = readLinesWithin(anchorRoot, file);
     if (anchorLines) return anchorLines;
     const [repoName, ...rest] = file.split('/');
-    const contextRoot = contextRoots.get(repoName);
-    return contextRoot && rest.length > 0 ? readLinesWithin(contextRoot, rest.join('/')) : undefined;
+    const prefixedRoot = prefixedRoots.get(repoName);
+    return prefixedRoot && rest.length > 0 ? readLinesWithin(prefixedRoot, rest.join('/')) : undefined;
   };
 };

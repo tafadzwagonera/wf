@@ -1,4 +1,10 @@
-import { fileStatusSchema, planModelOutputSchema, planRiskSchema, resolutionPlanSchema } from './ai.schema';
+import {
+  fileStatusSchema,
+  planModelOutputSchema,
+  planRiskModelOutputSchema,
+  planRiskSchema,
+  resolutionPlanSchema,
+} from './ai.schema';
 
 const createMockStructuredPlanOutput = () => ({
   action: 'feature',
@@ -151,5 +157,43 @@ describe('planRiskSchema evidence', () => {
     });
 
     expect(plan.risks?.[0].evidence).toBeUndefined();
+  });
+});
+
+describe('plan risk wf-set fields', () => {
+  const riskInput = {
+    description: 'd',
+    severity: 'high',
+    entryPointTrace: [{ file: 'src/a.ts', line: 3, quote: 'x' }],
+    unverified: true,
+    evidenceDemotion: 'medium',
+  };
+
+  it('planRiskSchema keeps entryPointTrace, unverified and evidenceDemotion', () => {
+    const result = planRiskSchema.parse(riskInput);
+
+    expect(result.entryPointTrace).toEqual([{ file: 'src/a.ts', line: 3, quote: 'x' }]);
+    expect(result.unverified).toBe(true);
+    expect(result.evidenceDemotion).toBe('medium');
+  });
+
+  it('planRiskModelOutputSchema keeps entryPointTrace but drops unverified and evidenceDemotion', () => {
+    const result: Record<string, unknown> = planRiskModelOutputSchema.parse(riskInput);
+
+    expect(result.entryPointTrace).toEqual([{ file: 'src/a.ts', line: 3, quote: 'x' }]);
+    expect(result.unverified).toBeUndefined();
+    expect(result.evidenceDemotion).toBeUndefined();
+  });
+
+  it('resolutionPlanSchema keeps unverified on stored risks', () => {
+    const plan = resolutionPlanSchema.parse({
+      action: 'fix',
+      summary: 's',
+      steps: [{ description: 'x' }],
+      risks: [riskInput],
+      estimatedComplexity: 'low',
+    });
+
+    expect(plan.risks?.[0].unverified).toBe(true);
   });
 });

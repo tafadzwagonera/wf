@@ -651,12 +651,12 @@ export class IssuePlanCommand extends CommandRunner {
   private gatherPlanDiscoveryContext(content: string, baseDir: string, options: IssuePlanOptions) {
     const conventions = detectRepoConventions(baseDir);
     const { priorPlans, planCorrelation } = gatherPlanCorrelation(content, baseDir);
-    const repos = options?.repos ?? [];
-    const crossRepoPatterns = repos.length > 1
-      ? detectCrossRepoPatterns(baseDir, repos.slice(1).map(r => resolveRepoBasePath(r)))
+    const contextRepoDirs = (options?.repos ?? []).slice(1).map(r => resolveRepoBasePath(r));
+    const crossRepoPatterns = contextRepoDirs.length > 0
+      ? detectCrossRepoPatterns(baseDir, contextRepoDirs)
       : undefined;
     const reuseCandidates = detectReuseCandidates(baseDir, content);
-    return { conventions, priorPlans, planCorrelation, crossRepoPatterns, reuseCandidates };
+    return { conventions, priorPlans, planCorrelation, crossRepoPatterns, reuseCandidates, contextRepoDirs };
   }
 
   private async savePlan(

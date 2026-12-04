@@ -1,7 +1,9 @@
-import type { PlanComplexity, PlanModelOutput } from '../types/ai.schema';
+import type { PlanComplexity, PlanModelOutput, PlanRisk } from '../types/ai.schema';
 import { derivePlanRiskSeverity } from './plan-risk';
 
-type EstimablePlan = Pick<PlanModelOutput, 'steps' | 'affectedFiles' | 'phases' | 'newRepositories' | 'risks'>;
+type EstimablePlan = Pick<PlanModelOutput, 'steps' | 'affectedFiles' | 'phases' | 'newRepositories'> & {
+  risks?: PlanRisk[] | null;
+};
 
 const complexityRank: Record<PlanComplexity, number> = { low: 0, medium: 1, high: 2 };
 

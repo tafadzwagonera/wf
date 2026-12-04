@@ -54,6 +54,7 @@ export interface PlannerOptions {
   skipExisting?: boolean;
   affectedRepositories?: string[];
   repoDir?: string;
+  contextRepoDirs?: string[];
   silent?: boolean;
   sourceKind?: 'ticket' | 'custom';
   onProgress?: (line: string) => void;

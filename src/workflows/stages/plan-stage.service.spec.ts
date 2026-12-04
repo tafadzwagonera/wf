@@ -20,6 +20,7 @@ import { findConfigReadClusters } from '../../common/utils/find-existing-resolve
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
 import { createTempDir as createManagedTempDir } from '../../common/testing/temp-dir';
 
 jest.mock('inquirer', () => ({
@@ -64,7 +65,7 @@ describe('PlanStageService', () => {
   const mockPlan = {
     action: 'fix',
     summary: 'Update auth redirect handling',
-    estimatedComplexity: 'medium',
+    estimatedComplexity: 'low',
     steps: [{ description: 'Inspect redirect logic' }, { description: 'Adjust callback handling' }],
     affectedFiles: ['src/auth/callback.ts'],
     verification: {
@@ -77,7 +78,7 @@ describe('PlanStageService', () => {
         },
       ],
     },
-    risks: [{ description: 'Regression in login flow', severity: 'medium' }],
+    risks: [{ description: 'Regression in login flow', severity: 'low' }],
   };
 
   const buildService = async (agentEnabled: boolean = false) => {
@@ -307,6 +308,61 @@ describe('PlanStageService', () => {
       expect.objectContaining({ priorPlans: mockDiscovery.priorPlans, planCorrelation: mockDiscovery.planCorrelation })
     );
     expect(result.planCorrelation).toBe(mockDiscovery.planCorrelation);
+  });
+
+  it('demotes a high risk whose cited quote is absent and recomputes complexity', async () => {
+    const logFileWriter = require('../../common/logger/log-file-writer');
+    const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+    const repoDir = createManagedTempDir('plan-risk-evidence');
+    fs.writeFileSync(path.join(repoDir, 'a.ts'), 'const real = 1;\n');
+    const { service, aiService } = await buildService();
+    (aiService.generatePlan as jest.Mock).mockResolvedValueOnce({
+      ...mockPlan,
+      risks: [{
+        description: 'Breaks login',
+        severity: 'high',
+        risk: 0.9,
+        evidence: [{ file: 'a.ts', line: 1, quote: 'const imaginary = 2;' }],
+      }],
+    });
+
+    const result = await service.generatePlan('Ticket body', { action: 'fix', repoDir });
+
+    expect(result.plan.risks?.[0]).toMatchObject({ evidenceDemotion: 'low', unverified: true });
+    expect(result.plan.risks?.[0].evidence).toBeUndefined();
+    expect(result.plan.estimatedComplexity).toBe(estimatePlanComplexity(result.plan));
+    const lines = appendSpy.mock.calls.map(call => String(call[1]));
+    expect(lines).toContain('plan-stage.risk_evidence_dropped count=1');
+    expect(lines).toContain('plan-stage.risk_evidence_demoted count=1');
+    expect(appendSpy.mock.calls.some(call => call[2] === 'plan-stage')).toBe(true);
+  });
+
+  it('verifies evidence cited from a context repository and under the anchor repository name', async () => {
+    jest.spyOn(require('../../common/logger/log-file-writer'), 'appendToLogFile').mockImplementation(() => undefined);
+    const root = createManagedTempDir('plan-risk-repos');
+    const repoDir = path.join(root, 'anchor');
+    const contextDir = path.join(root, 'context');
+    fs.mkdirSync(repoDir);
+    fs.mkdirSync(contextDir);
+    fs.writeFileSync(path.join(repoDir, 'a.ts'), 'const anchor = 1;\n');
+    fs.writeFileSync(path.join(contextDir, 'b.ts'), 'const context = 2;\n');
+    const { service, aiService } = await buildService();
+    (aiService.generatePlan as jest.Mock).mockResolvedValueOnce({
+      ...mockPlan,
+      risks: [{
+        description: 'Shared contract drifts',
+        severity: 'medium',
+        evidence: [
+          { file: 'anchor/a.ts', line: 1, quote: 'const anchor = 1;' },
+          { file: 'context/b.ts', line: 1, quote: 'const context = 2;' },
+        ],
+      }],
+    });
+
+    const result = await service.generatePlan('Ticket body', { action: 'fix', repoDir, contextRepoDirs: [contextDir] });
+
+    expect(result.plan.risks?.[0].evidence).toHaveLength(2);
+    expect(result.plan.risks?.[0].evidenceDemotion).toBeUndefined();
   });
 
   it('returns planCorrelation from createPlanArtifact', async () => {

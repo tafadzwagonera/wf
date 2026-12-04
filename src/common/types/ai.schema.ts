@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { planVerificationConfigSchema } from './verification.schema';
-import { evidenceCitationSchema, nullableOptional } from './review.schema';
+import { entryPointTraceSchema, evidenceCitationSchema, nullableOptional } from './review.schema';
 import { riskProbabilitySchema } from './risk.schema';
 
 export const aiStageName = z.enum(['plan', 'implement', 'review', 'generate', 'commit', 'create']);
@@ -85,7 +85,14 @@ export const planRiskSchema = z.object({
     .describe('probability (0 to 1) that the hazard occurs if the plan is carried out as written'),
   evidence: nullableOptional(z.array(evidenceCitationSchema))
     .describe('file:line citations that substantiated this risk during hypothesis validation'),
+  entryPointTrace: nullableOptional(entryPointTraceSchema),
+  unverified: nullableOptional(z.boolean())
+    .describe('set by wf when a medium or high risk lacks verified evidence'),
+  evidenceDemotion: nullableOptional(planComplexitySchema)
+    .describe('severity wf lowered the risk to after evidence checks'),
 });
+
+export const planRiskModelOutputSchema = planRiskSchema.omit({ unverified: true, evidenceDemotion: true });
 
 export const planStepSchema = z.object({
   description: z.string(),
@@ -100,7 +107,7 @@ const planModelOutputShape = {
   affectedFilesContext: nullableOptional(z.array(z.union([z.string(), fileEntrySchema]))),
   affectedRepositories: nullableOptional(z.array(z.string())),
   newRepositories: nullableOptional(z.array(z.string())),
-  risks: nullableOptional(z.array(planRiskSchema)),
+  risks: nullableOptional(z.array(planRiskModelOutputSchema)),
   verification: nullableOptional(planVerificationConfigSchema),
   provider: nullableOptional(z.string()),
   source: nullableOptional(z.string()),
@@ -110,7 +117,11 @@ const planModelOutputShape = {
 
 export const planModelOutputSchema = z.object(planModelOutputShape);
 
-export const resolutionPlanSchema = z.object({ ...planModelOutputShape, estimatedComplexity: planComplexitySchema });
+export const resolutionPlanSchema = z.object({
+  ...planModelOutputShape,
+  risks: nullableOptional(z.array(planRiskSchema)),
+  estimatedComplexity: planComplexitySchema,
+});
 
 export { codeIssueSchema, codeReviewSchema } from './review.schema';
 

@@ -278,6 +278,14 @@ describe('verifyReviewEvidence across repositories', () => {
     expect(review.issues[0].evidence).toEqual([citation]);
   });
 
+  it('reads an <anchor-basename>/<path> citation from the anchor repository', () => {
+    const citation = { file: 'repo-a/src/shared.ts', line: 1, quote: 'export const anchorOnly' };
+
+    const { review } = verifyReviewEvidence(buildReview([citation]), buildReader(), noDeletedFiles);
+
+    expect(review.issues[0].evidence).toEqual([citation]);
+  });
+
   it('drops a citation that escapes the context repository root', () => {
     const citation = { file: 'repo-b/../repo-a/src/shared.ts', line: 1, quote: 'anchorOnly' };
 

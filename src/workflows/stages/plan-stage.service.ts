@@ -16,6 +16,8 @@ import {
   resolvePlanArtifactReference,
   writePlanArtifactManifest,
 } from '../../common/utils/plan-artifact';
+import { buildMultiRepoFileReader } from '../../common/utils/build-repo-file-reader';
+import { verifyPlanRiskEvidence } from '../../plan/verify-plan-risk-evidence';
 import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
 import type { PlanRisk } from '../../common/types/ai.schema';
 import { extractFigmaLinks, resolvePostParseFigmaLinks } from '../../common/utils/extract-figma-links';
@@ -53,6 +55,7 @@ interface GeneratePlanOptions {
   ticketKey?: string;
   affectedRepositories?: string[];
   repoDir?: string;
+  contextRepoDirs?: string[];
   conventions?: RepoConventionsContext;
   priorPlans?: PriorPlanContext;
   planCorrelation?: PlanCorrelationResult;
@@ -98,8 +101,21 @@ export class PlanStageService {
     options: GeneratePlanOptions
   ): Promise<PlanResult> {
     const ctx = await this.buildPlanContext(ticketContent, options);
-    const result = await this.generateValidatedPlan(ctx);
+    const result = this.verifyRiskEvidence(await this.generateValidatedPlan(ctx), ctx.options);
     return { ...result, planCorrelation: ctx.options.planCorrelation };
+  }
+
+  private verifyRiskEvidence(result: PlanResult, options: GeneratePlanOptions): PlanResult {
+    const readFileLines = buildMultiRepoFileReader({
+      anchorDir: options.repoDir ?? process.cwd(), contextDirs: options.contextRepoDirs ?? [],
+    });
+    const verified = verifyPlanRiskEvidence(result.plan.risks, readFileLines);
+    const demotedCount = verified.risks.filter(risk => risk.evidenceDemotion).length;
+    appendToLogFile('INFO', `plan-stage.risk_evidence_dropped count=${verified.droppedCount}`, 'plan-stage');
+    appendToLogFile('INFO', `plan-stage.risk_evidence_demoted count=${demotedCount}`, 'plan-stage');
+    if (!result.plan.risks) return result;
+    const plan = { ...result.plan, risks: verified.risks };
+    return { ...result, plan: { ...plan, estimatedComplexity: estimatePlanComplexity(plan) } };
   }
 
   private async generateValidatedPlan(ctx: PlanGenerationContext): Promise<PlanResult> {
@@ -261,6 +277,7 @@ export class PlanStageService {
       action: options.action, ticketKey: ticket.ticketKey,
       affectedRepositories: options.affectedRepositories, onProgress: options.onProgress,
       figmaLinks, uiDesignScreenshots: options.uiDesignScreenshots, repoDir: options.repoDir,
+      contextRepoDirs: options.contextRepoDirs,
       resumeProviderSessionId: options.resumeProviderSessionId, loadedSkills: options.loadedSkills,
     };
   }

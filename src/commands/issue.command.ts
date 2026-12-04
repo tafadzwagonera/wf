@@ -1483,6 +1483,7 @@ export class IssueCommand extends CommandRunner {
         ? toRepoBasenames(ctx.options.repos)
         : [path.basename(ctx.repoBaseDir)],
       repoDir: ctx.repoBaseDir,
+      contextRepoDirs: this.resolveContextRepoDirs(ctx.options?.repos?.[0], ctx.options?.repos ?? []),
       silent: ctx.options?.silent,
       sourceKind: ctx.customSourcePath ? 'custom' : 'ticket',
       uiDesignScreenshots,

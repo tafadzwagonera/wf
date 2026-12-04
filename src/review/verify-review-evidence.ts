@@ -24,7 +24,7 @@ export const findQuotedLine = (lines: string[], citedLine: number, quote: string
 
 type CitationOutcome = { status: 'verified'; citation: EvidenceCitation } | { status: 'dropped' };
 
-const verifyCitation = (citation: EvidenceCitation, readLines: ReadFileLines): CitationOutcome => {
+export const verifyCitation = (citation: EvidenceCitation, readLines: ReadFileLines): CitationOutcome => {
   const lines = readLines(citation.file);
   if (!lines || citation.quote === undefined) return { status: 'dropped' };
   const line = findQuotedLine(lines, citation.line, citation.quote);
@@ -84,7 +84,7 @@ const verifyIssue = (
   };
 };
 
-const memoise = (readLines: ReadFileLines): ReadFileLines => {
+export const memoise = (readLines: ReadFileLines): ReadFileLines => {
   const cache = new Map<string, string[] | undefined>();
   return file => {
     if (!cache.has(file)) cache.set(file, readLines(file));

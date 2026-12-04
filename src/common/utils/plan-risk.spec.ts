@@ -1,3 +1,4 @@
+import { assessRiskTier } from './risk-assessment';
 import {
   derivePlanRiskSeverity,
   formatPlanRisk,
@@ -144,6 +145,46 @@ describe('plan-risk', () => {
       expect(formatPlanRisk({ description: 'x', severity: 'high', risk: 0.5, evidence: [citation] })).toBe(
         formatPlanRisk({ description: 'x', severity: 'high', risk: 0.5 }),
       );
+    });
+  });
+
+  describe('evidence demotion', () => {
+    it('uses the demoted severity as the impact tier', () => {
+      expect(derivePlanRiskSeverity({ severity: 'high', risk: 0.9, evidenceDemotion: 'medium' }))
+        .toBe(assessRiskTier({ impact: 'medium', risk: 0.9 }));
+      expect(derivePlanRiskSeverity({ severity: 'high', risk: 0.9 })).toBe('high');
+    });
+
+    it('returns low for an unverified risk', () => {
+      expect(derivePlanRiskSeverity({ severity: 'high', risk: 0.9, unverified: true })).toBe('low');
+    });
+
+    it('labels a demoted risk with both severities', () => {
+      expect(formatPlanRisk({ description: 'D', severity: 'high', risk: 0.7, evidenceDemotion: 'medium' }))
+        .toBe('[high \u2192 medium, risk 0.7] D');
+      expect(formatPlanRisk({ description: 'D', severity: 'high', evidenceDemotion: 'medium' }))
+        .toBe('[high \u2192 medium] D');
+      expect(formatPlanRisk({ description: 'D', severity: 'high', risk: 0.7 })).toBe('[high, risk 0.7] D');
+    });
+
+    it('marks unverified and insufficient evidence on the first line', () => {
+      const unverified = formatPlanRiskWithEvidence({
+        description: 'D', severity: 'high', unverified: true, evidenceDemotion: 'low',
+      });
+      const demoted = formatPlanRiskWithEvidence({ description: 'D', severity: 'high', evidenceDemotion: 'medium' });
+
+      expect(unverified.split('\n')[0]).toMatch(/ \(unverified\)$/);
+      expect(demoted.split('\n')[0]).toMatch(/ \(insufficient evidence\)$/);
+    });
+
+    it('keeps wf-set fields when normalising a stored risk', () => {
+      const entryPointTrace = [{ file: 'a.ts', line: 1, quote: 'q' }];
+
+      expect(normalizePlanRisk({
+        description: 'd', severity: 'high', unverified: true, evidenceDemotion: 'low', entryPointTrace,
+      })).toEqual({
+        description: 'd', severity: 'high', unverified: true, evidenceDemotion: 'low', entryPointTrace,
+      });
     });
   });
 });

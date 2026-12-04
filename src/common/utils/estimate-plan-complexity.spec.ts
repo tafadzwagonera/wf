@@ -71,6 +71,18 @@ describe('estimatePlanComplexity', () => {
       expect(estimatePlanComplexity({ steps: [], affectedFiles: files(11), risks })).toBe('high');
     });
 
+    it('reflects an evidence demotion and an unverified flag', () => {
+      const plan = (extra: object) => ({
+        steps: steps(1),
+        affectedFiles: files(1),
+        risks: [{ description: 'r', severity: 'high' as const, risk: 0.9, ...extra }],
+      });
+
+      expect(estimatePlanComplexity(plan({}))).toBe('high');
+      expect(estimatePlanComplexity(plan({ evidenceDemotion: 'low' }))).toBe('low');
+      expect(estimatePlanComplexity(plan({ unverified: true }))).toBe('low');
+    });
+
     it('treats undefined and empty risks as low', () => {
       expect(estimatePlanComplexity({ steps: [], risks: undefined })).toBe('low');
       expect(estimatePlanComplexity({ steps: [], risks: [] })).toBe('low');
