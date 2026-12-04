@@ -20,8 +20,9 @@ start  creates <repo-parent>/<repo-name>-<name> as a worktree on a new branch
        `wf issue` command; -b is the branch to cut from (default: the branch
        checked out in <repo>).
 finish moves the worktree's wf artifacts into the repo's artifact folder,
-       merges the branch into the branch checked out in <repo>, and removes
-       the worktree and branch. Commit inside the worktree first. When the
+       rebases the branch onto the branch checked out in <repo>, fast-forwards
+       that branch to it, and removes the worktree and branch. Commit inside
+       the worktree first. When the
        worktree was already removed, only the artifacts are moved.
 review reviews the commits on the branch checked out in <repo> against its
        source branch (-b, default: whichever of origin/HEAD's branch,
@@ -204,8 +205,13 @@ finish() {
   [ -z "$(git -C "$worktree" status --porcelain)" ] || fail "worktree has uncommitted changes; commit them first (wf issue:commit)"
   [ -z "$(git -C "$repo" status --porcelain)" ] || fail "main checkout has uncommitted changes; commit or stash them before merging"
 
-  move_artifacts "$(wf_home)/$(basename "$worktree")" "$(wf_home)/$(basename "$repo")"
-  git -C "$repo" merge "$name"
+  base="$(git -C "$repo" symbolic-ref -q --short HEAD)" || fail "main checkout is on a detached HEAD; check out the branch to merge into"
+  artifacts="$(wf_home)/$(basename "$worktree")"
+  [ ! -d "$artifacts" ] || assert_no_artifact_collisions "$artifacts" "$(wf_home)/$(basename "$repo")"
+
+  git -C "$worktree" rebase "$base" || fail "rebase onto $base hit conflicts; resolve them in $worktree (git rebase --continue), then rerun finish"
+  git -C "$repo" merge --ff-only "$name" || fail "$base moved during the merge; rerun finish to rebase again"
+  move_artifacts "$artifacts" "$(wf_home)/$(basename "$repo")"
   git -C "$repo" worktree remove "$worktree"
   git -C "$repo" branch -d "$name"
   echo "merged and removed: $name"

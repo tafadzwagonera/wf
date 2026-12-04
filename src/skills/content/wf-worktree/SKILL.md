@@ -62,7 +62,7 @@ Invoked as `finish <name> [-r repo]`:
 sh <skill-dir>/wf-worktree.sh finish <repo> <name>
 ```
 
-This moves everything under `~/.wf/<repo>-<name>/` into `~/.wf/<repo>/` (tracker subfolders are merged file by file), merges `<name>` into the branch checked out in the main repo, removes the worktree and deletes the branch. It refuses to run while the worktree or the main checkout has uncommitted changes, and refuses to overwrite an artifact that already exists in `~/.wf/<repo>/`. Resolve merge conflicts in the main checkout and rerun the affected tests.
+This moves everything under `~/.wf/<repo>-<name>/` into `~/.wf/<repo>/` (tracker subfolders are merged file by file), rebases `<name>` onto the branch checked out in the main repo, fast-forwards that branch to it (no merge commit), removes the worktree and deletes the branch. It refuses to run while the worktree or the main checkout has uncommitted changes, and refuses to overwrite an artifact that already exists in `~/.wf/<repo>/`. On a rebase conflict it stops: resolve it inside the worktree with `git rebase --continue`, rerun the affected tests, then rerun `finish`. After a rebase the branch was tested against an older base, so rerun the tests on the result.
 
 When the worktree was already merged and removed by another step (for example the `conclude-feature` skills), `finish` skips the merge and removal, moves the artifacts, prunes stale worktree entries, and reports a branch that still needs deleting. Run it in that case too, so no `~/.wf/<repo>-<name>/` folder is left behind.
 
