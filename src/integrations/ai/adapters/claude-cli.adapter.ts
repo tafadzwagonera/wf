@@ -7,7 +7,7 @@ import type { PlanProblem } from '../../../common/types/agent.schema';
 import type { UiDesignScreenshot } from '../../../common/types/ui-design-screenshot';
 import { AiProviderError, ExecutionError } from '../../../common/utils/errors';
 import { DIFF_LINE_CAP, findLineNumber, formatEditDiffLines } from '../../../common/utils/edit-diff-lines';
-import { diffSnapshots, readHeadContent, snapshotChangedFiles, type FileChange, type FileSnapshot } from './bash-file-changes';
+import { diffSnapshots, logFileChange, readHeadContent, trySnapshotChangedFiles, type FileSnapshot } from './bash-file-changes';
 import { formatPlanRisks } from '../../../common/utils/plan-risk';
 import { planStepDescriptions } from '../../../common/utils/plan-steps';
 import type {
@@ -386,16 +386,6 @@ const logWriteEditEvent = (
   return true;
 };
 
-const trySnapshotChangedFiles = (repoDir: string): FileSnapshot | null => {
-  try {
-    return snapshotChangedFiles(repoDir);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message.split('\n')[0] : 'unknown error';
-    console.log(chalk.gray(`  [${CLI_ADAPTER_LABEL}] Diff for shell edits unavailable: ${reason}`));
-    return null;
-  }
-};
-
 const trackToolUse = (ids: 'bashToolUseIds' | 'fileToolUseIds', block: ToolBlock, activityState: ActivityState): void => {
   if (!block.id) return;
   activityState[ids] ??= new Set();
@@ -404,27 +394,21 @@ const trackToolUse = (ids: 'bashToolUseIds' | 'fileToolUseIds', block: ToolBlock
 
 const captureChangeBaseline = (repoDir: string, activityState: ActivityState): void => {
   if (activityState.changeBaseline !== undefined) return;
-  activityState.changeBaseline = trySnapshotChangedFiles(repoDir);
+  activityState.changeBaseline = trySnapshotChangedFiles(repoDir, CLI_ADAPTER_LABEL);
 };
 
 const refreshChangeBaseline = (repoDir: string, activityState: ActivityState): void => {
-  activityState.changeBaseline &&= trySnapshotChangedFiles(repoDir);
-};
-
-const logFileChange = ({ relativePath, action, oldText, newText }: FileChange): void => {
-  console.log(chalk.gray(`  [${CLI_ADAPTER_LABEL}] File ${action}: ${relativePath}`));
-  const diff = { oldText, newText, startLine: 1, maxLines: DIFF_LINE_CAP };
-  for (const line of formatEditDiffLines(diff)) console.log(line);
+  activityState.changeBaseline &&= trySnapshotChangedFiles(repoDir, CLI_ADAPTER_LABEL);
 };
 
 const logBashFileChanges = (repoDir: string, activityState: ActivityState): void => {
   const before = activityState.changeBaseline;
   if (!before) return;
-  const after = trySnapshotChangedFiles(repoDir);
+  const after = trySnapshotChangedFiles(repoDir, CLI_ADAPTER_LABEL);
   activityState.changeBaseline = after;
   if (!after) return;
   const readHead = (relativePath: string): string | null => readHeadContent(repoDir, relativePath);
-  for (const change of diffSnapshots({ before, after, readHead })) logFileChange(change);
+  for (const change of diffSnapshots({ before, after, readHead })) logFileChange(change, CLI_ADAPTER_LABEL);
 };
 
 const logBashEvent = (block: ToolBlock, activityState: ActivityState): void => {

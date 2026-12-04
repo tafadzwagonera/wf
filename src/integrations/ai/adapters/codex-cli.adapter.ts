@@ -25,6 +25,7 @@ import {
   checkVerificationStall, partitionFailures, STALL_THRESHOLD,
 } from './verification-report';
 import { logFileSummary } from './file-summary';
+import { diffSnapshots, logFileChange, readHeadContent, trySnapshotChangedFiles, type FileSnapshot } from './bash-file-changes';
 
 const CODEX_ADAPTER_LABEL = 'codex-cli';
 
@@ -256,7 +257,20 @@ const processCodexMessage = (
   return { sessionId, wrote };
 };
 
-type CodexStreamState = { sessionId: string | undefined; wrote: boolean; finalMessageText: string };
+type CodexStreamState = {
+  sessionId: string | undefined; wrote: boolean; finalMessageText: string; changeBaseline: FileSnapshot | null;
+};
+
+const logCodexFileChanges = (message: CodexCliMessage, repoDir: string, state: CodexStreamState): void => {
+  if (message.type !== 'item.completed' || !['command_execution', 'file_change'].includes(message.item?.type ?? '')) return;
+  const before = state.changeBaseline;
+  if (!before) return;
+  const after = trySnapshotChangedFiles(repoDir, CODEX_ADAPTER_LABEL);
+  state.changeBaseline = after;
+  if (!after) return;
+  const readHead = (relativePath: string): string | null => readHeadContent(repoDir, relativePath);
+  for (const change of diffSnapshots({ before, after, readHead })) logFileChange(change, CODEX_ADAPTER_LABEL);
+};
 
 const trackFinalAgentMessage = (message: CodexCliMessage, state: CodexStreamState): void => {
   if (message.type !== 'item.completed' || message.item?.type !== 'agent_message') return;
@@ -269,6 +283,7 @@ const applyCodexMessage = (
   throwOnTerminalCodexError(message);
   trackFinalAgentMessage(message, state);
   const result = processCodexMessage(message, ctx);
+  logCodexFileChanges(message, ctx.repoDir, state);
   if (result.sessionId) state.sessionId = result.sessionId;
   if (result.wrote) state.wrote = true;
 };
@@ -277,7 +292,9 @@ const processCodexStream = async (
   ctx: StreamContext,
   initialSessionId: string | undefined,
 ): Promise<{ sessionId: string | undefined; wrote: boolean }> => {
-  const state: CodexStreamState = { sessionId: initialSessionId, wrote: false, finalMessageText: '' };
+  const state: CodexStreamState = { sessionId: initialSessionId, wrote: false, finalMessageText: '',
+    changeBaseline: trySnapshotChangedFiles(ctx.repoDir, CODEX_ADAPTER_LABEL),
+  };
   for await (const message of spawnCodex(
     ctx.cliArgs, ctx.repoDir, ctx.implementPrompt, undefined, ctx.timeoutMs, ctx.inactivityTimeoutMs,
   )) {

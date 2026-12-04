@@ -1,11 +1,20 @@
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
+import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { createTempDir } from '../../../common/testing/temp-dir';
 import { CodexCliAdapter } from './codex-cli.adapter';
 import { STALL_THRESHOLD, runProgrammaticVerification } from './verification-report';
 import * as codexRunner from './codex-cli-runner';
 import * as skillContent from '../../../skills/skill-content';
 
 jest.mock('./codex-cli-runner');
+jest.mock('./bash-file-changes', () => ({
+  ...jest.requireActual<typeof import('./bash-file-changes')>('./bash-file-changes'),
+  trySnapshotChangedFiles: jest.fn(),
+  diffSnapshots: jest.fn(jest.requireActual<typeof import('./bash-file-changes')>('./bash-file-changes').diffSnapshots),
+}));
 jest.mock('./verification-report', () => ({
   ...jest.requireActual<typeof import('./verification-report')>('./verification-report'),
   runProgrammaticVerification: jest.fn(),
@@ -28,6 +37,10 @@ const mockRunProgrammaticVerification = runProgrammaticVerification as jest.Mock
   typeof runProgrammaticVerification
 >;
 const mockSpawnCodex = codexRunner.spawnCodex as jest.MockedFunction<typeof codexRunner.spawnCodex>;
+const mockFileChanges = jest.requireMock<{
+  trySnapshotChangedFiles: jest.Mock;
+  diffSnapshots: jest.Mock;
+}>('./bash-file-changes');
 
 const createMockConfigService = (overrides: Record<string, unknown> = {}): Pick<ConfigService, 'get'> => ({
   get: jest.fn((key: string, fallback?: unknown) => (key in overrides ? overrides[key] : fallback)),
@@ -43,6 +56,7 @@ const createAdapter = async (overrides: Record<string, unknown> = {}): Promise<C
 describe('CodexCliAdapter', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockFileChanges.trySnapshotChangedFiles.mockReturnValue(new Map());
     mockRunProgrammaticVerification.mockImplementation(
       jest.requireActual<typeof import('./verification-report')>('./verification-report').runProgrammaticVerification,
     );
@@ -152,6 +166,132 @@ describe('CodexCliAdapter', () => {
       yield { type: 'thread.started', thread_id: 'thread-abc' };
       yield { type: 'result', result: 'done', session_id: 'codex-session', num_turns: 1 };
     })();
+
+  it.each(['command_execution', 'file_change'])('shows file diffs after %s completes', async type => {
+    const before = new Map([['file.txt', 'before\n']]);
+    const after = new Map([['file.txt', 'after\n']]);
+    mockFileChanges.trySnapshotChangedFiles.mockReturnValueOnce(before).mockReturnValueOnce(after);
+    mockSpawnCodex.mockReturnValue((async function* () {
+      yield { type: 'item.completed', item: { type } };
+    })());
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+    const adapter = await createAdapter();
+    await adapter.generateAndVerify(createBaseParams());
+
+    expect(mockFileChanges.trySnapshotChangedFiles).toHaveBeenCalledTimes(2);
+    expect(mockFileChanges.trySnapshotChangedFiles.mock.calls).toEqual([
+      ['/repo', 'codex-cli'], ['/repo', 'codex-cli'],
+    ]);
+    expect(mockFileChanges.diffSnapshots).toHaveBeenCalledTimes(1);
+    expect(mockFileChanges.diffSnapshots.mock.calls[0][0]).toEqual({
+      before, after, readHead: expect.any(Function),
+    });
+    expect(logSpy.mock.calls.flat().join('\n')).toContain('File updated: file.txt');
+    expect(logSpy.mock.calls.flat().join('\n')).toContain('- before');
+    expect(logSpy.mock.calls.flat().join('\n')).toContain('+ after');
+  });
+
+  it('does not log a file change when snapshots match', async () => {
+    const snapshot = new Map([['file.txt', 'same']]);
+    mockFileChanges.trySnapshotChangedFiles.mockReturnValue(snapshot);
+    mockSpawnCodex.mockReturnValue((async function* () {
+      yield { type: 'item.completed', item: { type: 'command_execution' } };
+    })());
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    await (await createAdapter()).generateAndVerify(createBaseParams());
+    expect(mockFileChanges.trySnapshotChangedFiles).toHaveBeenCalledTimes(2);
+    expect(mockFileChanges.trySnapshotChangedFiles.mock.calls).toEqual([['/repo', 'codex-cli'], ['/repo', 'codex-cli']]);
+    expect(mockFileChanges.diffSnapshots).toHaveBeenCalledTimes(1);
+    expect(mockFileChanges.diffSnapshots.mock.calls[0][0]).toEqual({
+      before: snapshot, after: snapshot, readHead: expect.any(Function),
+    });
+    expect(logSpy.mock.calls.flat().join('\n')).not.toContain('File updated:');
+  });
+
+  it.each([0, 1])('continues and disables snapshots when snapshot %i fails', async failureIndex => {
+    const actual = jest.requireActual<typeof import('./bash-file-changes')>('./bash-file-changes');
+    mockFileChanges.trySnapshotChangedFiles.mockImplementation((repoDir: string, label: string) => {
+      if (mockFileChanges.trySnapshotChangedFiles.mock.calls.length === failureIndex + 1)
+        return actual.trySnapshotChangedFiles(repoDir, label);
+      return new Map();
+    });
+    mockSpawnCodex.mockReturnValue((async function* () {
+      yield { type: 'item.completed', item: { type: 'command_execution' } };
+      yield { type: 'item.completed', item: { type: 'file_change' } };
+    })());
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const result = await (await createAdapter()).generateAndVerify(createBaseParams());
+    expect(result.verificationPassCount).toBe(1);
+    expect(mockFileChanges.trySnapshotChangedFiles).toHaveBeenCalledTimes(failureIndex + 1);
+    expect(mockFileChanges.trySnapshotChangedFiles.mock.calls).toEqual(
+      Array.from({ length: failureIndex + 1 }, () => ['/repo', 'codex-cli']),
+    );
+    expect(mockFileChanges.diffSnapshots).not.toHaveBeenCalled();
+    expect(logSpy.mock.calls.flat().join('\n')).toContain('Diff for shell edits unavailable:');
+  });
+
+  it('shows a real git diff after a streamed edit', async () => {
+    const repoDir = createTempDir('codex-diff');
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repoDir, stdio: 'pipe' });
+    try {
+      git('init');
+      git('config', 'user.email', 'test@test.com');
+      git('config', 'user.name', 'Test');
+      fs.writeFileSync(path.join(repoDir, 'file.txt'), 'before\n');
+      git('add', 'file.txt');
+      git('commit', '-m', 'init');
+      const actual = jest.requireActual<typeof import('./bash-file-changes')>('./bash-file-changes');
+      mockFileChanges.trySnapshotChangedFiles.mockImplementation(actual.trySnapshotChangedFiles);
+      mockSpawnCodex.mockReturnValue((async function* () {
+        fs.writeFileSync(path.join(repoDir, 'file.txt'), 'after\n');
+        yield { type: 'item.completed', item: { type: 'command_execution' } };
+      })());
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      await (await createAdapter()).generateAndVerify({
+        ...createBaseParams(), options: { trackerName: 'jira', repoDir },
+      });
+      expect(mockFileChanges.trySnapshotChangedFiles).toHaveBeenCalledTimes(2);
+      expect(mockFileChanges.trySnapshotChangedFiles.mock.calls).toEqual([[repoDir, 'codex-cli'], [repoDir, 'codex-cli']]);
+      expect(mockFileChanges.diffSnapshots).toHaveBeenCalledTimes(1);
+      expect(mockFileChanges.diffSnapshots.mock.calls[0][0]).toEqual({
+        before: new Map(), after: new Map([['file.txt', 'after\n']]), readHead: expect.any(Function),
+      });
+      const output = logSpy.mock.calls.flat().join('\n');
+      expect(output).toContain('File updated: file.txt');
+      expect(output).toContain('- before');
+      expect(output).toContain('+ after');
+    } finally {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+    }
+  });
+
+  it('uses a fresh fix baseline without re-verifying snapshot-only edits', async () => {
+    const snapshots = [new Map(), new Map([['file.txt', 'initial']]), new Map([['file.txt', 'fixed']])];
+    for (const snapshot of snapshots) mockFileChanges.trySnapshotChangedFiles.mockReturnValueOnce(snapshot);
+    mockRunProgrammaticVerification.mockResolvedValue([
+      { id: 'lint', command: 'yarn lint', policy: 'enforced', status: 'failed', output: 'lint error' },
+    ] as never);
+    mockSpawnCodex.mockImplementationOnce(() => (async function* () {
+      yield { type: 'thread.started', thread_id: 'thread-1' };
+    })()).mockImplementationOnce(() => (async function* () {
+      yield { type: 'item.completed', item: { type: 'file_change' } };
+    })());
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    await (await createAdapter({ 'stages.implement.stallThresholdForVerificationFix': 1 })).generateAndVerify({
+      ...createBaseParams(),
+      verificationScripts: [{ id: 'lint', name: 'lint', command: 'yarn lint', policy: 'enforced', aliases: [] }],
+    });
+    expect(mockFileChanges.trySnapshotChangedFiles).toHaveBeenCalledTimes(3);
+    expect(mockFileChanges.trySnapshotChangedFiles.mock.calls).toEqual(Array.from({ length: 3 }, () => ['/repo', 'codex-cli']));
+    expect(mockFileChanges.diffSnapshots).toHaveBeenCalledTimes(1);
+    expect(mockFileChanges.diffSnapshots.mock.calls[0][0]).toEqual({
+      before: snapshots[1], after: snapshots[2], readHead: expect.any(Function),
+    });
+    expect(logSpy.mock.calls.flat().join('\n')).toContain('No files written during fix pass');
+    expect(mockRunProgrammaticVerification).toHaveBeenCalledTimes(1);
+    expect(mockRunProgrammaticVerification.mock.calls[0][1]).toBe('/repo');
+  });
 
   it('seeds the verification header from verificationPassOffset', async () => {
     mockSpawnCodex.mockReturnValue(yieldCodexResult());
