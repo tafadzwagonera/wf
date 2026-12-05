@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
-import chalk from 'chalk';
+import { Injectable, Optional } from '@nestjs/common';
+import { ConsolaService } from './consola.service';
+import { colors, provenanceColors } from './theme';
 import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
 import { formatApprovalVerdict } from '../../review/derive-approval';
 import {
@@ -11,7 +12,6 @@ import type { CodeIssue, CodeReview } from '../types/review.schema';
 import {
   BEST_EFFORT_TEXT,
   HINDRANCE_TEXT,
-  PROVENANCE_COLORS,
   PROVENANCE_LABELS,
   TRACE_DETAIL_LINES,
 } from './review-presenter.types';
@@ -19,6 +19,7 @@ import type { SectionLabel, TraceProvenance } from './review-presenter.types';
 
 @Injectable()
 export class ReviewPresenter {
+  constructor(@Optional() private readonly consola: ConsolaService = new ConsolaService()) {}
   /**
    * Render a full review to the terminal.
    * @param review Parsed AI review result
@@ -26,18 +27,18 @@ export class ReviewPresenter {
   displayReview(review: CodeReview): void {
     const presentation = buildCodeReviewPresentation(review);
 
-    console.log(chalk.bold('Summary:'));
-    console.log(chalk.bold.cyan('  ' + review.summary));
+    this.consola.print(colors.bold('Summary:'));
+    this.consola.print(colors.bold(colors.cyan('  ' + review.summary)));
     this.displayIssueRows(presentation.issueRows);
 
-    console.log(chalk.bold('\nCall Stack:'));
-    console.log(this.formatCallStackInline(review));
-    console.log(chalk.bold('\nState Transition:'));
-    console.log(this.formatStateTransitionInline(review));
+    this.consola.print(colors.bold('\nCall Stack:'));
+    this.consola.print(this.formatCallStackInline(review));
+    this.consola.print(colors.bold('\nState Transition:'));
+    this.consola.print(this.formatStateTransitionInline(review));
 
     this.displaySuggestions(presentation.unmatchedSuggestions);
     this.displayApprovalStatus(review);
-    console.log();
+    this.consola.print('');
   }
 
   /**
@@ -98,7 +99,7 @@ export class ReviewPresenter {
 
   private displayEvidence(evidence: CodeIssue['evidence']): void {
     if (!evidence?.length) return;
-    console.log(chalk.gray('    Evidence: ' + evidence.map(formatEvidenceCitation).join('; ')));
+    this.consola.print(colors.gray('    Evidence: ' + evidence.map(formatEvidenceCitation).join('; ')));
   }
 
   private displayAllEvidence(issue: CodeIssue): void {
@@ -108,63 +109,63 @@ export class ReviewPresenter {
 
   private displayUiEvidence(uiEvidence: CodeIssue['uiEvidence']): void {
     if (!uiEvidence?.length) return;
-    console.log(chalk.gray('    UI evidence: ' + uiEvidence.map(formatUiEvidenceCitation).join('; ')));
+    this.consola.print(colors.gray('    UI evidence: ' + uiEvidence.map(formatUiEvidenceCitation).join('; ')));
   }
 
   private displayIssueRows(rows: ReturnType<typeof buildCodeReviewPresentation>['issueRows']): void {
     if (rows.length === 0) {
-      console.log(chalk.green('\n✔ No issues found'));
+      this.consola.print(colors.green('\n✔ No issues found'));
       return;
     }
-    console.log(chalk.bold('\nIssues Found:'));
+    this.consola.print(colors.bold('\nIssues Found:'));
     for (const { issue, suggestion } of rows) {
       const severity = resolveDisplayedSeverity(issue);
       const color = this.resolveSeverityColor(severity);
-      console.log(color('  [' + formatIssueSeverityLabel(issue) + '] ' + issue.message));
-      if (issue.file) console.log(chalk.gray('    File: ' + formatIssueFileLocation(issue)));
+      this.consola.print(color('  [' + formatIssueSeverityLabel(issue) + '] ' + issue.message));
+      if (issue.file) this.consola.print(colors.gray('    File: ' + formatIssueFileLocation(issue)));
       this.displayAllEvidence(issue);
-      if (suggestion) console.log(chalk.cyan('    Suggestion: ' + suggestion));
+      if (suggestion) this.consola.print(colors.cyan('    Suggestion: ' + suggestion));
     }
   }
 
   private displaySuggestions(suggestions: string[]): void {
     if (suggestions.length === 0) {
-      console.log(chalk.green('\n✔ No suggestions'));
+      this.consola.print(colors.green('\n✔ No suggestions'));
       return;
     }
-    console.log(chalk.bold('\nSuggestions:'));
-    for (const s of suggestions) console.log(chalk.cyan('  💡 ' + s));
+    this.consola.print(colors.bold('\nSuggestions:'));
+    for (const s of suggestions) this.consola.print(colors.cyan('  💡 ' + s));
   }
 
   private displayApprovalStatus(review: CodeReview): void {
     const verdict = review.approved
-      ? chalk.green('✔ ' + formatApprovalVerdict(review))
-      : chalk.red('✗ ' + formatApprovalVerdict(review));
-    console.log(chalk.bold('\nApproval Status:'), verdict);
+      ? colors.green('✔ ' + formatApprovalVerdict(review))
+      : colors.red('✗ ' + formatApprovalVerdict(review));
+    this.consola.print(colors.bold('\nApproval Status:') + ' ' + verdict);
     if (review.approved) return;
     const hasBlockingIssue = review.issues.some(isBlockingIssue);
-    console.log(chalk.yellow(hasBlockingIssue
+    this.consola.print(colors.yellow(hasBlockingIssue
       ? '\n⚠ Address the issues above before proceeding'
       : '\n⚠ The reviewer vetoed approval; see the reason on the verdict line'));
   }
 
-  private resolveSeverityColor(severity: string): chalk.Chalk {
+  private resolveSeverityColor(severity: string): (value: string) => string {
     switch (severity) {
       case 'error':
-        return chalk.red;
+        return colors.red;
       case 'warning':
-        return chalk.yellow;
+        return colors.yellow;
       default:
-        return chalk.blue;
+        return colors.blue;
     }
   }
 
   private colorizeBranch(branch: string): string {
-    return chalk.blueBright(branch);
+    return colors.blueBright(branch);
   }
 
   private colorizeMutedLine(line: string): string {
-    return chalk.gray(line);
+    return colors.gray(line);
   }
 
   private colorizeTraceLine(line: string): string {
@@ -172,7 +173,7 @@ export class ReviewPresenter {
     if (this.isBranchLine(line)) return this.colorizeBranchLine(line);
     if (this.isLabelLine(line)) return this.colorizeLabelLine(line);
     if (this.isKeyValueLine(line)) return this.colorizeKeyValueLine(line);
-    return chalk.gray(line);
+    return colors.gray(line);
   }
 
   private isBranchLine(line: string): boolean {
@@ -189,23 +190,23 @@ export class ReviewPresenter {
 
   private colorizeBranchLine(line: string): string {
     const match = /^(\s*)(├─|└─)\s*(.*)$/.exec(line);
-    if (!match) return chalk.gray(line);
+    if (!match) return colors.gray(line);
     const [, indent, branch, rest] = match;
-    return indent + this.colorizeBranch(branch) + ' ' + chalk.gray(rest);
+    return indent + this.colorizeBranch(branch) + ' ' + colors.gray(rest);
   }
 
   private colorizeLabelLine(line: string): string {
     const match = /^(\s*)(from|to|captured|changes):\s*(.*)$/.exec(line);
-    if (!match) return chalk.gray(line);
+    if (!match) return colors.gray(line);
     const [, indent, label, rest] = match;
-    return (indent + chalk.cyan(label + ':') + ' ' + (rest ? chalk.gray(rest) : '')).trimEnd();
+    return (indent + colors.cyan(label + ':') + ' ' + (rest ? colors.gray(rest) : '')).trimEnd();
   }
 
   private colorizeKeyValueLine(line: string): string {
     const match = /^(\s*)(.+?)\s*=\s*(.*)$/.exec(line);
-    if (!match) return chalk.gray(line);
+    if (!match) return colors.gray(line);
     const [, indent, key, rest] = match;
-    return indent + chalk.cyan(key) + ' = ' + chalk.gray(rest);
+    return indent + colors.cyan(key) + ' = ' + colors.gray(rest);
   }
 
   private formatCallStackInline(review: CodeReview): string {
@@ -258,7 +259,7 @@ export class ReviewPresenter {
     const rendered = [modeLine, line];
     if (!colorized) return rendered.join('\n');
 
-    const colorFn = PROVENANCE_COLORS[provenance] ?? chalk.gray;
+    const colorFn = provenanceColors[provenance] ?? colors.gray;
     return rendered.map(l => colorFn(l)).join('\n');
   }
 
@@ -266,14 +267,14 @@ export class ReviewPresenter {
     provenance: TraceProvenance, sectionLabel: SectionLabel, colorized: boolean
   ): string {
     const detail = TRACE_DETAIL_LINES[provenance](sectionLabel);
-    const colorFn = PROVENANCE_COLORS[provenance] ?? chalk.gray;
+    const colorFn = provenanceColors[provenance] ?? colors.gray;
     return colorized ? colorFn('  ' + detail) : '  ' + detail;
   }
 
   private formatRepairStrategyNote(review: CodeReview, colorized: boolean): string | undefined {
     if (!review.repairStrategy) return undefined;
     const line = '  Repair strategy: ' + review.repairStrategy;
-    return colorized ? chalk.yellow(line) : line;
+    return colorized ? colors.yellow(line) : line;
   }
 
   private formatBestEffortNote(bestEffortText: string, hindranceText: string, colorized: boolean): string {
@@ -281,6 +282,6 @@ export class ReviewPresenter {
       return `  ${bestEffortText}\n  ${hindranceText}`;
     }
 
-    return [chalk.yellow(`  ${bestEffortText}`), chalk.gray(`  ${hindranceText}`)].join('\n');
+    return [colors.yellow(`  ${bestEffortText}`), colors.gray(`  ${hindranceText}`)].join('\n');
   }
 }

@@ -1,5 +1,11 @@
 import chalk from 'chalk';
 import { ReviewPresenter } from './review-presenter.service';
+import { ConsolaService } from './consola.service';
+import { colors } from './theme';
+import { stripAnsi } from 'consola/utils';
+import { Test } from '@nestjs/testing';
+import * as path from 'path';
+import { getWfLogDir } from '../utils/wf-paths';
 
 const mockReview = {
   summary: 'All looks good',
@@ -13,8 +19,14 @@ const mockReview = {
 describe('ReviewPresenter', () => {
   afterEach(() => jest.restoreAllMocks());
 
+  it('writes the review through the presentation service', () => {
+    const mockPrint = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
+    new ReviewPresenter().displayReview(mockReview);
+    expect(mockPrint.mock.calls.map(call => stripAnsi(call[0]))).toContain('Summary:');
+  });
+
   it('renders full review with summary, severity-colored issues, suggestions, and verdict', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({
@@ -35,7 +47,7 @@ describe('ReviewPresenter', () => {
   });
 
   it('renders the risk and risk-adjusted severity on issues that carry a risk', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({
@@ -50,7 +62,7 @@ describe('ReviewPresenter', () => {
   });
 
   it('renders green checkmark for approved reviews', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({ ...mockReview, approved: true });
@@ -61,7 +73,7 @@ describe('ReviewPresenter', () => {
   });
 
   it('renders red cross and warning for rejected reviews', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({
@@ -79,7 +91,7 @@ describe('ReviewPresenter', () => {
   });
 
   it('renders the veto warning when only the model blocked the review', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({
@@ -98,7 +110,9 @@ describe('ReviewPresenter', () => {
   ] as const)('colours a %s by its blocking status', (_label, issue, expectedCode) => {
     const originalLevel = chalk.level;
     chalk.level = 1;
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    jest.spyOn(colors, 'yellow').mockImplementation(value => chalk.yellow(value));
+    jest.spyOn(colors, 'blue').mockImplementation(value => chalk.blue(value));
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({ ...mockReview, issues: [{ ...issue, message: 'Row', file: 'src/a.ts', line: 1 }] });
@@ -109,7 +123,7 @@ describe('ReviewPresenter', () => {
   });
 
   it('labels an unverified warning at risk 0.5 as blocking', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({
@@ -122,9 +136,11 @@ describe('ReviewPresenter', () => {
   });
 
   it('colours a blocking unverified warning as a warning, not as info', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const previousLevel = chalk.level;
     chalk.level = 1;
+    jest.spyOn(colors, 'yellow').mockImplementation(value => chalk.yellow(value));
+    jest.spyOn(colors, 'blue').mockImplementation(value => chalk.blue(value));
     const row = '  [warning → info (unverified, risk 0.5, blocking)] Unproven';
     const warningRow = chalk.yellow(row);
     const infoRow = chalk.blue(row);
@@ -145,7 +161,7 @@ describe('ReviewPresenter', () => {
   });
 
   it('renders "No issues found" when issues array is empty', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({ ...mockReview, issues: [] });
@@ -155,7 +171,7 @@ describe('ReviewPresenter', () => {
   });
 
   it('renders "No suggestions" when suggestions array is empty', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({ ...mockReview, suggestions: [] });
@@ -165,7 +181,7 @@ describe('ReviewPresenter', () => {
   });
 
   it('renders an Evidence line for an issue carrying citations', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({
@@ -185,7 +201,7 @@ describe('ReviewPresenter', () => {
   });
 
   it('renders a UI evidence line for an issue carrying UI citations', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({
@@ -203,7 +219,7 @@ describe('ReviewPresenter', () => {
   });
 
   it('renders colorized call stack tree when call stack has nodes', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({
@@ -217,7 +233,7 @@ describe('ReviewPresenter', () => {
   });
 
   it('renders muted fallback when call stack is empty', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({ ...mockReview, callStack: [] });
@@ -244,7 +260,7 @@ describe('ReviewPresenter', () => {
   });
 
   it('does not leak array indices into the colorized provenance output', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({
@@ -261,7 +277,7 @@ describe('ReviewPresenter', () => {
   });
 
   it('labels repaired reviews in the provenance output', () => {
-    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({
@@ -273,5 +289,120 @@ describe('ReviewPresenter', () => {
 
     const output = consoleLogSpy.mock.calls.flat().map(String).join('\n');
     expect(output).toContain('Repair strategy: validation');
+  });
+});
+
+describe('ReviewPresenter output integration', () => {
+  const timestamp = '2026-12-05T12:34:56.000Z';
+  let mockOutput: jest.SpyInstance;
+  let mockError: jest.SpyInstance;
+  let mockExists: jest.SpyInstance;
+  let mockAppend: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(new Date(timestamp));
+    mockOutput = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    mockError = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    jest.spyOn(console, 'log').mockImplementation(message => {
+      process.stdout.write(String(message) + '\n');
+    });
+    mockExists = jest.spyOn(require('fs'), 'existsSync').mockReturnValue(true);
+    mockAppend = jest.spyOn(require('fs'), 'appendFileSync').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  const makePresenter = async (forceColor: boolean): Promise<ReviewPresenter> => {
+    const previousNoColor = process.env.NO_COLOR;
+    const previousForceColor = process.env.FORCE_COLOR;
+    if (forceColor) {
+      delete process.env.NO_COLOR;
+      process.env.FORCE_COLOR = '1';
+    } else {
+      process.env.NO_COLOR = '1';
+      delete process.env.FORCE_COLOR;
+    }
+    let Presenter = ReviewPresenter;
+    let Service = ConsolaService;
+    try {
+      jest.isolateModules(() => {
+        Presenter = require('./review-presenter.service').ReviewPresenter;
+        Service = require('./consola.service').ConsolaService;
+      });
+    } finally {
+      if (previousNoColor === undefined) delete process.env.NO_COLOR;
+      else process.env.NO_COLOR = previousNoColor;
+      if (previousForceColor === undefined) delete process.env.FORCE_COLOR;
+      else process.env.FORCE_COLOR = previousForceColor;
+    }
+    const module = await Test.createTestingModule({ providers: [Presenter, Service] }).compile();
+    mockOutput.mockClear();
+    mockError.mockClear();
+    mockExists.mockClear();
+    mockAppend.mockClear();
+    return module.get(Presenter);
+  };
+
+  it.each([false, true])('preserves review bytes and logs with forced color %s', async forceColor => {
+    const presenter = await makePresenter(forceColor);
+    const palette = new chalk.Instance({ level: forceColor ? 1 : 0 });
+    const review = {
+      ...mockReview,
+      summary: 'First\nSecond',
+      issues: [{
+        severity: 'warning' as const,
+        message: 'Missing null check',
+        evidence: [{ file: 'src/repository.ts', line: 88, note: 'find() returns undefined' }],
+      }],
+    };
+    presenter.displayReview(review);
+    const trace = (section: string): string => [
+      palette.gray('  Execution mode: standard'),
+      palette.gray('  Provenance: unavailable (no concrete code-path trace could be inferred from the diff)'),
+      palette.gray('  Trace unavailable: no concrete code-path trace could be inferred for the ' + section + ' section.'),
+      palette.gray('  (no structured ' + section + ' was returned)'),
+    ].join('\n');
+    const chunks = [
+      palette.bold('Summary:'), palette.bold.cyan('  First\nSecond'), palette.bold('\nIssues Found:'),
+      palette.yellow('  [warning] Missing null check'),
+      palette.gray('    Evidence: src/repository.ts:88 — find() returns undefined'),
+      palette.bold('\nCall Stack:'), trace('call stack'), palette.bold('\nState Transition:'), trace('state transition'),
+      palette.green('\n✔ No suggestions'), palette.bold('\nApproval Status:') + ' ' + palette.green('✔ Approved'), '',
+    ];
+    const lines = chunks.flatMap(chunk => stripAnsi(chunk).split('\n'));
+    const directory = getWfLogDir();
+    expect(mockOutput.mock.calls.map(call => call[0])).toEqual(chunks.map(chunk => chunk + '\n'));
+    expect(mockError.mock.calls).toEqual([]);
+    expect(mockExists.mock.calls).toEqual(lines.map(() => [directory]));
+    expect(mockAppend.mock.calls).toEqual(lines.map(line => [
+      path.join(directory, 'agent-2026-12-05.log'), `${timestamp} [INFO] [presenter] ${line}\n`,
+    ]));
+    expect(Date.now()).toBe(Date.parse(timestamp));
+  });
+
+  it('preserves the bytes for an empty review', async () => {
+    const presenter = await makePresenter(false);
+    presenter.displayReview(mockReview);
+    const trace = (section: string): string => [
+      '  Execution mode: standard',
+      '  Provenance: unavailable (no concrete code-path trace could be inferred from the diff)',
+      '  Trace unavailable: no concrete code-path trace could be inferred for the ' + section + ' section.',
+      '  (no structured ' + section + ' was returned)',
+    ].join('\n');
+    const chunks = [
+      'Summary:', '  All looks good', '\n✔ No issues found', '\nCall Stack:', trace('call stack'),
+      '\nState Transition:', trace('state transition'), '\n✔ No suggestions', '\nApproval Status: ✔ Approved', '',
+    ];
+    const lines = chunks.flatMap(chunk => chunk.split('\n'));
+    const directory = getWfLogDir();
+    expect(mockOutput.mock.calls.map(call => call[0])).toEqual(chunks.map(chunk => chunk + '\n'));
+    expect(mockError.mock.calls).toEqual([]);
+    expect(mockExists.mock.calls).toEqual(lines.map(() => [directory]));
+    expect(mockAppend.mock.calls).toEqual(lines.map(line => [
+      path.join(directory, 'agent-2026-12-05.log'), `${timestamp} [INFO] [presenter] ${line}\n`,
+    ]));
   });
 });

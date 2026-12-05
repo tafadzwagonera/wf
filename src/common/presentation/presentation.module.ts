@@ -1,10 +1,11 @@
 import { Global, Module } from '@nestjs/common';
 import { CliPresenter } from './cli-presenter.service';
 import { ReviewPresenter } from './review-presenter.service';
+import { ConsolaService } from './consola.service';
 
 @Global()
 @Module({
-  providers: [CliPresenter, ReviewPresenter],
-  exports: [CliPresenter, ReviewPresenter],
+  providers: [ConsolaService, CliPresenter, ReviewPresenter],
+  exports: [ConsolaService, CliPresenter, ReviewPresenter],
 })
 export class PresentationModule {}
