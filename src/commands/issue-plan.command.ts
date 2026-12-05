@@ -52,7 +52,7 @@ import chalk from 'chalk';
 
 interface IssuePlanOptions {
   jiraApiMode?: JiraApiMode;
-  action: ResolutionAction;
+  action?: ResolutionAction;
   customPlan?: string;
   ticketKey?: string;
   tracker?: string;
@@ -69,6 +69,8 @@ interface IssuePlanOptions {
   output?: string;
   save?: boolean;
 }
+
+type ValidatedPlanOptions = IssuePlanOptions & { action: ResolutionAction };
 
 interface RepoAwarePlan {
   steps: PlanStep[];
@@ -425,7 +427,7 @@ export class IssuePlanCommand extends CommandRunner {
     return fs.existsSync(ticketPath) ? fs.readFileSync(ticketPath, 'utf-8') : undefined;
   }
 
-  private assertActionProvided(options?: IssuePlanOptions): void {
+  private assertActionProvided(options?: IssuePlanOptions): asserts options is ValidatedPlanOptions {
     if (!options?.action) {
       throw new ValidationError('Missing required option --action <action> (feature|fix|investigate)');
     }
@@ -467,7 +469,7 @@ export class IssuePlanCommand extends CommandRunner {
     );
   }
 
-  private restrictToPrimaryRepo(options: IssuePlanOptions): IssuePlanOptions {
+  private restrictToPrimaryRepo(options: ValidatedPlanOptions): ValidatedPlanOptions {
     const [primaryRepo, ...ignoredRepos] = options.repos ?? [];
     if (!primaryRepo || ignoredRepos.length === 0) return options;
     this.logger.warn(
@@ -476,7 +478,7 @@ export class IssuePlanCommand extends CommandRunner {
     return { ...options, repos: [primaryRepo] };
   }
 
-  private async executeCustomPlan(options: IssuePlanOptions): Promise<void> {
+  private async executeCustomPlan(options: ValidatedPlanOptions): Promise<void> {
     if (!options.customPlan?.toLowerCase().endsWith('.md')) {
       throw new ValidationError('--custom-plan only accepts Markdown (.md) sources');
     }
@@ -502,7 +504,7 @@ export class IssuePlanCommand extends CommandRunner {
   }
 
   private async generateAndSaveCustomPlan(
-    ctx: ReturnType<IssuePlanCommand['resolveCustomPlanContext']>, options: IssuePlanOptions
+    ctx: ReturnType<IssuePlanCommand['resolveCustomPlanContext']>, options: ValidatedPlanOptions
   ): Promise<void> {
     const sourceContent = fs.readFileSync(ctx.sourcePath, 'utf-8');
     const autoLinks = this.isFigmaEnabled(options) ? extractFigmaLinks(sourceContent) : [];
@@ -516,7 +518,7 @@ export class IssuePlanCommand extends CommandRunner {
     });
   }
 
-  private resolveCustomPlanContext(options: IssuePlanOptions) {
+  private resolveCustomPlanContext(options: ValidatedPlanOptions) {
     const baseDir = resolveRepoBasePath(options?.repos?.[0]);
     const format = this.resolvePlanFormat(options);
     const customPlan = options.customPlan ?? '';
@@ -547,7 +549,7 @@ export class IssuePlanCommand extends CommandRunner {
     return true;
   }
 
-  private async executeTicketPlan(ticketKey: string, options: IssuePlanOptions): Promise<void> {
+  private async executeTicketPlan(ticketKey: string, options: ValidatedPlanOptions): Promise<void> {
     const ctx = this.resolveTicketPlanContext(ticketKey, options);
 
     if (options?.dryRun) {
@@ -569,7 +571,7 @@ export class IssuePlanCommand extends CommandRunner {
 
   private async generateAndSaveTicketPlan(
     ticketKey: string, ticketContent: string,
-    ctx: ReturnType<IssuePlanCommand['resolveTicketPlanContext']>, options: IssuePlanOptions
+    ctx: ReturnType<IssuePlanCommand['resolveTicketPlanContext']>, options: ValidatedPlanOptions
   ): Promise<void> {
     const autoLinks = this.isFigmaEnabled(options) ? extractFigmaLinks(ticketContent) : [];
     const { plan, figmaLinks, uiDesignScreenshots } = await this.generatePlan(
@@ -583,7 +585,7 @@ export class IssuePlanCommand extends CommandRunner {
     });
   }
 
-  private resolveTicketPlanContext(ticketKey: string, options: IssuePlanOptions) {
+  private resolveTicketPlanContext(ticketKey: string, options: ValidatedPlanOptions) {
     const trackerName = options?.tracker || this.configService.get<string>('tracker', 'jira');
     assertReposResolvable(options?.repos ?? []);
     const baseDir = resolveRepoBasePath(options?.repos?.[0]);
@@ -600,7 +602,7 @@ export class IssuePlanCommand extends CommandRunner {
   }
 
   private async resolveTicketContent(
-    ticketKey: string, trackerName: string, artifactBaseDir: string, needsFetch: boolean, options: IssuePlanOptions
+    ticketKey: string, trackerName: string, artifactBaseDir: string, needsFetch: boolean, options: ValidatedPlanOptions
   ): Promise<string> {
     if (needsFetch) {
       if (!options?.silent) {
@@ -619,7 +621,7 @@ export class IssuePlanCommand extends CommandRunner {
   }
 
   private async generatePlan(
-    content: string, baseDir: string, options: IssuePlanOptions
+    content: string, baseDir: string, options: ValidatedPlanOptions
   ): Promise<{ plan: any; figmaLinks: string[]; uiDesignScreenshots: string[] }> {
     const discovery = this.gatherPlanDiscoveryContext(content, baseDir, options);
     const onProgress = options?.silent ? undefined : (line: string) => this.presenter.progress(line);
