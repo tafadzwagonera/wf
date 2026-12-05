@@ -24,7 +24,16 @@ Goal: a reader follows the happy path top to bottom without tracking nested bran
   ```
 - When a branch carries its own logic, extract it into a small single-purpose helper. For a first-call versus already-initialised split, use one ternary and delegate the per-item work to a flat helper.
 - Split a method that takes a boolean flag into two clearly named methods.
-- Keep ternaries and template literals un-nested.
+- Keep ternaries un-nested.
+- Keep template literals un-nested: a `${}` placeholder never contains another template literal. Nested backticks make it hard to see where each string starts and ends, and linters flag them (SonarQube S4624). Name the inner string first, or build the parts with `map`/`join`.
+  ```ts
+  // bad
+  `a:\n${xs.map((x, i) => `${i + 1}. ${x}`).join('\n')}`
+
+  // good
+  const b = xs.map((x, i) => `${i + 1}. ${x}`).join('\n');
+  `a:\n${b}`
+  ```
 - Do not wrap `try`/`catch` around an exception the same function throws; use a guard clause.
 - Prefer arrow functions over `function` declarations.
 - Handle promises and expression results explicitly rather than discarding them with `void`. Give a method a `void` return type when no caller uses its result.
