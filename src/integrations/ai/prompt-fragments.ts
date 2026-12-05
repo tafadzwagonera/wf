@@ -4,33 +4,30 @@ import type { UiEvidencePromptInput, UiProbeScenarioResult } from '../../common/
 import { JSON_OUTPUT_RULES } from './json-output-rules';
 import { FigmaFrameContext, FigmaNodeLayout } from '../figma/figma-rest.client';
 
-export const headlessPipelineInstruction
-  = 'You run headless inside an automated CLI pipeline — no user reads or answers mid-run output, so a question '
-    + 'ends the run unanswered. Resolve ambiguity yourself using the guidance in this prompt, the loaded skills, '
-    + 'and the conventions already in the repository. End your response with your result, never with questions '
-    + 'or offers of further work.';
+export const headlessPipelineInstruction = `You run headless inside an automated CLI pipeline — no user reads or
+  answers mid-run output, so a question ends the run unanswered. Resolve ambiguity yourself using this prompt, the
+  loaded skills, and the repository's conventions. End your response with your result,
+  never with questions or offers of further work.`;
 
-export const implementerSearchRule = 'For a rename or terminology migration, search with a broad case-insensitive '
-  + String.raw`substring search (e.g. /oldterm/i), not a word-boundary-only pattern `
-  + String.raw`(e.g. /\boldterm\b/) — the latter misses `
-  + 'kebab-case identifiers (old-term-thing), capitalized prose (OldTerm), and other non-word-boundary forms that are '
-  + 'still real occurrences of the term being migrated. Run this search across the whole repository, including '
-  + 'docs/specs directories, not only the source directories the plan happened to list.';
+export const implementerSearchRule = String.raw`For a rename or terminology migration, search with a
+  broad case-insensitive substring search (e.g. /oldterm/i), not a word-boundary-only pattern (e.g. /\boldterm\b/) —
+  the latter misses kebab-case identifiers (old-term-thing), capitalized prose (OldTerm), and other forms that are
+  still real occurrences. Run this search across the whole repository, including docs/specs directories, not only
+  the directories the plan listed.`;
 
-const ORPHAN_CHECK_SCOPE = 'For any file you edit or delete content from as part of a rename, removal, or refactor,';
+const ORPHAN_CHECK_SCOPE = 'For any file you edit or delete content from in a rename, removal, or refactor,';
 
-const ORPHAN_CHECK_ACTION = `to check whether it still has any remaining importers/callers once your edits land. If
-  it has zero remaining references anywhere in the repo, delete it rather than leaving an orphaned module behind —
-  do not just note it as dead code for a future ticket.`;
+const ORPHAN_CHECK_ACTION = `to check whether it still has importers/callers once your edits land. If it has
+  zero remaining references in the repo, delete it rather than leaving an orphaned module behind — do not just note
+  it as dead code for a future ticket.`;
 
 export const implementerDeleteOrphanRule = (searchTool: string): string =>
   `${ORPHAN_CHECK_SCOPE} use ${searchTool} ${ORPHAN_CHECK_ACTION}`;
 
-export const generatedNamingGuidance = `When a generator or tool emits a file with a default or auto-generated name
-  (e.g. a migration named after a random word pair), name it the way the sibling files are named — look at what the
-  neighbouring files and the repository's conventions do, and give it a descriptive name if they do. Then bring
-  everything that refers to the old name in line (journals, indexes, READMEs, docs, imports), since a rename that
-  leaves those behind breaks them.`;
+export const generatedNamingGuidance = `When a generator emits a file with a default or auto-generated name (e.g. a
+  migration named after a random word pair), name it the way the neighbouring files and the repository's conventions
+  do, and give it a descriptive name if they do. Then update everything that refers to the old name
+  (journals, indexes, READMEs, docs, imports), since a rename that leaves those behind breaks them.`;
 
 export const needleSearchReminder = `Search for the needle case-insensitively across the whole repository, including
   non-code files such as docs, specs, config, env files and CI.`;
@@ -44,19 +41,17 @@ export const gitignoreSearchNote = `Claude's Grep honours .gitignore, so ignored
  * prescriptive principles, such as "When X, do Y" checklists.
  */
 export const planStepPrinciples = `   Plan step principles — apply judgment, not rote checklists:
-   - Be explicit about before and after: renames, moves, type changes, and helper placements
-     should state both the current and target names/paths/types so the implementer does not guess.
-   - When a step reuses an existing file, component, class, method, or utility function outside the
-     context it was originally named for (e.g. a page-scoped component pulled onto an unrelated page,
-     or a single-purpose helper generalized to a second call site), or touches one only in passing
-     (an importer, a mock, a doc reference, a sibling of code being removed), state whether its name
-     still describes its actual behavior. If not, the rename is part of this step, not a follow-up.
-   - Trace impact across the codebase: when touching shared functions, nullable fields, CLI options,
-     or documentation, follow every call site, consumer, and user-facing surface to decide whether
-     it also needs updating. State findings explicitly.
-   - Cross-check consistency: docstrings should match guard clauses, return types should reflect
-     call-site options, and test assertions should exercise the strongest viable positive check
-     (not just "no throw").
+   - Be explicit about before and after: renames, moves, type changes, and helper placements state both the current
+     and target names/paths/types, so the implementer does not guess.
+   - When a step reuses an existing file, component, class, method, or utility outside the context it was named for
+     (e.g. a page-scoped component on an unrelated page, a single-purpose helper generalized to a second call site),
+     or touches one only in passing (an importer, a mock, a doc reference, a sibling of removed code), state whether
+     its name still describes its behavior. If not, the rename is part of this step, not a follow-up.
+   - Trace impact across the codebase: for shared functions, nullable fields, CLI options, or documentation, follow
+     every call site, consumer, and user-facing surface and decide whether it needs updating. State findings
+     explicitly.
+   - Cross-check consistency: docstrings match guard clauses, return types reflect call-site options, and test
+     assertions use the strongest viable positive check (not just "no throw").
    - Surface hidden gaps: note dead code after removals, cover error-swallowing paths with tests,
      register smoke tests under \`verification.targeted\` or explicitly defer them.
    - Do not write plan steps that run verification commands, check \`git status\` or \`git diff --cached\`,
@@ -71,8 +66,8 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
    - When a step adds or renames a config field, schema property, or option, trace it to its
      consumer and list every copy point (raw schema, normalizer, derived types, docs) in the same
      step — a value that validates but is never read is a defect, not future-proofing.
-   - For plans affecting more than 10 files, group steps into phases with intermediate verification
-     checkpoints using the \`phases\` array.
+   - For plans affecting more than 10 files, group steps into phases with verification checkpoints using the
+     \`phases\` array.
    - ${implementerSearchRule} ${gitignoreSearchNote}
    - When the issue cites duplicated code, read the cited lines as examples, not the full set:
      search the whole repository for the same body, then migrate every copy found or name it in the
@@ -82,37 +77,34 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
      logic already exists elsewhere (reuse it), and whether a failure is visible beyond a log line.
    - Each test step states its observable assertion; when a collaborator is mocked, also assert after the act
      step that it was called and with what arguments (extends the strongest-viable-positive-check rule above).
-   - Mock what the project does not own or control (I/O, OS, network, external services, clock) —
-     these are system boundaries where real dependencies are non-deterministic, slow, or unavailable
-     in test. Use real collaborators for internal code the project owns: a mock of an internal
-     function couples the test to wiring, not behavior, and passes when the real integration is
-     broken. When a unit is hard to test without mocking its own collaborators — deep dependency
-     trees, framework DI requirements, or transitive setup cost — treat that as a design signal
-     first: the boundary may be in the wrong place and a pure-function extraction may remove the
-     need. When the deviation is accepted, state what was mocked, why the boundary could not move,
-     and assert that the mock was called — so the test fails when the wiring disappears.
+   - Mock what the project does not own or control (I/O, OS, network, external services, clock): these system
+     boundaries are non-deterministic, slow, or unavailable in test. Use real collaborators for internal code:
+     mocking an internal function couples the test to wiring, not behavior, and passes when the real integration is
+     broken. When a unit is hard to test without mocking its own collaborators (deep dependency trees, framework DI
+     requirements, transitive setup cost), treat that as a design signal first: the boundary may be misplaced, and a
+     pure-function extraction may remove the need. When the deviation is accepted, state what was mocked and why the
+     boundary could not move, and assert the mock was called so the test fails when the wiring disappears.
    - Each entry in \`steps\` is an object with a \`description\` and an optional \`intent\`. Add an \`intent\`
      only when the step prescribes a literal (a call chain, signature, regex, or test name), stated as a goal
      checkable from the diff. Omit \`intent\` for every other step.
-   - When a step would add a new field, flag, or parameter that tracks the same real-world state as an
-     existing one (e.g. a parallel array that must stay index-aligned with another, a boolean that is only
-     ever meaningful alongside a specific enum value, two fields that must be kept in sync by convention),
-     consolidate them into one data structure instead — judge whether the split makes impossible states
-     representable, not just whether it compiles. State a concrete justification (a
-     genuine format-compatibility or performance constraint) before proposing or keeping separate
-     representations of what is really one piece of state.`;
+   - When a step would add a field, flag, or parameter that tracks the same real-world state as an existing one
+     (e.g. a parallel array that must stay index-aligned with another, a boolean meaningful only alongside a
+     specific enum value, two fields kept in sync by convention), consolidate them into one data structure — judge
+     whether the split makes impossible states representable, not just whether it compiles. State a
+     concrete justification (a genuine format-compatibility or performance constraint) before proposing or keeping
+     separate representations of one piece of state.`;
 
 export const subAgentSplitRule = `Sub-agents investigate and the main agent judges. Sub-agents are
      only responsible for discovery: inspect the code, collect file:line evidence and citations, including refuting
      and partial evidence, and provide suggestions and recommendations. They must not make final judgments. The
-     main agent must assess the evidence and citations gathered by sub-agents for consistency and potential user
-     impact, then decide what to keep, discard, reclassify or re-score; the only inline reading it does is
-     re-reading the lines a sub-agent cited. The split matters because investigation and judgment pull in opposite
-     directions: an agent that reads the code itself fills its context with file contents, anchors on the first
-     hypothesis it formed while reading, and then grades its own evidence. Sub-agents read in isolated contexts and
-     return only cited evidence, so the main agent judges from evidence it did not gather, keeps its context for
-     weighing user impact and risk, and gets independent reads of each thread in parallel instead of one sequential
-     pass.`;
+     main agent must assess the
+     evidence and citations gathered by sub-agents for consistency and potential user impact, then decide what to
+     keep, discard, reclassify or re-score; its only inline reading is re-reading the lines a sub-agent cited.
+     The split matters because investigation and judgment pull in opposite directions: an agent that reads the code
+     itself fills its context with file contents, anchors on the first hypothesis it formed while reading, and then
+     grades its own evidence. Sub-agents read in isolated contexts and return only cited evidence, so
+     the main agent judges from evidence it did not gather, keeps its context for weighing user impact and risk, and
+     gets independent reads of each thread in parallel.`;
 
 export const subAgentBriefRule = `Every brief you give a sub-agent must require file:line citations with the exact
      quote of each cited line for every claim it reports, and must say that uncited claims will be discarded. A
@@ -147,10 +139,9 @@ export const planSubAgentGuidance = `   Sub-agent delegation — apply when a su
      investigation threads are independent.`;
 
 export const planFileListingInstructions = `3. Files that will be **modified** — use objects with "filePath" and
-   "status". Prefix EVERY path with its repository name. Use REAL file paths from the repository — not globs,
-   not placeholders. Set status to "found" for existing files, "to-delete" for orphaned files the plan deletes,
-   or "to-create" for new files.
-   Verify each path exists with tools before listing it — hallucinated paths cause the implementer to stall.
+   "status". Prefix EVERY path with its repository name. Use REAL file paths from the repository — not globs, not
+   placeholders. Set status to "found" for existing files, "to-delete" for orphaned files the plan deletes, or
+   "to-create" for new files. Verify each path exists before listing it — hallucinated paths stall the implementer.
 4. Files needed for **context only** (read, not edit) — same object shape as affectedFiles.
    All context files must have status "found". Verify each path exists before listing it.
 5. Potential risks or considerations — objects with "description", "severity" (impact: low/medium/high),
@@ -158,16 +149,16 @@ export const planFileListingInstructions = `3. Files that will be **modified** �
    how often the affected path is exercised, how many callers, users or systems depend on it, and whether tests,
    guards or feature gating would contain it) and "evidence" (the file:line citations that substantiated the risk,
    as an array of {"file", "line", "quote", "note"} objects, where "quote" is the exact text of the cited line).
-   Evidence required grows with severity: low risks may cite evidence (encouraged); medium risks require at least
-   one evidence citation with its quote; high risks require evidence citations AND an "entryPointTrace" array of
-   {"file", "line", "quote"} steps tracing the call chain from the route, handler or command to the code the risk
-   concerns. wf checks every quote against the repository and lowers a risk's severity when the proof is missing or
-   does not match. Treat each candidate risk as a working hypothesis: validate it against the actual code before
-   listing it, omit "evidence" only when no code citation applies. Judge severity by blast radius: shared modules,
-   nullable fields, config surfaces, and migration danger. Estimate risk from the
-   call sites and consumers you traced: score low (<= 0.3) when one guarded caller or a rarely used path is
-   affected, and high only when many dependents on a common path lack test coverage. Handle assumptions and
-   candidate risks by outcome: an assumption confirmed with file:line evidence is not a risk; an assumption
+   Evidence required grows with severity: low risks may cite evidence; medium risks require at least one evidence
+   citation with its quote; high risks require evidence citations AND an "entryPointTrace" array of {"file", "line",
+   "quote"} steps tracing the call chain from the route, handler or command to the code the risk concerns. wf checks
+   every quote against the repository and lowers a risk's severity when the proof is missing or does not match.
+   Treat each candidate risk as a working hypothesis: validate it against the actual code before listing it, omit
+   "evidence" only when no code citation applies. Judge severity by blast radius: shared modules, nullable fields,
+   config surfaces, and migration danger. Estimate risk from the call sites and consumers you traced: score low
+   (<= 0.3) when one guarded caller or a rarely used path is affected, and high only when
+   many dependents on a common path lack test coverage. Handle assumptions and candidate risks by outcome: an
+   assumption confirmed with file:line evidence is not a risk; an assumption
    refuted by the code is reported as a risk with the evidence that disproved it; a speculative risk (not an
    assumption) that the code refutes or that cannot be confirmed is discarded. An assumption a step depends on,
    where being wrong would break that step, and that cannot be confirmed or refuted from the code, is reported as a
@@ -175,8 +166,8 @@ export const planFileListingInstructions = `3. Files that will be **modified** �
    checked, set severity to the blast radius if it is wrong and "risk" to how likely it is wrong given what you
    read, and always give such a risk an explicit "risk" value. Only list assumptions
    whose failure would break a step. Report honest severity and risk separately;
-   do not pre-discount severity by risk. The tool computes the final plan complexity from the risk-adjusted severity
-   plus plan size, so do not estimate complexity yourself.
+   do not pre-discount severity by risk. The tool computes final plan complexity from risk-adjusted severity plus
+   plan size, so do not estimate complexity yourself.
 6. Repositories that will be affected (if known)
 7. New repositories that must be created (not yet existing locally) — a subset of affectedRepositories. Omit or
    leave empty when the plan only touches existing repos`;
@@ -243,8 +234,8 @@ export const buildPlanVerificationBlock = (hasNodeInfra: boolean): string => {
      and references real scripts from "Available test infrastructure."
    - Use "verification.targeted" for focused checks, "verification.waivers" to explicitly waive
      a baseline check, or omit "verification" entirely when neither applies.
-   - Prefer verification that enters the system where users do — a real config file, a CLI
-     invocation, an on-disk artifact — over direct calls to the internals behind them.
+   - Prefer verification that enters the system where users do — a real config file, a CLI invocation, an on-disk
+     artifact — over direct calls to internals.
    - Cross-check CLI flags against the installed framework version — stale flags cause false passes.${shellSafety}`;
 };
 
@@ -266,41 +257,38 @@ export const buildPlanTestConventionsBlock = (hasTestInfra: boolean): string => 
  */
 export const reviewInstructions = `   Review principles — apply judgment to each area:
 1. Summarize the intent and scope of the changes
-2. Surface issues by severity (error, warning, info) — flag what matters, skip noise
-   Only the main agent assesses evidence and citations gathered by sub-agents for consistency and
-   potential user impact. Sub-agents may discover issues and provide suggestions and
-   recommendations, but the main agent decides whether their evidence supports a finding and adjusts
-   the severity of a review issue when the evidence or user impact warrants it.
-   For each issue also estimate "risk": the probability (0 to 1) that ${REVIEW_RISK_EXPOSURE}.
-   Estimate risk by asking: how often does the triggering input or state occur in real use; how many users
-   are exposed (everyone, one market, an admin only); do guards, validation, feature gating or config
-   upstream make it rare or unreachable. Score low (<= 0.3) when only a rare path reaches it; score high
-   only when the common path does. A path gated behind a feature flag, environment variable, role or config that is
-   off or restricted in production is rare: score it at or below 0.3 unless the diff shows it is common.
-   A failure on every invocation does not make the issue common when a production gate prevents invocation.
-   Score risk in two steps: estimate how likely the path is reached in production, then how likely the triggering
-   input occurs once it is reached; risk is the product, so it never exceeds the chance the path is reached. When a
-   gate bounds the path, state the gate, flag or config that bounds the path in the issue message.
-   Judge severity by what the person who hits it perceives. For UI, layout, timing and performance issues,
-   state who sees it, when, and for how long; use info when the effect is off-screen, brief, or barely
-   perceptible, and treat a layout shift below the first screen as off-screen.
-   The tool approves only when "approved" is true and no non-documentation warning or error has a
-   risk of 0.2 or above (a missing risk counts as 1); issues demoted to unverified info still count.
-   Report honest severity and risk separately — do not pre-discount severity for unlikely issues.
-   Leave "approved" true when your issues alone explain the rejection; the tool derives the verdict
+2. Surface issues by severity (error, warning, info) — flag what matters, skip noise Only the main agent
+   assesses evidence and citations gathered by sub-agents for consistency and potential user impact. Sub-agents may
+   discover issues and provide suggestions and recommendations; the main agent decides whether their evidence
+   supports a finding and adjusts the severity of a review issue when the evidence or user impact warrants it. For
+   each issue also estimate "risk": the probability (0 to 1) that ${REVIEW_RISK_EXPOSURE}. Estimate risk by asking:
+   how often does the triggering input or state occur in real use;
+   how many users are exposed (everyone, one market, an admin only);
+   do guards, validation, feature gating or config upstream make it rare or unreachable.
+   Score low (<= 0.3) when only a rare path reaches it; score high only when the common path does.
+   A path gated behind a feature flag, environment variable, role or config that is off or restricted in production
+   is rare: score it at or below 0.3 unless the diff shows it is common.
+   A failure on every invocation does not make the issue common when a production gate prevents invocation. Score
+   risk in two steps:
+   estimate how likely the path is reached in production, then how likely the triggering input occurs once it is reached;
+   risk is the product, so it never exceeds the chance the path is reached. When a gate bounds the path,
+   state the gate, flag or config that bounds the path in the issue message. Judge severity by
+   what the person who hits it perceives. For UI, layout, timing and performance issues, state who sees it, when,
+   and for how long; use info when the effect is off-screen, brief, or barely perceptible, and
+   treat a layout shift below the first screen as off-screen. The tool approves only when "approved" is true and no
+   non-documentation warning or error has a risk of 0.2 or above (a missing risk counts as 1); issues demoted to
+   unverified info still count. Report honest severity and risk separately — do not pre-discount severity for
+   unlikely issues. Leave "approved" true when your issues alone explain the rejection; the tool derives the verdict
    from them. Set "approved" to false only to veto, for a concern you cannot pin to a line, and always say why in
    "approvalReason"; a veto without a reason is rejected and re-requested.
    ${GRADUATED_EVIDENCE_RULE}
    Still report documentation issues — code comments, README.md, and Markdown specs — but
-   never attach a risk score to them: they carry no probability of runtime or compile-time
-   failure, so report severity alone and omit the "risk" field entirely from the JSON for
-   that issue. Always set "origin": "documentation" on it — the tag is mandatory for every
-   comment, README.md and Markdown finding, and the tool uses it to keep
-   documentation findings out of the approve/reject decision, so a documentation issue
-   can never block approval regardless of the severity you give it. Reserve "risk" for
-   code-related issues: compile-time and runtime behavior, configuration changes,
-   infrastructure changes, and other issues affecting customer-facing features or
-   developer tooling
+   never attach a risk score to them: they carry no probability of runtime or compile-time failure, so report
+   severity alone and omit the "risk" field entirely. Always set "origin": "documentation" on it — the tag is
+   mandatory for every comment, README.md and Markdown finding, and the tool uses it to keep documentation findings
+   out of the approve/reject decision, so a documentation issue can never block approval regardless of the severity
+   you give it. Reserve "risk" for code-related issues: compile-time and runtime behavior, configuration,
+   infrastructure, and other issues affecting customer-facing features or developer tooling
 3. Assess trace confidence honestly: evidence-based when you can follow the path,
    best-effort when partially visible, unavailable when opaque
 4. Walk the changed code path as a concrete call stack using real identifiers from the diff
@@ -338,8 +326,7 @@ Answer only the brief you are given.
 Use only these tools: read_file, list_files, search_files, run_readonly_command. Never modify anything.
 - Every claim cites file:line together with the exact quote of that line, copied after reading it via read_file.
 - Report refuting and partial evidence as carefully as supporting evidence.
-- You do not assign severity or risk, and you do not decide whether something is a finding: do not assign severity
-  or risk.
+- You do not decide whether something is a finding: do not assign severity or risk.
 - Never recommend keeping, downgrading or discarding anything: do not downgrade or discard.
 Report in these sections, compactly:
 Findings: one entry per claim with file:line, quote, note.
@@ -394,9 +381,9 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a su
 export const reviewOutputSchema = `Return ONLY a valid JSON object. Reference:
 {"summary":"Rename display label from X to Y across all user-facing text.","issues":[{"severity":"warning","risk":0.8,"message":"Missing null check on result of repository.find() before property access.","file":"src/service.ts","line":42,"quote":"const user = await repository.find(id);","suggestion":"Guard against an undefined result before reading its fields.","entryPointTrace":{"entryPoint":"POST /api/users/:id","steps":[{"file":"src/controller.ts","line":10,"quote":"async handleRequest(id)"},{"file":"src/service.ts","line":35,"quote":"const user = repository.find(id);"}]},"evidence":[{"file":"src/repository.ts","line":88,"quote":"return rows.find(row => row.id === id);","note":"find() returns undefined when no row matches"}]},{"severity":"error","risk":0.9,"message":"Array index not bounds-checked before access.","file":"src/parser.ts","line":55,"quote":"return items[index];","suggestion":"Add bounds check before accessing the array.","entryPointTrace":{"entryPoint":"parse(data)","steps":[{"file":"src/parser.ts","line":40,"quote":"function parse(data)"},{"file":"src/parser.ts","line":50,"quote":"for (const item of data)"}]},"concreteTrigger":{"input":"items=[1,2,3], index=10","expectedOutput":"RangeError for an out-of-bounds index","actualOutput":"undefined, because the index is never bounds-checked","triggerPath":[{"file":"src/parser.ts","line":55,"quote":"return items[index];"}]},"evidence":[{"file":"src/parser.ts","line":55,"quote":"return items[index];","note":"array access without bounds check"}]},{"severity":"info","risk":0.4,"message":"Unused import spans multiple lines.","file":"src/utils.ts","line":10,"endLine":14},{"severity":"info","risk":0.2,"message":"Log message change loses diagnostic value."},{"severity":"warning","origin":"documentation","message":"New comment restates the code instead of explaining a non-obvious constraint.","file":"src/service.ts","line":55,"evidence":[{"file":"src/service.ts","line":55,"quote":"// Increment the counter by one","note":"the comment repeats the statement below it"}]},{"severity":"warning","risk":0.15,"message":"Retry handler is missing for the payment webhook, which is only reached when the gated legacy-billing flag is enabled for a single market.","file":"src/billing.ts","line":120,"evidence":[{"file":"src/billing.ts","line":120,"quote":"await client.post(webhookUrl, payload);","note":"the webhook call has no retry wrapper"}]},{"severity":"info","risk":0.2,"message":"Badge insertion causes a brief layout shift below the first screen, seen only by in-market visitors about a second after load.","file":"src/badge.ts","line":30,"uiEvidence":[{"scenario":"cart-badge","file":"screenshot-1.png","note":"badge appears only after the list renders"}]}],"traceProvenance":"evidence-based","callStack":[{"frame":"Service.method(params)","children":[{"frame":"Helper.transform(input)","children":[]}]}],"stateTransition":{"from":"entry-frame","to":"exit-frame","steps":[{"frame":"Service.method(params)","captured":[{"name":"dep","value":"Dep { ... }"}],"changes":[{"name":"dep","before":"old","after":"new"}],"children":[{"frame":"Helper.transform(input)","captured":[],"changes":[{"name":"result","before":null,"after":"transformed"}],"children":[]}]}]},"suggestions":["Extract predicate into a named helper for readability."],"approvalReason":"...","approved":true}
 
-Prefer an absolute line number. Degrade to a line range (line + endLine) when the issue spans multiple lines. Omit
-line and endLine entirely when the issue cannot be pinned to specific lines.
-Populate each issue's "evidence" array with the file:line citations that substantiated it during validation.
+Prefer an absolute line number. Use a line range (line + endLine) when the issue spans multiple lines; omit both
+when it cannot be pinned to specific lines. Populate each issue's "evidence" array with the file:line citations that
+substantiated it during validation.
 ${EVIDENCE_REQUIREMENT_RULE}
 ${GRADUATED_EVIDENCE_RULE}
 ${CROSS_REPO_CITATION_RULE}
