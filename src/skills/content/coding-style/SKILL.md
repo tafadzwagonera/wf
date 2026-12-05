@@ -27,12 +27,9 @@ Goal: a reader follows the happy path top to bottom without tracking nested bran
 - Keep ternaries un-nested.
 - Keep template literals un-nested: a `${}` placeholder never contains another template literal. Nested backticks make it hard to see where each string starts and ends, and linters flag them (SonarQube S4624). Name the inner string first, or build the parts with `map`/`join`.
   ```ts
-  // bad
-  `a:\n${xs.map((x, i) => `${i + 1}. ${x}`).join('\n')}`
-
-  // good
-  const b = xs.map((x, i) => `${i + 1}. ${x}`).join('\n');
-  `a:\n${b}`
+  // bad                                                       // good
+  `a:\n${xs.map((x, i) => `${i + 1}. ${x}`).join('\n')}`       const b = xs.map((x, i) => `${i + 1}. ${x}`).join('\n');
+                                                               `a:\n${b}`
   ```
 - Do not wrap `try`/`catch` around an exception the same function throws; use a guard clause.
 - Prefer arrow functions over `function` declarations.
@@ -84,7 +81,7 @@ Goal: a reader can verify a pattern at a glance.
 - Wrap alternation and sequence sub-patterns in non-capturing groups, `(?:...)`, so precedence is explicit.
 
 ## Imports, sorting, and layout
-- Import Node built-ins with the `node:` prefix: `node:fs`, `node:path`, `node:os`, `node:child_process`, not `fs`, `path`, `os`. The prefix marks the module as built-in and keeps it from being confused with an npm package of the same name.
+- Import Node built-ins with the `node:` prefix (`node:fs`, `node:path`), not bare `fs`, `path` because it shows that the module is built in, not an `npm` package.
 - Re-export with `export { X } from 'module'`, not import-then-export.
 - Sort strings with `.localeCompare()`, never a bare `<`/`>` or an omitted comparator.
 - Keep lines at or under 120 characters, wrapping long chains, argument lists, and concatenations.
