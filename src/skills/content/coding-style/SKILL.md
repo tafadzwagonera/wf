@@ -84,6 +84,7 @@ Goal: a reader can verify a pattern at a glance.
 - Wrap alternation and sequence sub-patterns in non-capturing groups, `(?:...)`, so precedence is explicit.
 
 ## Imports, sorting, and layout
+- Import Node built-ins with the `node:` prefix: `node:fs`, `node:path`, `node:os`, `node:child_process`, not `fs`, `path`, `os`. The prefix marks the module as built-in and keeps it from being confused with an npm package of the same name.
 - Re-export with `export { X } from 'module'`, not import-then-export.
 - Sort strings with `.localeCompare()`, never a bare `<`/`>` or an omitted comparator.
 - Keep lines at or under 120 characters, wrapping long chains, argument lists, and concatenations.
