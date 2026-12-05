@@ -241,8 +241,8 @@ export const buildPlanVerificationBlock = (hasNodeInfra: boolean): string => {
 
 export const buildPlanTestConventionsBlock = (hasTestInfra: boolean): string => {
   if (!hasTestInfra) return '';
-  return 'Test convention principle: match the repo\'s detected patterns for mock cleanup, DI wiring, and '
-    + 'isolation. Keep mock setup concrete — conditional or partial mocks hide failures.';
+  return `Test convention principle: match the repo's detected patterns for mock cleanup, DI wiring, and isolation.
+    Keep mock setup concrete — conditional or partial mocks hide failures.`;
 };
 
 /**
@@ -548,14 +548,13 @@ export function formatUiDesignScreenshotsPlanPromptSection(paths: string[]): str
   return `UI design screenshots provided:\n${basenames}\n${UI_DESIGN_SCREENSHOTS_PLAN_GUIDANCE}`;
 }
 
-const UI_DESIGN_SCREENSHOT_PATHS_INSPECTION_RULE
-  = 'You MUST open and inspect every screenshot listed above with your file-reading tool before doing any UI '
-    + 'work. Derive layout structure, alignment, spacing, sizing, spatial relationships between components, '
-    + 'colour, typography, iconography, border radii, elevation, exact copy and label casing, content order, '
-    + 'component states, affordance types (button vs link), divider usage, badge and count formatting, '
-    + 'truncation and ellipsis rules, image treatment (crops, overlays, gradients), responsive behaviour across '
-    + 'frame widths, and any empty, loading, or error layouts shown from these images — do not guess, and do '
-    + 'not rely on the plan text alone.';
+const UI_DESIGN_SCREENSHOT_PATHS_INSPECTION_RULE = `You MUST open and inspect every screenshot listed above with
+  your file-reading tool before doing any UI work. Derive layout structure, alignment, spacing, sizing, spatial
+  relationships between components, colour, typography, iconography, border radii, elevation, exact copy and label
+  casing, content order, component states, affordance types (button vs link), divider usage, badge and count
+  formatting, truncation and ellipsis rules, image treatment (crops, overlays, gradients), responsive behaviour
+  across frame widths, and any empty, loading, or error layouts shown from these images — do not guess, and do not
+  rely on the plan text alone.`;
 
 export function formatUiDesignScreenshotPathsPromptSection(paths: string[]): string {
   if (!paths.length) return '';
@@ -567,11 +566,11 @@ export function buildUiDesignComplianceSystemPromptSection(
   context: { figmaLinks?: string[]; uiDesignScreenshots?: string[] }
 ): string {
   if (!context.figmaLinks?.length && !context.uiDesignScreenshots?.length) return '';
-  return '**UI design compliance (survives compaction)**\nDesign reference is active for this task. Implement the '
-    + 'UI to strictly match the design provided — Figma frames or screenshots as listed. Every spacing value, '
-    + 'colour token, typography rule, and layout property must come from the design reference or from existing '
-    + 'design system conventions already in the repository. Never invent new CSS classes, Tailwind utilities, or '
-    + 'style values not grounded in the design reference or the codebase design system.';
+  return `**UI design compliance (survives compaction)**\nDesign reference is active for this task. Implement the
+    UI to strictly match the design provided — Figma frames or screenshots as listed. Every spacing value,
+    colour token, typography rule, and layout property must come from the design reference or from existing
+    design system conventions already in the repository. Never invent new CSS classes, Tailwind utilities, or
+    style values not grounded in the design reference or the codebase design system.`;
 }
 
 export const uiProbePlanningSystemPrompt
