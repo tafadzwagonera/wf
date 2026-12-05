@@ -444,7 +444,7 @@ describe('evidence requirement for warnings and errors', () => {
     expect(EVIDENCE_REQUIREMENT_RULE).toContain('the line where it would live');
     expect(EVIDENCE_REQUIREMENT_RULE).toContain('Unverified assumption:');
     expect(reviewOutputSchema).toContain(EVIDENCE_REQUIREMENT_RULE);
-    expect(reviewSubAgentGuidance.replaceAll(/\s+/g, ' ')).toContain(EVIDENCE_REQUIREMENT_RULE);
+    expect(reviewSubAgentGuidance.replaceAll(/\s+/g, ' ')).toContain(EVIDENCE_REQUIREMENT_RULE.replaceAll(/\s+/g, ' '));
   });
 
   it('no longer lets models omit evidence', () => {

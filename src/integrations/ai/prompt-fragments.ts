@@ -11,28 +11,32 @@ export const headlessPipelineInstruction
     + 'or offers of further work.';
 
 export const implementerSearchRule = 'For a rename or terminology migration, search with a broad case-insensitive '
-  + String.raw`substring search (e.g. /oldterm/i), not a word-boundary-only pattern (e.g. /\boldterm\b/) — the latter misses `
+  + String.raw`substring search (e.g. /oldterm/i), not a word-boundary-only pattern `
+  + String.raw`(e.g. /\boldterm\b/) — the latter misses `
   + 'kebab-case identifiers (old-term-thing), capitalized prose (OldTerm), and other non-word-boundary forms that are '
   + 'still real occurrences of the term being migrated. Run this search across the whole repository, including '
   + 'docs/specs directories, not only the source directories the plan happened to list.';
 
+const ORPHAN_CHECK_SCOPE = 'For any file you edit or delete content from as part of a rename, removal, or refactor,';
+
+const ORPHAN_CHECK_ACTION = `to check whether it still has any remaining importers/callers once your edits land. If
+  it has zero remaining references anywhere in the repo, delete it rather than leaving an orphaned module behind —
+  do not just note it as dead code for a future ticket.`;
+
 export const implementerDeleteOrphanRule = (searchTool: string): string =>
-  `For any file you edit or delete content from as part of a rename, removal, or refactor, use ${searchTool} to check `
-  + 'whether it still has any remaining importers/callers once your edits land. If it has zero remaining references '
-  + 'anywhere in the repo, delete it rather than leaving an orphaned module behind — do not just note it as dead '
-  + 'code for a future ticket.';
+  `${ORPHAN_CHECK_SCOPE} use ${searchTool} ${ORPHAN_CHECK_ACTION}`;
 
-export const generatedNamingGuidance = 'When a generator or tool emits a file with a default or auto-generated name (e.g. a '
-  + 'migration named after a random word pair), name it the way the sibling files are named — look at what the '
-  + 'neighbouring files and the repository\'s conventions do, and give it a descriptive name if they do. Then bring '
-  + 'everything that refers to the old name in line (journals, indexes, READMEs, docs, imports), since a rename that '
-  + 'leaves those behind breaks them.';
+export const generatedNamingGuidance = `When a generator or tool emits a file with a default or auto-generated name
+  (e.g. a migration named after a random word pair), name it the way the sibling files are named — look at what the
+  neighbouring files and the repository's conventions do, and give it a descriptive name if they do. Then bring
+  everything that refers to the old name in line (journals, indexes, READMEs, docs, imports), since a rename that
+  leaves those behind breaks them.`;
 
-export const needleSearchReminder = 'Search for the needle case-insensitively across the whole repository, '
-  + 'including non-code files such as docs, specs, config, env files and CI.';
+export const needleSearchReminder = `Search for the needle case-insensitively across the whole repository, including
+  non-code files such as docs, specs, config, env files and CI.`;
 
-export const gitignoreSearchNote = 'Claude\'s Grep honours .gitignore, so ignored files need '
-  + '`git grep --no-index` through Bash.';
+export const gitignoreSearchNote = `Claude's Grep honours .gitignore, so ignored files need \`git grep --no-index\`
+  through Bash.`;
 
 /**
  * Condensed step-writing principles for the plan prompt.
@@ -89,27 +93,28 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
      genuine format-compatibility or performance constraint) before proposing or keeping separate
      representations of what is really one piece of state.`;
 
-export const subAgentSplitRule = 'Sub-agents investigate and the main agent judges. Sub-agents are only responsible for '
-  + 'discovery: inspect the code, collect file:line evidence and citations, including refuting and partial evidence, '
-  + 'and provide suggestions and recommendations. They must not make final judgments. The main agent must assess the '
-  + 'evidence and citations gathered by sub-agents for consistency and potential user impact, then decide what to '
-  + 'keep, discard, reclassify or re-score; the only inline reading it does is re-reading the lines a sub-agent cited. '
-  + 'The split matters because investigation and judgment pull in opposite directions: an agent that reads the code '
-  + 'itself fills its context with file contents, anchors on the first hypothesis it formed while reading, and then '
-  + 'grades its own evidence. Sub-agents read in isolated contexts and return only cited evidence, so the main agent '
-  + 'judges from evidence it did not gather, keeps its context for weighing user impact and risk, and gets independent '
-  + 'reads of each thread in parallel instead of one sequential pass.';
+export const subAgentSplitRule = `Sub-agents investigate and the main agent judges. Sub-agents are
+     only responsible for discovery: inspect the code, collect file:line evidence and citations, including refuting
+     and partial evidence, and provide suggestions and recommendations. They must not make final judgments. The
+     main agent must assess the evidence and citations gathered by sub-agents for consistency and potential user
+     impact, then decide what to keep, discard, reclassify or re-score; the only inline reading it does is
+     re-reading the lines a sub-agent cited. The split matters because investigation and judgment pull in opposite
+     directions: an agent that reads the code itself fills its context with file contents, anchors on the first
+     hypothesis it formed while reading, and then grades its own evidence. Sub-agents read in isolated contexts and
+     return only cited evidence, so the main agent judges from evidence it did not gather, keeps its context for
+     weighing user impact and risk, and gets independent reads of each thread in parallel instead of one sequential
+     pass.`;
 
-export const subAgentBriefRule = 'Every brief you give a sub-agent must require file:line citations with the exact quote '
-  + 'of each cited line for every claim it reports, and must say that uncited claims will be discarded. A brief must '
-  + 'not ask the sub-agent to assign severity or risk, or to downgrade or discard a finding; it asks for evidence, '
-  + 'citations and recommendations only.';
+export const subAgentBriefRule = `Every brief you give a sub-agent must require file:line citations with the exact
+     quote of each cited line for every claim it reports, and must say that uncited claims will be discarded. A
+     brief must not ask the sub-agent to assign severity or risk, or to downgrade or discard a finding; it asks for
+     evidence, citations and recommendations only.`;
 
-export const subAgentEvidenceRule = 'Discard anything a sub-agent reports without file:line evidence it actually read, '
-  + 'and re-read the cited lines yourself before adopting a surprising one.';
+export const subAgentEvidenceRule = `Discard anything a sub-agent reports without file:line evidence it actually
+     read, and re-read the cited lines yourself before adopting a surprising one.`;
 
-export const planSubAgentGuidance = `   Sub-agent delegation — apply when a sub-agent tool (Task or Agent) is available and the ticket
-   spans multiple repositories or distinct areas of one repository:
+export const planSubAgentGuidance = `   Sub-agent delegation — apply when a sub-agent tool (Task or Agent)
+   is available and the ticket spans multiple repositories or distinct areas of one repository:
    - ${subAgentSplitRule}
    - ${subAgentBriefRule}
    - Before finalizing affectedFiles and steps, dispatch parallel read-only sub-agents to verify the
@@ -132,23 +137,61 @@ export const planSubAgentGuidance = `   Sub-agent delegation — apply when a su
      validation inline with your read-only tools instead — delegation only pays off when the
      investigation threads are independent.`;
 
-export const planFileListingInstructions = `3. Files that will be **modified** — use objects with "filePath" and "status". Prefix EVERY
-   path with its repository name. Use REAL file paths from the repository — not globs, not
-   placeholders. Set status to "found" for existing files, "to-delete" for orphaned files the plan deletes, or "to-create" for new files.
+export const planFileListingInstructions = `3. Files that will be **modified** — use objects with "filePath" and
+   "status". Prefix EVERY path with its repository name. Use REAL file paths from the repository — not globs,
+   not placeholders. Set status to "found" for existing files, "to-delete" for orphaned files the plan deletes,
+   or "to-create" for new files.
    Verify each path exists with tools before listing it — hallucinated paths cause the implementer to stall.
 4. Files needed for **context only** (read, not edit) — same object shape as affectedFiles.
    All context files must have status "found". Verify each path exists before listing it.
-5. Potential risks or considerations — objects with "description", "severity" (impact: low/medium/high), "risk" (0 to 1 probability that the hazard actually occurs if the plan is carried out as written: how often the affected path is exercised, how many callers, users or systems depend on it, and whether tests, guards or feature gating would contain it) and "evidence" (the file:line citations that substantiated the risk, as an array of {"file", "line", "quote", "note"} objects, where "quote" is the exact text of the cited line). Evidence required grows with severity: low risks may cite evidence (encouraged); medium risks require at least one evidence citation with its quote; high risks require evidence citations AND an "entryPointTrace" array of {"file", "line", "quote"} steps tracing the call chain from the route, handler or command to the code the risk concerns. wf checks every quote against the repository and lowers a risk's severity when the proof is missing or does not match. Treat each candidate risk as a working hypothesis: validate it against the actual code before listing it, omit "evidence" only when no code citation applies. Judge severity by blast radius: shared modules, nullable fields, config surfaces, and migration danger. Estimate risk from the call sites and consumers you traced: score low (<= 0.3) when one guarded caller or a rarely used path is affected, and high only when many dependents on a common path lack test coverage. Handle assumptions and candidate risks by outcome: an assumption confirmed with file:line evidence is not a risk; an assumption refuted by the code is reported as a risk with the evidence that disproved it; a speculative risk (not an assumption) that the code refutes or that cannot be confirmed is discarded. An assumption a step depends on, where being wrong would break that step, and that cannot be confirmed or refuted from the code, is reported as a risk, not dropped: start the risk's "description" with \`Unverified assumption:\` and say what could not be checked, set severity to the blast radius if it is wrong and "risk" to how likely it is wrong given what you read, and always give such a risk an explicit "risk" value. Only list assumptions whose failure would break a step. Report honest severity and risk separately; do not pre-discount severity by risk. The tool computes the final plan complexity from the risk-adjusted severity plus plan size, so do not estimate complexity yourself.
+5. Potential risks or considerations — objects with "description", "severity" (impact: low/medium/high),
+   "risk" (0 to 1 probability that the hazard actually occurs if the plan is carried out as written:
+   how often the affected path is exercised, how many callers, users or systems depend on it, and whether tests,
+   guards or feature gating would contain it) and "evidence" (the file:line citations that substantiated the risk,
+   as an array of {"file", "line", "quote", "note"} objects, where "quote" is the exact text of the cited line).
+   Evidence required grows with severity: low risks may cite evidence (encouraged); medium risks require at least
+   one evidence citation with its quote; high risks require evidence citations AND an "entryPointTrace" array of
+   {"file", "line", "quote"} steps tracing the call chain from the route, handler or command to the code the risk
+   concerns. wf checks every quote against the repository and lowers a risk's severity when the proof is missing or
+   does not match. Treat each candidate risk as a working hypothesis: validate it against the actual code before
+   listing it, omit "evidence" only when no code citation applies. Judge severity by blast radius: shared modules,
+   nullable fields, config surfaces, and migration danger. Estimate risk from the
+   call sites and consumers you traced: score low (<= 0.3) when one guarded caller or a rarely used path is
+   affected, and high only when many dependents on a common path lack test coverage. Handle assumptions and
+   candidate risks by outcome: an assumption confirmed with file:line evidence is not a risk; an assumption
+   refuted by the code is reported as a risk with the evidence that disproved it; a speculative risk (not an
+   assumption) that the code refutes or that cannot be confirmed is discarded. An assumption a step depends on,
+   where being wrong would break that step, and that cannot be confirmed or refuted from the code, is reported as a
+   risk, not dropped: start the risk's "description" with \`Unverified assumption:\` and say what could not be
+   checked, set severity to the blast radius if it is wrong and "risk" to how likely it is wrong given what you
+   read, and always give such a risk an explicit "risk" value. Only list assumptions
+   whose failure would break a step. Report honest severity and risk separately;
+   do not pre-discount severity by risk. The tool computes the final plan complexity from the risk-adjusted severity
+   plus plan size, so do not estimate complexity yourself.
 6. Repositories that will be affected (if known)
-7. New repositories that must be created (not yet existing locally) — a subset of affectedRepositories. Omit or leave empty when the plan only touches existing repos`;
+7. New repositories that must be created (not yet existing locally) — a subset of affectedRepositories. Omit or
+   leave empty when the plan only touches existing repos`;
 
-export const planChangePrinciple = `Change principle: propose the most effective and sustainable change scoped to the ticket, including renames and cleanups that the change itself makes necessary. When a step extracts a helper, every remaining inline copy is migrated or deferred by name. Limit verification to files edited by this plan. Prefer changes that are replaceable or deletable without cascading effects.`;
+export const planChangePrinciple = 'Change principle: propose the most effective and sustainable change scoped to '
+  + 'the ticket, including renames and cleanups that the change itself makes necessary. When a step extracts a '
+  + 'helper, every remaining inline copy is migrated or deferred by name. Limit verification to files edited by '
+  + 'this plan. Prefer changes that are replaceable or deletable without cascading effects.';
 
-export const EVIDENCE_REQUIREMENT_RULE = 'Evidence rule: every warning or error carries at least one evidence citation (documentation findings are exempt); for something missing, cite the line where it would live and quote the code that lacks it; report a finding you cannot cite as "info" or as "Unverified assumption: ...".';
+export const EVIDENCE_REQUIREMENT_RULE = `Evidence rule:
+     every warning or error carries at least one evidence citation (documentation findings are exempt); for
+     something missing, cite the line where it would live and quote the code that lacks it; report a finding you
+     cannot cite as "info" or as "Unverified assumption: ...".`;
 
-export const GRADUATED_EVIDENCE_RULE = 'Graduated evidence rule: evidence requirements match severity tier — info needs a citation, warning also needs an entryPointTrace (call chain from user-reachable entry point like a route or CLI command to the issue, with file:line:quote at each step), error also needs a concreteTrigger (specific input/state producing wrong output, with a triggerPath of file:line:quote citations tracing the code path; a trigger without a triggerPath does not count). Issues lacking their tier\'s proof are demoted one tier at a time, not discarded.';
+export const GRADUATED_EVIDENCE_RULE = `Graduated evidence rule: evidence requirements match severity tier — info
+     needs a citation, warning also needs an entryPointTrace (call chain from user-reachable entry point like a
+     route or CLI command to the issue, with file:line:quote at each step), error also needs a concreteTrigger
+     (specific input/state producing wrong output, with a triggerPath of file:line:quote citations tracing the code
+     path; a trigger without a triggerPath does not count). Issues lacking their tier's proof are demoted one tier
+     at a time, not discarded.`;
 
-export const CROSS_REPO_CITATION_RULE = 'Cross-repository citations: when a "Related repositories" section is present, cite code in a context repository as <repo-basename>/<path> (for example repo-b/src/client.ts); code in the reviewed repository keeps its repository-relative path.';
+export const CROSS_REPO_CITATION_RULE = `Cross-repository citations: when a "Related repositories" section is
+     present, cite code in a context repository as <repo-basename>/<path> (for example repo-b/src/client.ts); code
+     in the reviewed repository keeps its repository-relative path.`;
 
 /**
  * Format the Figma discovery block for the plan prompt.
@@ -168,12 +211,12 @@ export const formatFigmaPlanPromptSection = (
   figmaLinks: string[] | undefined, hasDesignSystem: boolean
 ): string => {
   if (figmaLinks?.length) {
-    const linkLines = figmaLinks.map(link => '- ' + link).join('\n');
-    return 'Figma reference(s) captured for this ticket:\n' + linkLines + '\n' + FIGMA_TOOL_FETCH_NOTICE;
+    const linkLines = figmaLinks.map(link => `- ${link}`).join('\n');
+    return `Figma reference(s) captured for this ticket:\n${linkLines}\n${FIGMA_TOOL_FETCH_NOTICE}`;
   }
   if (!hasDesignSystem) return '';
-  return 'No Figma reference was found for this ticket. Do not assert exact spacing, typography, or colour '
-    + 'values as final in this plan — flag them under "risks" as unconfirmed pending a design reference.';
+  return `No Figma reference was found for this ticket. Do not assert exact spacing, typography, or colour
+    values as final in this plan — flag them under "risks" as unconfirmed pending a design reference.`;
 };
 
 /**
@@ -198,7 +241,8 @@ export const buildPlanVerificationBlock = (hasNodeInfra: boolean): string => {
 
 export const buildPlanTestConventionsBlock = (hasTestInfra: boolean): string => {
   if (!hasTestInfra) return '';
-  return `Test convention principle: match the repo's detected patterns for mock cleanup, DI wiring, and isolation. Keep mock setup concrete — conditional or partial mocks hide failures.`;
+  return 'Test convention principle: match the repo\'s detected patterns for mock cleanup, DI wiring, and '
+    + 'isolation. Keep mock setup concrete — conditional or partial mocks hide failures.';
 };
 
 /**
@@ -246,8 +290,16 @@ export const reviewInstructions = `   Review principles — apply judgment to ea
 3. Assess trace confidence honestly: evidence-based when you can follow the path,
    best-effort when partially visible, unavailable when opaque
 4. Walk the changed code path as a concrete call stack using real identifiers from the diff
-5. Model state transitions as a frame-aligned tree mirroring the call stack — each frame records what it captured and what changed since the previous frame
-6. State the issue "message" plainly, in your own words: what you found and why it matters. Tone guidance never softens or rewrites it. Apply a constructive tone only to the "suggestion": when the intent behind the code is unclear, ask whether the implementation is intentional ("Is this intentional?") instead of criticising it or prescribing a solution with confidence; once the intent is clear, suggest the most effective and sustainable fix in plain language. When a suggestion rests on an assumption the diff cannot confirm, such as team preference or house style, offer it conditionally and name the assumption ("If the team prefers self-explanatory code over comments, a rename would let this comment go"): the same rename is welcome in one codebase and unwelcome in another
+5. Model state transitions as a frame-aligned tree mirroring the call stack — each frame records what it captured
+   and what changed since the previous frame
+6. State the issue "message" plainly, in your own words: what you found and why it matters.
+   Tone guidance never softens or rewrites it. Apply a constructive tone only to the "suggestion": when the
+   intent behind the code is unclear, ask whether the implementation is intentional ("Is this intentional?")
+   instead of criticising it or prescribing a solution with confidence; once the intent is clear,
+   suggest the most effective and sustainable fix in plain language. When a suggestion
+   rests on an assumption the diff cannot confirm, such as team preference or house style,
+   offer it conditionally and name the assumption ("If the team prefers self-explanatory code over comments,
+   a rename would let this comment go"): the same rename is welcome in one codebase and unwelcome in another
 7. Offer follow-up suggestions only when they add value beyond the immediate issues
 8. Approve when the changes are sound; veto only for a concern no issue can carry, with the reason in "approvalReason"`;
 
@@ -267,21 +319,26 @@ export const reviewTraceGuidance = `   Trace principles — use judgment, not me
    - Use "unavailable" and empty structures only for diffs with no executable code,
      such as documentation, configuration, or styles.`;
 
-export const investigatorSubAgentInstructions = `You are a read-only investigator sub-agent. Answer only the brief you are given.
+export const investigatorSubAgentInstructions = `You are a read-only investigator sub-agent.
+Answer only the brief you are given.
 Use only these tools: read_file, list_files, search_files, run_readonly_command. Never modify anything.
 - Every claim cites file:line together with the exact quote of that line, copied after reading it via read_file.
 - Report refuting and partial evidence as carefully as supporting evidence.
-- You do not assign severity or risk, and you do not decide whether something is a finding: do not assign severity or risk.
+- You do not assign severity or risk, and you do not decide whether something is a finding: do not assign severity
+  or risk.
 - Never recommend keeping, downgrading or discarding anything: do not downgrade or discard.
 Report in these sections, compactly:
 Findings: one entry per claim with file:line, quote, note.
-Entry-point traces: call chains from user-reachable entry points (routes, handlers, CLI commands) to the issue location, with file:line:quote for each step.
-Triggering inputs: specific inputs or state values that produce wrong output, with any code path citations (file:line:quote) showing how the trigger reaches the issue.
+Entry-point traces: call chains from user-reachable entry points (routes, handlers, CLI commands) to the issue
+  location, with file:line:quote for each step.
+Triggering inputs: specific inputs or state values that produce wrong output, with any code path citations
+  (file:line:quote) showing how the trigger reaches the issue.
 Refuting or partial evidence: entries with file:line, quote, note.
 Recommendations: further places to look or checks to run.
 Unverified: anything you could not confirm with a cited line.`;
 
-export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a sub-agent tool (Task or Agent) is available, delegation is mandatory:
+export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a sub-agent tool (Task or Agent)
+   is available, delegation is mandatory:
    - Do not investigate inline when a sub-agent tool is available. Dispatch the sub-agents described
      below before composing the trace and before validating any candidate issue, even when the diff
      is small or the repository has few files.
@@ -300,7 +357,8 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a su
      path runs; for UI claims, the viewport position and timing. For warnings and errors, also request
      entry-point traces (call chains from user-reachable entry points like routes or CLI commands to the issue,
      with file:line:quote at each step) and concrete triggering inputs (specific input/state values producing
-     wrong output with file:line:quote citations tracing the code path). The main agent decides whether that evidence shows the path
+     wrong output with file:line:quote citations tracing the code path).
+     The main agent decides whether that evidence shows the path
      is rare, the effect is not perceptible, or the path is unreachable, and then adjusts risk or severity
      (including downgrading it) or discards the issue. Populate each surviving issue's "evidence" array with the
      citations that substantiated it, and include "entryPointTrace" and "concreteTrigger" on issues that meet the
@@ -322,14 +380,17 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a su
 export const reviewOutputSchema = `Return ONLY a valid JSON object. Reference:
 {"summary":"Rename display label from X to Y across all user-facing text.","issues":[{"severity":"warning","risk":0.8,"message":"Missing null check on result of repository.find() before property access.","file":"src/service.ts","line":42,"quote":"const user = await repository.find(id);","suggestion":"Guard against an undefined result before reading its fields.","entryPointTrace":{"entryPoint":"POST /api/users/:id","steps":[{"file":"src/controller.ts","line":10,"quote":"async handleRequest(id)"},{"file":"src/service.ts","line":35,"quote":"const user = repository.find(id);"}]},"evidence":[{"file":"src/repository.ts","line":88,"quote":"return rows.find(row => row.id === id);","note":"find() returns undefined when no row matches"}]},{"severity":"error","risk":0.9,"message":"Array index not bounds-checked before access.","file":"src/parser.ts","line":55,"quote":"return items[index];","suggestion":"Add bounds check before accessing the array.","entryPointTrace":{"entryPoint":"parse(data)","steps":[{"file":"src/parser.ts","line":40,"quote":"function parse(data)"},{"file":"src/parser.ts","line":50,"quote":"for (const item of data)"}]},"concreteTrigger":{"input":"items=[1,2,3], index=10","expectedOutput":"RangeError for an out-of-bounds index","actualOutput":"undefined, because the index is never bounds-checked","triggerPath":[{"file":"src/parser.ts","line":55,"quote":"return items[index];"}]},"evidence":[{"file":"src/parser.ts","line":55,"quote":"return items[index];","note":"array access without bounds check"}]},{"severity":"info","risk":0.4,"message":"Unused import spans multiple lines.","file":"src/utils.ts","line":10,"endLine":14},{"severity":"info","risk":0.2,"message":"Log message change loses diagnostic value."},{"severity":"warning","origin":"documentation","message":"New comment restates the code instead of explaining a non-obvious constraint.","file":"src/service.ts","line":55,"evidence":[{"file":"src/service.ts","line":55,"quote":"// Increment the counter by one","note":"the comment repeats the statement below it"}]},{"severity":"warning","risk":0.15,"message":"Retry handler is missing for the payment webhook, which is only reached when the gated legacy-billing flag is enabled for a single market.","file":"src/billing.ts","line":120,"evidence":[{"file":"src/billing.ts","line":120,"quote":"await client.post(webhookUrl, payload);","note":"the webhook call has no retry wrapper"}]},{"severity":"info","risk":0.2,"message":"Badge insertion causes a brief layout shift below the first screen, seen only by in-market visitors about a second after load.","file":"src/badge.ts","line":30,"uiEvidence":[{"scenario":"cart-badge","file":"screenshot-1.png","note":"badge appears only after the list renders"}]}],"traceProvenance":"evidence-based","callStack":[{"frame":"Service.method(params)","children":[{"frame":"Helper.transform(input)","children":[]}]}],"stateTransition":{"from":"entry-frame","to":"exit-frame","steps":[{"frame":"Service.method(params)","captured":[{"name":"dep","value":"Dep { ... }"}],"changes":[{"name":"dep","before":"old","after":"new"}],"children":[{"frame":"Helper.transform(input)","captured":[],"changes":[{"name":"result","before":null,"after":"transformed"}],"children":[]}]}]},"suggestions":["Extract predicate into a named helper for readability."],"approvalReason":"...","approved":true}
 
-Prefer an absolute line number. Degrade to a line range (line + endLine) when the issue spans multiple lines. Omit line and endLine entirely when the issue cannot be pinned to specific lines.
+Prefer an absolute line number. Degrade to a line range (line + endLine) when the issue spans multiple lines. Omit
+line and endLine entirely when the issue cannot be pinned to specific lines.
 Populate each issue's "evidence" array with the file:line citations that substantiated it during validation.
 ${EVIDENCE_REQUIREMENT_RULE}
 ${GRADUATED_EVIDENCE_RULE}
 ${CROSS_REPO_CITATION_RULE}
-Give every citation a "quote" holding the exact text of the cited line, copied from the file; the tool drops citations whose quote is not found on or within ten lines of that line.
+Give every citation a "quote" holding the exact text of the cited line, copied from the file; the tool drops
+citations whose quote is not found on or within ten lines of that line.
 Report one issue per location; never merge findings from several files into one issue.
-Give every issue a "quote" holding the exact text of the line it points at; the tool drops the line number when the quote is not found on or within ten lines of it.
+Give every issue a "quote" holding the exact text of the line it points at; the tool drops the line number when the
+quote is not found on or within ten lines of it.
 When an optional field has no value, omit it from the JSON entirely. Do not use null.
 
 ${JSON_OUTPUT_RULES}`;
@@ -355,25 +416,28 @@ const listUiScenarioFiles = (scenario: UiProbeScenarioResult): string[] => [
   scenario.finalSnapshot,
   'console.json',
   'result.json',
-].filter((file): file is string => Boolean(file));
+].filter((file): file is string => Boolean(file)); // NOSONAR
 
 const formatUiScenarioBullet = (scenario: UiProbeScenarioResult, evidenceDir: string): string => {
   const files = listUiScenarioFiles(scenario).map(file => path.join(evidenceDir, scenario.slug, file));
-  return `- ${scenario.slug} (${scenario.name}) ${describeUiScenarioStatus(scenario)}\n  Files:\n`
-    + files.map(file => `    - ${file}`).join('\n');
+  const fileLines = files.map(file => `    - ${file}`).join('\n');
+  return `- ${scenario.slug} (${scenario.name}) ${describeUiScenarioStatus(scenario)}\n  Files:\n${fileLines}`;
 };
 
-const UI_EVIDENCE_CITABLE_FILES_RULE = 'Cite only screenshot-*.png and snapshot-*.txt files in uiEvidence; '
-  + 'result.json and console.json are for reading and are not accepted as citations.';
+const UI_EVIDENCE_CITABLE_FILES_RULE = `Cite only screenshot-*.png and snapshot-*.txt files in uiEvidence;
+  result.json and console.json are for reading and are not accepted as citations.`;
+
+const UI_EVIDENCE_READING_HINT = `You may read these files: read text files first (snapshot-*.txt, console.json,
+  result.json) and open PNGs with your file reader when a visual check matters.`;
 
 export const buildUiEvidencePromptSection = (input?: UiEvidencePromptInput): string => {
   if (!input) return '';
   const bullets = input.scenarios.map(scenario => formatUiScenarioBullet(scenario, input.evidenceDir));
   return [
     '\n## UI verification evidence',
-    `wf ran browser scenarios against the working tree served at ${input.baseUrl}. Evidence folder: ${input.evidenceDir}`,
-    'You may read these files: read text files first (snapshot-*.txt, console.json, result.json) and open PNGs with your '
-    + 'file reader when a visual check matters.',
+    `wf ran browser scenarios against the working tree served at ${input.baseUrl}.`,
+    `Evidence folder: ${input.evidenceDir}`,
+    UI_EVIDENCE_READING_HINT,
     ...(bullets.length > 0 ? bullets : ['- No scenarios were run.']),
     'A failed scenario is a lead, not a verdict: confirm it against the code and the snapshot before reporting it.',
     UI_EVIDENCE_CITABLE_FILES_RULE,
@@ -392,7 +456,7 @@ type ReviewPromptParams = {
 export const buildReviewPrompt = (
   { diff, guidelines, figmaContextSection, uiEvidence }: ReviewPromptParams,
 ): string => {
-  const numberedGuidelines = guidelines.map((g, i) => (i + 1) + '. ' + g).join('\n');
+  const numberedGuidelines = guidelines.map((g, i) => `${i + 1}. ${g}`).join('\n');
   return [
     `\nCode Changes:\n\`\`\`\n${diff}\n\`\`\``,
     `\nReview Guidelines:\n${numberedGuidelines}`,
@@ -412,7 +476,7 @@ function formatNodeHeader(node: FigmaNodeLayout, indent: string): string {
   const attrs: string[] = [];
   if (node.layoutMode) attrs.push(node.layoutMode.toLowerCase());
   if (node.primaryAxisAlign) attrs.push(node.primaryAxisAlign.toLowerCase().replace('_', '-'));
-  const attrsSuffix = attrs.length ? ' [' + attrs.join(' | ') + ']' : '';
+  const attrsSuffix = attrs.length ? ` [${attrs.join(' | ')}]` : '';
   return `${indent}${node.name}${dims}${attrsSuffix}`;
 }
 
@@ -446,7 +510,7 @@ function formatNodeLayout(node: FigmaNodeLayout, indent = ''): string {
   const typo = formatNodeTypography(node, indent);
   if (typo) lines.push(typo);
   if (node.text) {
-    const preview = node.text.length > 60 ? node.text.slice(0, 60) + '…' : node.text;
+    const preview = node.text.length > 60 ? `${node.text.slice(0, 60)}…` : node.text;
     lines.push(`${indent}  [text:"${preview}"]`);
   }
   if (node.children?.length) {
@@ -464,36 +528,50 @@ export const buildFigmaContextSection = (frames: FigmaFrameContext[]): string =>
 };
 
 export const deriveModelSource = (provider: string, model: string): string => {
-  const prefixMap: Record<string, string> = { anthropic: 'claude-', deepseek: 'deepseek-', google: 'gemini-', openai: 'gpt-' };
+  const prefixMap: Record<string, string> = {
+    anthropic: 'claude-',
+    deepseek: 'deepseek-',
+    google: 'gemini-',
+    openai: 'gpt-',
+  };
   const prefix = prefixMap[provider] ?? '';
   return model.startsWith(prefix) ? model.slice(prefix.length) : model;
 };
 
+const UI_DESIGN_SCREENSHOTS_PLAN_GUIDANCE
+  = 'These screenshots accompany this prompt call — as inline images, or as file paths you can read from disk. '
+    + 'Do not guess spacing, colour, or typography values — derive all values from the design reference.';
+
 export function formatUiDesignScreenshotsPlanPromptSection(paths: string[]): string {
   if (!paths.length) return '';
   const basenames = paths.map(p => `- ${path.basename(p)}`).join('\n');
-  return `UI design screenshots provided:\n${basenames}\nThese screenshots accompany this prompt call — as inline images, or as file paths you can read from disk. Do not guess spacing, colour, or typography values — derive all values from the design reference.`;
+  return `UI design screenshots provided:\n${basenames}\n${UI_DESIGN_SCREENSHOTS_PLAN_GUIDANCE}`;
 }
 
-export function formatUiDesignScreenshotPathsPromptSection(paths: string[]): string {
-  if (!paths.length) return '';
-  const list = paths.map(p => `- ${p}`).join('\n');
-  return 'Design screenshots (accessible via filesystem):\n'
-    + `${list}\n`
-    + 'You MUST open and inspect every screenshot listed above with your file-reading tool before doing any UI '
+const UI_DESIGN_SCREENSHOT_PATHS_INSPECTION_RULE
+  = 'You MUST open and inspect every screenshot listed above with your file-reading tool before doing any UI '
     + 'work. Derive layout structure, alignment, spacing, sizing, spatial relationships between components, '
     + 'colour, typography, iconography, border radii, elevation, exact copy and label casing, content order, '
     + 'component states, affordance types (button vs link), divider usage, badge and count formatting, '
     + 'truncation and ellipsis rules, image treatment (crops, overlays, gradients), responsive behaviour across '
     + 'frame widths, and any empty, loading, or error layouts shown from these images — do not guess, and do '
     + 'not rely on the plan text alone.';
+
+export function formatUiDesignScreenshotPathsPromptSection(paths: string[]): string {
+  if (!paths.length) return '';
+  const list = paths.map(p => `- ${p}`).join('\n');
+  return `Design screenshots (accessible via filesystem):\n${list}\n${UI_DESIGN_SCREENSHOT_PATHS_INSPECTION_RULE}`;
 }
 
 export function buildUiDesignComplianceSystemPromptSection(
   context: { figmaLinks?: string[]; uiDesignScreenshots?: string[] }
 ): string {
   if (!context.figmaLinks?.length && !context.uiDesignScreenshots?.length) return '';
-  return '**UI design compliance (survives compaction)**\nDesign reference is active for this task. Implement the UI to strictly match the design provided — Figma frames or screenshots as listed. Every spacing value, colour token, typography rule, and layout property must come from the design reference or from existing design system conventions already in the repository. Never invent new CSS classes, Tailwind utilities, or style values not grounded in the design reference or the codebase design system.';
+  return '**UI design compliance (survives compaction)**\nDesign reference is active for this task. Implement the '
+    + 'UI to strictly match the design provided — Figma frames or screenshots as listed. Every spacing value, '
+    + 'colour token, typography rule, and layout property must come from the design reference or from existing '
+    + 'design system conventions already in the repository. Never invent new CSS classes, Tailwind utilities, or '
+    + 'style values not grounded in the design reference or the codebase design system.';
 }
 
 export const uiProbePlanningSystemPrompt
@@ -507,7 +585,8 @@ type UiProbePlanningPromptParams = {
   baseUrl: string;
 };
 
-const uiProbeDslGuidance = `Each scenario is {"name":"short title","route":"/path","steps":[...]}. Steps run in order; each is one of:
+const uiProbeDslGuidance = `Each scenario is {"name":"short title","route":"/path","steps":[...]}.
+Steps run in order; each is one of:
 - {"action":"goto","route":"/path"}
 - {"action":"click","selector":"..."}
 - {"action":"fill","selector":"...","value":"..."}
@@ -515,19 +594,25 @@ const uiProbeDslGuidance = `Each scenario is {"name":"short title","route":"/pat
 - {"action":"expectText","text":"...","selector":"..."} (waits for the text, selector optional)
 - {"action":"expectVisible","selector":"..."}
 - {"action":"screenshot"}
-Example: {"scenarios":[{"name":"cart badge","route":"/cart","steps":[{"action":"click","selector":"[data-testid=add]"},{"action":"expectText","text":"1 item"},{"action":"screenshot"}]}]}`;
+Example: {"scenarios":[{"name":"cart badge","route":"/cart","steps":[{"action":"click",
+"selector":"[data-testid=add]"},{"action":"expectText","text":"1 item"},{"action":"screenshot"}]}]}`;
+
+const UI_PROBE_PLANNING_TASK = 'Plan browser scenarios that check the UI behaviour changed by the diff below.';
+
+const UI_PROBE_ROUTE_AND_SELECTOR_RULE = 'Routes start with /; a route is never a full URL. '
+  + 'Prefer data-testid and role selectors; never use generated class names.';
 
 export const buildUiProbePlanningPrompt = (
   { diff, guidelines, ticketContext, baseUrl }: UiProbePlanningPromptParams,
 ): string => [
-  `The app from the working tree is running at ${baseUrl}. Plan browser scenarios that check the UI behaviour changed by the diff below.`,
+  `The app from the working tree is running at ${baseUrl}. ${UI_PROBE_PLANNING_TASK}`,
   'Read the routes, components and test ids in the repository so every route and selector you use exists.',
   `\nTicket context:\n${ticketContext}`,
   `\nReview guidelines:\n${guidelines.map((guideline, index) => `${index + 1}. ${guideline}`).join('\n')}`,
   `\nCode Changes:\n\`\`\`\n${diff}\n\`\`\``,
   `\n${uiProbeDslGuidance}`,
   `Limits: at most ${MAX_UI_PROBE_SCENARIOS} scenarios and ${MAX_UI_PROBE_STEPS} steps per scenario.`,
-  'Routes start with /; a route is never a full URL. Prefer data-testid and role selectors; never use generated class names.',
+  UI_PROBE_ROUTE_AND_SELECTOR_RULE,
   'A final screenshot and accessibility snapshot are taken automatically after every scenario.',
   'Return {"scenarios":[]} when nothing in the diff is reachable in a browser.',
   `\n${JSON_OUTPUT_RULES}`,
