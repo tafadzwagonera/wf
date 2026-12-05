@@ -7,7 +7,14 @@ description: Plan review gate — thorough self-review before exiting plan mode.
 
 Verify every line reference, return type, and call chain claim against actual source code before presenting the plan for approval. Do not rely on memory — re-read the relevant files to confirm.
 
-Have sub-agents adversarially review the plan for accuracy and design consistency before presenting it.
+You must have sub-agents review the plan for accuracy and design consistency before presenting it, and every sub-agent must run on a low-cost model (for example Haiku in Claude Code, or the cheapest model the tool offers). Do not do this review inline when a sub-agent tool is available, and do not use a high-cost model for it: the sub-agents only gather cited evidence, so a cheap model is enough and you do the judging.
+
+- **Sub-agents investigate, you judge.** Sub-agents only discover: they read the code, collect file:line evidence (including refuting and partial evidence), and give recommendations. They never decide whether a plan claim stands, and never assign severity or risk. You weigh their evidence for consistency and user impact, then keep, discard, reclassify, or re-score each claim. Your only inline reading is re-reading the lines a sub-agent cited.
+- **Treat every plan claim as a hypothesis.** Each risk, assumption, reuse candidate, line reference, call chain, and cited convention is a hypothesis until a read-only sub-agent reports file:line evidence that confirms or refutes it, including the call sites, consumers, and tests that bound how often it is hit. Ask for the evidence that would disprove it, not for agreement. A refuted assumption becomes a risk, stated with the evidence that disproved it.
+- **Brief every sub-agent the same way.** Each brief names one hypothesis or thread, requires file:line citations with the exact quote of each cited line for every claim, and states that uncited claims will be discarded. The brief must not ask the sub-agent to rate, downgrade, or discard anything, and must tell it to use read-only tools only and never modify anything.
+- **Split by independent thread, in parallel.** When the plan spans several repositories or areas, dispatch one read-only sub-agent per thread in a single message: one confirms each reuse candidate still fits this ticket, one traces the real call sites and consumers for each repository or area, one verifies the cited conventions still hold for the files being changed. For a single-repository, single-area plan, do the same checks inline with read-only tools, since delegation only pays off when the threads are independent.
+- **Discard what is not evidenced.** Drop any sub-agent claim without a file:line citation and quote it actually read, and re-read the cited lines yourself before adopting a surprising one.
+- **Record the outcome.** Revise the plan from substantiated findings only, and keep the evidence for any risk you retain.
 
 A hook deterministically blocks plan submission until this review is recorded: depending on the CLI, either a PreToolUse hook denies ExitPlanMode, or a Stop hook blocks any turn whose final message contains a `<proposed_plan>` block. Once the verification and adversarial review above pass, run `~/Projects/wf/src/hooks/plan-review-gate.sh mark` from the project directory, then present the plan. The marker is consumed when the plan goes through and expires after 60 minutes, so re-run it after revising a plan.
 
@@ -17,6 +24,21 @@ Write the approved plan as a self-contained markdown file named `YYYY-MM-DD-<slu
 
 `ExitPlanMode`'s own result always says something like "You can now start coding" — that is generic tool boilerplate, not a signal specific to this workflow, and it does not override the instruction above. Treat it as noise; still write the dated plan file and stop.
 
-When a backlog has several themes, write one dated plan document per theme in the same directory. These files are later consumed as `wf issue -c <plan>.md` inputs, and the user drives implementation separately.
+## Splitting large plans
+
+Split the approved plan into several standalone documents in the same directory when the changeset is large: it has several themes, it has independent phases that would each be a separate `wf issue` run, or it touches more than one repository. Keep a small, single-theme, single-repository plan as one document.
+
+- **One document per theme or phase**, named `YYYY-MM-DD-<slug>.md`.
+- **One document per repository**, named `YYYY-MM-DD-<slug>-<repo>.md`, generated automatically whenever the plan touches more than one repository. Each repository document holds only the steps, files, and verification for that repository, and names the repository directory it must run in.
+- When a plan is split by both theme and repository, write one document per theme-repository pair and keep the same slug prefix so the files sort together.
+
+Every document must stand alone, because each is later fed to `wf issue -c <plan>.md` by itself with no access to this conversation. Each one includes:
+
+- Context: why the change is needed, copied rather than referenced.
+- Its own scope, steps, critical files, constraints, risks, approvals already granted, and verification.
+- `Depends on`: the other documents that must be done first, by filename, and what each provides (for example, the interface or contract this document uses). Write `None` when it stands first.
+- Any cross-repository contract (API shape, types, names) repeated in full in every document that relies on it, so no document needs another one open.
+
+Do not leave a document that says "see the other plan" for essential facts. After writing, report the files in the order they should run. These files are consumed as `wf issue -c <plan>.md` inputs, and the user drives implementation separately.
 
 Once the plan files are written and verified, end the turn and wait for further instructions.
