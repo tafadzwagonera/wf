@@ -172,10 +172,10 @@ export const planFileListingInstructions = `3. Files that will be **modified** â
 7. New repositories that must be created (not yet existing locally) â€” a subset of affectedRepositories. Omit or
    leave empty when the plan only touches existing repos`;
 
-export const planChangePrinciple = 'Change principle: propose the most effective and sustainable change scoped to '
-  + 'the ticket, including renames and cleanups that the change itself makes necessary. When a step extracts a '
-  + 'helper, every remaining inline copy is migrated or deferred by name. Limit verification to files edited by '
-  + 'this plan. Prefer changes that are replaceable or deletable without cascading effects.';
+export const planChangePrinciple = `Change principle: propose the most effective and sustainable change
+  scoped to the ticket, including renames and cleanups that the change itself makes necessary.
+  When a step extracts a helper, every remaining inline copy is migrated or deferred by name. Limit verification to
+  files edited by this plan. Prefer changes that are replaceable or deletable without cascading effects.`;
 
 export const EVIDENCE_REQUIREMENT_RULE = `Evidence rule:
      every warning or error carries at least one evidence citation (documentation findings are exempt); for
