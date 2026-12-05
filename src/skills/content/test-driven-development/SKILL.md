@@ -29,7 +29,9 @@ Stop and reassess when a test passes immediately with no implementation, when yo
 ### Good tests
 
 - Before writing the test, point to the requirement it encodes and name the production change that would make it fail.
-- Assert on real output values. When you inspect a mocked collaborator's arguments, also assert it was called.
+- Assert on real output values, not on the absence of failure.
+- Mock what the project does not own or control — I/O, OS, network, external services, clock — and use real collaborators for internal code the project owns. A mocked internal function couples the test to wiring, not behavior. When mocking an internal collaborator is unavoidable (deep DI trees, transitive setup cost), consider whether extracting the logic into a pure function removes the need; when the deviation is accepted, state what was mocked and why, and assert the mock was called so the test fails when the wiring disappears.
+- Mock at system boundaries (network, database, filesystem, clock, external services), not around internal collaborators the project owns. A test that mocks an internal function couples itself to wiring instead of behavior — it passes when the real integration is broken. When mocking an internal collaborator is unavoidable (deep DI trees, prohibitive setup cost), report the deviation and the reason so the user can judge whether to accept it or restructure the boundary.
 - Cover one behavior per test; a name that needs "and" usually means two tests.
 - Use `jest.restoreAllMocks()` in `afterEach`.
 - When a test fails after a change, consult the requirement to decide whether the code or the test is wrong. Never edit an assertion to match the current output.
