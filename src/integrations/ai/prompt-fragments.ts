@@ -82,6 +82,15 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
      logic already exists elsewhere (reuse it), and whether a failure is visible beyond a log line.
    - Each test step states its observable assertion; when a collaborator is mocked, also assert after the act
      step that it was called and with what arguments (extends the strongest-viable-positive-check rule above).
+   - Mock what the project does not own or control (I/O, OS, network, external services, clock) —
+     these are system boundaries where real dependencies are non-deterministic, slow, or unavailable
+     in test. Use real collaborators for internal code the project owns: a mock of an internal
+     function couples the test to wiring, not behavior, and passes when the real integration is
+     broken. When a unit is hard to test without mocking its own collaborators — deep dependency
+     trees, framework DI requirements, or transitive setup cost — treat that as a design signal
+     first: the boundary may be in the wrong place and a pure-function extraction may remove the
+     need. When the deviation is accepted, state what was mocked, why the boundary could not move,
+     and assert that the mock was called — so the test fails when the wiring disappears.
    - Each entry in \`steps\` is an object with a \`description\` and an optional \`intent\`. Add an \`intent\`
      only when the step prescribes a literal (a call chain, signature, regex, or test name), stated as a goal
      checkable from the diff. Omit \`intent\` for every other step.
@@ -242,7 +251,12 @@ export const buildPlanVerificationBlock = (hasNodeInfra: boolean): string => {
 export const buildPlanTestConventionsBlock = (hasTestInfra: boolean): string => {
   if (!hasTestInfra) return '';
   return `Test convention principle: match the repo's detected patterns for mock cleanup, DI wiring, and isolation.
-    Keep mock setup concrete — conditional or partial mocks hide failures.`;
+    Keep mock setup concrete — conditional or partial mocks hide failures. Mock what the project does not own or
+    control (I/O, OS, network, external services, clock), not internal collaborators the project owns — a mock of an
+    internal function tests wiring, not behavior, and passes when the real integration is broken. When mocking an
+    internal collaborator is unavoidable (deep DI trees, transitive setup cost), first consider whether extracting
+    the logic into a pure function removes the need; when the deviation is accepted, report what was mocked, why the
+    boundary could not move, and assert the mock was called so the test breaks when the wiring disappears.`;
 };
 
 /**
