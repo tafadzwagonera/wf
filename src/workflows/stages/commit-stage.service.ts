@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AiService, requireAiResponseContent } from '../../integrations/ai/ai.service';
+import { AiService } from '../../integrations/ai/ai.service';
 import {
   parseDiffFileStats,
   formatDiffStatSummary,
@@ -67,8 +67,7 @@ export class CommitStageService {
     correction?: string;
   }): Promise<string> {
     const prompt = this.buildCommitPrompt(options);
-    const response = await this.aiService.execute({ prompt, maxTokens: 500, temperature: 0.7, stage: 'commit' });
-    return requireAiResponseContent(response, 'AI provider returned an empty commit message response');
+    return this.aiService.generateCommitText({ prompt, temperature: 0.7 });
   }
 
   private normalizeCommitMessage(

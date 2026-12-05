@@ -952,6 +952,36 @@ describe('AiService', () => {
   });
 
   describe('non-review empty response handling', () => {
+    it.each([
+      ['stopReason', { stopReason: 'max_tokens' }],
+      ['finishReason length', { finishReason: 'length' }],
+      ['finishReason MAX_TOKENS', { finishReason: 'MAX_TOKENS' }],
+    ])('raises a truncation error for commit %s', async (_label, reason) => {
+      const adapter = createAdapter();
+      adapter.execute.mockResolvedValueOnce({ content: '', ...reason });
+      const service = new AiService(mockLogger, adapter, createConfigService());
+
+      await expect(service.generateCommitMessage('diff --git a/file b/file', [])).rejects.toMatchObject({
+        category: 'truncation',
+        message: expect.stringContaining('stages.commit.maxTokens'),
+      });
+      expect(adapter.execute).toHaveBeenCalledTimes(1);
+      expect(adapter.execute.mock.calls[0][0]).toEqual(expect.objectContaining({ maxTokens: 500, stage: 'commit' }));
+    });
+
+    it('uses the configured commit token limit', async () => {
+      const adapter = createAdapter();
+      adapter.execute.mockResolvedValueOnce({ content: 'fix: commit' });
+      const config = createConfigService();
+      (config.get as jest.Mock).mockImplementation((key: string, defaultValue?: unknown) =>
+        key === 'stages.commit.maxTokens' ? 700 : defaultValue);
+      const service = new AiService(mockLogger, adapter, config);
+
+      await expect(service.generateCommitMessage('diff --git a/file b/file', [])).resolves.toBe('fix: commit');
+      expect(adapter.execute).toHaveBeenCalledTimes(1);
+      expect(adapter.execute.mock.calls[0][0]).toEqual(expect.objectContaining({ maxTokens: 700, stage: 'commit' }));
+    });
+
     it('raises an AiProviderError with provider metadata when findings output is blank', async () => {
       const adapter = createAdapter();
       adapter.execute.mockResolvedValueOnce({

@@ -14,6 +14,7 @@ describe('CommitStageService', () => {
             execute: jest.fn().mockResolvedValue({
               content: 'fix(auth): restore login redirect',
             }),
+            generateCommitText: jest.fn().mockResolvedValue('fix(auth): restore login redirect'),
             generateCommitMessage: jest.fn().mockResolvedValue('fix: restore login redirect'),
           },
         },
@@ -39,17 +40,18 @@ describe('CommitStageService', () => {
       conventional: true,
     });
 
-    expect(aiService.execute).toHaveBeenCalledWith(
-      expect.objectContaining({
-        stage: 'commit',
-      })
-    );
+    const generateCommitText = aiService.generateCommitText as jest.Mock;
+    expect(generateCommitText).toHaveBeenCalledTimes(1);
+    expect(generateCommitText.mock.calls[0][0]).toEqual(expect.objectContaining({
+      prompt: expect.stringContaining('Use conventional commits format'),
+      temperature: 0.7,
+    }));
     expect(message).toBe('PROJ-123: fix(auth): restore login redirect');
   });
 
   it('instructs the model to use "feat" only for new behavior, not behavior-preserving fixes', async () => {
     const { service, aiService } = await buildService();
-    const execute = aiService.execute as jest.Mock;
+    const execute = aiService.generateCommitText as jest.Mock;
 
     await service.generateCommitMessage({
       diff: 'diff --git a/file b/file',
@@ -63,7 +65,7 @@ describe('CommitStageService', () => {
 
   it('surfaces scopes used in recent standalone commit history', async () => {
     const { service, aiService } = await buildService();
-    const execute = aiService.execute as jest.Mock;
+    const execute = aiService.generateCommitText as jest.Mock;
 
     await service.generateCommitMessage({
       diff: 'diff --git a/file b/file',
@@ -78,7 +80,7 @@ describe('CommitStageService', () => {
 
   it('omits the known-scopes line when no recent commit history is supplied', async () => {
     const { service, aiService } = await buildService();
-    const execute = aiService.execute as jest.Mock;
+    const execute = aiService.generateCommitText as jest.Mock;
 
     await service.generateCommitMessage({
       diff: 'diff --git a/file b/file',
@@ -92,8 +94,8 @@ describe('CommitStageService', () => {
 
   it('omits conventional-format examples and instructions when --conventional is not requested', async () => {
     const { service, aiService } = await buildService();
-    const execute = aiService.execute as jest.Mock;
-    execute.mockResolvedValueOnce({ content: 'JWT token validation' });
+    const execute = aiService.generateCommitText as jest.Mock;
+    execute.mockResolvedValueOnce('JWT token validation');
 
     await service.generateCommitMessage({ diff: 'diff --git a/file b/file', ticketKey: 'PROJ-123' });
 
@@ -124,10 +126,10 @@ describe('CommitStageService', () => {
 
   it('retries the standalone prompt when the type implies docs-only but source files changed', async () => {
     const { service, aiService } = await buildService();
-    const execute = aiService.execute as jest.Mock;
+    const execute = aiService.generateCommitText as jest.Mock;
     execute
-      .mockResolvedValueOnce({ content: 'docs(review): document the thing' })
-      .mockResolvedValueOnce({ content: 'fix(review): isolate verification in a worktree' });
+      .mockResolvedValueOnce('docs(review): document the thing')
+      .mockResolvedValueOnce('fix(review): isolate verification in a worktree');
 
     const diff = 'diff --git a/src/app.ts b/src/app.ts\n+++ b/src/app.ts\n+const x = 1;\n'
       + 'diff --git a/README.md b/README.md\n+++ b/README.md\n+docs line\n';
@@ -142,8 +144,8 @@ describe('CommitStageService', () => {
 
   it('does not retry the standalone prompt when the changeset really is docs-only', async () => {
     const { service, aiService } = await buildService();
-    const execute = aiService.execute as jest.Mock;
-    execute.mockResolvedValueOnce({ content: 'docs(review): document the thing' });
+    const execute = aiService.generateCommitText as jest.Mock;
+    execute.mockResolvedValueOnce('docs(review): document the thing');
 
     const diff = 'diff --git a/README.md b/README.md\n+++ b/README.md\n+docs line\n';
 
@@ -154,25 +156,30 @@ describe('CommitStageService', () => {
 
   it('raises an AiProviderError instead of normalizing a blank standalone commit response', async () => {
     const { service, aiService } = await buildService();
-    (aiService.execute as jest.Mock).mockResolvedValueOnce({
-      content: '',
-      provider: 'openai',
-      model: 'gpt-5.4',
-    });
+    const generateCommitText = aiService.generateCommitText as jest.Mock;
+    generateCommitText
+      .mockResolvedValueOnce('docs(review): document the thing')
+      .mockRejectedValueOnce(new AiProviderError('Commit response was truncated', undefined, true, 'truncation'));
+
+    const diff = 'diff --git a/src/app.ts b/src/app.ts\n+++ b/src/app.ts\n+const x = 1;\n'
+      + 'diff --git a/README.md b/README.md\n+++ b/README.md\n+docs line\n';
 
     await expect(
       service.generateCommitMessage({
-        diff: 'diff --git a/file b/file',
+        diff,
         ticketKey: 'PROJ-123',
         conventional: true,
       })
-    ).rejects.toMatchObject({
-      message: 'AI provider returned an empty commit message response',
-      details: expect.objectContaining({
-        provider: 'openai',
-        model: 'gpt-5.4',
-      }),
-    } satisfies Partial<AiProviderError>);
+    ).rejects.toMatchObject({ category: 'truncation' } satisfies Partial<AiProviderError>);
+    expect(generateCommitText).toHaveBeenCalledTimes(2);
+    expect(generateCommitText.mock.calls[0][0]).toEqual(expect.objectContaining({
+      prompt: expect.not.stringContaining('Correction:'),
+      temperature: 0.7,
+    }));
+    expect(generateCommitText.mock.calls[1][0]).toEqual(expect.objectContaining({
+      prompt: expect.stringContaining('Correction:'),
+      temperature: 0.7,
+    }));
   });
 
   describe('requested commit format without a ticket key', () => {

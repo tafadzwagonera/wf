@@ -15,7 +15,7 @@ import type { NormalizedWfConfig } from '../../../config/wf-config-loader';
 
 const DEFAULT_MODEL = 'gemini-2.5-pro';
 
-// Arbitrarily chosen safe power of two (2^12). For gemini-2.5-* thinking
+// Arbitrarily chosen safe power of two (2^12). For Gemini thinking
 // models, maxOutputTokens is a shared budget covering both thinking tokens and
 // response tokens — a low per-call override (e.g. 500) can be exhausted by
 // thinking alone, leaving no tokens for the actual response. This floor
@@ -79,14 +79,13 @@ const extractContentParts = (response: GeminiResponseShape): string[] | undefine
 
 /**
  * Computes the effective maxOutputTokens for a Gemini request.
- * @param model - The Gemini model name.
  * @param requestTokens - Per-request token override, if any.
  * @param adapterTokens - Adapter-level default max tokens.
  * @returns Effective maxOutputTokens value.
  */
-const resolveMaxOutputTokens = (model: string, requestTokens: number | undefined, adapterTokens: number): number => {
+const resolveMaxOutputTokens = (requestTokens: number | undefined, adapterTokens: number): number => {
   const base = requestTokens ?? adapterTokens;
-  return model.startsWith('gemini-2.5') ? Math.max(base, MAX_TOKENS) : base;
+  return Math.max(base, MAX_TOKENS);
 };
 
 /**
@@ -189,7 +188,7 @@ export class GeminiAdapter implements LlmAdapter, OnModuleInit {
 
   private buildModel(client: GoogleGenerativeAI, request: AIRequest | AIConversationRequest) {
     const model = request.model || this.model;
-    const maxOutputTokens = resolveMaxOutputTokens(model, request.maxTokens, this.maxTokens);
+    const maxOutputTokens = resolveMaxOutputTokens(request.maxTokens, this.maxTokens);
     return { model, generativeModel: buildGeminiModel(
       client, model, this.prependConfig(request.systemPrompt), maxOutputTokens, request.temperature ?? 0.7
     ) };

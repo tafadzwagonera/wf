@@ -23,6 +23,10 @@ describe('GeminiAdapter', () => {
     (loadAiContextConfig as jest.MockedFunction<typeof loadAiContextConfig>).mockResolvedValue('');
   });
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   const createAdapter = (configOverrides?: Record<string, string | number>) => {
     const mockConfigService = {
       get: jest.fn((key: string, defaultValue?: unknown) => {
@@ -111,6 +115,27 @@ describe('GeminiAdapter', () => {
           }),
         })
       );
+    });
+
+    it.each([
+      ['uses the floor for newer Gemini models', 'gemini-3.8-flash', 200, 4096],
+      ['preserves requests above the floor', 'gemini-3.8-flash', 5000, 5000],
+    ])('%s', async (_label, model, requestedTokens, expectedTokens) => {
+      const adapter = createAdapter({ 'ai.maxTokens': requestedTokens });
+      const mockGenerateContent = jest.fn().mockResolvedValue({ response: { text: () => 'ok' } });
+      const mockGetGenerativeModel = jest.fn().mockReturnValue({ generateContent: mockGenerateContent });
+      (adapter as unknown as { client: GoogleGenerativeAI }).client = {
+        getGenerativeModel: mockGetGenerativeModel,
+      } as unknown as GoogleGenerativeAI;
+      (adapter as unknown as { model: string }).model = model;
+      (adapter as unknown as { maxTokens: number }).maxTokens = requestedTokens;
+
+      await adapter.execute({ prompt: 'hello', maxTokens: requestedTokens });
+
+      expect(mockGetGenerativeModel).toHaveBeenCalledTimes(1);
+      expect(mockGetGenerativeModel.mock.calls[0][0]).toEqual(expect.objectContaining({
+        generationConfig: expect.objectContaining({ maxOutputTokens: expectedTokens }),
+      }));
     });
 
     it('preserves metadata for blank Gemini text responses', async () => {

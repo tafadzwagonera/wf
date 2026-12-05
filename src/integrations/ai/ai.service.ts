@@ -109,6 +109,7 @@ export { REVIEW_VERDICT_APPROVED, REVIEW_VERDICT_CHANGES_REQUESTED } from '../..
 const DEFAULT_PLAN_MAX_TOKENS = 16384 as const;
 const DEFAULT_FINDINGS_MAX_TOKENS = 16384 as const;
 const DEFAULT_REVIEW_MAX_TOKENS = 16384 as const;
+const DEFAULT_COMMIT_MAX_TOKENS = 500 as const;
 
 /**
  * Strips a single wrapping Markdown code fence from LLM output.
@@ -777,7 +778,7 @@ const throwIfTruncated = (response: AIResponse, stage: string): void => {
       || response.finishReason === 'MAX_TOKENS';
   if (!truncated) return;
   throw new AiProviderError(
-    `${stage} response was truncated due to output token limit — the model ran out of space before completing the JSON. Increase stages.${stage.toLowerCase()}.maxTokens in wf.config.ts.`,
+    `${stage} response was truncated due to output token limit — the model ran out of space before completing its response. Increase stages.${stage.toLowerCase()}.maxTokens in wf.config.ts.`,
     { stopReason: response.stopReason, finishReason: response.finishReason, usage: response.usage },
     true,
     'truncation'
@@ -1178,13 +1179,19 @@ export class AiService {
     return this.parseFindingsResponse(response);
   }
 
+  async generateCommitText(params: { prompt: string; systemPrompt?: string; temperature: number }): Promise<string> {
+    const maxTokens = this.configService.get<number>('stages.commit.maxTokens', DEFAULT_COMMIT_MAX_TOKENS);
+    const response = await this.execute({ ...params, maxTokens, stage: 'commit' });
+    throwIfTruncated(response, 'Commit');
+    return requireAiResponseContent(response, 'AI provider returned an empty commit message response');
+  }
+
   private async runCommitPrompt(params: CommitPromptParams): Promise<string> {
     const { diff, commitHistory, formatInstructions, detectedFormat, ticketContext, correction } = params;
     const prompt = buildCommitPrompt(
       diff, commitHistory, formatInstructions, detectedFormat, ticketContext, correction
     );
-    const response = await this.execute({ prompt, systemPrompt: commitSystemPrompt, temperature: 0.3, maxTokens: 200, stage: 'commit' });
-    return requireAiResponseContent(response, 'AI provider returned an empty commit message response');
+    return this.generateCommitText({ prompt, systemPrompt: commitSystemPrompt, temperature: 0.3 });
   }
 
   async generateCommitMessage(
