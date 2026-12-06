@@ -77,6 +77,24 @@ describe('formatEditDiffLines', () => {
   });
 });
 
+describe('formatEditDiffLines colour', () => {
+  const originalChalkLevel = chalk.level;
+
+  beforeAll(() => {
+    chalk.level = 3;
+  });
+
+  afterAll(() => {
+    chalk.level = originalChalkLevel;
+  });
+
+  it('paints added lines in a dimmed dark green', () => {
+    expect(formatEditDiffLines({ oldText: '', newText: 'x', maxLines: 20 })).toEqual([
+      chalk.hex('#2e7d32').dim('+ x'),
+    ]);
+  });
+});
+
 describe('findLineNumber', () => {
   it.each([
     ['first line', 'alpha\nbeta', 'alpha', 1],

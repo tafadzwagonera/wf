@@ -1,3 +1,4 @@
+import chalk from 'chalk';
 import { colors as consolaColors } from 'consola/utils';
 
 const preserveLines = (color: (text: string | number) => string) => (value: string | number): string => {
@@ -38,4 +39,9 @@ export const provenanceColors = {
   'evidence-based': colors.green,
   'best-effort': colors.yellow,
   unavailable: colors.gray,
+};
+
+export const diffColors = {
+  added: (text: string): string => chalk.hex('#2e7d32').dim(text),
+  removed: (text: string): string => chalk.red.dim(text),
 };

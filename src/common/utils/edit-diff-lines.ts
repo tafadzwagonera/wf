@@ -1,4 +1,5 @@
 import chalk from 'chalk';
+import { diffColors } from '../presentation/theme';
 
 export const DIFF_LINE_CAP = 20;
 
@@ -56,8 +57,8 @@ export const formatEditDiffLines = (
   const { prefix, removedLines, addedLines } = trimCommonLines(oldText, newText);
   const firstLine = startLine === undefined ? undefined : startLine + prefix;
   const width = String((firstLine ?? 0) + Math.max(removedLines.length, addedLines.length) - 1).length;
-  const removed = renderLines(removedLines, { marker: '-', paint: chalk.red.dim, firstLine, width });
-  const added = renderLines(addedLines, { marker: '+', paint: chalk.green.dim, firstLine, width });
+  const removed = renderLines(removedLines, { marker: '-', paint: diffColors.removed, firstLine, width });
+  const added = renderLines(addedLines, { marker: '+', paint: diffColors.added, firstLine, width });
   const changed = [...removed, ...added];
   if (changed.length <= maxLines) return changed;
   return [...changed.slice(0, maxLines), chalk.gray.dim(`… ${changed.length - maxLines} more lines`)];
