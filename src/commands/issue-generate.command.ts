@@ -1,3 +1,4 @@
+import { Inject } from '@nestjs/common';
 import { Command, CommandRunner, Option } from 'nest-commander';
 import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
 import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
@@ -25,7 +26,6 @@ import {
 import { UniversalTicket, TicketType, TicketPriority } from '../common/dto/universal-ticket.dto';
 import { generateTicketSchema } from '../common/types/generate-ticket.schema';
 import { appendToLogFile } from '../common/logger/log-file-writer';
-import inquirer from 'inquirer';
 import chalk from 'chalk';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -50,6 +50,7 @@ import {
   type CrossRepoContext,
 } from '../common/utils/detect-cross-repo-patterns';
 import { expandGitHubRepo, isGitHubHost } from '../integrations/issue-trackers/github/github-host';
+import { PromptService } from '../common/presentation/prompt.service';
 
 const MAX_SOURCE_CONTENT_LENGTH = 30_000;
 const SLACK_CHANNEL_HISTORY_LIMIT = 50;
@@ -218,6 +219,9 @@ export class IssueGenerateCommand extends CommandRunner {
     super();
   }
 
+  @Inject(PromptService)
+  private readonly promptService: PromptService;
+
   @Option({
     flags: '--jira-api-mode <legacy|scoped>',
     description: 'Override Jira API mode for this run',
@@ -231,7 +235,7 @@ export class IssueGenerateCommand extends CommandRunner {
     if (!options?.silent) {
       printCommandHeader('issue:generate');
     }
-    await ensureWfHome();
+    await ensureWfHome(this.promptService);
 
     await executeAsyncWithCatch({ fn: async () => {
       if (!passedParams || passedParams.length === 0) {
@@ -1025,13 +1029,10 @@ export class IssueGenerateCommand extends CommandRunner {
   private async promptSourceSelection(
     source: string, matches: Array<{ repoInput: string; filePath: string }>
   ): Promise<LocalSourceResolution> {
-    const answers = await inquirer.prompt([{
-      type: 'checkbox', name: 'selectedSources',
+    const selected = await this.promptService.checkbox({
       message: 'Select matching files for ' + source + ':',
-      prefix: ' ',
       choices: matches.map(m => ({ name: m.repoInput + ': ' + m.filePath, value: m.filePath })),
-    }]);
-    const selected = (answers.selectedSources ?? []) as string[];
+    });
     const repoInputs = matches.filter(m => selected.includes(m.filePath)).map(m => m.repoInput);
     return { concreteSources: selected, matchedRepoInputs: repoInputs };
   }
@@ -1129,14 +1130,11 @@ export class IssueGenerateCommand extends CommandRunner {
   private async promptSaveRepoSelection(
     repos: Array<{ input: string; basePath: string }>
   ): Promise<string[]> {
-    const answers = await inquirer.prompt([{
-      type: 'checkbox', name: 'selectedRepos',
+    return this.promptService.checkbox({
       message: 'Select repositories to save the generated artifact into:',
-      prefix: ' ',
       choices: repos.map(r => ({ name: r.input + ': ' + r.basePath, value: r.input })),
       validate: (sel: string[]) => sel.length > 0 || 'Select at least one repository to save the generated artifact.',
-    }]);
-    return answers.selectedRepos as string[];
+    });
   }
 
   /**
@@ -1277,9 +1275,7 @@ export class IssueGenerateCommand extends CommandRunner {
     const approved: string[] = [];
     for (const bullet of bullets) {
       console.log(chalk.cyan('  ' + bullet));
-      const { accept } = await inquirer.prompt([
-        { type: 'confirm', name: 'accept', message: 'Include this point?', prefix: ' ', default: true },
-      ]);
+      const accept = await this.promptService.confirm({ message: 'Include this point?', default: true });
       if (accept) approved.push(bullet);
     }
     return approved;
@@ -1291,9 +1287,7 @@ export class IssueGenerateCommand extends CommandRunner {
     ));
 
     while (true) {
-      const { input } = await inquirer.prompt([
-        { type: 'input', name: 'input', message: chalk.cyan('message'), prefix: ' ' },
-      ]);
+      const input = await this.promptService.input({ message: chalk.cyan('message') });
       const trimmed = input.trim();
       if (!trimmed || trimmed.toLowerCase() === 'done') break;
 
@@ -1386,7 +1380,7 @@ export class IssueGenerateCommand extends CommandRunner {
   }
 
   /**
-   * Present each clarification question to the user via inquirer and collect
+   * Present each clarification question to the user through the prompt service and collect
    * answers. Returns a formatted Q&A string for injection into synthesis.
    *
    * @param questions - AI-generated clarification questions
@@ -1396,14 +1390,7 @@ export class IssueGenerateCommand extends CommandRunner {
     const pairs: string[] = [];
 
     for (const question of questions) {
-      const { answer } = await inquirer.prompt([
-        {
-          type: 'input',
-          name: 'answer',
-          message: question,
-          prefix: ' ',
-        },
-      ]);
+      const answer = await this.promptService.input({ message: question });
       pairs.push(`Q: ${question}\nA: ${answer}`);
     }
 

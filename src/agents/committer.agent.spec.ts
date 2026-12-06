@@ -4,6 +4,10 @@ import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { GitService } from '../integrations/git/git.service';
 import { CommitStageService } from '../workflows/stages/commit-stage.service';
 import { reviewCommitMessage } from '../common/utils/commit-message-prompt';
+import { PromptService } from '../common/presentation/prompt.service';
+import { createMockPromptService } from '../common/testing/prompt-service';
+
+const mockPromptService = createMockPromptService();
 
 jest.mock('../common/utils/commit-message-prompt');
 
@@ -18,6 +22,7 @@ describe('CommitterAgent', () => {
   it('delegates commit message generation to CommitStageService', async () => {
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         CommitterAgent,
         {
           provide: CliPresenter,
@@ -67,6 +72,7 @@ describe('CommitterAgent', () => {
   it('does not widen an already-scoped stage by calling stageAll when files are already staged', async () => {
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         CommitterAgent,
         {
           provide: CliPresenter,
@@ -124,6 +130,7 @@ describe('CommitterAgent', () => {
       };
       const module = await Test.createTestingModule({
         providers: [
+          { provide: PromptService, useValue: mockPromptService },
           CommitterAgent,
           {
             provide: CliPresenter,
@@ -164,7 +171,9 @@ describe('CommitterAgent', () => {
 
       await agent.execute({ repoDir: '/tmp/repo', ticketKey: 'PROJ-4220' });
 
-      expect(reviewMock).toHaveBeenCalledWith({ message: 'PROJ-4220: generated subject', interactive: true });
+      expect(reviewMock).toHaveBeenCalledWith({
+        message: 'PROJ-4220: generated subject', interactive: true, promptService: mockPromptService,
+      });
       expect(gitService.commit).toHaveBeenCalledWith({
         message: 'PROJ-4220: edited subject\n\nedited body', cwd: '/tmp/repo',
       });
@@ -197,7 +206,9 @@ describe('CommitterAgent', () => {
 
       await agent.execute({ repoDir: '/tmp/repo', ticketKey: 'PROJ-4220' });
 
-      expect(reviewMock).toHaveBeenCalledWith({ message: 'PROJ-4220: generated subject', interactive: false });
+      expect(reviewMock).toHaveBeenCalledWith({
+        message: 'PROJ-4220: generated subject', interactive: false, promptService: mockPromptService,
+      });
       expect(gitService.commit).toHaveBeenCalledWith({ message: 'PROJ-4220: generated subject', cwd: '/tmp/repo' });
     });
 
@@ -208,7 +219,9 @@ describe('CommitterAgent', () => {
 
       await agent.execute({ repoDir: '/tmp/repo', silent: true, suppressHeader: false, ticketKey: 'PROJ-4220' });
 
-      expect(reviewMock).toHaveBeenCalledWith({ message: 'PROJ-4220: generated subject', interactive: false });
+      expect(reviewMock).toHaveBeenCalledWith({
+        message: 'PROJ-4220: generated subject', interactive: false, promptService: mockPromptService,
+      });
     });
   });
 });

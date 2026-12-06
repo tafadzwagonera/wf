@@ -23,6 +23,7 @@ import { AppModule } from '../../src/app.module';
 import { initializeWfConfig } from '../../src/config/wf-config-loader';
 import { buildSkillPromptFragment, resolveSkills } from '../../src/skills';
 import { createReporter, summarise } from './support/reporter';
+import { PromptService } from '../../src/common/presentation/prompt.service';
 
 const { counts, pass, fail } = createReporter();
 
@@ -92,9 +93,9 @@ function assertConfigReads(configService: ConfigService): { planIds: string[]; i
 }
 
 async function assertRegistryResolution(planIds: string[], implementIds: string[]): Promise<void> {
-  const planResolved = await resolveSkills(planIds, { interactive: false, stage: 'plan' });
+  const planResolved = await resolveSkills(planIds, { interactive: false, stage: 'plan', promptService: new PromptService() });
   assert('resolveSkills resolves all plan skills', planResolved.length === planIds.length, `resolved: ${planResolved.map(s => s.id).join(', ')}`);
-  const implementResolved = await resolveSkills(implementIds, { interactive: false, stage: 'implement' });
+  const implementResolved = await resolveSkills(implementIds, { interactive: false, stage: 'implement', promptService: new PromptService() });
   assert('resolveSkills resolves all implement skills', implementResolved.length === implementIds.length, `resolved: ${implementResolved.map(s => s.id).join(', ')}`);
 }
 

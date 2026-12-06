@@ -4,9 +4,10 @@ import * as path from 'node:path';
 import { UserCancelledError, ValidationError } from '../errors/app.error';
 import { appendToLogFile } from '../logger/log-file-writer';
 import { restoreEnv, withEnv } from '../testing/env';
+import { asPromptService, createMockPromptService } from '../testing/prompt-service';
 import { runDependencyInstallForVerification } from './install-dependencies';
 import { detectRepoConventions } from './detect-repo-conventions';
-import { ensurePackageManagerAvailable } from './ensure-package-manager-available';
+import { createPackageManagerPrompts, ensurePackageManagerAvailable } from './ensure-package-manager-available';
 import { installPackageManager } from './install-package-manager';
 import { getPackageManagerChoice, resetPackageManagerChoices } from './package-manager-run-state';
 import { registerSigintHandler } from './sigint-registry';
@@ -371,5 +372,37 @@ describe('ensurePackageManagerAvailable', () => {
     expect(mockDispose).toHaveBeenCalledTimes(1);
     expect(mockInstall).not.toHaveBeenCalled();
     expect(getPackageManagerChoice(repoDir)).toBeUndefined();
+  });
+});
+
+describe('createPackageManagerPrompts', () => {
+  const mockPromptService = createMockPromptService();
+  const adapter = createPackageManagerPrompts(asPromptService(mockPromptService));
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    mockPromptService.select.mockReset();
+    mockPromptService.confirm.mockReset();
+  });
+
+  it('asks the install question through select and returns the chosen manager', async () => {
+    mockPromptService.select.mockResolvedValueOnce('yarn');
+    const choices = [{ name: 'yarn', value: 'yarn' }, { name: 'none', value: 'none' }];
+
+    const result = await adapter.chooseInstall({ message: 'Install one?', choices, defaultValue: 'yarn' });
+
+    expect(result).toBe('yarn');
+    expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+    expect(mockPromptService.select.mock.calls[0][0]).toEqual({ message: 'Install one?', choices, default: 'yarn' });
+  });
+
+  it('asks the pin question through confirm with a false default', async () => {
+    mockPromptService.confirm.mockResolvedValueOnce(true);
+
+    const result = await adapter.confirmPin('Pin it?');
+
+    expect(result).toBe(true);
+    expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+    expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({ message: 'Pin it?', default: false });
   });
 });

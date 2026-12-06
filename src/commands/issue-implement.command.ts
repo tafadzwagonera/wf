@@ -11,7 +11,7 @@ import {
 } from '../integrations/ai/ai.service';
 import { headlessPipelineInstruction } from '../integrations/ai/prompt-fragments';
 import { withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
-import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
+import { createPackageManagerPrompts, ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
 import { printCommandHeader } from '../common/utils/command-header.helper';
 import { LoggerService } from '../common/logger/logger.service';
@@ -34,12 +34,12 @@ import { AgentOrchestrator } from '../agents/agent-orchestrator.service';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import chalk from 'chalk';
-import inquirer from 'inquirer';
 import {
   deriveCustomSourceName, ensureCustomPlanArtifactManifest, findPlanArtifactReference,
   type PlanArtifactReference,
 } from '../common/utils/plan-artifact';
 import { appendToLogFile } from '../common/logger/log-file-writer';
+import { PromptService } from '../common/presentation/prompt.service';
 
 const validModelRouting: ModelRouting[] = ['auto', 'default', 'mechanical'];
 const wfConfigExtensions = ['.ts', '.mts', '.js', '.mjs', '.json', '.yaml', '.yml'];
@@ -108,7 +108,8 @@ export class IssueImplementCommand extends CommandRunner {
     private readonly configService: ConfigService,
     private readonly logger: LoggerService,
     private readonly dryRunPreview: DryRunPreviewService,
-    private readonly orchestrator: AgentOrchestrator
+    private readonly orchestrator: AgentOrchestrator,
+    private readonly promptService: PromptService
   ) {
     super();
   }
@@ -225,14 +226,16 @@ export class IssueImplementCommand extends CommandRunner {
     setJiraApiModeOverride(options?.jiraApiMode);
     if (!options?.silent) printCommandHeader('issue:implement');
     await executeAsyncWithCatch({ fn: async () => {
-      await ensureWfHome();
+      await ensureWfHome(this.promptService);
       if (options?.branch === false) options.noBranch = true;
       const runOptions = withDedupedRepos(options);
       this.validateImplementInputs(identifier, runOptions);
 
       const ctx = this.resolveImplementContext(identifier, runOptions);
       if (!runOptions?.dryRun) {
-        await ensurePackageManagerAvailable({ repoDir: ctx.baseDir, silent: runOptions?.silent });
+        await ensurePackageManagerAvailable({
+          repoDir: ctx.baseDir, silent: runOptions?.silent, prompts: createPackageManagerPrompts(this.promptService),
+        });
       }
 
       if (ctx.resolvedPlanReference?.sourceKind === 'custom' && ctx.plan) {
@@ -501,11 +504,9 @@ export class IssueImplementCommand extends CommandRunner {
       console.log(chalk.gray(`      Directory:  ${r.dir}`));
       console.log(chalk.gray(`      Config:     ${r.dir}/wf.config.ts  (or .js / .json / .yaml / .yml)`));
     }
-    const { ready } = await inquirer.prompt<{ ready: boolean }>([{
-      type: 'confirm', name: 'ready',
-      message: 'Have you created the directories and config files listed above?',
-      prefix: ' ', default: false,
-    }]);
+    const ready = await this.promptService.confirm({
+      message: 'Have you created the directories and config files listed above?', default: false,
+    });
     if (!ready) return [];
     this.validateNewReposExist(resolved);
     for (const r of resolved) console.log(chalk.green(`  Confirmed new repository: ${r.dir}`));

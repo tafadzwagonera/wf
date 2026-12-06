@@ -22,9 +22,9 @@ import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
-import inquirer from 'inquirer';
 import { AppModule } from '../../src/app.module';
 import { ImplementerAgent } from '../../src/agents/implementer.agent';
+import { PromptService } from '../../src/common/presentation/prompt.service';
 import { getWfLogDir } from '../../src/common/utils/wf-paths';
 import type { PlanArtifact, TicketArtifact } from '../../src/agents/interfaces';
 import { createReporter, summarise } from './support/reporter';
@@ -65,19 +65,20 @@ function buildTestArtifacts(repoDir: string): { ticket: TicketArtifact; planArti
   return { ticket, planArtifact, options: { trackerName: 'jira', repoDir, silent: false, suppressHeader: true } };
 }
 
-function buildScriptedPrompt(
-  capture: { customNameQuestion: any },
-): (questions: any[]) => Promise<Record<string, unknown>> {
-  return async (questions: any[]): Promise<Record<string, unknown>> => {
-    const [question] = questions;
-    if (question.name === 'branchAction') return { branchAction: 'create' };
-    if (question.name === 'shouldPull') return { shouldPull: false };
-    if (question.name === 'choice') return { choice: 'accept' };
-    if (question.name === 'customName') {
+type ScriptedPromptMethods = Pick<PromptService, 'select' | 'confirm' | 'input'>;
+
+function buildScriptedPrompts(capture: { customNameQuestion: any }): ScriptedPromptMethods {
+  return {
+    select: (async (question: { message: string }) => {
+      if (question.message === 'Branch workflow:') return 'create';
+      if (question.message === 'Branch name:') return 'accept';
+      throw new Error(`Unscripted select: ${question.message}`);
+    }) as PromptService['select'],
+    confirm: async () => false,
+    input: async question => {
       capture.customNameQuestion = question;
-      return { customName: 'git checkout -b team/recovered-branch' };
-    }
-    throw new Error(`Unscripted prompt: ${question.name}`);
+      return 'git checkout -b team/recovered-branch';
+    },
   };
 }
 
@@ -86,22 +87,27 @@ type MockFn = (...args: unknown[]) => unknown;
 interface Mocks {
   originalGet: MockFn;
   originalIsInteractive: MockFn;
-  originalPrompt: MockFn;
+  originalPrompts: ScriptedPromptMethods;
+}
+
+function snapshotPromptMethods(): ScriptedPromptMethods {
+  const { select, confirm, input } = PromptService.prototype;
+  return { select, confirm, input };
 }
 
 function setupMocks(
   implementer: ImplementerAgent,
   configService: ConfigService,
-  scriptedPrompt: (questions: any[]) => Promise<Record<string, unknown>>,
+  scriptedPrompts: ScriptedPromptMethods,
 ): Mocks {
   const originalGet = configService.get.bind(configService) as MockFn;
   const originalIsInteractive = (implementer as any).isInteractiveSession as MockFn;
-  const originalPrompt = inquirer.prompt as unknown as MockFn;
+  const originalPrompts = snapshotPromptMethods();
   (configService as any).get = (key: string, fallback?: unknown) =>
     key === 'git.branchNamePattern' ? CONFIGURED_PATTERN : originalGet(key, fallback);
   (implementer as any).isInteractiveSession = () => true;
-  (inquirer as any).prompt = scriptedPrompt;
-  return { originalGet, originalIsInteractive, originalPrompt };
+  Object.assign(PromptService.prototype, scriptedPrompts);
+  return { originalGet, originalIsInteractive, originalPrompts };
 }
 
 function restoreMocks(
@@ -111,7 +117,7 @@ function restoreMocks(
 ): void {
   (configService as any).get = mocks.originalGet;
   (implementer as any).isInteractiveSession = mocks.originalIsInteractive;
-  (inquirer as any).prompt = mocks.originalPrompt;
+  Object.assign(PromptService.prototype, mocks.originalPrompts);
 }
 
 function checkBranchCreated(branchName: string, repoDir: string): void {
@@ -196,8 +202,7 @@ async function runAllTests(
   ticket: TicketArtifact, planArtifact: PlanArtifact, options: any, repoDir: string
 ): Promise<void> {
   const capture: { customNameQuestion: any } = { customNameQuestion: undefined };
-  const scriptedPrompt = buildScriptedPrompt(capture);
-  const mocks = setupMocks(implementer, configService, scriptedPrompt);
+  const mocks = setupMocks(implementer, configService, buildScriptedPrompts(capture));
   try {
     await runInteractiveScenario(implementer, ticket, planArtifact, options, repoDir, capture);
     await checkNonInteractiveFails(implementer, ticket, planArtifact, repoDir);

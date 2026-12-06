@@ -1,7 +1,5 @@
-import inquirer from 'inquirer';
 import { selectProviderSession } from './provider-session-prompt';
-
-jest.mock('inquirer');
+import { asPromptService, createMockPromptService, resetMockPromptService } from '../testing/prompt-service';
 
 const mockFingerprint = { provider: 'anthropic' as const, backend: 'cli' as const };
 const mockCandidate = {
@@ -13,88 +11,97 @@ const mockCandidate = {
 };
 
 describe('selectProviderSession', () => {
-  const promptMock = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-
-  beforeEach(() => {
-    promptMock.mockReset();
-  });
+  const mockPromptService = createMockPromptService();
+  const promptService = asPromptService(mockPromptService);
 
   afterEach(() => {
     jest.restoreAllMocks();
+    resetMockPromptService(mockPromptService);
   });
 
   it('returns the latest candidate and displays its stage and session ID', async () => {
-    promptMock.mockResolvedValue({ selected: 'latest' } as any);
+    mockPromptService.select.mockResolvedValue('latest');
 
     const selection = await selectProviderSession({
       candidate: mockCandidate,
       fingerprint: mockFingerprint,
       interactive: true,
+      promptService,
     });
 
     expect(selection).toEqual({ kind: 'latest', stage: 'plan', providerSessionId: 'session-123' });
-    const [[question]] = promptMock.mock.calls as any[];
-    expect(question[0].choices).toEqual([
+    expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+    const [question] = mockPromptService.select.mock.calls[0];
+    expect(question.choices).toEqual([
       { name: 'Resume latest recorded session — plan: session-123', value: 'latest' },
       { name: 'Use an existing anthropic/cli session', value: 'provided' },
       { name: 'Start a new session', value: 'new' },
     ]);
-    expect(question[0].default).toBe('latest');
+    expect(question.default).toBe('latest');
   });
 
   it('trims a user-provided provider session ID', async () => {
-    promptMock
-      .mockResolvedValueOnce({ selected: 'provided' } as any)
-      .mockResolvedValueOnce({ providerSessionId: '  supplied-session  ' } as any);
+    mockPromptService.select.mockResolvedValueOnce('provided');
+    mockPromptService.input.mockResolvedValueOnce('  supplied-session  ');
 
     await expect(selectProviderSession({
       candidate: mockCandidate,
       fingerprint: mockFingerprint,
       interactive: true,
+      promptService,
     })).resolves.toEqual({ kind: 'provided', providerSessionId: 'supplied-session' });
+    expect(mockPromptService.input).toHaveBeenCalledTimes(1);
+    expect(mockPromptService.input.mock.calls[0][0].message).toBe('Enter anthropic/cli session ID:');
   });
 
   it('rejects blank provided session IDs without validating a provider-specific format', async () => {
-    promptMock
-      .mockResolvedValueOnce({ selected: 'provided' } as any)
-      .mockResolvedValueOnce({ providerSessionId: '' } as any);
+    mockPromptService.select.mockResolvedValueOnce('provided');
+    mockPromptService.input.mockResolvedValueOnce('');
 
-    await selectProviderSession({ candidate: mockCandidate, fingerprint: mockFingerprint, interactive: true });
+    await selectProviderSession({
+      candidate: mockCandidate, fingerprint: mockFingerprint, interactive: true, promptService,
+    });
 
-    const [, [question]] = promptMock.mock.calls as any[];
-    expect(question[0].validate('   ')).toBe('Provider session ID is required');
-    expect(question[0].validate('provider session id / any-format')).toBe(true);
+    expect(mockPromptService.input).toHaveBeenCalledTimes(1);
+    const { validate } = mockPromptService.input.mock.calls[0][0];
+    expect(validate?.('   ')).toBe('Provider session ID is required');
+    expect(validate?.('provider session id / any-format')).toBe(true);
   });
 
   it('returns a new-session selection when chosen', async () => {
-    promptMock.mockResolvedValue({ selected: 'new' } as any);
+    mockPromptService.select.mockResolvedValue('new');
 
     await expect(selectProviderSession({
       candidate: null,
       fingerprint: mockFingerprint,
       interactive: true,
+      promptService,
     })).resolves.toEqual({ kind: 'new' });
-    const [[question]] = promptMock.mock.calls as any[];
-    expect(question[0].default).toBe('new');
+    expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+    expect(mockPromptService.select.mock.calls[0][0].default).toBe('new');
   });
 
-  it('returns the latest candidate without invoking Inquirer when non-interactive', async () => {
+  it('returns the latest candidate without prompting when non-interactive', async () => {
     await expect(selectProviderSession({
       candidate: mockCandidate,
       fingerprint: mockFingerprint,
       interactive: false,
+      promptService,
     })).resolves.toEqual({ kind: 'latest', stage: 'plan', providerSessionId: 'session-123' });
 
-    expect(promptMock).not.toHaveBeenCalled();
+    expect(mockPromptService.select).not.toHaveBeenCalled();
+    expect(mockPromptService.input).not.toHaveBeenCalled();
   });
 
-  it('returns a new-session selection without invoking Inquirer when no candidate exists', async () => {
+  it('returns a new-session selection without prompting when no candidate exists', async () => {
     await expect(selectProviderSession({
       candidate: null,
       fingerprint: mockFingerprint,
       interactive: false,
+      promptService,
     })).resolves.toEqual({ kind: 'new' });
 
-    expect(promptMock).not.toHaveBeenCalled();
+    expect(mockPromptService.select).not.toHaveBeenCalled();
+    expect(mockPromptService.input).not.toHaveBeenCalled();
   });
 });

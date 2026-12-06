@@ -1,10 +1,10 @@
 import { SubCommand, CommandRunner, Option } from 'nest-commander';
 import chalk from 'chalk';
-import inquirer from 'inquirer';
 import { SessionService } from '../common/session/session.service';
 import type { SessionState } from '../common/types/session.schema';
 import { ValidationError } from '../common/utils/errors';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
+import { PromptService } from '../common/presentation/prompt.service';
 
 type SessionPredicate = (s: SessionState) => boolean;
 
@@ -39,7 +39,10 @@ interface ConfigCleanOptions {
   description: 'Delete session state files by ID, ticket key, date range, or pattern',
 })
 export class ConfigCleanCommand extends CommandRunner {
-  constructor(private readonly sessionService: SessionService) {
+  constructor(
+    private readonly sessionService: SessionService,
+    private readonly promptService: PromptService
+  ) {
     super();
   }
 
@@ -193,9 +196,7 @@ export class ConfigCleanCommand extends CommandRunner {
     if (!(process.stdout.isTTY && process.stdin.isTTY)) {
       throw new ValidationError('Non-interactive mode requires --force to delete sessions.');
     }
-    const { confirm } = await inquirer.prompt([
-      { type: 'confirm', name: 'confirm', message: `Delete ${count} session(s)?`, prefix: ' ', default: false },
-    ]);
+    const confirm = await this.promptService.confirm({ message: `Delete ${count} session(s)?`, default: false });
     if (confirm) return;
     console.log(chalk.yellow('Aborted.'));
     throw new ValidationError('User cancelled deletion.');

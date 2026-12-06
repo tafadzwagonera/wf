@@ -26,8 +26,8 @@ describe('main bootstrap', () => {
       jest.doMock('./bootstrap/is-help-invocation', () => ({ isHelpInvocation: jest.fn().mockReturnValue(false) }));
       jest.doMock('./bootstrap/anchor-repo', () => ({
         resolveAnchorArgv: mockResolveAnchorArgv,
-        confirmAnchor: jest.fn(),
       }));
+      jest.doMock('./bootstrap/confirm-anchor', () => ({ confirmAnchor: jest.fn() }));
       jest.doMock('./bootstrap/resolve-config-cwd', () => ({ resolveConfigCwd: mockResolveConfigCwd }));
       jest.doMock('./config/wf-config-loader', () => ({ initializeWfConfig: mockInitializeWfConfig }));
       jest.doMock('./app.module', () => ({ AppModule: class AppModule {} }));

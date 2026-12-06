@@ -3,8 +3,7 @@ import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/j
 import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import inquirer from 'inquirer';
-import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
+import { createPackageManagerPrompts, ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
 import {
   AiService,
@@ -63,6 +62,7 @@ import { deriveCommitDescriptionPath } from '../common/utils/commit-description-
 import { findExistingReviewArtifact, listReviewArtifactVariants } from '../common/utils/resolve-review-summary';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { isGitHubHost } from '../integrations/issue-trackers/github/github-host';
+import { PromptService } from '../common/presentation/prompt.service';
 
 interface IssueReviewOptions {
   jiraApiMode?: JiraApiMode;
@@ -232,7 +232,8 @@ export class IssueReviewCommand extends CommandRunner {
     private readonly sonarStageService: SonarStageService,
     private readonly figmaStageService: FigmaStageService,
     private readonly commentPolicyStageService: CommentPolicyStageService,
-    private readonly commitDescriptionStageService: CommitDescriptionStageService
+    private readonly commitDescriptionStageService: CommitDescriptionStageService,
+    private readonly promptService: PromptService
   ) {
     super();
   }
@@ -259,7 +260,7 @@ export class IssueReviewCommand extends CommandRunner {
       const repoInputs = anchorInput ? [anchorInput] : [];
       this.validateReviewInputs(source, options);
       const contextRepoDirs = this.resolveContextRepoDirs(anchorInput, contextInputs);
-      await ensureWfHome();
+      await ensureWfHome(this.promptService);
       await this.executeReviewWorkflow(source, repoInputs, { ...options, repos, contextRepoDirs });
     } });
   }
@@ -796,12 +797,19 @@ export class IssueReviewCommand extends CommandRunner {
     return { ...target, uiEvidenceDir: deriveReviewEvidenceDir(reviewPath, repoScope) };
   }
 
+  private async ensurePackageManagerForTarget(target: ReviewTarget, options?: IssueReviewOptions): Promise<void> {
+    if (!target.repoDir) return;
+    await ensurePackageManagerAvailable({
+      repoDir: target.repoDir, silent: options?.silent, prompts: createPackageManagerPrompts(this.promptService),
+    });
+  }
+
   private async executeReviews(targets: ReviewTarget[],
     extraCriteria: string[] | null, options?: IssueReviewOptions): Promise<ReviewedTarget[]> {
     const reviewed: ReviewedTarget[] = [];
     for (const target of targets) {
       await initializeWfConfig(target.repoDir ?? process.cwd());
-      if (target.repoDir) await ensurePackageManagerAvailable({ repoDir: target.repoDir, silent: options?.silent });
+      await this.ensurePackageManagerForTarget(target, options);
       try {
         const review = await this.reviewSingleTarget(target, extraCriteria, options);
         if (!review) continue;
@@ -1021,21 +1029,21 @@ export class IssueReviewCommand extends CommandRunner {
     if (!last) return;
     const repoDir = last.repoDir ?? process.cwd();
     const { conversationKey, artifactDir } = this.resolveChatConversationTarget(repoDir, options);
-    let { reviewAction } = await this.promptReviewChatAction();
+    let reviewAction = await this.promptReviewChatAction();
     while (reviewAction === 'discuss') {
       await this.startInteractiveChat({
         review: last.review, reviewContext: last.context, repoDir, conversationKey, artifactDir,
         resumeProviderSessionId: options?.sessionId,
       });
-      ({ reviewAction } = await this.promptReviewChatAction());
+      reviewAction = await this.promptReviewChatAction();
     }
   }
 
-  private promptReviewChatAction(): Promise<{ reviewAction: 'discuss' | 'exit' }> {
-    return inquirer.prompt<{ reviewAction: 'discuss' | 'exit' }>([{
-      type: 'list', name: 'reviewAction', message: 'What would you like to do with the review?', prefix: ' ',
+  private promptReviewChatAction(): Promise<'discuss' | 'exit'> {
+    return this.promptService.select<'discuss' | 'exit'>({
+      message: 'What would you like to do with the review?',
       choices: [{ name: 'Discuss the review', value: 'discuss' }, { name: 'Exit stage', value: 'exit' }],
-    }]);
+    });
   }
 
   private resolveChatConversationTarget(
@@ -1584,20 +1592,13 @@ export class IssueReviewCommand extends CommandRunner {
       return 'return';
     }
 
-    const answers = await inquirer.prompt([
-      {
-        type: 'list',
-        name: 'decision',
-        message: 'No pull request was found. What would you like to do?',
-        prefix: ' ',
-        choices: [
-          { name: 'Review local changes', value: 'local' },
-          { name: 'Return without reviewing', value: 'return' },
-        ],
-      },
-    ]);
-
-    return answers.decision as 'local' | 'return';
+    return this.promptService.select<'local' | 'return'>({
+      message: 'No pull request was found. What would you like to do?',
+      choices: [
+        { name: 'Review local changes', value: 'local' },
+        { name: 'Return without reviewing', value: 'return' },
+      ],
+    });
   }
 
   /**

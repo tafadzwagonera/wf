@@ -95,6 +95,10 @@ import { assertReposResolvable, resolveRepoBasePath } from '../agents/utils';
 import { ValidationError } from '../common/errors/app.error';
 import { ErrorHandler } from '../common/utils/error-handler';
 import { restoreEnv, withEnv } from '../common/testing/env';
+import { PromptService } from '../common/presentation/prompt.service';
+import { createMockPromptService } from '../common/testing/prompt-service';
+
+const mockPromptService = createMockPromptService();
 
 const mockCwd = '/tmp/consumer-app';
 
@@ -107,6 +111,7 @@ async function buildCommand(): Promise<{
 }> {
   const module = await Test.createTestingModule({
     providers: [
+      { provide: PromptService, useValue: mockPromptService },
       IssuePlanCommand,
       {
         provide: AiService,
@@ -1705,6 +1710,7 @@ describe('IssuePlanCommand', () => {
   it('extracts Figma links when stages.plan.figma is true in config and --figma is not passed', async () => {
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssuePlanCommand,
         { provide: AiService, useValue: { getProviderDisplayName: jest.fn().mockReturnValue('OpenAI'), getProviderEndpoint: jest.fn().mockReturnValue('/chat/completions') } },
         { provide: IssueTrackerService, useValue: {} },

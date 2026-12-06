@@ -1,6 +1,5 @@
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
-import inquirer from 'inquirer';
 import { ImplementerAgent } from './implementer.agent';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { GitService } from '../integrations/git/git.service';
@@ -21,13 +20,15 @@ import { normalizeWfConfig } from '../config/wf-config-loader';
 import * as detectRepoConventionsModule from '../common/utils/detect-repo-conventions';
 import * as implementVerification from '../common/utils/implement-verification';
 import { updatePlanArtifactManifestSourceBranch } from '../common/utils/plan-artifact';
+import { PromptService } from '../common/presentation/prompt.service';
+import { createMockPromptService, resetMockPromptService } from '../common/testing/prompt-service';
+
+const mockPromptService = createMockPromptService();
 
 const createMockChangeSignature = () => {
   let calls = 0;
   return jest.fn(async () => `signature-${calls++}`);
 };
-
-jest.mock('inquirer');
 
 jest.mock('../common/logger/log-file-writer');
 
@@ -87,6 +88,7 @@ describe('ImplementerAgent', () => {
   beforeEach(async () => {
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         ImplementerAgent,
         {
           provide: CliPresenter,
@@ -224,6 +226,7 @@ describe('ImplementerAgent', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    resetMockPromptService(mockPromptService);
   });
 
   describe('shared verification contracts', () => {
@@ -529,6 +532,7 @@ describe('ImplementerAgent', () => {
     it('fails fast when provider is unsupported', async () => {
       const module = await Test.createTestingModule({
         providers: [
+          { provide: PromptService, useValue: mockPromptService },
           ImplementerAgent,
           {
             provide: CliPresenter,
@@ -633,6 +637,7 @@ describe('ImplementerAgent', () => {
     it('delegates to OpenAIAgentAdapter when provider is openai', async () => {
       const module = await Test.createTestingModule({
         providers: [
+          { provide: PromptService, useValue: mockPromptService },
           ImplementerAgent,
           {
             provide: CliPresenter,
@@ -1251,11 +1256,9 @@ describe('ImplementerAgent', () => {
         files: [],
       } as any);
 
-      const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-      mockPrompt
-        .mockResolvedValueOnce({ branchAction: 'create' } as any)
-        .mockResolvedValueOnce({ dirtyTreeAction: 'continue' } as any)
-        .mockResolvedValueOnce({ choice: 'accept' } as any);
+      mockPromptService.select.mockResolvedValueOnce('create');
+      mockPromptService.select.mockResolvedValueOnce('continue');
+      mockPromptService.select.mockResolvedValueOnce('accept');
 
       gitService.detectDevelopmentBranches.mockReturnValue(['develop']);
 
@@ -1298,11 +1301,9 @@ describe('ImplementerAgent', () => {
     it('prompts for source branch selection in silent mode when TTY is available', async () => {
       jest.spyOn(agent as any, 'isInteractiveSession').mockReturnValue(true);
       gitService.detectDevelopmentBranches.mockReturnValue(['develop', 'dev']);
-      const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-      mockPrompt
-        .mockResolvedValueOnce({ branchAction: 'create' } as any)
-        .mockResolvedValueOnce({ selected: 'develop' } as any)
-        .mockResolvedValueOnce({ choice: 'accept' } as any);
+      mockPromptService.select.mockResolvedValueOnce('create');
+      mockPromptService.select.mockResolvedValueOnce('develop');
+      mockPromptService.select.mockResolvedValueOnce('accept');
 
       await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
         trackerName: 'jira',
@@ -1310,15 +1311,17 @@ describe('ImplementerAgent', () => {
         silent: true,
       });
 
-      expect(mockPrompt).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ name: 'selected' })]));
+      expect(mockPromptService.select).toHaveBeenCalledTimes(3);
+      const sourceBranchQuestion = mockPromptService.select.mock.calls[1][0];
+      expect(sourceBranchQuestion.message).toBe('Multiple dev branches found. Select source branch:');
+      expect(sourceBranchQuestion.default).toBe('develop');
+      expect(sourceBranchQuestion.choices.map(choice => choice.value)).toEqual(['develop', 'dev', 'main']);
     });
 
     it('prompts for branch name in silent mode when TTY is available', async () => {
       jest.spyOn(agent as any, 'isInteractiveSession').mockReturnValue(true);
-      const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-      mockPrompt
-        .mockResolvedValueOnce({ branchAction: 'create' } as any)
-        .mockResolvedValueOnce({ choice: 'accept' } as any);
+      mockPromptService.select.mockResolvedValueOnce('create');
+      mockPromptService.select.mockResolvedValueOnce('accept');
 
       await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
         trackerName: 'jira',
@@ -1326,7 +1329,11 @@ describe('ImplementerAgent', () => {
         silent: true,
       });
 
-      expect(mockPrompt).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ name: 'choice' })]));
+      expect(mockPromptService.select).toHaveBeenCalledTimes(2);
+      const branchNameQuestion = mockPromptService.select.mock.calls[1][0];
+      expect(branchNameQuestion.message).toBe('Branch name:');
+      expect(branchNameQuestion.default).toBe('accept');
+      expect(branchNameQuestion.choices.map(choice => choice.value)).toEqual(['accept', 'edit']);
       expect(gitService.createBranch).toHaveBeenCalled();
     });
 
@@ -1395,10 +1402,8 @@ describe('ImplementerAgent', () => {
     it('stays on current branch when user selects stay interactively', async () => {
       gitService.getChangeSignature.mockResolvedValue('unchanged');
       jest.spyOn(agent as any, 'isInteractiveSession').mockReturnValue(true);
-      const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-      mockPrompt
-        .mockResolvedValueOnce({ branchAction: 'stay' } as any)
-        .mockResolvedValueOnce({ shouldPull: false } as any);
+      mockPromptService.select.mockResolvedValueOnce('stay');
+      mockPromptService.confirm.mockResolvedValueOnce(false);
 
       const result = await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
         trackerName: 'jira',
@@ -1409,6 +1414,9 @@ describe('ImplementerAgent', () => {
       expect(result).toEqual({
         type: 'implementation', hasChanges: false, branchName: 'main', sessionId: undefined, verificationOutcomes: [], planProblems: [],
       });
+      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select.mock.calls[0][0]).toMatchObject({ message: 'Branch workflow:', default: 'create' });
+      expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
       expect(gitService.getBranchInfo).not.toHaveBeenCalled();
       expect(gitService.checkoutBranch).not.toHaveBeenCalled();
       expect(gitService.createBranch).not.toHaveBeenCalled();
@@ -1428,8 +1436,7 @@ describe('ImplementerAgent', () => {
 
     it('skips pull when user declines in --no-branch interactive mode', async () => {
       jest.spyOn(agent as any, 'isInteractiveSession').mockReturnValue(true);
-      const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-      mockPrompt.mockResolvedValueOnce({ shouldPull: false } as any);
+      mockPromptService.confirm.mockResolvedValueOnce(false);
 
       await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
         trackerName: 'jira',
@@ -1438,6 +1445,9 @@ describe('ImplementerAgent', () => {
         noBranch: true,
       });
 
+      expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.confirm.mock.calls[0][0]).toMatchObject({ default: true });
+      expect(mockPromptService.confirm.mock.calls[0][0].message).toMatch(/^Pull latest changes on /);
       expect(gitService.pull).not.toHaveBeenCalled();
       expect(gitService.stashChanges).not.toHaveBeenCalled();
     });
@@ -1473,8 +1483,7 @@ describe('ImplementerAgent', () => {
         not_added: [],
         files: [],
       } as any);
-      const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-      mockPrompt.mockResolvedValueOnce({ shouldPull: false } as any);
+      mockPromptService.confirm.mockResolvedValueOnce(false);
 
       await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
         trackerName: 'jira',
@@ -1483,6 +1492,9 @@ describe('ImplementerAgent', () => {
         noBranch: true,
       });
 
+      expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.confirm.mock.calls[0][0]).toMatchObject({ default: true });
+      expect(mockPromptService.confirm.mock.calls[0][0].message).toMatch(/^Pull latest changes on /);
       expect(gitService.stashChanges).not.toHaveBeenCalled();
       expect(gitService.pull).not.toHaveBeenCalled();
     });
@@ -1499,8 +1511,7 @@ describe('ImplementerAgent', () => {
         not_added: [],
         files: [],
       } as any);
-      const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-      mockPrompt.mockResolvedValueOnce({ shouldPull: true } as any);
+      mockPromptService.confirm.mockResolvedValueOnce(true);
 
       await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
         trackerName: 'jira',
@@ -1509,6 +1520,9 @@ describe('ImplementerAgent', () => {
         noBranch: true,
       });
 
+      expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.confirm.mock.calls[0][0]).toMatchObject({ default: true });
+      expect(mockPromptService.confirm.mock.calls[0][0].message).toMatch(/^Pull latest changes on /);
       expect(gitService.stashChanges).toHaveBeenCalled();
       expect(gitService.pull).toHaveBeenCalledWith('origin', 'main', '/tmp/repo-a');
       expect(gitService.stashPop).toHaveBeenCalled();
@@ -1522,10 +1536,8 @@ describe('ImplementerAgent', () => {
       const pastedCommand = 'git checkout -b fix/PROJ-4015__reviews-feed-tour-name-tag-missing-on-some-review-cards';
 
       it('sanitizes a pasted git checkout command into the bare branch name', async () => {
-        const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-        mockPrompt
-          .mockResolvedValueOnce({ choice: 'edit' } as any)
-          .mockResolvedValueOnce({ customName: `  ${pastedCommand} ` } as any);
+        mockPromptService.select.mockResolvedValueOnce('edit');
+        mockPromptService.input.mockResolvedValueOnce(`  ${pastedCommand} `);
 
         const branchName = await (agent as any).promptBranchName({
           generatedName: 'fix/PROJ-4015__generated',
@@ -1537,11 +1549,9 @@ describe('ImplementerAgent', () => {
 
       it('re-prompts after an invalid branch name error, logging the failure', async () => {
         jest.spyOn(agent as any, 'isInteractiveSession').mockReturnValue(true);
-        const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-        mockPrompt
-          .mockResolvedValueOnce({ branchAction: 'create' } as any)
-          .mockResolvedValueOnce({ choice: 'accept' } as any)
-          .mockResolvedValueOnce({ customName: 'fix/PROJ-4015__corrected' } as any);
+        mockPromptService.select.mockResolvedValueOnce('create');
+        mockPromptService.select.mockResolvedValueOnce('accept');
+        mockPromptService.input.mockResolvedValueOnce('fix/PROJ-4015__corrected');
         gitService.createBranch
           .mockRejectedValueOnce(new InvalidBranchNameError('Invalid branch name: bad. Branch names cannot contain spaces'))
           .mockResolvedValueOnce(undefined);
@@ -1578,14 +1588,13 @@ describe('ImplementerAgent', () => {
         ).rejects.toThrow('Invalid branch name: bad');
 
         expect(gitService.createBranch).toHaveBeenCalledTimes(1);
-        expect(inquirer.prompt).not.toHaveBeenCalled();
+        expect(mockPromptService.select).not.toHaveBeenCalled();
+        expect(mockPromptService.input).not.toHaveBeenCalled();
       });
 
       it('validates edited branch names against the resolved branch name pattern', async () => {
-        const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-        mockPrompt
-          .mockResolvedValueOnce({ choice: 'edit' } as any)
-          .mockResolvedValueOnce({ customName: 'team/checkout-totals' } as any);
+        mockPromptService.select.mockResolvedValueOnce('edit');
+        mockPromptService.input.mockResolvedValueOnce('team/checkout-totals');
 
         await (agent as any).promptBranchName({
           generatedName: 'team/checkout-totals',
@@ -1593,9 +1602,10 @@ describe('ImplementerAgent', () => {
           pattern: '^team\\/[a-z-]+$',
         });
 
-        const [inputQuestion] = mockPrompt.mock.calls[1][0] as any[];
-        expect(inputQuestion.validate('team/checkout-totals')).toBe(true);
-        expect(inputQuestion.validate('fix/checkout-totals')).toBe(
+        expect(mockPromptService.input).toHaveBeenCalledTimes(1);
+        const [inputQuestion] = mockPromptService.input.mock.calls[0];
+        expect(inputQuestion.validate?.('team/checkout-totals')).toBe(true);
+        expect(inputQuestion.validate?.('fix/checkout-totals')).toBe(
           'Branch names should follow pattern: ^team\\/[a-z-]+$'
         );
       });
@@ -1624,17 +1634,16 @@ describe('ImplementerAgent', () => {
       });
 
       it('validates edited branch names at the prompt instead of failing after submission', async () => {
-        const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-        mockPrompt
-          .mockResolvedValueOnce({ choice: 'edit' } as any)
-          .mockResolvedValueOnce({ customName: 'fix/PROJ-4015__generated' } as any);
+        mockPromptService.select.mockResolvedValueOnce('edit');
+        mockPromptService.input.mockResolvedValueOnce('fix/PROJ-4015__generated');
 
         await (agent as any).promptBranchName({ generatedName: 'fix/PROJ-4015__generated', interactive: true });
 
-        const [inputQuestion] = mockPrompt.mock.calls[1][0] as any[];
-        expect(inputQuestion.validate(pastedCommand)).toBe(true);
-        expect(inputQuestion.validate('fix/name with spaces')).toBe('Branch names cannot contain spaces');
-        expect(inputQuestion.validate('   ')).toBe('Branch name cannot be empty');
+        expect(mockPromptService.input).toHaveBeenCalledTimes(1);
+        const [inputQuestion] = mockPromptService.input.mock.calls[0];
+        expect(inputQuestion.validate?.(pastedCommand)).toBe(true);
+        expect(inputQuestion.validate?.('fix/name with spaces')).toBe('Branch names cannot contain spaces');
+        expect(inputQuestion.validate?.('   ')).toBe('Branch name cannot be empty');
       });
     });
 
@@ -1766,8 +1775,6 @@ describe('ImplementerAgent', () => {
 
     it('stays on the current branch without prompting when stayOnCurrentBranch is true', async () => {
       const consoleSpy = jest.spyOn(console, 'log');
-      const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-      mockPrompt.mockClear();
       gitService.getChangeSignature.mockResolvedValue('unchanged');
 
       const result = await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
@@ -1779,7 +1786,8 @@ describe('ImplementerAgent', () => {
 
       const logCalls = consoleSpy.mock.calls.map(call => String(call[0]));
       expect(logCalls.some(msg => msg.includes('Branch workflow: Stay (review resolution)'))).toBe(true);
-      expect(mockPrompt).not.toHaveBeenCalled();
+      expect(mockPromptService.select).not.toHaveBeenCalled();
+      expect(mockPromptService.confirm).not.toHaveBeenCalled();
       expect(gitService.pull).not.toHaveBeenCalled();
       expect(gitService.createBranch).not.toHaveBeenCalled();
       expect(result).toMatchObject({ type: 'implementation', branchName: 'main' });
@@ -2596,6 +2604,7 @@ describe('ImplementerAgent', () => {
 
       const module = await Test.createTestingModule({
         providers: [
+          { provide: PromptService, useValue: mockPromptService },
           ImplementerAgent,
           { provide: CliPresenter, useValue: createMockPresenter() },
           {
@@ -4151,6 +4160,7 @@ describe('ImplementerAgent', () => {
       const mockUiService = { resolveIfEnabled: jest.fn().mockResolvedValue({ screenshots: [], paths: ['/tmp/design.png'] }) };
       const module = await Test.createTestingModule({
         providers: [
+          { provide: PromptService, useValue: mockPromptService },
           ImplementerAgent,
           {
             provide: CliPresenter,

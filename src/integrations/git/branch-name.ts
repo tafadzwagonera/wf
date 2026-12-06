@@ -95,7 +95,7 @@ export function findBranchNameViolation(name: string, pattern?: string): string 
 }
 
 /**
- * Inquirer-compatible validator for branch-name input: sanitises the input,
+ * PromptService-compatible validator for branch-name input: sanitises the input,
  * then returns `true` when valid or a specific reason string when not.
  *
  * @param input - Raw string entered at the prompt

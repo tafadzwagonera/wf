@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { UserCancelledError, ValidationError } from '../errors/app.error';
 import { appendToLogFile } from '../logger/log-file-writer';
+import type { PromptService } from '../presentation/prompt.service';
 import { packageManagerSchema, type PackageManager, type PackageManagerSource } from '../types/detection.schema';
 import { hasPackageManagerEvidence, resolvePackageManager } from './detect-repo-conventions';
 import { findExecutableOnPath } from './find-executable-on-path';
@@ -23,7 +24,7 @@ const pinnablePackageManagers: readonly PackageManager[] = ['yarn', 'pnpm'];
 export interface EnsurePackageManagerParams {
   repoDir: string;
   silent?: boolean;
-  prompts?: PackageManagerPrompts;
+  prompts: PackageManagerPrompts;
 }
 
 export type EnsurePackageManagerOutcome
@@ -64,18 +65,12 @@ export interface PackageManagerPrompts {
   confirmPin: (message: string) => Promise<boolean>;
 }
 
-const inquirerPrompts: PackageManagerPrompts = {
-  chooseInstall: async ({ message, choices, defaultValue }) => {
-    const { default: inquirer } = await import('inquirer');
-    const { choice } = await inquirer.prompt([{ type: 'list', name: 'choice', prefix: ' ', message, choices, default: defaultValue }]);
-    return choice;
-  },
-  confirmPin: async message => {
-    const { default: inquirer } = await import('inquirer');
-    const { confirmed } = await inquirer.prompt([{ type: 'confirm', name: 'confirmed', prefix: ' ', default: false, message }]);
-    return confirmed;
-  },
-};
+export const createPackageManagerPrompts = (promptService: PromptService): PackageManagerPrompts => ({
+  chooseInstall: ({ message, choices, defaultValue }) => (
+    promptService.select({ message, choices, default: defaultValue })
+  ),
+  confirmPin: message => promptService.confirm({ message, default: false }),
+});
 
 const promptForChoice = async (
   params: { repoDir: string; detected: PackageManager; source: string }, prompts: PackageManagerPrompts,
@@ -305,7 +300,7 @@ const installChosen = async (
 const handleMissing = async (
   missing: MissingPackageManager, params: EnsurePackageManagerParams,
 ): Promise<EnsurePackageManagerOutcome> => {
-  const context = { silent: params.silent, prompts: params.prompts ?? inquirerPrompts, guard: guardSigint() };
+  const context = { silent: params.silent, prompts: params.prompts, guard: guardSigint() };
   try {
     const choice = await chooseTarget(missing, context);
     return choice === NONE_CHOICE ? declineInstall(missing) : await installChosen(missing, choice, context);

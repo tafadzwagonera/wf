@@ -20,6 +20,7 @@ import { AppModule } from '../../src/app.module';
 import { knownSkills, resolveSkills } from '../../src/skills/skill-registry';
 import chalk from 'chalk';
 import { createReporter, summarise } from './support/reporter';
+import { PromptService } from '../../src/common/presentation/prompt.service';
 
 const { counts, pass, fail } = createReporter();
 
@@ -48,14 +49,14 @@ function checkRegistration(): void {
 
 async function checkResolveForPlan(): Promise<void> {
   console.log(chalk.bold('\nTest 6: resolves for plan stage'));
-  const resolved = await resolveSkills(['nuxt'], { interactive: false, stage: 'plan' });
+  const resolved = await resolveSkills(['nuxt'], { interactive: false, stage: 'plan', promptService: new PromptService() });
   assert('resolved list has one entry', resolved.length === 1);
   assert('resolved id is nuxt', resolved[0]?.id === 'nuxt');
 }
 
 async function checkResolveForImplement(): Promise<void> {
   console.log(chalk.bold('\nTest 7: resolves for implement stage'));
-  const resolved = await resolveSkills(['nuxt'], { interactive: false, stage: 'implement' });
+  const resolved = await resolveSkills(['nuxt'], { interactive: false, stage: 'implement', promptService: new PromptService() });
   assert('resolved list has one entry', resolved.length === 1);
 }
 
@@ -63,7 +64,7 @@ async function checkRejectsForReview(): Promise<void> {
   console.log(chalk.bold('\nTest 8: throws for review stage'));
   let caughtError: Error | null = null;
   try {
-    await resolveSkills(['nuxt'], { interactive: false, stage: 'review' });
+    await resolveSkills(['nuxt'], { interactive: false, stage: 'review', promptService: new PromptService() });
   } catch (err) {
     caughtError = err instanceof Error ? err : null;
   }

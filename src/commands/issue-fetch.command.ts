@@ -18,6 +18,7 @@ import chalk from 'chalk';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as YAML from 'yaml';
+import { PromptService } from '../common/presentation/prompt.service';
 const warnOnIgnoredRepos = (repos?: string[]): void => {
   if ((repos?.length ?? 0) > 1) {
     console.log(
@@ -50,7 +51,8 @@ export class IssueFetchCommand extends CommandRunner {
     private readonly configService: ConfigService,
     private readonly logger: LoggerService,
     private readonly dryRunPreview: DryRunPreviewService,
-    private readonly fetchStageService: FetchStageService
+    private readonly fetchStageService: FetchStageService,
+    private readonly promptService: PromptService
   ) {
     super();
   }
@@ -119,7 +121,7 @@ export class IssueFetchCommand extends CommandRunner {
     }
 
     await executeAsyncWithCatch({ fn: async () => {
-      await ensureWfHome();
+      await ensureWfHome(this.promptService);
       const runOptions = withDedupedRepos(options);
       if (!runOptions?.silent) warnOnIgnoredRepos(runOptions?.repos);
 

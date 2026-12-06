@@ -1,8 +1,17 @@
 import { extractFigmaLinks, resolvePostParseFigmaLinks, searchFigmaLinksForTicket } from './extract-figma-links';
-import inquirer from 'inquirer';
 import { detectRepoConventions } from './detect-repo-conventions';
+import { questionMarkPrefix } from '../presentation/prompt.service';
+import { asPromptService, createMockPromptService } from '../testing/prompt-service';
 
 jest.mock('./detect-repo-conventions');
+
+const mockPromptService = createMockPromptService();
+const promptService = asPromptService(mockPromptService);
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  mockPromptService.input.mockReset();
+});
 
 describe('extractFigmaLinks', () => {
   it('returns a matching figma.com/design URL', () => {
@@ -85,25 +94,40 @@ describe('searchFigmaLinksForTicket', () => {
 
   it('returns links from ticket content when present', async () => {
     const content = 'See https://figma.com/design/abc/Page for reference.';
-    const result = await searchFigmaLinksForTicket(content, false);
+    const result = await searchFigmaLinksForTicket(content, false, promptService);
     expect(result).toEqual(['https://figma.com/design/abc/Page']);
   });
 
   it('returns empty array when no links and allowPrompt is false', async () => {
-    const result = await searchFigmaLinksForTicket('no links here', false);
+    const result = await searchFigmaLinksForTicket('no links here', false, promptService);
     expect(result).toEqual([]);
+    expect(mockPromptService.input).not.toHaveBeenCalled();
+  });
+
+  it('asks for links with the default question-mark prefix and extracts them from the answer', async () => {
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+    mockPromptService.input.mockResolvedValueOnce('see https://figma.com/design/abc/Page');
+
+    const result = await searchFigmaLinksForTicket('no links here', true, promptService);
+
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+    Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
+
+    expect(result).toEqual(['https://figma.com/design/abc/Page']);
+    expect(mockPromptService.input).toHaveBeenCalledTimes(1);
+    expect(mockPromptService.input.mock.calls[0][0].prefix).toBe(questionMarkPrefix);
   });
 });
 
 describe('resolvePostParseFigmaLinks', () => {
   let mockDetectRepoConventions: jest.MockedFunction<typeof detectRepoConventions>;
-  let mockInquirerPrompt: jest.SpyInstance;
 
   beforeEach(() => {
     mockDetectRepoConventions = detectRepoConventions as jest.MockedFunction<typeof detectRepoConventions>;
     mockDetectRepoConventions.mockClear();
     mockDetectRepoConventions.mockReturnValue({ designSystem: { hasUiEnvironment: false } } as any);
-    mockInquirerPrompt = jest.spyOn(inquirer, 'prompt').mockResolvedValue({ input: '' } as any);
+    mockPromptService.input.mockReset().mockResolvedValue('');
   });
 
   afterEach(() => {
@@ -114,14 +138,14 @@ describe('resolvePostParseFigmaLinks', () => {
     const result = await resolvePostParseFigmaLinks(
       'some content',
       ['https://figma.com/design/X/Y'],
-      { allowPrompt: false, repoDir: '/repo' }
+      { allowPrompt: false, promptService, repoDir: '/repo' }
     );
     expect(result).toEqual(['https://figma.com/design/X/Y']);
     expect(mockDetectRepoConventions).not.toHaveBeenCalled();
   });
 
   it('calls detectRepoConventions with repoDir when conventions is omitted', async () => {
-    await resolvePostParseFigmaLinks('no links', [], { allowPrompt: false, repoDir: '/my/repo' });
+    await resolvePostParseFigmaLinks('no links', [], { allowPrompt: false, promptService, repoDir: '/my/repo' });
     expect(mockDetectRepoConventions).toHaveBeenCalledWith('/my/repo');
   });
 
@@ -129,17 +153,18 @@ describe('resolvePostParseFigmaLinks', () => {
     const result = await resolvePostParseFigmaLinks(
       'See https://figma.com/design/abc/Screen for reference.',
       [],
-      { allowPrompt: false, conventions: { designSystem: { hasUiEnvironment: true } } }
+      { allowPrompt: false, promptService, conventions: { designSystem: { hasUiEnvironment: true } } }
     );
     expect(result).toEqual(['https://figma.com/design/abc/Screen']);
   });
 
-  it('does not invoke inquirer when designSystem.hasUiEnvironment is false, even with TTY active', async () => {
+  it('does not prompt when designSystem.hasUiEnvironment is false, even with TTY active', async () => {
     Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
     Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
 
     const result = await resolvePostParseFigmaLinks('no links', [], {
       allowPrompt: true,
+      promptService,
       conventions: { designSystem: { hasUiEnvironment: false } },
     });
 
@@ -147,14 +172,14 @@ describe('resolvePostParseFigmaLinks', () => {
     Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
 
     expect(result).toEqual([]);
-    expect(mockInquirerPrompt).not.toHaveBeenCalled();
+    expect(mockPromptService.input).not.toHaveBeenCalled();
   });
 
   it('filters out malformed autoLinks with trailing string-literal punctuation, returns the valid subset', async () => {
     const result = await resolvePostParseFigmaLinks(
       'some content',
       ["https://figma.com/design/X/Y'", 'https://figma.com/design/A/B'],
-      { allowPrompt: false, repoDir: '/repo' }
+      { allowPrompt: false, promptService, repoDir: '/repo' }
     );
     expect(result).toEqual(['https://figma.com/design/A/B']);
     expect(mockDetectRepoConventions).not.toHaveBeenCalled();
@@ -165,7 +190,7 @@ describe('resolvePostParseFigmaLinks', () => {
     const result = await resolvePostParseFigmaLinks(
       'some content',
       ["https://figma.com/design/X/Y'"],
-      { allowPrompt: false, repoDir: '/repo' }
+      { allowPrompt: false, promptService, repoDir: '/repo' }
     );
     expect(result).toEqual([]);
     expect(mockDetectRepoConventions).toHaveBeenCalled();
@@ -174,6 +199,7 @@ describe('resolvePostParseFigmaLinks', () => {
   it('returns empty array when conventions.designSystem is undefined', async () => {
     const result = await resolvePostParseFigmaLinks('no links', [], {
       allowPrompt: false,
+      promptService,
       conventions: { designSystem: undefined },
     });
     expect(result).toEqual([]);

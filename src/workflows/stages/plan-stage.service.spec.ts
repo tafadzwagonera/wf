@@ -22,13 +22,10 @@ import * as os from 'os';
 import * as path from 'path';
 import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
 import { createTempDir as createManagedTempDir } from '../../common/testing/temp-dir';
+import { PromptService } from '../../common/presentation/prompt.service';
+import { createMockPromptService, resetMockPromptService } from '../../common/testing/prompt-service';
 
-jest.mock('inquirer', () => ({
-  __esModule: true,
-  default: {
-    prompt: jest.fn(),
-  },
-}));
+const mockPromptService = createMockPromptService();
 
 jest.mock('../../common/utils/find-existing-resolvers', () => ({
   findConfigReadClusters: jest.fn().mockResolvedValue([]),
@@ -84,6 +81,7 @@ describe('PlanStageService', () => {
   const buildService = async (agentEnabled: boolean = false) => {
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         PlanStageService,
         {
           provide: AiService,
@@ -114,7 +112,10 @@ describe('PlanStageService', () => {
     };
   };
 
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    jest.restoreAllMocks();
+    resetMockPromptService(mockPromptService);
+  });
 
   beforeEach(() => {
     mockDetectTestInfra.mockReturnValue({
@@ -1024,7 +1025,7 @@ describe('PlanStageService', () => {
     expect(mkdirSpy).not.toHaveBeenCalledWith(tempDir, expect.anything());
   });
 
-  it('writes Figma links from post-parse inquirer into manifest when conventions show a design system', async () => {
+  it('writes Figma links from post-parse prompt into manifest when conventions show a design system', async () => {
     const { resolvePostParseFigmaLinks } = jest.requireMock('../../common/utils/extract-figma-links');
     (resolvePostParseFigmaLinks as jest.Mock).mockResolvedValueOnce(['https://figma.com/design/abc123/Card']);
     const { service, aiService } = await buildService();
@@ -1179,8 +1180,6 @@ describe('PlanStageService', () => {
   });
 
   describe('action mismatch handling', () => {
-    const mockInquirer = require('inquirer').default as { prompt: jest.Mock };
-
     afterEach(() => {
       jest.restoreAllMocks();
       Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
@@ -1254,7 +1253,7 @@ describe('PlanStageService', () => {
 
       expect(artifact.fromCache).toBe(true);
       expect(artifact.action).toBe('fix');
-      expect(mockInquirer.prompt).not.toHaveBeenCalled();
+      expect(mockPromptService.select).not.toHaveBeenCalled();
     });
 
     it('createPlanArtifact returns cached plan when user picks plan action on mismatch', async () => {
@@ -1265,13 +1264,15 @@ describe('PlanStageService', () => {
       // Filename='fix', content='investigate' — mismatch when caller requests 'fix'
       buildCachedPlan(tempDir, 'fix', 'investigate');
       setInteractiveSession();
-      mockInquirer.prompt.mockResolvedValue({ selectedAction: 'investigate' });
+      mockPromptService.select.mockResolvedValue('investigate');
 
       const artifact = await service.createPlanArtifact(
         { ticketKey: 'PROJ-MISMATCH', content: '# PROJ-MISMATCH: Test', path: ticketPath },
         { action: 'fix', skipExisting: true }
       );
 
+      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select.mock.calls[0][0].choices.map(choice => choice.value)).toEqual(['investigate', 'fix']);
       expect(artifact.fromCache).toBe(true);
       expect(artifact.action).toBe('investigate');
       expect(artifact.plan.action).toBe('investigate');
@@ -1284,7 +1285,7 @@ describe('PlanStageService', () => {
       fs.writeFileSync(ticketPath, '# PROJ-MISMATCH: Test');
       buildCachedPlan(tempDir, 'fix', 'investigate');
       setInteractiveSession();
-      mockInquirer.prompt.mockResolvedValue({ selectedAction: 'fix' });
+      mockPromptService.select.mockResolvedValue('fix');
 
       const artifact = await service.createPlanArtifact(
         { ticketKey: 'PROJ-MISMATCH', content: '# PROJ-MISMATCH: Test', path: ticketPath },
@@ -1293,6 +1294,10 @@ describe('PlanStageService', () => {
 
       expect(artifact.fromCache).toBe(false);
       expect(artifact.action).toBe('fix');
+      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select.mock.calls[0][0]).toMatchObject({
+        message: 'Which action should be used?', default: 'investigate',
+      });
     });
 
     it('createPlanArtifact throws ValidationError non-interactively when actions mismatch', async () => {
@@ -1324,12 +1329,16 @@ describe('PlanStageService', () => {
       fs.writeFileSync(ticketPath, '# PROJ-MISMATCH: Test');
       buildCachedPlan(tempDir, 'fix', 'investigate');
       setInteractiveSession();
-      mockInquirer.prompt.mockResolvedValue({ selectedAction: 'investigate' });
+      mockPromptService.select.mockResolvedValue('investigate');
 
       const artifact = await service.loadPlanArtifact(ticketPath, 'fix');
 
       expect(artifact.fromCache).toBe(true);
       expect(artifact.action).toBe('investigate');
+      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select.mock.calls[0][0]).toMatchObject({
+        message: 'Which action should be used?', default: 'investigate',
+      });
     });
 
     it('loadPlanArtifact throws ValidationError with --from plan guidance when user picks requested action', async () => {
@@ -1339,10 +1348,14 @@ describe('PlanStageService', () => {
       fs.writeFileSync(ticketPath, '# PROJ-MISMATCH: Test');
       buildCachedPlan(tempDir, 'fix', 'investigate');
       setInteractiveSession();
-      mockInquirer.prompt.mockResolvedValue({ selectedAction: 'fix' });
+      mockPromptService.select.mockResolvedValue('fix');
 
       await expect(service.loadPlanArtifact(ticketPath, 'fix')).rejects.toThrow(ValidationError);
       await expect(service.loadPlanArtifact(ticketPath, 'fix')).rejects.toThrow(/--from plan/);
+      expect(mockPromptService.select).toHaveBeenCalledTimes(2);
+      expect(mockPromptService.select.mock.calls[0][0]).toMatchObject({
+        message: 'Which action should be used?', default: 'investigate',
+      });
     });
 
     it('loadPlanArtifact throws ValidationError non-interactively when actions mismatch', async () => {
@@ -1725,6 +1738,7 @@ describe('PlanStageService', () => {
       registerSkill({ id: 'writing-plans', stages: ['plan'] });
       const module = await Test.createTestingModule({
         providers: [
+          { provide: PromptService, useValue: mockPromptService },
           PlanStageService,
           {
             provide: AiService,
@@ -1767,6 +1781,7 @@ describe('PlanStageService', () => {
       registerSkill({ id: 'nuxt', stages: ['implement'] });
       const module = await Test.createTestingModule({
         providers: [
+          { provide: PromptService, useValue: mockPromptService },
           PlanStageService,
           {
             provide: AiService,

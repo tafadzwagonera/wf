@@ -16,6 +16,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import chalk from 'chalk';
 import { detectRepoConventions } from '../../src/common/utils/detect-repo-conventions';
+import { PromptService } from '../../src/common/presentation/prompt.service';
 import { resolvePostParseFigmaLinks } from '../../src/common/utils/extract-figma-links';
 import { createReporter, summarise } from './support/reporter';
 
@@ -53,7 +54,7 @@ function checkInteractionPatterns(ds: any): void {
 
 async function checkFigmaLinksNoPrompt(ticketContent: string, conventions: any): Promise<void> {
   const linksNoPrompt = await resolvePostParseFigmaLinks(
-    ticketContent, [], { allowPrompt: false, conventions }
+    ticketContent, [], { allowPrompt: false, conventions, promptService: new PromptService() }
   );
   if (linksNoPrompt.length === 0) {
     pass('resolvePostParseFigmaLinks returns [] — hasUiEnvironment gate short-circuits');
@@ -64,10 +65,10 @@ async function checkFigmaLinksNoPrompt(ticketContent: string, conventions: any):
 
 async function checkFigmaLinksAllowPrompt(ticketContent: string, conventions: any): Promise<void> {
   const linksAllowPrompt = await resolvePostParseFigmaLinks(
-    ticketContent, [], { allowPrompt: true, conventions }
+    ticketContent, [], { allowPrompt: true, conventions, promptService: new PromptService() }
   );
   if (linksAllowPrompt.length === 0) {
-    pass('resolvePostParseFigmaLinks returns [] even with allowPrompt: true — gate prevents inquirer call');
+    pass('resolvePostParseFigmaLinks returns [] even with allowPrompt: true — gate prevents the prompt');
   } else {
     fail('Expected [] but got links with allowPrompt: true', JSON.stringify(linksAllowPrompt));
   }

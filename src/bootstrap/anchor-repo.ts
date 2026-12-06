@@ -27,18 +27,6 @@ export interface ResolveAnchorArgvOptions {
 }
 
 /**
- * Prompt the user with a yes/no question, loading inquirer only when a prompt is needed.
- *
- * @param message - Question shown to the user
- * @returns True when the user answers yes
- */
-export const confirmAnchor: ConfirmAnchor = async message => {
-  const { default: inquirer } = await import('inquirer');
-  const { confirmed } = await inquirer.prompt([{ type: 'confirm', name: 'confirmed', message, default: true }]);
-  return confirmed;
-};
-
-/**
  * Find the command name in raw CLI argv.
  *
  * @param argv - Raw CLI argv values without the node and script entries

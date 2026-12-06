@@ -1,41 +1,41 @@
-import inquirer from 'inquirer';
 import { isRemoteBranch, promptForSourceBranch } from './source-branch-prompt';
-
-jest.mock('inquirer');
+import { asPromptService, createMockPromptService } from '../testing/prompt-service';
 
 describe('promptForSourceBranch', () => {
-  const promptMock = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
+  const mockPromptService = createMockPromptService();
+  const promptService = asPromptService(mockPromptService);
 
   beforeEach(() => {
-    promptMock.mockReset();
+    mockPromptService.select.mockResolvedValue('develop');
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    mockPromptService.select.mockReset();
   });
 
   it('offers dev branches and the main branch as choices', async () => {
-    promptMock.mockResolvedValue({ selected: 'develop' } as any);
-
-    const result = await promptForSourceBranch(['develop', 'dev'], 'main');
+    const result = await promptForSourceBranch(promptService, ['develop', 'dev'], 'main');
 
     expect(result).toBe('develop');
-    const [[question]] = promptMock.mock.calls as any[];
-    expect(question[0].choices.map((c: any) => c.value)).toEqual(['develop', 'dev', 'main']);
+    expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+    const [question] = mockPromptService.select.mock.calls[0];
+    expect(question.choices.map(c => c.value)).toEqual(['develop', 'dev', 'main']);
   });
 
   it('omits the main branch choice when none is detected', async () => {
-    promptMock.mockResolvedValue({ selected: 'develop' } as any);
+    await promptForSourceBranch(promptService, ['develop']);
 
-    await promptForSourceBranch(['develop']);
-
-    const [[question]] = promptMock.mock.calls as any[];
-    expect(question[0].choices.map((c: any) => c.value)).toEqual(['develop']);
+    expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+    const [question] = mockPromptService.select.mock.calls[0];
+    expect(question.choices.map(c => c.value)).toEqual(['develop']);
   });
 
   it('defaults the prompt selection to the first dev branch', async () => {
-    promptMock.mockResolvedValue({ selected: 'develop' } as any);
+    await promptForSourceBranch(promptService, ['develop', 'dev']);
 
-    await promptForSourceBranch(['develop', 'dev']);
-
-    const [[question]] = promptMock.mock.calls as any[];
-    expect(question[0].default).toBe('develop');
+    expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+    expect(mockPromptService.select.mock.calls[0][0].default).toBe('develop');
   });
 });
 

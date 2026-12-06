@@ -1,20 +1,21 @@
 import * as fs from 'node:fs';
-import inquirer from 'inquirer';
 import { ensureWfHome } from './ensure-wf-home';
 import { getWfHomeDir } from './wf-paths';
+import { asPromptService, createMockPromptService } from '../testing/prompt-service';
 
 jest.mock('fs');
-jest.mock('inquirer');
 
 const mockExistsSync = fs.existsSync as jest.MockedFunction<typeof fs.existsSync>;
 const mockMkdirSync = fs.mkdirSync as jest.MockedFunction<typeof fs.mkdirSync>;
-const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
+const mockPromptService = createMockPromptService();
+const promptService = asPromptService(mockPromptService);
 
 describe('ensureWfHome', () => {
   const originalIsTTY = process.stdin.isTTY;
 
   afterEach(() => {
     jest.resetAllMocks();
+    jest.restoreAllMocks();
     Object.defineProperty(process.stdin, 'isTTY', {
       value: originalIsTTY,
       writable: true,
@@ -25,7 +26,7 @@ describe('ensureWfHome', () => {
   it('returns immediately when ~/.wf exists', async () => {
     mockExistsSync.mockReturnValue(true);
 
-    await ensureWfHome();
+    await ensureWfHome(promptService);
 
     expect(mockExistsSync).toHaveBeenCalledWith(getWfHomeDir());
     expect(mockMkdirSync).not.toHaveBeenCalled();
@@ -38,10 +39,12 @@ describe('ensureWfHome', () => {
       writable: true,
       configurable: true,
     });
-    mockPrompt.mockResolvedValue({ confirm: true });
+    mockPromptService.confirm.mockResolvedValue(true);
 
-    await ensureWfHome();
+    await ensureWfHome(promptService);
 
+    expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+    expect(mockPromptService.confirm.mock.calls[0][0]).toMatchObject({ message: 'Create it now?', default: true });
     expect(mockMkdirSync).toHaveBeenCalledTimes(3);
   });
 
@@ -52,9 +55,12 @@ describe('ensureWfHome', () => {
       writable: true,
       configurable: true,
     });
-    mockPrompt.mockResolvedValue({ confirm: false });
+    mockPromptService.confirm.mockResolvedValue(false);
 
-    await expect(ensureWfHome()).rejects.toThrow(/wf home directory.*is required/);
+    await expect(ensureWfHome(promptService)).rejects.toThrow(/wf home directory.*is required/);
+
+    expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+    expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({ message: 'Create it now?', default: true });
   });
 
   it('throws when no TTY available', async () => {
@@ -65,6 +71,8 @@ describe('ensureWfHome', () => {
       configurable: true,
     });
 
-    await expect(ensureWfHome()).rejects.toThrow(/does not exist.*Create it manually/);
+    await expect(ensureWfHome(promptService)).rejects.toThrow(/does not exist.*Create it manually/);
+
+    expect(mockPromptService.confirm).not.toHaveBeenCalled();
   });
 });

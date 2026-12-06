@@ -70,8 +70,8 @@ import { AnthropicAgentAdapter } from '../integrations/ai/adapters/anthropic-age
 import { OpenAIAgentAdapter } from '../integrations/ai/adapters/openai-agent.adapter';
 import { ClaudeCliAdapter } from '../integrations/ai/adapters/claude-cli.adapter';
 import { CodexCliAdapter } from '../integrations/ai/adapters/codex-cli.adapter';
-import inquirer from 'inquirer';
 import { executeWithCatch, executeAsyncWithCatch } from '../common/utils/execute-with-catch';
+import { PromptService } from '../common/presentation/prompt.service';
 
 interface FileResolution {
   repoName: string;
@@ -289,6 +289,9 @@ export class ImplementerAgent {
     private readonly stepSpecFidelity: StepSpecFidelityService,
     private readonly figmaStageService: FigmaStageService,
   ) {}
+
+  @Inject(PromptService)
+  private readonly promptService: PromptService;
 
   /**
    * Executes the implementation plan for the given ticket.
@@ -589,7 +592,9 @@ export class ImplementerAgent {
   private async resolveImplementSkillIds(): Promise<string[]> {
     const ids = this.configService.get<string[]>('stages.implement.skills') ?? [];
     if (!ids.length) return [];
-    const skills = await resolveSkills(ids, { interactive: this.isInteractiveSession(), stage: 'implement' });
+    const skills = await resolveSkills(ids, {
+      interactive: this.isInteractiveSession(), stage: 'implement', promptService: this.promptService,
+    });
     return skills.map(s => s.id);
   }
 
@@ -1700,17 +1705,14 @@ export class ImplementerAgent {
   }
 
   private async promptStayOnBranch(current: string): Promise<boolean> {
-    const { branchAction } = await inquirer.prompt<{ branchAction: string }>([{
-      type: 'list',
-      name: 'branchAction',
+    const branchAction = await this.promptService.select({
       message: 'Branch workflow:',
-      prefix: ' ',
       choices: [
         { name: 'Create new branch from source', value: 'create' },
         { name: `Stay on ${current}`, value: 'stay' },
       ],
       default: 'create',
-    }]);
+    });
     return branchAction === 'stay';
   }
 
@@ -1879,20 +1881,14 @@ export class ImplementerAgent {
   }
 
   private async promptDirtyTreeAction(): Promise<'stash' | 'continue' | 'abort'> {
-    const { dirtyTreeAction } = await inquirer.prompt<{
-      dirtyTreeAction: 'stash' | 'continue' | 'abort';
-    }>([{
-      type: 'list',
-      name: 'dirtyTreeAction',
+    return this.promptService.select<'stash' | 'continue' | 'abort'>({
       message: 'Working tree has uncommitted changes.',
-      prefix: ' ',
       choices: [
         { name: 'Stash and continue', value: 'stash' },
         { name: 'Continue without stashing', value: 'continue' },
         { name: 'Abort', value: 'abort' },
       ],
-    }]);
-    return dirtyTreeAction;
+    });
   }
 
   private async resolveSourceBranch(params: {
@@ -1906,7 +1902,7 @@ export class ImplementerAgent {
 
     if (devBranches.length === 1) return this.logSourceBranch(devBranches[0], cwd);
     if (devBranches.length > 1 && interactive) {
-      const selected = await promptForSourceBranch(devBranches, mainBranch);
+      const selected = await promptForSourceBranch(this.promptService, devBranches, mainBranch);
       return this.logSourceBranch(selected, cwd);
     }
     if (devBranches.length > 1) return this.logSourceBranch(devBranches[0], cwd);
@@ -1983,14 +1979,7 @@ export class ImplementerAgent {
     if (!branch) return false;
     if (!interactive) return true;
 
-    const { shouldPull } = await inquirer.prompt<{ shouldPull: boolean }>([{
-      type: 'confirm',
-      name: 'shouldPull',
-      message: `Pull latest changes on ${branch}?`,
-      prefix: ' ',
-      default: true,
-    }]);
-    return shouldPull;
+    return this.promptService.confirm({ message: `Pull latest changes on ${branch}?`, default: true });
   }
 
   private async handleStayPath(
@@ -2041,31 +2030,25 @@ export class ImplementerAgent {
   }): Promise<string> {
     if (!params.interactive) return params.generatedName;
 
-    const { choice } = await inquirer.prompt<{ choice: string }>([{
-      type: 'list',
-      name: 'choice',
+    const choice = await this.promptService.select({
       message: 'Branch name:',
-      prefix: ' ',
       choices: [
         { name: params.generatedName, value: 'accept' },
         { name: 'Edit branch name', value: 'edit' },
       ],
       default: 'accept',
-    }]);
+    });
 
     if (choice !== 'edit') return params.generatedName;
     return this.promptCustomBranchName(params.generatedName, params.pattern);
   }
 
   private async promptCustomBranchName(defaultName: string, pattern?: string): Promise<string> {
-    const { customName } = await inquirer.prompt<{ customName: string }>([{
-      type: 'input',
-      name: 'customName',
+    const customName = await this.promptService.input({
       message: 'Enter branch name:',
-      prefix: ' ',
       default: defaultName,
       validate: (input: string) => validateBranchNameInput(input, pattern),
-    }]);
+    });
     return sanitizeBranchNameInput(customName);
   }
 

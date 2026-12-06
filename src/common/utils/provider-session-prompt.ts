@@ -1,4 +1,4 @@
-import inquirer from 'inquirer';
+import type { PromptService } from '../presentation/prompt.service';
 import type { ProviderSessionCandidate, StageConfigFingerprint } from '../types/session.schema';
 
 export type ProviderSessionSelection
@@ -10,6 +10,7 @@ type ProviderSessionPromptOptions = {
   candidate: ProviderSessionCandidate | null;
   fingerprint: StageConfigFingerprint;
   interactive: boolean;
+  promptService: PromptService;
 };
 
 type ProviderSessionChoice = 'latest' | 'provided' | 'new';
@@ -28,7 +29,7 @@ export const selectProviderSession = async (
   const selected = await promptForProviderSessionChoice(options);
   if (selected === 'latest' && options.candidate) return selectNonInteractiveProviderSession(options.candidate);
   if (selected === 'new') return { kind: 'new' };
-  return promptForProvidedProviderSession(options.fingerprint);
+  return promptForProvidedProviderSession(options.fingerprint, options.promptService);
 };
 
 const selectNonInteractiveProviderSession = (candidate: ProviderSessionCandidate | null): ProviderSessionSelection => {
@@ -61,27 +62,21 @@ const promptForProviderSessionChoice = async (
   options: ProviderSessionPromptOptions
 ): Promise<ProviderSessionChoice> => {
   const choices = createProviderSessionChoices(options);
-  const { selected } = await inquirer.prompt<{ selected: ProviderSessionChoice }>([{
-    type: 'list',
-    name: 'selected',
+  return options.promptService.select<ProviderSessionChoice>({
     message: 'Select provider session:',
-    prefix: ' ',
     choices,
     default: options.candidate ? 'latest' : 'new',
-  }]);
-  return selected;
+  });
 };
 
 const promptForProvidedProviderSession = async (
-  fingerprint: StageConfigFingerprint
+  fingerprint: StageConfigFingerprint,
+  promptService: PromptService
 ): Promise<ProviderSessionSelection> => {
-  const { providerSessionId } = await inquirer.prompt<{ providerSessionId: string }>([{
-    type: 'input',
-    name: 'providerSessionId',
+  const providerSessionId = await promptService.input({
     message: `Enter ${fingerprint.provider}/${fingerprint.backend} session ID:`,
-    prefix: ' ',
     default: '',
     validate: (value: string) => value.trim().length > 0 || 'Provider session ID is required',
-  }]);
+  });
   return { kind: 'provided', providerSessionId: providerSessionId.trim() };
 };

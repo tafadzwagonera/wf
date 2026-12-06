@@ -20,7 +20,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execSync } from 'node:child_process';
-import inquirer from 'inquirer';
+import { PromptService } from '../../src/common/presentation/prompt.service';
 import { createReporter, summarise } from './support/reporter';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';
 
@@ -161,12 +161,12 @@ function overrideTTY(): { restoreTTY: () => void } {
 }
 
 function teardownInteractiveTest(
-  origPrompt: typeof inquirer.prompt,
+  origPrompt: PromptService['confirm'],
   restoreCwd: () => void,
   restoreTTY: () => void,
   tmpRoot: string,
 ): void {
-  (inquirer as any).prompt = origPrompt;
+  PromptService.prototype.confirm = origPrompt;
   restoreCwd();
   restoreTTY();
   fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -233,12 +233,12 @@ async function checkConfirmedRepoExpansion(command: IssueCommand, appDir: string
   else fail('output missing confirmation message');
 }
 
-function makeConfirmedSvcPrompt(appDir: string): () => Promise<{ ready: boolean }> {
+function makeConfirmedSvcPrompt(appDir: string): () => Promise<boolean> {
   return async () => {
     const nr = path.resolve(appDir, '..', 'confirmed-svc');
     fs.mkdirSync(nr, { recursive: true });
     fs.writeFileSync(path.join(nr, 'wf.config.ts'), 'export default {};', 'utf-8');
-    return { ready: true };
+    return true;
   };
 }
 
@@ -249,8 +249,8 @@ async function runTest2InteractiveConfirm(command: IssueCommand): Promise<void> 
   fs.mkdirSync(appDir, { recursive: true });
   const { restoreCwd } = overrideCwd(appDir);
   const { restoreTTY } = overrideTTY();
-  const origPrompt = inquirer.prompt;
-  (inquirer as any).prompt = makeConfirmedSvcPrompt(appDir);
+  const origPrompt = PromptService.prototype.confirm;
+  PromptService.prototype.confirm = makeConfirmedSvcPrompt(appDir);
   try {
     await checkConfirmedRepoExpansion(command, appDir);
   } finally {
@@ -286,8 +286,8 @@ async function runTest3MissingDirThrows(command: IssueCommand): Promise<void> {
   fs.mkdirSync(appDir, { recursive: true });
   const { restoreCwd } = overrideCwd(appDir);
   const { restoreTTY } = overrideTTY();
-  const origPrompt = inquirer.prompt;
-  (inquirer as any).prompt = async () => ({ ready: true });
+  const origPrompt = PromptService.prototype.confirm;
+  PromptService.prototype.confirm = async () => true;
   try {
     await checkMissingDirThrows(command, appDir);
   } finally {
@@ -316,10 +316,10 @@ async function checkMissingConfigThrows(command: IssueCommand, appDir: string): 
   checkMissingConfigOutput(threwValidation, output);
 }
 
-function makeNoConfigSvcPrompt(appDir: string): () => Promise<{ ready: boolean }> {
+function makeNoConfigSvcPrompt(appDir: string): () => Promise<boolean> {
   return async () => {
     fs.mkdirSync(path.resolve(appDir, '..', 'no-config-svc'), { recursive: true });
-    return { ready: true };
+    return true;
   };
 }
 
@@ -330,8 +330,8 @@ async function runTest4MissingConfigThrows(command: IssueCommand): Promise<void>
   fs.mkdirSync(appDir, { recursive: true });
   const { restoreCwd } = overrideCwd(appDir);
   const { restoreTTY } = overrideTTY();
-  const origPrompt = inquirer.prompt;
-  (inquirer as any).prompt = makeNoConfigSvcPrompt(appDir);
+  const origPrompt = PromptService.prototype.confirm;
+  PromptService.prototype.confirm = makeNoConfigSvcPrompt(appDir);
   try {
     await checkMissingConfigThrows(command, appDir);
   } finally {
@@ -358,8 +358,8 @@ async function runTest5UserDeclines(command: IssueCommand): Promise<void> {
   fs.mkdirSync(appDir, { recursive: true });
   const { restoreCwd } = overrideCwd(appDir);
   const { restoreTTY } = overrideTTY();
-  const origPrompt = inquirer.prompt;
-  (inquirer as any).prompt = async () => ({ ready: false });
+  const origPrompt = PromptService.prototype.confirm;
+  PromptService.prototype.confirm = async () => false;
   try {
     await checkDeclinedExpansion(command, appDir);
   } finally {

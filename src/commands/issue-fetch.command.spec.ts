@@ -56,6 +56,10 @@ import * as path from 'path';
 import { getWfHomeDir } from '../common/utils/wf-paths';
 import { getJiraApiModeOverride, resetJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
 import { ValidationError } from '../common/utils/errors';
+import { PromptService } from '../common/presentation/prompt.service';
+import { createMockPromptService } from '../common/testing/prompt-service';
+
+const mockPromptService = createMockPromptService();
 
 const mockCwd = '/tmp/consumer-app';
 
@@ -65,6 +69,7 @@ async function buildCommand(): Promise<{
 }> {
   const module = await Test.createTestingModule({
     providers: [
+      { provide: PromptService, useValue: mockPromptService },
       IssueFetchCommand,
       { provide: IssueTrackerService, useValue: {} },
       {

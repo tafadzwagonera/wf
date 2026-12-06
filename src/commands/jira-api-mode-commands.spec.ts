@@ -16,6 +16,7 @@ import { IssueReviewCommand } from './issue-review.command';
 import { IssueCommitCommand } from './issue-commit.command';
 import { IssueGenerateCommand } from './issue-generate.command';
 import { GitService } from '../integrations/git/git.service';
+import { PromptService } from '../common/presentation/prompt.service';
 import { JiraService } from '../integrations/jira/jira.service';
 import { LoggerService } from '../common/logger/logger.service';
 import { IssueTrackerConfigService } from '../integrations/issue-trackers/issue-tracker-config.service';
@@ -81,7 +82,7 @@ describe('Jira API mode on issue commands', () => {
 
   const createCommand = async (Command: (typeof commands)[number]) => {
     const dependencies: Array<new (...args: never[]) => unknown> = Reflect.getMetadata('design:paramtypes', Command);
-    const tokens = [...new Set([...dependencies, GitService])];
+    const tokens = [...new Set([...dependencies, GitService, PromptService])];
     const module = await Test.createTestingModule({
       providers: [Command, ...tokens.map(token => ({ provide: token, useValue: {} }))],
     }).compile();

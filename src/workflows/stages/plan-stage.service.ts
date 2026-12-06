@@ -3,7 +3,6 @@ import { ConfigService } from '@nestjs/config';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import chalk from 'chalk';
-import inquirer from 'inquirer';
 import { AiService, ResolutionPlan } from '../../integrations/ai/ai.service';
 import { StageAgentService } from '../../integrations/ai/stage-agent.service';
 import { resolveSkills, collectQualityRules, splitSkillsByLoaded, logSkippedSkill } from '../../skills';
@@ -36,6 +35,7 @@ import type { RepoConventionsContext,
 import type { ReuseCandidateContext } from '../../common/utils/detect-reuse-candidates';
 import { gatherPlanCorrelation } from '../../common/utils/detect-prior-plans';
 import { executeAsyncWithCatch } from '../../common/utils/execute-with-catch';
+import { PromptService } from '../../common/presentation/prompt.service';
 
 type PlanResult = {
   plan: ResolutionPlan; sessionId?: string; modelUsed?: string; planCorrelation?: PlanCorrelationResult;
@@ -93,7 +93,8 @@ export class PlanStageService {
   constructor(
     private readonly aiService: AiService,
     private readonly stageAgentService: StageAgentService,
-    private readonly configService: ConfigService
+    private readonly configService: ConfigService,
+    private readonly promptService: PromptService
   ) {}
 
   async generatePlan(
@@ -290,7 +291,8 @@ export class PlanStageService {
     );
     const figmaLinks = figmaEnabled
       ? await resolvePostParseFigmaLinks(
-          ticket.content, autoLinks, { allowPrompt: this.isInteractiveSession(), repoDir: options.repoDir }
+          ticket.content, autoLinks,
+          { allowPrompt: this.isInteractiveSession(), repoDir: options.repoDir, promptService: this.promptService }
         )
       : [];
     return { plan, sessionId, modelUsed, figmaLinks, planCorrelation };
@@ -355,7 +357,9 @@ export class PlanStageService {
   private async resolveSkillRulesForPlan(): Promise<SkillQualityRule[]> {
     const skillIds = this.configService.get<string[]>('stages.plan.skills') ?? [];
     if (!skillIds.length) return [];
-    const skills = await resolveSkills(skillIds, { interactive: this.isInteractiveSession(), stage: 'plan' });
+    const skills = await resolveSkills(skillIds, {
+      interactive: this.isInteractiveSession(), stage: 'plan', promptService: this.promptService,
+    });
     return collectQualityRules(skills);
   }
 
@@ -405,16 +409,14 @@ export class PlanStageService {
   private async promptActionChoice(
     planAction: ResolutionAction, requestedAction: ResolutionAction
   ): Promise<ResolutionAction> {
-    const { selectedAction } = await inquirer.prompt<{ selectedAction: ResolutionAction }>([{
-      type: 'list', name: 'selectedAction',
-      message: 'Which action should be used?', prefix: ' ',
+    return this.promptService.select<ResolutionAction>({
+      message: 'Which action should be used?',
       choices: [
         { name: `Use '${planAction}' (from cached plan)`, value: planAction },
         { name: `Use '${requestedAction}' (requested — may require re-running from plan stage)`, value: requestedAction },
       ],
       default: planAction,
-    }]);
-    return selectedAction;
+    });
   }
 
   private async resolveActionMismatch(

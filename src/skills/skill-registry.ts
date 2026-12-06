@@ -1,4 +1,4 @@
-import inquirer from 'inquirer';
+import type { PromptService } from '../common/presentation/prompt.service';
 import { ConfigurationError, ValidationError } from '../common/errors/app.error';
 import type { SkillDefinition, SkillQualityRule, SkillStage } from './skill.types';
 
@@ -23,17 +23,18 @@ const throwUnknownSkillError = (id: string): never => {
   throw new ConfigurationError(`Unknown skill "${id}". Available skills: ${list}.`);
 };
 
-const resolveUnknownSkillInteractively = async (id: string): Promise<SkillDefinition | null> => {
+const resolveUnknownSkillInteractively = async (
+  id: string, promptService: PromptService
+): Promise<SkillDefinition | null> => {
   const skipChoice = 'Skip (no skill)';
-  const { correctedId } = await inquirer.prompt<{ correctedId: string }>([{
-    type: 'list', name: 'correctedId',
+  const correctedId = await promptService.select({
     message: `Unknown skill "${id}". Select a replacement or skip:`,
-    choices: [...Array.from(knownSkills.keys()), skipChoice], prefix: ' ',
-  }]);
+    choices: [...Array.from(knownSkills.keys()), skipChoice].map(skillId => ({ name: skillId, value: skillId })),
+  });
   return correctedId === skipChoice ? null : knownSkills.get(correctedId) ?? null;
 };
 
-type ResolveSkillsOpts = { interactive: boolean; stage?: SkillStage };
+type ResolveSkillsOpts = { interactive: boolean; stage?: SkillStage; promptService: PromptService };
 
 export const resolveSkills = async (ids: string[], opts: ResolveSkillsOpts): Promise<SkillDefinition[]> => {
   const resolved: SkillDefinition[] = [];
@@ -45,7 +46,7 @@ export const resolveSkills = async (ids: string[], opts: ResolveSkillsOpts): Pro
       continue;
     }
     if (!opts.interactive) throwUnknownSkillError(id);
-    const corrected = await resolveUnknownSkillInteractively(id);
+    const corrected = await resolveUnknownSkillInteractively(id, opts.promptService);
     if (corrected) resolved.push(corrected);
   }
   return resolved;

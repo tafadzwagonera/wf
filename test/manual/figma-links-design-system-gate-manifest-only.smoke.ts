@@ -16,6 +16,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import chalk from 'chalk';
+import { PromptService } from '../../src/common/presentation/prompt.service';
 import { resolvePostParseFigmaLinks } from '../../src/common/utils/extract-figma-links';
 import { detectRepoConventions } from '../../src/common/utils/detect-repo-conventions';
 import { createReporter } from './support/reporter';
@@ -44,15 +45,18 @@ function runDetectionCase(conventions: Conventions): void {
   }
 }
 
+const NO_PROMPT_LABEL = '\nTest 2: resolvePostParseFigmaLinks with allowPrompt: false'
+  + ' returns [] when design system present but prompt disallowed';
+
 async function runNoPromptCase(
   ticketContent: string,
   autoLinks: string[],
   conventions: Conventions,
 ): Promise<void> {
-  const label = '\nTest 2: resolvePostParseFigmaLinks with allowPrompt: false'
-    + ' returns [] when design system present but prompt disallowed';
-  console.log(chalk.bold.cyan(label));
-  const result = await resolvePostParseFigmaLinks(ticketContent, autoLinks, { allowPrompt: false, conventions });
+  console.log(chalk.bold.cyan(NO_PROMPT_LABEL));
+  const result = await resolvePostParseFigmaLinks(ticketContent, autoLinks, {
+    allowPrompt: false, conventions, promptService: new PromptService(),
+  });
   if (result.length === 0) {
     pass('resolvePostParseFigmaLinks returns [] when allowPrompt is false, even with design system detected');
   } else {
@@ -72,7 +76,7 @@ function restoreTtyMode(isTTY: boolean): void {
 
 function checkNonTtyResult(result: string[]): void {
   if (result.length === 0) {
-    pass('Non-TTY stdout suppresses inquirer prompt inside searchFigmaLinksForTicket');
+    pass('Non-TTY stdout suppresses prompt inside searchFigmaLinksForTicket');
   } else {
     fail('Expected [] in non-TTY session, got links', JSON.stringify(result));
   }
@@ -85,7 +89,10 @@ async function runNonTtyCase(
 ): Promise<void> {
   console.log(chalk.bold.cyan('\nTest 3: non-interactive session (non-TTY stdout) suppresses the prompt even with a design system'));
   const isTTY = setNonTtyMode();
-  const result = await resolvePostParseFigmaLinks(ticketContent, autoLinks, { allowPrompt: true, conventions });
+  const promptService = new PromptService();
+  const result = await resolvePostParseFigmaLinks(ticketContent, autoLinks, {
+    allowPrompt: true, conventions, promptService,
+  });
   restoreTtyMode(isTTY);
   checkNonTtyResult(result);
 }

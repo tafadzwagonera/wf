@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { createRequire } from 'node:module';
 import { CommandFactory } from 'nest-commander';
-import { confirmAnchor, resolveAnchorArgv } from './bootstrap/anchor-repo';
+import { resolveAnchorArgv } from './bootstrap/anchor-repo';
+import { confirmAnchor } from './bootstrap/confirm-anchor';
 import { resolveConfigCwd } from './bootstrap/resolve-config-cwd';
 import { isHelpInvocation } from './bootstrap/is-help-invocation';
 import { getHelpText } from './bootstrap/help-output';

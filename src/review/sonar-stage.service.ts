@@ -15,6 +15,7 @@ import type { StageProgressCallback } from '../common/types/agent.schema';
 import type { BranchInfo } from '../common/types/git.schema';
 import type { SessionState } from '../common/types/session.schema';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
+import { PromptService } from '../common/presentation/prompt.service';
 
 /**
  * Options controlling a SonarQube pre-review scan.
@@ -42,6 +43,7 @@ export class SonarStageService {
     private readonly gitService: GitService,
     private readonly sessionService: SessionService,
     private readonly logger: LoggerService,
+    private readonly promptService: PromptService
   ) {}
 
   /**
@@ -177,7 +179,7 @@ export class SonarStageService {
     const devBranches = this.gitService.detectDevelopmentBranches(branchInfo.all);
     const mainBranch = this.gitService.detectMainBranch(branchInfo.all);
     const selected = devBranches.length > 1
-      ? await promptForSourceBranch(devBranches, mainBranch)
+      ? await promptForSourceBranch(this.promptService, devBranches, mainBranch)
       : devBranches[0] ?? mainBranch;
     if (!selected) return undefined;
     this.persistSourceBranch(manifest, selected, branchInfo.current);

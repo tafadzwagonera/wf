@@ -1,6 +1,7 @@
 // Mock chalk before any imports
 jest.mock('../common/utils/ensure-package-manager-available', () => ({
   ensurePackageManagerAvailable: jest.fn().mockResolvedValue({ status: 'not-applicable' }),
+  createPackageManagerPrompts: jest.fn(),
 }));
 jest.mock('chalk', () => {
   const identity = (s: any) => s;
@@ -71,13 +72,6 @@ jest.mock('../config/wf-config-loader', () => ({
   getLoadedWfConfig: jest.fn().mockReturnValue({ tracker: 'jira' }),
 }));
 
-jest.mock('inquirer', () => ({
-  __esModule: true,
-  default: {
-    prompt: jest.fn(),
-  },
-}));
-
 jest.mock('../common/utils/provider-session-prompt', () => ({
   selectProviderSession: jest.fn(),
 }));
@@ -101,7 +95,6 @@ import { buildPlanArtifactManifestPath, hashPlanArtifactSources } from '../commo
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import inquirer from 'inquirer';
 import { getWfHomeDir } from '../common/utils/wf-paths';
 import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
 import * as logFileWriter from '../common/logger/log-file-writer';
@@ -111,6 +104,14 @@ import { assertReposResolvable, resolveRepoBasePath, toRepoKeys } from '../agent
 import { ValidationError } from '../common/errors/app.error';
 import { ErrorHandler } from '../common/utils/error-handler';
 import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
+import { PromptService } from '../common/presentation/prompt.service';
+import { createMockPromptService, resetMockPromptService } from '../common/testing/prompt-service';
+
+const mockPromptService = createMockPromptService();
+
+const expectNoPrompt = (): void => {
+  for (const mock of Object.values(mockPromptService)) expect(mock).not.toHaveBeenCalled();
+};
 
 const mockGitService = {
   getDiff: jest.fn().mockResolvedValue(''),
@@ -215,7 +216,7 @@ const resetMockSessionService = (): void => {
   mockSessionService.getSessionDir.mockReset();
   mockSessionService.getSessionDir.mockReturnValue('/tmp/sessions');
 
-  (inquirer.prompt as unknown as jest.Mock).mockReset();
+  resetMockPromptService(mockPromptService);
 
   const agentsUtils = require('../agents/utils') as {
     resolveRepoBasePath: jest.Mock;
@@ -237,6 +238,7 @@ const resetMockSessionService = (): void => {
 async function buildCommand(): Promise<IssueCommand> {
   const module = await Test.createTestingModule({
     providers: [
+      { provide: PromptService, useValue: mockPromptService },
       IssueCommand,
       { provide: ConversationService, useValue: {} },
       {
@@ -350,6 +352,7 @@ describe('IssueCommand', () => {
       candidate: mockCandidate,
       fingerprint: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6' },
       interactive: false,
+      promptService: mockPromptService,
     });
     expect(result.sessionContext).toEqual({
       resumeProviderSessionId: 'plan-session',
@@ -730,12 +733,15 @@ describe('IssueCommand', () => {
   it('prompts before clearing a missing session in interactive mode', async () => {
     const command = await buildCommand();
     mockSessionService.load.mockResolvedValueOnce(null);
-    (inquirer.prompt as unknown as jest.Mock).mockResolvedValueOnce({ proceed: true });
+    mockPromptService.confirm.mockResolvedValueOnce(true);
     setInteractiveSession();
 
     const merged = await (command as any).loadAndMergeSessionDefaults({ sessionId: 'missing-uuid', silent: true });
 
-    expect(inquirer.prompt).toHaveBeenCalled();
+    expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+    expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({
+      message: 'Session missing-uuid not found. Start a new session?', default: false,
+    });
     expect(merged.options.sessionId).toBeUndefined();
   });
 
@@ -855,6 +861,7 @@ describe('IssueCommand', () => {
     };
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -1005,6 +1012,7 @@ describe('IssueCommand', () => {
     };
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -1132,6 +1140,7 @@ describe('IssueCommand', () => {
     };
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -1267,6 +1276,7 @@ describe('IssueCommand', () => {
     };
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -1374,6 +1384,7 @@ describe('IssueCommand', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -1454,7 +1465,7 @@ describe('IssueCommand', () => {
     await command.run([planFilename], { from: 'implement', to: 'implement' });
 
     expect(mockSessionService.save.mock.calls[0][0]).toEqual(expect.objectContaining({ sourceType: 'custom' }));
-    expect(inquirer.prompt).not.toHaveBeenCalled();
+    expectNoPrompt();
     expect(mockSessionService.recordStageStart).toHaveBeenCalledWith(
       expect.any(Object),
       'plan',
@@ -1489,6 +1500,7 @@ describe('IssueCommand', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -1566,7 +1578,7 @@ describe('IssueCommand', () => {
 
     await command.run([planFilename], { from: 'implement', to: 'implement' });
 
-    expect(inquirer.prompt).not.toHaveBeenCalled();
+    expectNoPrompt();
     // Session lifecycle still runs even without the interactive prompt
     expect(mockSessionService.recordStageStart).toHaveBeenCalledWith(
       expect.any(Object),
@@ -1598,6 +1610,7 @@ describe('IssueCommand', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -1741,6 +1754,7 @@ describe('IssueCommand', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -1836,6 +1850,7 @@ describe('IssueCommand', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -1904,6 +1919,7 @@ describe('IssueCommand', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -1994,6 +2010,7 @@ describe('IssueCommand', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -2049,7 +2066,7 @@ describe('IssueCommand', () => {
 
     await command.run(['PROJ-20'], { from: 'plan', to: 'plan', action: 'fix' });
 
-    expect(inquirer.prompt).not.toHaveBeenCalled();
+    expectNoPrompt();
     expect(mockSessionService.recordProviderSessionId).not.toHaveBeenCalled();
   });
 
@@ -2086,6 +2103,7 @@ describe('IssueCommand', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -2141,7 +2159,7 @@ describe('IssueCommand', () => {
 
     await command.run(['PROJ-21'], { from: 'implement', to: 'implement' });
 
-    expect(inquirer.prompt).not.toHaveBeenCalled();
+    expectNoPrompt();
     expect(mockSessionService.recordProviderSessionId).not.toHaveBeenCalledWith(
       expect.any(Object), 'plan', expect.any(String)
     );
@@ -2189,6 +2207,7 @@ describe('IssueCommand', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -2275,6 +2294,7 @@ describe('IssueCommand', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -2328,7 +2348,7 @@ describe('IssueCommand', () => {
 
     await command.run(['PROJ-23'], { from: 'plan', to: 'plan', action: 'fix' });
 
-    expect(inquirer.prompt).not.toHaveBeenCalled();
+    expectNoPrompt();
   });
 
   it('skips provider session ID prompt in non-interactive session when plan stage is skipped', async () => {
@@ -2358,6 +2378,7 @@ describe('IssueCommand', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        { provide: PromptService, useValue: mockPromptService },
         IssueCommand,
         { provide: ConversationService, useValue: {} },
         {
@@ -2411,7 +2432,7 @@ describe('IssueCommand', () => {
 
     await command.run(['PROJ-24'], { from: 'implement', to: 'implement' });
 
-    expect(inquirer.prompt).not.toHaveBeenCalled();
+    expectNoPrompt();
   });
 
   describe('review stage skip on empty implement', () => {
@@ -2443,6 +2464,7 @@ describe('IssueCommand', () => {
     const buildTestCommand = async (mockOrchestrator: Record<string, unknown>): Promise<IssueCommand> => {
       const module = await Test.createTestingModule({
         providers: [
+          { provide: PromptService, useValue: mockPromptService },
           IssueCommand,
           { provide: ConversationService, useValue: {} },
           {
@@ -2793,7 +2815,7 @@ describe('IssueCommand', () => {
       const tempDir = createManagedTempDir('custom-token');
       const { planPath } = buildPlanFile(tempDir, 'investigate');
       setInteractiveSession();
-      (inquirer.prompt as unknown as jest.Mock).mockResolvedValue({ selectedAction: 'investigate' });
+      mockPromptService.select.mockResolvedValue('investigate');
 
       const result = await (command as any).resolveCustomPlanToken(
         { kind: 'custom', action: 'fix', artifactPath: planPath },
@@ -2804,6 +2826,11 @@ describe('IssueCommand', () => {
       expect(result.action).toBe('investigate');
       expect(result.planArtifact.action).toBe('investigate');
       expect(result.planArtifact.plan.action).toBe('investigate');
+      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select.mock.calls[0][0]).toMatchObject({
+        message: 'Which action should be used?', default: 'investigate',
+      });
+      expect(mockPromptService.select.mock.calls[0][0].choices.map(choice => choice.value)).toEqual(['investigate', 'fix']);
     });
 
     it('returns artifact with requested action when user picks it on custom token mismatch', async () => {
@@ -2811,7 +2838,7 @@ describe('IssueCommand', () => {
       const tempDir = createManagedTempDir('custom-token');
       const { planPath } = buildPlanFile(tempDir, 'investigate');
       setInteractiveSession();
-      (inquirer.prompt as unknown as jest.Mock).mockResolvedValue({ selectedAction: 'fix' });
+      mockPromptService.select.mockResolvedValue('fix');
 
       const result = await (command as any).resolveCustomPlanToken(
         { kind: 'custom', action: 'fix', artifactPath: planPath },
@@ -2821,6 +2848,11 @@ describe('IssueCommand', () => {
       expect(result).not.toBeNull();
       expect(result.action).toBe('fix');
       expect(result.planArtifact.action).toBe('fix');
+      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select.mock.calls[0][0]).toMatchObject({
+        message: 'Which action should be used?', default: 'investigate',
+      });
+      expect(mockPromptService.select.mock.calls[0][0].choices.map(choice => choice.value)).toEqual(['investigate', 'fix']);
     });
 
     it('throws ValidationError non-interactively when custom token action mismatches', async () => {
@@ -2855,7 +2887,7 @@ describe('IssueCommand', () => {
 
       expect(result).not.toBeNull();
       expect(result.planArtifact.action).toBe('fix');
-      expect(inquirer.prompt).not.toHaveBeenCalled();
+      expectNoPrompt();
     });
   });
 
@@ -3087,8 +3119,7 @@ describe('IssueCommand', () => {
       it('prompts user to manually create directory and config', async () => {
         const { isRepoResolvable, scaffoldNewRepo } = jest.requireMock('../agents/utils');
         isRepoResolvable.mockImplementation((repo: string) => repo !== 'new-contracts');
-        const inquirer = jest.requireMock('inquirer').default;
-        inquirer.prompt.mockResolvedValue({ ready: true });
+        mockPromptService.confirm.mockResolvedValue(true);
 
         Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
         Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
@@ -3109,13 +3140,16 @@ describe('IssueCommand', () => {
 
         expect(scaffoldNewRepo).not.toHaveBeenCalled();
         expect(expanded).toEqual(['new-contracts', undefined]);
+        expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+        expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({
+          message: 'Have you created the directories and config files listed above?', default: false,
+        });
       });
 
       it('throws ValidationError when user confirms but directory is missing', async () => {
         const { isRepoResolvable } = jest.requireMock('../agents/utils');
         isRepoResolvable.mockImplementation((repo: string) => repo !== 'new-contracts');
-        const inquirer = jest.requireMock('inquirer').default;
-        inquirer.prompt.mockResolvedValue({ ready: true });
+        mockPromptService.confirm.mockResolvedValue(true);
 
         Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
         Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
@@ -3130,13 +3164,16 @@ describe('IssueCommand', () => {
           buildExpandPlanArtifact(['consumer-app', 'new-contracts'], ['new-contracts']),
           '/tmp/consumer-app', false
         )).rejects.toThrow(expect.objectContaining({ message: expect.stringContaining('directory not found') }));
+        expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+        expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({
+          message: 'Have you created the directories and config files listed above?', default: false,
+        });
       });
 
       it('throws ValidationError when user confirms but wf.config.* is missing', async () => {
         const { isRepoResolvable } = jest.requireMock('../agents/utils');
         isRepoResolvable.mockImplementation((repo: string) => repo !== 'new-contracts');
-        const inquirer = jest.requireMock('inquirer').default;
-        inquirer.prompt.mockResolvedValue({ ready: true });
+        mockPromptService.confirm.mockResolvedValue(true);
 
         Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
         Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
@@ -3155,13 +3192,16 @@ describe('IssueCommand', () => {
           buildExpandPlanArtifact(['consumer-app', 'new-contracts'], ['new-contracts']),
           '/tmp/consumer-app', false
         )).rejects.toThrow(expect.objectContaining({ message: expect.stringContaining('wf.config.* not found') }));
+        expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+        expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({
+          message: 'Have you created the directories and config files listed above?', default: false,
+        });
       });
 
       it('returns original repos when user declines confirmation', async () => {
         const { isRepoResolvable, scaffoldNewRepo } = jest.requireMock('../agents/utils');
         isRepoResolvable.mockImplementation((repo: string) => repo !== 'new-contracts');
-        const inquirer = jest.requireMock('inquirer').default;
-        inquirer.prompt.mockResolvedValue({ ready: false });
+        mockPromptService.confirm.mockResolvedValue(false);
 
         Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
         Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
@@ -3175,6 +3215,10 @@ describe('IssueCommand', () => {
 
         expect(scaffoldNewRepo).not.toHaveBeenCalled();
         expect(expanded).toEqual([undefined]);
+        expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+        expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({
+          message: 'Have you created the directories and config files listed above?', default: false,
+        });
       });
     });
   });
@@ -4328,6 +4372,7 @@ describe('IssueCommand', () => {
     const buildLoopTestCommand = async (): Promise<IssueCommand> => {
       const module = await Test.createTestingModule({
         providers: [
+          { provide: PromptService, useValue: mockPromptService },
           IssueCommand,
           { provide: ConversationService, useValue: {} },
           {
@@ -4448,6 +4493,7 @@ describe('IssueCommand', () => {
     const buildCmd = async (mockOrchestrator: Record<string, unknown>): Promise<IssueCommand> => {
       const module = await Test.createTestingModule({
         providers: [
+          { provide: PromptService, useValue: mockPromptService },
           IssueCommand,
           { provide: ConversationService, useValue: {} },
           { provide: LoggerService, useValue: {
@@ -4509,9 +4555,9 @@ describe('IssueCommand', () => {
         callOrder.push(`record:${stage}`);
         return Promise.resolve(s);
       });
-      (inquirer.prompt as unknown as jest.Mock).mockImplementation(async () => {
+      mockPromptService.confirm.mockImplementation(async () => {
         callOrder.push('prompt:plan');
-        return { startChat: false };
+        return false;
       });
 
       const mockOrchestrator = {
@@ -4541,6 +4587,10 @@ describe('IssueCommand', () => {
       expect(recordIdx).toBeGreaterThanOrEqual(0);
       expect(promptIdx).toBeGreaterThanOrEqual(0);
       expect(recordIdx).toBeLessThan(promptIdx);
+      expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({
+        message: 'Would you like to discuss the plan?', default: false,
+      });
       expect(mockSessionService.recordProviderSessionId).toHaveBeenCalledWith(expect.any(Object), 'plan', 'plan-sess-1');
     });
 
@@ -4614,9 +4664,9 @@ describe('IssueCommand', () => {
         callOrder.push(`record:${stage}`);
         return Promise.resolve(s);
       });
-      (inquirer.prompt as unknown as jest.Mock).mockImplementation(async () => {
+      mockPromptService.select.mockImplementation(async () => {
         callOrder.push('prompt:review');
-        return { reviewAction: 'exit' };
+        return 'exit';
       });
 
       const mockOrchestrator = {
@@ -4649,6 +4699,11 @@ describe('IssueCommand', () => {
       expect(recordIdx).toBeGreaterThanOrEqual(0);
       expect(promptIdx).toBeGreaterThanOrEqual(0);
       expect(recordIdx).toBeLessThan(promptIdx);
+      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select.mock.calls[0][0].message).toBe('What would you like to do with the review?');
+      expect(mockPromptService.select.mock.calls[0][0].choices.map(choice => choice.value)).toEqual(
+        expect.arrayContaining(['discuss', 'exit'])
+      );
     });
 
     it('records review modelUsed after review artifact is generated', async () => {
@@ -4757,7 +4812,8 @@ describe('IssueCommand', () => {
     const prepareChat = async () => {
       const command = await buildCommand();
       jest.spyOn(command as any, 'isInteractiveSession').mockReturnValue(true);
-      (inquirer.prompt as unknown as jest.Mock).mockResolvedValue({ startChat: true, reviewAction: 'discuss' });
+      mockPromptService.confirm.mockResolvedValue(true);
+      mockPromptService.select.mockResolvedValue('discuss');
       const startChat = jest.spyOn(command as any, 'startInteractiveChat').mockResolvedValue(undefined);
       return { command, startChat };
     };
@@ -4771,6 +4827,10 @@ describe('IssueCommand', () => {
       expect(startChat).toHaveBeenCalledWith(expect.objectContaining({
         ticketKey: 'shop-fix', artifactDir: '/wf-home/shop',
       }));
+      expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({
+        message: 'Would you like to discuss the plan?', default: false,
+      });
     });
 
     it('passes the tracker dir for ticket-source chat', async () => {
@@ -4782,6 +4842,10 @@ describe('IssueCommand', () => {
       expect(startChat).toHaveBeenCalledWith(expect.objectContaining({
         ticketKey: 'PROJ-1', artifactDir: '/wf-home/shop/jira',
       }));
+      expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({
+        message: 'Would you like to discuss the plan?', default: false,
+      });
     });
 
     it('passes the ticket artifact dir for review chat', async () => {
@@ -4802,6 +4866,11 @@ describe('IssueCommand', () => {
       expect(startChat).toHaveBeenCalledWith(expect.objectContaining({
         ticketKey: 'PROJ-1', artifactDir: '/wf-home/shop/jira',
       }));
+      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select.mock.calls[0][0].message).toBe('What would you like to do with the review?');
+      expect(mockPromptService.select.mock.calls[0][0].choices.map(choice => choice.value)).toEqual(
+        expect.arrayContaining(['discuss', 'exit'])
+      );
     });
   });
 
@@ -4929,9 +4998,9 @@ describe('IssueCommand', () => {
     };
 
     const answer = (...choices: string[]) => {
-      const prompt = inquirer.prompt as unknown as jest.Mock;
+      const prompt = mockPromptService.select;
       prompt.mockReset();
-      for (const choice of choices) prompt.mockResolvedValueOnce({ reviewAction: choice });
+      for (const choice of choices) prompt.mockResolvedValueOnce(choice as any);
       return prompt;
     };
 
@@ -4966,7 +5035,7 @@ describe('IssueCommand', () => {
       await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
 
       expect(prompt).toHaveBeenCalledTimes(1);
-      expect(prompt.mock.calls[0][0][0].choices.map((choice: { value: string }) => choice.value))
+      expect(prompt.mock.calls[0][0].choices.map((choice: { value: string }) => choice.value))
         .toEqual(expectedValues);
     });
 

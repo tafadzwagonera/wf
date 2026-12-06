@@ -4,6 +4,7 @@ import { GitService } from '../integrations/git/git.service';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { CommitStageService, type CommitFormat } from '../workflows/stages/commit-stage.service';
 import { reviewCommitMessage } from '../common/utils/commit-message-prompt';
+import { PromptService } from '../common/presentation/prompt.service';
 
 export type CommitterExecuteOptions = {
   commitFormat?: CommitFormat;
@@ -19,7 +20,8 @@ export class CommitterAgent {
   constructor(
     private readonly gitService: GitService,
     private readonly commitStageService: CommitStageService,
-    private readonly presenter: CliPresenter
+    private readonly presenter: CliPresenter,
+    private readonly promptService: PromptService
   ) {}
 
   /**
@@ -73,7 +75,9 @@ export class CommitterAgent {
   private async generateReviewedMessage(options: CommitterExecuteOptions): Promise<string> {
     const generatedMsg = await this.buildCommitMessage(options);
     this.logCommitMessage(generatedMsg, options.silent);
-    return reviewCommitMessage({ message: generatedMsg, interactive: this.isInteractive(options.silent) });
+    return reviewCommitMessage({
+      message: generatedMsg, interactive: this.isInteractive(options.silent), promptService: this.promptService,
+    });
   }
 
   private async buildCommitMessage(

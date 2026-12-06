@@ -9,7 +9,7 @@
  *   3. From a directory nested below a repos dir child, the run exits non-zero and logs at ERROR level
  *   4. Any other command from the nested directory fails the same way, and with -r the message does not say to pass -r
  *   5. From a repo root or an outside dir, non-multi-repo commands are not touched by the anchor step
- *   5. The built confirmAnchor loads inquirer and returns the typed yes/no answer
+ *   5. The built confirmAnchor loads the prompt service and returns the typed yes/no answer
  */
 
 import { spawnSync } from 'node:child_process';
@@ -125,7 +125,7 @@ function checkNonMultiRepoCommandsUnaffected(reposDir: string, repoRoot: string)
 
 function checkDefaultConfirm(): void {
   const script = "require(process.argv[1]).confirmAnchor('Is api the anchor repository?').then(r => console.log('ANSWER=' + r))";
-  const distModule = path.join(__dirname, '../../dist/bootstrap/anchor-repo.js');
+  const distModule = path.join(__dirname, '../../dist/bootstrap/confirm-anchor.js');
   for (const [input, expected] of [['y\n', 'true'], ['n\n', 'false']]) {
     const { stdout } = spawnSync('node', ['-e', script, distModule], { input, encoding: 'utf-8', timeout: runTimeoutInMs });
     check(stdout.includes(`ANSWER=${expected}`), `default confirm: answering ${input.trim()} returns ${expected}`, stdout);

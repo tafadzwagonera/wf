@@ -48,7 +48,6 @@ import { ReviewPresenter } from '../common/presentation/review-presenter.service
 import { printCommandHeader } from '../common/utils/command-header.helper';
 import { withRepoLock } from '../common/utils/repo-lock';
 import chalk from 'chalk';
-import inquirer from 'inquirer';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { AgentOrchestrator } from '../agents/agent-orchestrator.service';
@@ -72,9 +71,10 @@ import { resolveDefaultStageBackend, type StageBackendDefaultStageName } from '.
 import { resolveProviderModel } from '../integrations/ai/adapters/shared-routing';
 import * as crypto from 'node:crypto';
 import { appendToLogFile } from '../common/logger/log-file-writer';
-import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
+import { createPackageManagerPrompts, ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 import { resolveUiDesignScreenshots } from '../common/utils/resolve-ui-design-screenshots';
 import { selectProviderSession, type ProviderSessionSelection } from '../common/utils/provider-session-prompt';
+import { PromptService } from '../common/presentation/prompt.service';
 
 const wfConfigExtensions = ['.ts', '.mts', '.js', '.mjs', '.json', '.yaml', '.yml'];
 
@@ -311,6 +311,9 @@ export class IssueCommand extends CommandRunner {
     super();
   }
 
+  @Inject(PromptService)
+  private readonly promptService: PromptService;
+
   @Inject(GitService)
   private readonly gitService: GitService;
 
@@ -496,7 +499,7 @@ export class IssueCommand extends CommandRunner {
 
   async run(passedParams: string[], options?: IssueOptions): Promise<void> {
     setJiraApiModeOverride(options?.jiraApiMode);
-    await ensureWfHome();
+    await ensureWfHome(this.promptService);
     if (options?.branch === false) {
       options.noBranch = true;
     }
@@ -863,7 +866,9 @@ export class IssueCommand extends CommandRunner {
 
   private async ensurePackageManagers(repos: Array<string | undefined>, silent?: boolean): Promise<void> {
     const repoDirs = [...new Set(repos.map(repo => resolveRepoBasePath(repo)))];
-    for (const repoDir of repoDirs) await ensurePackageManagerAvailable({ repoDir, silent });
+    for (const repoDir of repoDirs) await ensurePackageManagerAvailable({
+      repoDir, silent, prompts: createPackageManagerPrompts(this.promptService),
+    });
   }
 
   // eslint-disable-next-line max-lines-per-function
@@ -1299,9 +1304,9 @@ export class IssueCommand extends CommandRunner {
     if (!this.isInteractiveSession()) {
       throw new ValidationError(`Session ${sessionId} not found. Omit --session-id to start a new session.`);
     }
-    const { proceed } = await inquirer.prompt([
-      { type: 'confirm', name: 'proceed', message: `Session ${sessionId} not found. Start a new session?`, prefix: ' ', default: false },
-    ]);
+    const proceed = await this.promptService.confirm({
+      message: `Session ${sessionId} not found. Start a new session?`, default: false,
+    });
     if (!proceed) {
       throw new ValidationError(`Session ${sessionId} not found — aborting`);
     }
@@ -1405,13 +1410,14 @@ export class IssueCommand extends CommandRunner {
     if (!this.isInteractiveSession()) {
       throw new ValidationError(`Plan token action mismatch: '${filename}' contains '${planAction}' but '${requestedAction}' was requested. Pass the correct --action or re-run interactively to choose.`);
     }
-    const { selectedAction } = await inquirer.prompt<{ selectedAction: ResolutionAction }>([{
-      type: 'list', name: 'selectedAction', message: 'Which action should be used?', prefix: ' ', choices: [
+    return this.promptService.select<ResolutionAction>({
+      message: 'Which action should be used?',
+      choices: [
         { name: `Use '${planAction}' (from plan file)`, value: planAction },
         { name: `Use '${requestedAction}' (from plan token)`, value: requestedAction },
-      ], default: planAction,
-    }]);
-    return selectedAction;
+      ],
+      default: planAction,
+    });
   }
 
   private async recordCustomPlanSession(
@@ -1519,9 +1525,7 @@ export class IssueCommand extends CommandRunner {
     ticketArtifact: TicketArtifact, planArtifact: PlanArtifact, ctx: ResolvedWorkflowContext
   ): Promise<void> {
     if (ctx.options?.silent || !this.isInteractiveSession() || planArtifact.fromCache) return;
-    const { startChat } = await inquirer.prompt([
-      { type: 'confirm', name: 'startChat', message: 'Would you like to discuss the plan?', prefix: ' ', default: false },
-    ]);
+    const startChat = await this.promptService.confirm({ message: 'Would you like to discuss the plan?', default: false });
     if (!startChat) return;
     await this.startInteractiveChat({
       ticketKey: ticketArtifact.ticketKey, stage: 'plan' as ConvWorkflowStage,
@@ -1635,7 +1639,9 @@ export class IssueCommand extends CommandRunner {
     fingerprint: StageConfigFingerprint, candidate: ProviderSessionCandidate | null
   ): Promise<ProviderSessionSelection> {
     if (!isResumableBackend(fingerprint)) return { kind: 'new' };
-    return selectProviderSession({ candidate, fingerprint, interactive: this.isInteractiveSession() });
+    return selectProviderSession({
+      candidate, fingerprint, interactive: this.isInteractiveSession(), promptService: this.promptService,
+    });
   }
 
   private printStageHeader(isMultiRepo: boolean, silent: boolean | undefined, title: string): void {
@@ -1687,11 +1693,9 @@ export class IssueCommand extends CommandRunner {
       console.log(chalk.gray(`      Directory:  ${r.dir}`));
       console.log(chalk.gray(`      Config:     ${r.dir}/wf.config.ts  (or .js / .json / .yaml / .yml)`));
     }
-    const { ready } = await inquirer.prompt<{ ready: boolean }>([{
-      type: 'confirm', name: 'ready',
-      message: 'Have you created the directories and config files listed above?',
-      prefix: ' ', default: false,
-    }]);
+    const ready = await this.promptService.confirm({
+      message: 'Have you created the directories and config files listed above?', default: false,
+    });
     if (!ready) return [];
     this.validateNewReposExist(resolved);
     for (const r of resolved) console.log(chalk.green(`  Confirmed new repository: ${r.dir}`));
@@ -2255,11 +2259,9 @@ export class IssueCommand extends CommandRunner {
   ): Promise<ReviewResolutionChoice> {
     const { issues } = reviewArtifact.review;
     if (options?.silent || !this.isInteractiveSession() || issues.length === 0) return 'exit';
-    const { reviewAction } = await inquirer.prompt<{ reviewAction: ReviewResolutionChoice }>([{
-      type: 'list', name: 'reviewAction', message: 'What would you like to do with the review?',
-      prefix: ' ', choices: buildReviewResolutionChoices(issues),
-    }]);
-    return reviewAction;
+    return this.promptService.select<ReviewResolutionChoice>({
+      message: 'What would you like to do with the review?', choices: buildReviewResolutionChoices(issues),
+    });
   }
 
   private async startReviewChat(

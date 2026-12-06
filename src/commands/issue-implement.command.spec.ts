@@ -1,6 +1,7 @@
 // Mock chalk before any imports
 jest.mock('../common/utils/ensure-package-manager-available', () => ({
   ensurePackageManagerAvailable: jest.fn().mockResolvedValue({ status: 'not-applicable' }),
+  createPackageManagerPrompts: jest.fn(),
 }));
 jest.mock('chalk', () => {
   const identity = (s: any) => s;
@@ -55,13 +56,6 @@ jest.mock('../common/logger/log-file-writer', () => ({
   appendToLogFile: jest.fn(),
 }));
 
-jest.mock('inquirer', () => ({
-  __esModule: true,
-  default: {
-    prompt: jest.fn(),
-  },
-}));
-
 jest.mock('../config/wf-config-loader', () => ({
   initializeWfConfig: jest.fn().mockResolvedValue({}),
   getLoadedWfConfig: jest.fn().mockReturnValue({ tracker: 'jira' }),
@@ -90,10 +84,15 @@ import { assertReposResolvable, resolveRepoBasePath } from '../agents/utils';
 import { ValidationError } from '../common/errors/app.error';
 import { ErrorHandler } from '../common/utils/error-handler';
 import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
+import { PromptService } from '../common/presentation/prompt.service';
+import { createMockPromptService } from '../common/testing/prompt-service';
+
+const mockPromptService = createMockPromptService();
 
 async function buildCommand(): Promise<IssueImplementCommand> {
   const module = await Test.createTestingModule({
     providers: [
+      { provide: PromptService, useValue: mockPromptService },
       IssueImplementCommand,
       {
         provide: AiService,
@@ -964,6 +963,7 @@ describe('IssueImplementCommand', () => {
       };
       const module = await Test.createTestingModule({
         providers: [
+          { provide: PromptService, useValue: mockPromptService },
           IssueImplementCommand,
           {
             provide: AiService,
@@ -1117,6 +1117,7 @@ describe('IssueImplementCommand', () => {
       };
       const module = await Test.createTestingModule({
         providers: [
+          { provide: PromptService, useValue: mockPromptService },
           IssueImplementCommand,
           { provide: AiService, useValue: {} },
           { provide: IssueTrackerService, useValue: {} },
@@ -1212,6 +1213,7 @@ describe('IssueImplementCommand', () => {
       });
       const mockModule = await Test.createTestingModule({
         providers: [
+          { provide: PromptService, useValue: mockPromptService },
           IssueImplementCommand,
           { provide: AiService, useValue: { getProviderDisplayName: jest.fn().mockReturnValue('OpenAI') } },
           { provide: IssueTrackerService, useValue: {} },

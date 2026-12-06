@@ -30,7 +30,7 @@ import { CommitDescriptionStageService } from '../workflows/stages/commit-descri
 import { CommitStageService } from '../workflows/stages/commit-stage.service';
 import { withRepoLock } from '../common/utils/repo-lock';
 import chalk from 'chalk';
-import inquirer from 'inquirer';
+import { PromptService } from '../common/presentation/prompt.service';
 
 interface IssueCommitOptions {
   jiraApiMode?: JiraApiMode;
@@ -85,7 +85,8 @@ export class IssueCommitCommand extends CommandRunner {
     private readonly configService: ConfigService,
     private readonly dryRunPreview: DryRunPreviewService,
     private readonly commitStageService: CommitStageService,
-    private readonly commitDescriptionStageService: CommitDescriptionStageService
+    private readonly commitDescriptionStageService: CommitDescriptionStageService,
+    private readonly promptService: PromptService
   ) {
     super();
   }
@@ -212,13 +213,14 @@ export class IssueCommitCommand extends CommandRunner {
         + `'${branchKey}'. Pass the correct --ticket-key or re-run interactively to choose.`
       );
     }
-    const { selectedKey } = await inquirer.prompt<{ selectedKey: string }>([{
-      type: 'list', name: 'selectedKey', message: 'Which ticket key should be used?', prefix: ' ', choices: [
+    return this.promptService.select({
+      message: 'Which ticket key should be used?',
+      choices: [
         { name: `Use '${explicitKey}' (from --ticket-key)`, value: explicitKey },
         { name: `Use '${branchKey}' (from branch name)`, value: branchKey },
-      ], default: explicitKey,
-    }]);
-    return selectedKey;
+      ],
+      default: explicitKey,
+    });
   }
 
   private isInteractiveSession(): boolean {

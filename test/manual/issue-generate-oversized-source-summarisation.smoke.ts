@@ -18,6 +18,7 @@ import * as path from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { IssueGenerateCommand } from '../../src/commands/issue-generate.command';
+import { PromptService } from '../../src/common/presentation/prompt.service';
 import { AiService } from '../../src/integrations/ai/ai.service';
 import { StageAgentService } from '../../src/integrations/ai/stage-agent.service';
 import { createReporter } from './support/reporter';
@@ -195,23 +196,12 @@ function setupMocksForInteractiveTest(pass: any): void {
   (StageAgentService.prototype as any).generateFromPrompt = buildStageGenerateForInteractive(pass);
 }
 
-function buildInquirerPromptHandler(counter: any): (questions: any[]) => Promise<any> {
-  return async (questions: any[]) => {
-    counter.count++;
-    const q = Array.isArray(questions) ? questions[0] : questions;
-    return q.type === 'confirm' ? { accept: true } : { input: 'done' };
-  };
-}
-
-async function patchInquirerPrompt(): Promise<{ getPromptCallCount: () => number; restore: () => void }> {
-  const inquirerModule = await import('inquirer');
-  const originalPrompt = inquirerModule.default.prompt;
+function patchPromptService(): { getPromptCallCount: () => number; restore: () => void } {
+  const { confirm, input } = PromptService.prototype;
   const counter = { count: 0 };
-  const handler = buildInquirerPromptHandler(counter);
-  (inquirerModule.default as any).prompt = handler;
-  const restore = () => {
-    (inquirerModule.default as any).prompt = originalPrompt;
-  };
+  PromptService.prototype.confirm = async () => ++counter.count > 0;
+  PromptService.prototype.input = async () => (++counter.count > 0 ? 'done' : '');
+  const restore = () => Object.assign(PromptService.prototype, { confirm, input });
   return { getPromptCallCount: () => counter.count, restore };
 }
 
@@ -231,18 +221,18 @@ function validateInteractiveReviewOutput(output: string, promptCount: number, pa
   else fail('Missing summarisation warning', `Output: ${output.slice(0, 500)}`);
   if (output.includes('Review the summarised key points')) pass('Interactive review prompt is shown');
   else fail('Interactive review prompt missing', `Output: ${output.slice(0, 500)}`);
-  if (promptCount >= 5) pass(`Inquirer prompted ${promptCount} times (4 bullets + done input)`);
-  else fail(`Expected at least 5 inquirer prompts, got ${promptCount}`);
+  if (promptCount >= 5) pass(`Prompt service asked ${promptCount} questions (4 bullets + done input)`);
+  else fail(`Expected at least 5 prompt service questions, got ${promptCount}`);
 }
 
 async function testInteractiveReview(command: IssueGenerateCommand, pass: any, fail: any): Promise<void> {
   const tmpFile = path.join(os.tmpdir(), `wf-oversized-warn-${Date.now()}.txt`);
   fs.writeFileSync(tmpFile, 'y'.repeat(31_000), 'utf-8');
   setupMocksForInteractiveTest(pass);
-  const { getPromptCallCount, restore: restoreInquirer } = await patchInquirerPrompt();
+  const { getPromptCallCount, restore: restorePrompts } = patchPromptService();
   const restoreTTY = simulateTTY();
   const capturedOutput = await captureCommandOutput(command, tmpFile, false);
-  restoreInquirer();
+  restorePrompts();
   restoreTTY();
   validateInteractiveReviewOutput(capturedOutput, getPromptCallCount(), pass, fail);
   fs.unlinkSync(tmpFile);

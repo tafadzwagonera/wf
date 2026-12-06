@@ -1,6 +1,6 @@
-import inquirer from 'inquirer';
 import { knownSkills, registerSkill, resolveSkills, collectQualityRules } from './skill-registry';
 import { ConfigurationError } from '../common/errors/app.error';
+import { asPromptService, createMockPromptService } from '../common/testing/prompt-service';
 import type { SkillDefinition } from './skill.types';
 
 const createMockSkill = (id: string, stages: SkillDefinition['stages'] = ['plan']): SkillDefinition => ({
@@ -27,8 +27,12 @@ describe('registerSkill', () => {
 });
 
 describe('resolveSkills', () => {
+  const mockPromptService = createMockPromptService();
+  const promptService = asPromptService(mockPromptService);
+
   afterEach(() => {
     jest.restoreAllMocks();
+    mockPromptService.select.mockReset();
     knownSkills.clear();
   });
 
@@ -38,58 +42,60 @@ describe('resolveSkills', () => {
     registerSkill(mockSkillA);
     registerSkill(mockSkillB);
 
-    const result = await resolveSkills(['skill-a', 'skill-b'], { interactive: false });
+    const result = await resolveSkills(['skill-a', 'skill-b'], { interactive: false, promptService });
     expect(result).toEqual([mockSkillA, mockSkillB]);
   });
 
   it('throws ConfigurationError for unknown ID in non-interactive mode', async () => {
     registerSkill(createMockSkill('known-skill'));
 
-    await expect(resolveSkills(['unknown-skill'], { interactive: false }))
+    await expect(resolveSkills(['unknown-skill'], { interactive: false, promptService }))
       .rejects.toThrow(ConfigurationError);
   });
 
   it('throws ConfigurationError with helpful message listing available skills', async () => {
     registerSkill(createMockSkill('available-skill'));
 
-    await expect(resolveSkills(['typo-skill'], { interactive: false }))
+    await expect(resolveSkills(['typo-skill'], { interactive: false, promptService }))
       .rejects.toThrow('available-skill');
   });
 
-  it('prompts via inquirer and resolves corrected ID in interactive mode', async () => {
+  it('prompts through the prompt service and resolves corrected ID in interactive mode', async () => {
     const mockSkill = createMockSkill('correct-skill');
     registerSkill(mockSkill);
-    jest.spyOn(inquirer, 'prompt').mockResolvedValue({ correctedId: 'correct-skill' });
+    mockPromptService.select.mockResolvedValue('correct-skill');
 
-    const result = await resolveSkills(['typo-skill'], { interactive: true });
+    const result = await resolveSkills(['typo-skill'], { interactive: true, promptService });
     expect(result).toEqual([mockSkill]);
-    expect(inquirer.prompt).toHaveBeenCalledTimes(1);
+    expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+    expect(mockPromptService.select.mock.calls[0][0].choices.map(choice => choice.value)).toEqual(['correct-skill', 'Skip (no skill)']);
   });
 
   it('drops the skill when user selects Skip in interactive mode', async () => {
     registerSkill(createMockSkill('some-skill'));
-    jest.spyOn(inquirer, 'prompt').mockResolvedValue({ correctedId: 'Skip (no skill)' });
+    mockPromptService.select.mockResolvedValue('Skip (no skill)');
 
-    const result = await resolveSkills(['unknown-skill'], { interactive: true });
+    const result = await resolveSkills(['unknown-skill'], { interactive: true, promptService });
     expect(result).toEqual([]);
+    expect(mockPromptService.select).toHaveBeenCalledTimes(1);
   });
 
   it('returns empty array when given no IDs', async () => {
-    const result = await resolveSkills([], { interactive: false });
+    const result = await resolveSkills([], { interactive: false, promptService });
     expect(result).toEqual([]);
   });
 
   it('throws ConfigurationError when skill does not support the requested stage', async () => {
     registerSkill(createMockSkill('plan-only-skill', ['plan']));
 
-    await expect(resolveSkills(['plan-only-skill'], { interactive: false, stage: 'review' }))
+    await expect(resolveSkills(['plan-only-skill'], { interactive: false, promptService, stage: 'review' }))
       .rejects.toThrow(ConfigurationError);
   });
 
   it('includes skill ID and supported stages in stage mismatch error', async () => {
     registerSkill(createMockSkill('plan-implement-skill', ['plan', 'implement']));
 
-    await expect(resolveSkills(['plan-implement-skill'], { interactive: false, stage: 'review' }))
+    await expect(resolveSkills(['plan-implement-skill'], { interactive: false, promptService, stage: 'review' }))
       .rejects.toThrow('does not support the "review" stage (supports: plan, implement)');
   });
 
@@ -97,7 +103,7 @@ describe('resolveSkills', () => {
     const mockSkill = createMockSkill('multi-stage-skill', ['plan', 'implement', 'review']);
     registerSkill(mockSkill);
 
-    const result = await resolveSkills(['multi-stage-skill'], { interactive: false, stage: 'implement' });
+    const result = await resolveSkills(['multi-stage-skill'], { interactive: false, promptService, stage: 'implement' });
     expect(result).toEqual([mockSkill]);
   });
 
@@ -105,7 +111,7 @@ describe('resolveSkills', () => {
     const mockSkill = createMockSkill('plan-only', ['plan']);
     registerSkill(mockSkill);
 
-    const result = await resolveSkills(['plan-only'], { interactive: false });
+    const result = await resolveSkills(['plan-only'], { interactive: false, promptService });
     expect(result).toEqual([mockSkill]);
   });
 });

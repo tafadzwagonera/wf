@@ -1,7 +1,7 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
 import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
 import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AiService, normalizeFileEntries } from '../integrations/ai/ai.service';
 import { LoggerService } from '../common/logger/logger.service';
@@ -49,6 +49,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as YAML from 'yaml';
 import chalk from 'chalk';
+import { PromptService } from '../common/presentation/prompt.service';
 
 interface IssuePlanOptions {
   jiraApiMode?: JiraApiMode;
@@ -217,6 +218,9 @@ export class IssuePlanCommand extends CommandRunner {
     super();
   }
 
+  @Inject(PromptService)
+  private readonly promptService: PromptService;
+
   @Option({
     flags: '-a, --action <action>',
     description: 'Resolution action (feature|fix|investigate); required unless --detect is used',
@@ -370,7 +374,7 @@ export class IssuePlanCommand extends CommandRunner {
     }
 
     await executeAsyncWithCatch({ fn: async () => {
-      await ensureWfHome();
+      await ensureWfHome(this.promptService);
       this.assertDetectOnlyOptions(options);
       this.assertActionProvided(options);
       this.validatePlanInputs(options);
@@ -656,7 +660,9 @@ export class IssuePlanCommand extends CommandRunner {
     discovery: ReturnType<typeof this.gatherPlanDiscoveryContext>,
   ): Promise<string[]> {
     if (!this.isFigmaEnabled(options)) return [];
-    const figmaResolveOpts = { allowPrompt: !options.silent, conventions: discovery.conventions };
+    const figmaResolveOpts = {
+      allowPrompt: !options.silent, conventions: discovery.conventions, promptService: this.promptService,
+    };
     return resolvePostParseFigmaLinks(content, options.figmaLinks ?? [], figmaResolveOpts);
   }
 

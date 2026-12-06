@@ -27,6 +27,10 @@ import {
   updatePlanArtifactManifestSourceBranch,
 } from '../common/utils/plan-artifact';
 import { promptForSourceBranch } from '../common/utils/source-branch-prompt';
+import { PromptService } from '../common/presentation/prompt.service';
+import { createMockPromptService } from '../common/testing/prompt-service';
+
+const mockPromptService = createMockPromptService();
 
 const setInteractiveSession = (): void => {
   Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
@@ -60,6 +64,7 @@ async function buildService() {
 
   const module = await Test.createTestingModule({
     providers: [
+      { provide: PromptService, useValue: mockPromptService },
       SonarStageService,
       { provide: ConfigService, useValue: mockConfigService },
       { provide: GitService, useValue: mockGitService },

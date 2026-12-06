@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import chalk from 'chalk';
-import inquirer from 'inquirer';
+import type { PromptService } from '../presentation/prompt.service';
 import { getWfHomeDir, getWfLogDir, getWfStateDir } from './wf-paths';
 import { FileSystemError } from '../errors/app.error';
 
@@ -8,22 +8,20 @@ const throwWfHomeMissing = (wfHome: string, verb: 'does not exist' | 'is require
   throw new FileSystemError(`The wf home directory (${wfHome}) ${verb}. Create it manually:\n\n  mkdir -p ${wfHome}/logs ${wfHome}/state`);
 };
 
-const requireInteractiveConfirmation = async (wfHome: string): Promise<void> => {
+const requireInteractiveConfirmation = async (wfHome: string, promptService: PromptService): Promise<void> => {
   if (!process.stdin.isTTY) throwWfHomeMissing(wfHome, 'does not exist');
 
   console.warn(chalk.yellow(`The wf home directory (${wfHome}) does not exist.`));
-  const { confirm } = await inquirer.prompt<{ confirm: boolean }>([
-    { type: 'confirm', name: 'confirm', message: 'Create it now?', prefix: ' ', default: true },
-  ]);
+  const confirm = await promptService.confirm({ message: 'Create it now?', default: true });
 
   if (!confirm) throwWfHomeMissing(wfHome, 'is required');
 };
 
-export const ensureWfHome = async (): Promise<void> => {
+export const ensureWfHome = async (promptService: PromptService): Promise<void> => {
   const wfHome = getWfHomeDir();
   if (fs.existsSync(wfHome)) return;
 
-  await requireInteractiveConfirmation(wfHome);
+  await requireInteractiveConfirmation(wfHome, promptService);
 
   for (const dir of [wfHome, getWfLogDir(), getWfStateDir()]) {
     fs.mkdirSync(dir, { recursive: true });

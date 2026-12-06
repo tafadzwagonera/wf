@@ -1,4 +1,4 @@
-import inquirer from 'inquirer';
+import type { PromptService } from '../presentation/prompt.service';
 import chalk from 'chalk';
 
 /**
@@ -22,22 +22,21 @@ const formatSourceBranchChoice = (branch: string): { name: string; value: string
  * the implementer's branch-creation workflow and the review command's legacy-manifest backfill
  * so both surfaces resolve ambiguity the same way.
  *
+ * @param promptService - Prompt service used to ask the question
  * @param devBranches - Detected development branch candidates (must be non-empty)
  * @param mainBranch - Detected main/master branch, offered as an additional choice
  * @returns The branch the user selected
  */
-export const promptForSourceBranch = async (devBranches: string[], mainBranch?: string): Promise<string> => {
+export const promptForSourceBranch = (
+  promptService: PromptService, devBranches: string[], mainBranch?: string
+): Promise<string> => {
   const choices = [
     ...devBranches.map(formatSourceBranchChoice),
     ...(mainBranch ? [formatSourceBranchChoice(mainBranch)] : []),
   ];
-  const { selected } = await inquirer.prompt<{ selected: string }>([{
-    type: 'list',
-    name: 'selected',
+  return promptService.select({
     message: 'Multiple dev branches found. Select source branch:',
-    prefix: ' ',
     choices,
     default: devBranches[0],
-  }]);
-  return selected;
+  });
 };

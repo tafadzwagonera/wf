@@ -30,13 +30,6 @@ jest.mock('chalk', () => {
   return { default: chalk, ...chalk };
 });
 
-jest.mock('inquirer', () => ({
-  __esModule: true,
-  default: {
-    prompt: jest.fn(),
-  },
-}));
-
 jest.mock('fs', () => {
   const actual = jest.requireActual('fs');
   return {
@@ -80,12 +73,15 @@ import { ErrorHandler } from '../common/utils/error-handler';
 import { hashGeneratedTicketSources } from '../common/utils/generated-ticket-artifact';
 import { TicketType, UniversalTicket } from '../common/dto/universal-ticket.dto';
 import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
-import inquirer from 'inquirer';
 import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs';
 import { getWfHomeDir } from '../common/utils/wf-paths';
 import { restoreEnv, withEnv } from '../common/testing/env';
+import { PromptService } from '../common/presentation/prompt.service';
+import { createMockPromptService, resetMockPromptService } from '../common/testing/prompt-service';
+
+const mockPromptService = createMockPromptService();
 
 const mockCwd = '/tmp/consumer-app';
 
@@ -125,6 +121,7 @@ async function buildCommand(options?: { generateAgentEnabled?: boolean }): Promi
   };
   const module = await Test.createTestingModule({
     providers: [
+      { provide: PromptService, useValue: mockPromptService },
       IssueGenerateCommand,
       { provide: IssueTrackerService, useValue: {} },
       {
@@ -220,6 +217,7 @@ describe('IssueGenerateCommand', () => {
   });
 
   afterEach(() => {
+    resetMockPromptService(mockPromptService);
     cwdSpy.mockRestore();
     mkdirSpy.mockRestore();
     writeFileSpy.mockRestore();
@@ -721,7 +719,7 @@ describe('IssueGenerateCommand', () => {
 
     it('allows selecting multiple repo matches for synthesis in interactive mode', async () => {
       const { command } = await buildCommand();
-      const promptMock = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
+      const promptMock = mockPromptService.checkbox;
       (fs.existsSync as jest.MockedFunction<typeof fs.existsSync>).mockImplementation(input => {
         const filePath = String(input);
         return (
@@ -732,12 +730,10 @@ describe('IssueGenerateCommand', () => {
         );
       });
 
-      promptMock.mockResolvedValueOnce({
-        selectedSources: [
-          path.join('/tmp/consumer-app/repo-a', 'src/spec.md'),
-          path.join('/tmp/consumer-app/repo-b', 'src/spec.md'),
-        ],
-      });
+      promptMock.mockResolvedValueOnce([
+        path.join('/tmp/consumer-app/repo-a', 'src/spec.md'),
+        path.join('/tmp/consumer-app/repo-b', 'src/spec.md'),
+      ]);
       Object.defineProperty(process.stdin, 'isTTY', {
         value: true,
         configurable: true,
@@ -753,7 +749,12 @@ describe('IssueGenerateCommand', () => {
         path.join('/tmp/consumer-app/repo-a', 'src/spec.md'),
         path.join('/tmp/consumer-app/repo-b', 'src/spec.md'),
       ]);
-      expect(promptMock).toHaveBeenCalled();
+      expect(promptMock).toHaveBeenCalledTimes(1);
+      expect(promptMock.mock.calls[0][0].message).toBe('Select matching files for src/spec.md:');
+      expect(promptMock.mock.calls[0][0].choices.map(choice => choice.value)).toEqual([
+        path.join('/tmp/consumer-app/repo-a', 'src/spec.md'),
+        path.join('/tmp/consumer-app/repo-b', 'src/spec.md'),
+      ]);
     });
 
     it('fails in silent mode when a relative source matches multiple repos', async () => {
@@ -965,7 +966,7 @@ describe('IssueGenerateCommand', () => {
       const saveTicketLocallySpy = jest
         .spyOn(command as any, 'saveTicketLocally')
         .mockResolvedValue('/tmp/generated.md');
-      const promptMock = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
+      const promptMock = mockPromptService.checkbox;
       const tempSourcePath = path.join(os.tmpdir(), 'wf-issue-generate-save.md');
 
       fs.writeFileSync(tempSourcePath, 'Short source content', 'utf-8');
@@ -978,7 +979,7 @@ describe('IssueGenerateCommand', () => {
         );
       });
 
-      promptMock.mockResolvedValueOnce({ selectedRepos: ['repo-a'] });
+      promptMock.mockResolvedValueOnce(['repo-a']);
       Object.defineProperty(process.stdin, 'isTTY', {
         value: true,
         configurable: true,
@@ -998,7 +999,10 @@ describe('IssueGenerateCommand', () => {
       }
 
       expect(aiService.execute).toHaveBeenCalled();
-      expect(promptMock).toHaveBeenCalled();
+      expect(promptMock).toHaveBeenCalledTimes(1);
+      const { validate } = promptMock.mock.calls[0][0];
+      expect(validate?.([])).toBe('Select at least one repository to save the generated artifact.');
+      expect(validate?.(['repo-a'])).toBe(true);
       expect(saveTicketLocallySpy).toHaveBeenCalledTimes(1);
       expect(saveTicketLocallySpy).toHaveBeenCalledWith(expect.anything(), 'jira', 'md', [tempSourcePath], 'repo-a');
     });
@@ -1385,11 +1389,9 @@ describe('IssueGenerateCommand', () => {
 
     it('prompts interactively for multi-repo disambiguation when TTY and not silent', async () => {
       const { command } = await buildCommand();
-      const promptMock = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
+      const promptMock = mockPromptService.checkbox;
       setupMultiRepoMatch();
-      promptMock.mockResolvedValueOnce({
-        selectedSources: [path.join('/tmp/consumer-app/repo-a', 'src/spec.md')],
-      });
+      promptMock.mockResolvedValueOnce([path.join('/tmp/consumer-app/repo-a', 'src/spec.md')]);
       Object.defineProperty(process.stdin, 'isTTY', {
         value: true,
         configurable: true,
@@ -1401,7 +1403,8 @@ describe('IssueGenerateCommand', () => {
 
       await (command as any).resolveRepoRelativeSources('src/spec.md', ['repo-a', 'repo-b'], false);
 
-      expect(promptMock).toHaveBeenCalled();
+      expect(promptMock).toHaveBeenCalledTimes(1);
+      expect(promptMock.mock.calls[0][0].message).toBe('Select matching files for src/spec.md:');
     });
 
     it('fails with a non-TTY error when no TTY is available', async () => {
@@ -1440,10 +1443,10 @@ describe('IssueGenerateCommand', () => {
   });
 
   describe('interactive clarification prompts', () => {
-    let promptMock: jest.MockedFunction<typeof inquirer.prompt>;
+    let promptMock: typeof mockPromptService.input;
 
     beforeEach(() => {
-      promptMock = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
+      promptMock = mockPromptService.input;
       promptMock.mockReset();
     });
 
@@ -1474,7 +1477,7 @@ describe('IssueGenerateCommand', () => {
         }),
       });
 
-      promptMock.mockResolvedValueOnce({ answer: 'Web only' }).mockResolvedValueOnce({ answer: 'No' });
+      promptMock.mockResolvedValueOnce('Web only').mockResolvedValueOnce('No');
 
       const tempSourcePath = path.join(os.tmpdir(), 'wf-clarify-test.md');
       fs.writeFileSync(tempSourcePath, 'Some requirements content', 'utf-8');
@@ -1489,9 +1492,7 @@ describe('IssueGenerateCommand', () => {
       }
 
       expect(promptMock).toHaveBeenCalledTimes(2);
-      expect(promptMock).toHaveBeenCalledWith(
-        expect.arrayContaining([expect.objectContaining({ message: 'What is the target platform?' })]),
-      );
+      expect(promptMock).toHaveBeenCalledWith(expect.objectContaining({ message: 'What is the target platform?' }));
       // Clarification prompt should instruct AI to skip already-acknowledged issues
       const clarificationCall = mockAiService.execute.mock.calls[0];
       expect(clarificationCall[0].prompt).toContain('Do NOT raise issues that the sources already acknowledge');
@@ -1645,7 +1646,7 @@ describe('IssueGenerateCommand', () => {
 
   describe('silent mode output', () => {
     beforeEach(() => {
-      (inquirer.prompt as unknown as jest.Mock).mockReset();
+      resetMockPromptService(mockPromptService);
     });
 
     it('prints only the saved file path when --save --silent', async () => {

@@ -1,6 +1,7 @@
 // Mock chalk before any imports
 jest.mock('../common/utils/ensure-package-manager-available', () => ({
   ensurePackageManagerAvailable: jest.fn().mockResolvedValue({ status: 'not-applicable' }),
+  createPackageManagerPrompts: jest.fn(),
 }));
 jest.mock('chalk', () => {
   const identity = (s: any) => s;
@@ -36,12 +37,6 @@ jest.mock('chalk', () => {
 });
 
 jest.mock('../common/logger/log-file-writer', () => ({ appendToLogFile: jest.fn() }));
-jest.mock('inquirer', () => ({
-  __esModule: true,
-  default: {
-    prompt: jest.fn(),
-  },
-}));
 
 jest.mock('../common/utils/ensure-wf-home', () => ({
   ensureWfHome: jest.fn(),
@@ -65,7 +60,6 @@ jest.mock('../config/wf-config-loader', () => ({
 
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
-import inquirer from 'inquirer';
 import { IssueReviewCommand } from './issue-review.command';
 import {
   AiService,
@@ -97,6 +91,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { getWfHomeDir } from '../common/utils/wf-paths';
 import { restoreEnv, withEnv } from '../common/testing/env';
+import { PromptService } from '../common/presentation/prompt.service';
+import { createMockPromptService } from '../common/testing/prompt-service';
+
+const mockPromptService = createMockPromptService();
 
 const mockTicket = {
   key: 'PROJ-575',
@@ -296,7 +294,7 @@ async function buildCommand(overrides?: { ticketAdapterName?: 'jira' | 'github' 
   command: IssueReviewCommand;
   reviewStageService: jest.Mocked<ReviewStageService>;
   adapters: Record<string, any>;
-  promptMock: jest.MockedFunction<typeof inquirer.prompt>;
+  promptMock: jest.MockedFunction<PromptService['select']>;
   conversationService: typeof mockConversationService;
   sessionService: { findByTicketKey: jest.Mock; findByProviderSessionId: jest.Mock };
   sonarStageService: { scanIfEnabled: jest.Mock };
@@ -333,11 +331,12 @@ async function buildCommand(overrides?: { ticketAdapterName?: 'jira' | 'github' 
     jiraAdapter.getTicket = jest.fn().mockResolvedValue(mockTicket);
   }
 
-  const promptMock = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
+  const promptMock = mockPromptService.select;
   promptMock.mockReset();
 
   const module = await Test.createTestingModule({
     providers: [
+      { provide: PromptService, useValue: mockPromptService },
       IssueReviewCommand,
       {
         provide: AiService,
@@ -1266,12 +1265,13 @@ describe('IssueReviewCommand', () => {
 
       adapters.bitbucketAdapter.findPullRequestsByTicketKey.mockResolvedValue([]);
       adapters.githubAdapter.findPullRequestsByTicketKey.mockResolvedValue([]);
-      promptMock.mockResolvedValue({ decision: 'local' } as any);
+      promptMock.mockResolvedValue('local');
       setInteractiveSession();
 
       await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
-      expect(promptMock).toHaveBeenCalled();
+      expect(promptMock).toHaveBeenCalledTimes(2);
+      expect(promptMock.mock.calls[0][0].message).toBe('No pull request was found. What would you like to do?');
       expect(reviewAnchorRepoSpy).toHaveBeenCalled();
       expect(reviewStageService.reviewDiff).toHaveBeenCalledWith(
         'local diff',
@@ -1344,7 +1344,7 @@ describe('IssueReviewCommand', () => {
       jest.spyOn(command as any, 'canResolveRepoLocally').mockReturnValue(true);
 
       adapters.bitbucketAdapter.findPullRequestsByTicketKey.mockResolvedValue([]);
-      promptMock.mockResolvedValue({ decision: 'local' } as any);
+      promptMock.mockResolvedValue('local');
       setInteractiveSession();
 
       await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
@@ -1367,12 +1367,13 @@ describe('IssueReviewCommand', () => {
 
       adapters.bitbucketAdapter.findPullRequestsByTicketKey.mockResolvedValue([]);
       adapters.githubAdapter.findPullRequestsByTicketKey.mockResolvedValue([]);
-      promptMock.mockResolvedValue({ decision: 'return' } as any);
+      promptMock.mockResolvedValue('return');
       setInteractiveSession();
 
       await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
 
-      expect(promptMock).toHaveBeenCalled();
+      expect(promptMock).toHaveBeenCalledTimes(1);
+      expect(promptMock.mock.calls[0][0].message).toBe('No pull request was found. What would you like to do?');
       expect(reviewAnchorRepoSpy).not.toHaveBeenCalled();
       expect(reviewStageService.reviewDiff).not.toHaveBeenCalled();
     });
@@ -1448,8 +1449,8 @@ describe('IssueReviewCommand', () => {
       jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
       setInteractiveSession();
 
-      promptMock.mockResolvedValueOnce({ reviewAction: 'discuss' } as any)
-        .mockResolvedValueOnce({ reviewAction: 'exit' } as any);
+      promptMock.mockResolvedValueOnce('discuss')
+        .mockResolvedValueOnce('exit');
 
       await command.run([], { sessionId: 'sess-abc-123' });
 
@@ -1863,15 +1864,15 @@ describe('IssueReviewCommand', () => {
       const { command, promptMock } = await buildCommand();
       const mockChat = jest.spyOn(command as any, 'startInteractiveChat').mockResolvedValue(undefined);
       setInteractiveSession();
-      promptMock.mockResolvedValueOnce({ reviewAction: 'exit' } as any);
+      promptMock.mockResolvedValueOnce('exit');
 
       await (command as any).offerInteractiveChat([{ review: { summary: 's' }, context: 'ctx', repoDir: '/tmp/proj' }], {});
 
       expect(promptMock).toHaveBeenCalledTimes(1);
-      expect(promptMock.mock.calls[0][0]).toEqual([expect.objectContaining({
-        type: 'list', name: 'reviewAction', prefix: ' ',
+      expect(promptMock.mock.calls[0][0]).toEqual({
+        message: 'What would you like to do with the review?',
         choices: [{ name: 'Discuss the review', value: 'discuss' }, { name: 'Exit stage', value: 'exit' }],
-      })]);
+      });
       expect(mockChat).not.toHaveBeenCalled();
     });
 
@@ -1880,8 +1881,8 @@ describe('IssueReviewCommand', () => {
       const mockChat = jest.spyOn(command as any, 'startInteractiveChat').mockResolvedValue(undefined);
       const review = { summary: 's' };
       setInteractiveSession();
-      promptMock.mockResolvedValueOnce({ reviewAction: 'discuss' } as any)
-        .mockResolvedValueOnce({ reviewAction: 'exit' } as any);
+      promptMock.mockResolvedValueOnce('discuss')
+        .mockResolvedValueOnce('exit');
 
       await (command as any).offerInteractiveChat([{ review, context: 'ctx', repoDir: '/tmp/proj' }],
         { sessionId: 'session-1' });
@@ -1894,7 +1895,7 @@ describe('IssueReviewCommand', () => {
       }));
     });
 
-    it.each([{ decision: 'local' }, { reviewAction: undefined }])('exits on unrelated answer %o', async answer => {
+    it.each(['local', undefined])('exits on unrelated answer %o', async answer => {
       const { command, promptMock } = await buildCommand();
       const mockChat = jest.spyOn(command as any, 'startInteractiveChat').mockResolvedValue(undefined);
       setInteractiveSession();
@@ -1903,7 +1904,7 @@ describe('IssueReviewCommand', () => {
       await (command as any).offerInteractiveChat([{ review: { summary: 's' }, context: 'ctx' }], {});
 
       expect(promptMock).toHaveBeenCalledTimes(1);
-      expect(promptMock.mock.calls[0][0]).toEqual([expect.objectContaining({ name: 'reviewAction' })]);
+      expect(promptMock.mock.calls[0][0].message).toBe('What would you like to do with the review?');
       expect(mockChat).not.toHaveBeenCalled();
     });
     it('prompts for interactive chat after review when TTY is available', async () => {
@@ -1911,17 +1912,13 @@ describe('IssueReviewCommand', () => {
       jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
       setInteractiveSession();
 
-      promptMock.mockResolvedValueOnce({ reviewAction: 'discuss' } as any)
-        .mockResolvedValueOnce({ reviewAction: 'exit' } as any);
+      promptMock.mockResolvedValueOnce('discuss')
+        .mockResolvedValueOnce('exit');
 
       await command.run([], {});
 
       expect(promptMock).toHaveBeenCalledWith(
-        expect.arrayContaining([
-          expect.objectContaining({
-            name: 'reviewAction',
-          }),
-        ])
+        expect.objectContaining({ message: 'What would you like to do with the review?' })
       );
       expect(conversationService.startChatSession).toHaveBeenCalledWith(
         'mock-conv-id',
@@ -1938,8 +1935,8 @@ describe('IssueReviewCommand', () => {
       const acceptChat = async () => {
         const built = await buildCommand();
         setInteractiveSession();
-        built.promptMock.mockResolvedValueOnce({ reviewAction: 'discuss' } as any)
-          .mockResolvedValueOnce({ reviewAction: 'exit' } as any);
+        built.promptMock.mockResolvedValueOnce('discuss')
+          .mockResolvedValueOnce('exit');
         return built;
       };
 
@@ -1990,11 +1987,7 @@ describe('IssueReviewCommand', () => {
       await command.run([], { silent: true });
 
       expect(promptMock).not.toHaveBeenCalledWith(
-        expect.arrayContaining([
-          expect.objectContaining({
-            name: 'reviewAction',
-          }),
-        ])
+        expect.objectContaining({ message: 'What would you like to do with the review?' })
       );
       expect(conversationService.startChatSession).not.toHaveBeenCalled();
     });
@@ -2007,11 +2000,7 @@ describe('IssueReviewCommand', () => {
       await command.run([], {});
 
       expect(promptMock).not.toHaveBeenCalledWith(
-        expect.arrayContaining([
-          expect.objectContaining({
-            name: 'reviewAction',
-          }),
-        ])
+        expect.objectContaining({ message: 'What would you like to do with the review?' })
       );
       expect(conversationService.startChatSession).not.toHaveBeenCalled();
     });
@@ -2056,8 +2045,7 @@ describe('IssueReviewCommand', () => {
       jest.spyOn(ErrorHandler, 'handle').mockImplementation(() => undefined as never);
       jest.spyOn(command as any, 'canResolveRepoLocally').mockReturnValue(true);
       jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('local diff');
-      const promptMock = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
-      promptMock.mockResolvedValue({ decision: 'local' } as any);
+      mockPromptService.select.mockResolvedValue('local');
       setInteractiveSession();
 
       const transientError = new Error('Premature close');

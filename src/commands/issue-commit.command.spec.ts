@@ -45,11 +45,6 @@ jest.mock('../common/utils/repo-lock', () => ({
   withRepoLock: jest.fn((_repoDir: string, fn: () => Promise<unknown>) => fn()),
 }));
 
-jest.mock('inquirer', () => ({
-  __esModule: true,
-  default: { prompt: jest.fn() },
-}));
-
 jest.mock('../common/utils/resolve-commit-scope-summary', () => ({
   resolveCommitScopeSummary: jest.fn().mockReturnValue(null),
   resolveFreshCommitDescription: jest.fn().mockReturnValue(null),
@@ -68,7 +63,6 @@ import { AiService } from '../integrations/ai/ai.service';
 import { LoggerService } from '../common/logger/logger.service';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
 import { CommitStageService } from '../workflows/stages/commit-stage.service';
-import inquirer from 'inquirer';
 import { CommitDescriptionStageService } from '../workflows/stages/commit-description-stage.service';
 import { resolveCommitScopeSummary, resolveFreshCommitDescription } from '../common/utils/resolve-commit-scope-summary';
 import { resolveCustomReviewArtifactPath, resolveReviewArtifactPath } from '../common/utils/resolve-review-summary';
@@ -78,6 +72,10 @@ import {
 } from '../common/utils/plan-artifact';
 import { OptionMeta } from 'nest-commander/src/constants';
 import { restoreEnv, withEnv } from '../common/testing/env';
+import { PromptService } from '../common/presentation/prompt.service';
+import { createMockPromptService, resetMockPromptService } from '../common/testing/prompt-service';
+
+const mockPromptService = createMockPromptService();
 
 const setInteractiveSession = (isTTY: boolean): void => {
   Object.defineProperty(process.stdin, 'isTTY', { value: isTTY, configurable: true });
@@ -106,6 +104,7 @@ async function buildCommand(): Promise<{
 }> {
   const module = await Test.createTestingModule({
     providers: [
+      { provide: PromptService, useValue: mockPromptService },
       IssueCommitCommand,
       { provide: GitService, useValue: mockGitService },
       { provide: AiService, useValue: mockAiService },
@@ -156,7 +155,7 @@ describe('IssueCommitCommand', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.spyOn(process, 'cwd').mockReturnValue('/tmp/current-app');
-    (inquirer.prompt as unknown as jest.Mock).mockReset();
+    resetMockPromptService(mockPromptService);
   });
 
   afterEach(() => {
@@ -178,7 +177,7 @@ describe('IssueCommitCommand', () => {
 
       await command.run([], { ticketKey: 'PROJ-123', message: 'ship it' });
 
-      expect(inquirer.prompt).not.toHaveBeenCalled();
+      expect(mockPromptService.select).not.toHaveBeenCalled();
       const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
       expect(allOutput).not.toContain('does not match');
       expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-123: ship it', cwd: '/tmp/current-app' });
@@ -208,13 +207,14 @@ describe('IssueCommitCommand', () => {
 
     it('prompts and uses the branch ticket key when the user selects it interactively', async () => {
       setInteractiveSession(true);
-      (inquirer.prompt as unknown as jest.Mock).mockResolvedValueOnce({ selectedKey: 'PROJ-123' });
+      mockPromptService.select.mockResolvedValueOnce('PROJ-123');
       const { command } = await buildCommand();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await command.run([], { ticketKey: 'PROJ-999', message: 'ship it' });
 
-      expect(inquirer.prompt).toHaveBeenCalled();
+      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select.mock.calls[0][0].choices.map(choice => choice.value)).toEqual(['PROJ-999', 'PROJ-123']);
       expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-123: ship it', cwd: '/tmp/current-app' });
 
       consoleSpy.mockRestore();
@@ -222,13 +222,14 @@ describe('IssueCommitCommand', () => {
 
     it('prompts and keeps the explicit --ticket-key when the user selects it interactively', async () => {
       setInteractiveSession(true);
-      (inquirer.prompt as unknown as jest.Mock).mockResolvedValueOnce({ selectedKey: 'PROJ-999' });
+      mockPromptService.select.mockResolvedValueOnce('PROJ-999');
       const { command } = await buildCommand();
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await command.run([], { ticketKey: 'PROJ-999', message: 'ship it' });
 
-      expect(inquirer.prompt).toHaveBeenCalled();
+      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select.mock.calls[0][0].default).toBe('PROJ-999');
       expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-999: ship it', cwd: '/tmp/current-app' });
 
       consoleSpy.mockRestore();
@@ -241,7 +242,7 @@ describe('IssueCommitCommand', () => {
 
       await command.run([], { ticketKey: 'PROJ-999', message: 'ship it' });
 
-      expect(inquirer.prompt).not.toHaveBeenCalled();
+      expect(mockPromptService.select).not.toHaveBeenCalled();
       const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
       expect(allOutput).not.toContain('does not match');
       expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-999: ship it', cwd: '/tmp/current-app' });
@@ -257,7 +258,7 @@ describe('IssueCommitCommand', () => {
 
       await command.run([], { ticketKey: 'PROJ-4061', message: 'ship it' });
 
-      expect(inquirer.prompt).not.toHaveBeenCalled();
+      expect(mockPromptService.select).not.toHaveBeenCalled();
       const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
       expect(allOutput).not.toContain('does not match');
       expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-4061: ship it', cwd: '/tmp/current-app' });
@@ -272,7 +273,7 @@ describe('IssueCommitCommand', () => {
 
       await command.run([], { ticketKey: 'PROJ-999', dryRun: true });
 
-      expect(inquirer.prompt).not.toHaveBeenCalled();
+      expect(mockPromptService.select).not.toHaveBeenCalled();
       const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
       expect(allOutput).toContain("'PROJ-999'");
       expect(allOutput).toContain("'PROJ-123'");

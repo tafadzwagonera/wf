@@ -29,19 +29,13 @@ jest.mock('chalk', () => {
   return { default: chalk, ...chalk };
 });
 
-jest.mock('inquirer', () => ({
-  __esModule: true,
-  default: {
-    prompt: jest.fn(),
-  },
-}));
-
-import inquirer from 'inquirer';
 import { ConfigCleanCommand } from './config-clean.command';
 import { ErrorHandler } from '../common/utils/error-handler';
 import type { SessionState } from '../common/types/session.schema';
+import { asPromptService, createMockPromptService } from '../common/testing/prompt-service';
 
-const mockPrompt = inquirer.prompt as jest.MockedFunction<typeof inquirer.prompt>;
+const mockPromptService = createMockPromptService();
+const promptService = asPromptService(mockPromptService);
 
 const setIsTTY = (stream: NodeJS.ReadStream | NodeJS.WriteStream, value: boolean): void => {
   Object.defineProperty(stream, 'isTTY', { value, configurable: true, writable: true });
@@ -87,7 +81,7 @@ describe('ConfigCleanCommand', () => {
       throw error;
     });
     logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
-    mockPrompt.mockReset();
+    mockPromptService.confirm.mockReset();
     originalStdoutIsTTY = process.stdout.isTTY;
     originalStdinIsTTY = process.stdin.isTTY;
   });
@@ -107,7 +101,7 @@ describe('ConfigCleanCommand', () => {
         listSessions: jest.fn().mockResolvedValue([sessionA, sessionB]),
         deleteBySessionId,
       });
-      const command = new ConfigCleanCommand(sessionService as any);
+      const command = new ConfigCleanCommand(sessionService as any, promptService);
 
       await command.run([], { sessionId: 'a', force: true });
 
@@ -123,7 +117,7 @@ describe('ConfigCleanCommand', () => {
         listSessions: jest.fn().mockResolvedValue([sessionA, sessionB]),
         deleteBySessionId,
       });
-      const command = new ConfigCleanCommand(sessionService as any);
+      const command = new ConfigCleanCommand(sessionService as any, promptService);
 
       await command.run([], { ticket: 'TICKET-A', force: true });
 
@@ -139,7 +133,7 @@ describe('ConfigCleanCommand', () => {
         listSessions: jest.fn().mockResolvedValue([older, newer]),
         deleteBySessionId,
       });
-      const command = new ConfigCleanCommand(sessionService as any);
+      const command = new ConfigCleanCommand(sessionService as any, promptService);
 
       await command.run([], { before: '2026-02-01T00:00:00.000Z', force: true });
 
@@ -155,7 +149,7 @@ describe('ConfigCleanCommand', () => {
         listSessions: jest.fn().mockResolvedValue([older, newer]),
         deleteBySessionId,
       });
-      const command = new ConfigCleanCommand(sessionService as any);
+      const command = new ConfigCleanCommand(sessionService as any, promptService);
 
       await command.run([], { after: '2026-02-01T00:00:00.000Z', force: true });
 
@@ -171,7 +165,7 @@ describe('ConfigCleanCommand', () => {
         listSessions: jest.fn().mockResolvedValue([matching, nonMatching]),
         deleteBySessionId,
       });
-      const command = new ConfigCleanCommand(sessionService as any);
+      const command = new ConfigCleanCommand(sessionService as any, promptService);
 
       await command.run([], { pattern: '^PROJ-', force: true });
 
@@ -189,7 +183,7 @@ describe('ConfigCleanCommand', () => {
         isExpired,
         deleteBySessionId,
       });
-      const command = new ConfigCleanCommand(sessionService as any);
+      const command = new ConfigCleanCommand(sessionService as any, promptService);
 
       await command.run([], { expired: true, force: true });
 
@@ -218,7 +212,7 @@ describe('ConfigCleanCommand', () => {
         listSessions: jest.fn().mockResolvedValue([matchesBoth, matchesTicketOnly, matchesDateOnly]),
         deleteBySessionId,
       });
-      const command = new ConfigCleanCommand(sessionService as any);
+      const command = new ConfigCleanCommand(sessionService as any, promptService);
 
       await command.run([], { ticket: 'TICKET-A', before: '2026-02-01T00:00:00.000Z', force: true });
 
@@ -228,7 +222,7 @@ describe('ConfigCleanCommand', () => {
 
     it('treats an empty-string --ticket as absent and requires a filter', async () => {
       const sessionService = createMockSessionService();
-      const command = new ConfigCleanCommand(sessionService as any);
+      const command = new ConfigCleanCommand(sessionService as any, promptService);
 
       await expect(command.run([], { ticket: '' })).rejects.toThrow(
         'At least one filter is required (--session-id, --ticket, --before, --after, --pattern, or --expired)',
@@ -239,7 +233,7 @@ describe('ConfigCleanCommand', () => {
 
   it('throws a ValidationError via ErrorHandler when no filter is provided', async () => {
     const sessionService = createMockSessionService();
-    const command = new ConfigCleanCommand(sessionService as any);
+    const command = new ConfigCleanCommand(sessionService as any, promptService);
 
     await expect(command.run([], {})).rejects.toThrow(
       'At least one filter is required (--session-id, --ticket, --before, --after, --pattern, or --expired)',
@@ -253,7 +247,7 @@ describe('ConfigCleanCommand', () => {
       listSessions: jest.fn().mockResolvedValue([]),
       deleteBySessionId,
     });
-    const command = new ConfigCleanCommand(sessionService as any);
+    const command = new ConfigCleanCommand(sessionService as any, promptService);
 
     await command.run([], { sessionId: 'missing', force: true });
 
@@ -268,7 +262,7 @@ describe('ConfigCleanCommand', () => {
       listSessions: jest.fn().mockResolvedValue([session]),
       deleteBySessionId,
     });
-    const command = new ConfigCleanCommand(sessionService as any);
+    const command = new ConfigCleanCommand(sessionService as any, promptService);
 
     await command.run([], { sessionId: 'a', dryRun: true });
 
@@ -284,11 +278,11 @@ describe('ConfigCleanCommand', () => {
       listSessions: jest.fn().mockResolvedValue([sessionA, sessionB]),
       deleteBySessionId,
     });
-    const command = new ConfigCleanCommand(sessionService as any);
+    const command = new ConfigCleanCommand(sessionService as any, promptService);
 
     await command.run([], { ticket: 'TICKET-1', force: true });
 
-    expect(mockPrompt).not.toHaveBeenCalled();
+    expect(mockPromptService.confirm).not.toHaveBeenCalled();
     expect(deleteBySessionId).toHaveBeenCalledTimes(2);
   });
 
@@ -300,17 +294,18 @@ describe('ConfigCleanCommand', () => {
   it('logs "Aborted." then throws via ErrorHandler when the interactive confirm is declined', async () => {
     setIsTTY(process.stdout, true);
     setIsTTY(process.stdin, true);
-    mockPrompt.mockResolvedValue({ confirm: false });
+    mockPromptService.confirm.mockResolvedValue(false);
     const session = createMockSession({ sessionId: 'a' });
     const deleteBySessionId = jest.fn().mockResolvedValue(true);
     const sessionService = createMockSessionService({
       listSessions: jest.fn().mockResolvedValue([session]),
       deleteBySessionId,
     });
-    const command = new ConfigCleanCommand(sessionService as any);
+    const command = new ConfigCleanCommand(sessionService as any, promptService);
 
     await expect(command.run([], { sessionId: 'a' })).rejects.toThrow('User cancelled deletion.');
 
+    expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
     expect(logSpy).toHaveBeenCalledWith('Aborted.');
     expect(handleErrorSpy).toHaveBeenCalledTimes(1);
     expect(deleteBySessionId).not.toHaveBeenCalled();
@@ -319,20 +314,19 @@ describe('ConfigCleanCommand', () => {
   it('deletes all matches when the interactive confirm is accepted', async () => {
     setIsTTY(process.stdout, true);
     setIsTTY(process.stdin, true);
-    mockPrompt.mockResolvedValue({ confirm: true });
+    mockPromptService.confirm.mockResolvedValue(true);
     const session = createMockSession({ sessionId: 'a' });
     const deleteBySessionId = jest.fn().mockResolvedValue(true);
     const sessionService = createMockSessionService({
       listSessions: jest.fn().mockResolvedValue([session]),
       deleteBySessionId,
     });
-    const command = new ConfigCleanCommand(sessionService as any);
+    const command = new ConfigCleanCommand(sessionService as any, promptService);
 
     await command.run([], { sessionId: 'a' });
 
-    expect(mockPrompt).toHaveBeenCalledWith([
-      { type: 'confirm', name: 'confirm', message: 'Delete 1 session(s)?', prefix: ' ', default: false },
-    ]);
+    expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+    expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({ message: 'Delete 1 session(s)?', default: false });
     expect(deleteBySessionId).toHaveBeenCalledWith('a');
   });
 
@@ -345,14 +339,14 @@ describe('ConfigCleanCommand', () => {
       listSessions: jest.fn().mockResolvedValue([session]),
       deleteBySessionId,
     });
-    const command = new ConfigCleanCommand(sessionService as any);
+    const command = new ConfigCleanCommand(sessionService as any, promptService);
 
     await expect(command.run([], { sessionId: 'a' })).rejects.toThrow(
       'Non-interactive mode requires --force to delete sessions.',
     );
 
     expect(handleErrorSpy).toHaveBeenCalledTimes(1);
-    expect(mockPrompt).not.toHaveBeenCalled();
+    expect(mockPromptService.confirm).not.toHaveBeenCalled();
     expect(deleteBySessionId).not.toHaveBeenCalled();
   });
 
@@ -365,7 +359,7 @@ describe('ConfigCleanCommand', () => {
       listSessions: jest.fn().mockResolvedValue([sessionA, sessionB]),
       deleteBySessionId,
     });
-    const command = new ConfigCleanCommand(sessionService as any);
+    const command = new ConfigCleanCommand(sessionService as any, promptService);
 
     await command.run([], { ticket: 'TICKET-1', force: true });
 
@@ -380,7 +374,7 @@ describe('ConfigCleanCommand', () => {
         listSessions: jest.fn().mockResolvedValue([session]),
         isExpired,
       });
-      const command = new ConfigCleanCommand(sessionService as any);
+      const command = new ConfigCleanCommand(sessionService as any, promptService);
 
       await command.run([], { sessionId: 'a', dryRun: true });
 
@@ -394,7 +388,7 @@ describe('ConfigCleanCommand', () => {
         listSessions: jest.fn().mockResolvedValue([session]),
         isExpired,
       });
-      const command = new ConfigCleanCommand(sessionService as any);
+      const command = new ConfigCleanCommand(sessionService as any, promptService);
 
       await command.run([], { sessionId: 'a', dryRun: true });
 
@@ -408,7 +402,7 @@ describe('ConfigCleanCommand', () => {
         listSessions: jest.fn().mockResolvedValue([session]),
         isExpired,
       });
-      const command = new ConfigCleanCommand(sessionService as any);
+      const command = new ConfigCleanCommand(sessionService as any, promptService);
 
       await command.run([], { sessionId: 'a', dryRun: true });
 

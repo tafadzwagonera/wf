@@ -16,6 +16,7 @@
  */
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
+import { PromptService } from '../../src/common/presentation/prompt.service';
 import { knownSkills, resolveSkills } from '../../src/skills/skill-registry';
 import { buildSkillPromptFragment } from '../../src/skills/skill-content';
 import { ConfigurationError } from '../../src/common/errors/app.error';
@@ -42,8 +43,10 @@ function checkKnownSkillsRegistered(): void {
   );
 }
 
+const promptService = new PromptService();
+
 async function checkResolveForImplement(): Promise<void> {
-  const resolved = await resolveSkills(['coding-style'], { interactive: false, stage: 'implement' });
+  const resolved = await resolveSkills(['coding-style'], { interactive: false, stage: 'implement', promptService });
   assert('resolves to single element', resolved.length === 1);
   assert('resolved id is coding-style', resolved[0]?.id === 'coding-style');
 }
@@ -51,7 +54,7 @@ async function checkResolveForImplement(): Promise<void> {
 async function checkRejectsForPlan(): Promise<void> {
   let planError: Error | null = null;
   try {
-    await resolveSkills(['coding-style'], { interactive: false, stage: 'plan' });
+    await resolveSkills(['coding-style'], { interactive: false, stage: 'plan', promptService });
   } catch (err) {
     planError = err instanceof Error ? err : null;
   }
@@ -66,7 +69,7 @@ async function checkRejectsForPlan(): Promise<void> {
 async function checkRejectsForReview(): Promise<void> {
   let reviewError: Error | null = null;
   try {
-    await resolveSkills(['coding-style'], { interactive: false, stage: 'review' });
+    await resolveSkills(['coding-style'], { interactive: false, stage: 'review', promptService });
   } catch (err) {
     reviewError = err instanceof Error ? err : null;
   }
