@@ -15,7 +15,7 @@
  *
  * @returns void
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import * as assert from 'node:assert/strict';
 import { createReporter, summarise } from './support/reporter';
 
@@ -122,7 +122,7 @@ function checkSourceCode(): void {
 }
 
 function main(): void {
-  console.log(chalk.bold('\nSilent mode branch prompt behavior smoke test\n'));
+  console.log(colors.bold('\nSilent mode branch prompt behavior smoke test\n'));
   checkSilentFlagDerivations();
   checkNonSilentFlagDerivations();
   checkSourceCode();

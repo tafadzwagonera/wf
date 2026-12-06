@@ -8,7 +8,7 @@
 //
 // Run: nr test:manual openai-tracing-export-key.smoke.ts
 
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createReporter, summarise } from './support/reporter';
@@ -67,10 +67,10 @@ function checkCallCounts(): void {
 }
 
 function main(): void {
-  console.log(chalk.cyan('\n  setTracingExportApiKey export'));
+  console.log(colors.cyan('\n  setTracingExportApiKey export'));
   const fn = checkExportedFunction();
   checkCallableWithString(fn);
-  console.log(chalk.cyan('\n  Source file integration'));
+  console.log(colors.cyan('\n  Source file integration'));
   checkSourceFileImports();
   checkCallOrder(stageAgentSrc, 'stage-agent.service.ts');
   checkCallOrder(adapterSrc, 'openai-agent.adapter.ts');

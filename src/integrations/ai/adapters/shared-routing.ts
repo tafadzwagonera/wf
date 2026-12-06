@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import chalk from 'chalk';
+import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 import { exec } from 'node:child_process';
 import { appendToLogFile } from '../../../common/logger/log-file-writer';
 import { ConfigurationError } from '../../../common/utils/errors';
@@ -577,14 +577,16 @@ const readOptionalFile = async (filePath: string): Promise<string | null> => {
   }
 };
 
-export const loadClaudeContext = async (repoDir: string): Promise<string> => {
+export const loadClaudeContext = async (
+  repoDir: string, presenter: CliPresenter = new CliPresenter(),
+): Promise<string> => {
   const globalClaudePath = path.join(os.homedir(), '.claude', 'CLAUDE.md');
   const repoClaudePath = path.join(repoDir, 'CLAUDE.md');
   const [rootClaude, dotClaude]
     = await Promise.all([readOptionalFile(globalClaudePath), readOptionalFile(repoClaudePath)]);
 
-  if (rootClaude === null) console.log(chalk.yellow(`⚠ Missing CLAUDE.md file at ${globalClaudePath}`));
-  if (dotClaude === null) console.log(chalk.yellow(`⚠ Missing CLAUDE.md file at ${repoClaudePath}`));
+  if (rootClaude === null) presenter.outcome('warning', `Missing CLAUDE.md file at ${globalClaudePath}`);
+  if (dotClaude === null) presenter.outcome('warning', `Missing CLAUDE.md file at ${repoClaudePath}`);
 
   return [
     rootClaude && `## ~/.claude/CLAUDE.md\n${rootClaude.trimEnd()}`,
@@ -599,7 +601,9 @@ const addNonEmptyLines = (lines: string, into: Set<string>): void => {
   }
 };
 
-export const discoverChangedFiles = async (repoDir: string, existing: Set<string>): Promise<Set<string>> => {
+export const discoverChangedFiles = async (
+  repoDir: string, existing: Set<string>, presenter: CliPresenter = new CliPresenter(),
+): Promise<Set<string>> => {
   try {
     const { stdout } = await execAsync(
       'git diff --name-only HEAD 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null',
@@ -607,7 +611,8 @@ export const discoverChangedFiles = async (repoDir: string, existing: Set<string
     );
     addNonEmptyLines(stdout, existing);
   } catch (error) {
-    console.log(chalk.gray(`  git file discovery unavailable: ${error instanceof Error ? error.message : 'unknown error'}`));
+    const reason = error instanceof Error ? error.message : 'unknown error';
+    presenter.progress(`  git file discovery unavailable: ${reason}`);
   }
   return existing;
 };

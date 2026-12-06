@@ -11,7 +11,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { initializeWfConfig, getLoadedWfConfig } from '../../src/config/wf-config-loader';
 import { IssueTrackerService } from '../../src/integrations/issue-trackers/issue-tracker.service';
 import type { IssueTrackerAdapter } from '../../src/integrations/issue-trackers/issue-tracker-adapter.interface';
@@ -58,7 +58,7 @@ async function checkAdapterReload(cwdA: string, cwdB: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\nPer-repo tracker reload smoke test\n'));
+  console.log(colors.bold('\nPer-repo tracker reload smoke test\n'));
   const cwdA = mkProjectRoot('jira');
   const cwdB = mkProjectRoot('github');
   try {

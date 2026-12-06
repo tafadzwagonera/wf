@@ -21,7 +21,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
 import { initializeWfConfig } from '../../src/config/wf-config-loader';
 import { PlanStageService } from '../../src/workflows/stages/plan-stage.service';
@@ -101,7 +101,7 @@ function assertStallGate(configService: ConfigService, expectedCap: number): voi
 }
 
 async function checkFlagsEnabled(tempDirs: string[]): Promise<void> {
-  console.log(chalk.bold('\n  Scenario: all flags enabled via config\n'));
+  console.log(colors.bold('\n  Scenario: all flags enabled via config\n'));
   const dir = makeTempConfig(flagsEnabledStages);
   tempDirs.push(dir);
   await initializeWfConfig(dir);
@@ -117,7 +117,7 @@ async function checkFlagsEnabled(tempDirs: string[]): Promise<void> {
 }
 
 async function checkFlagsOmitted(tempDirs: string[]): Promise<void> {
-  console.log(chalk.bold('\n  Scenario: all flags omitted\n'));
+  console.log(colors.bold('\n  Scenario: all flags omitted\n'));
   const dir = makeTempConfig(flagsOmittedStages);
   tempDirs.push(dir);
   await initializeWfConfig(dir);
@@ -132,7 +132,7 @@ async function checkFlagsOmitted(tempDirs: string[]): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n  Stage flag config propagation smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Stage flag config propagation smoke test\n')));
   const tempDirs: string[] = [];
   try {
     await checkFlagsEnabled(tempDirs);

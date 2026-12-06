@@ -1,4 +1,7 @@
 import { Command, CommandRunner, SubCommand } from 'nest-commander';
+import { Optional } from '@nestjs/common';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
+import { colors } from '../common/presentation/theme';
 import { ConfigService } from '@nestjs/config';
 import { LoggerService } from '../common/logger/logger.service';
 import { getWfLogDir, getWfStateDir } from '../common/utils/wf-paths';
@@ -7,7 +10,6 @@ import { createRequire } from 'node:module';
 import { lazyModuleKey, requireLazyModule } from '../bootstrap/lazy-module';
 import { ValidationError } from '../common/utils/errors';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
-import chalk from 'chalk';
 
 const moduleRequire = createRequire(__filename);
 
@@ -29,7 +31,10 @@ const discoverConfigPath = (cwd: string): string | null => {
   arguments: '<key>',
 })
 export class ConfigGetCommand extends CommandRunner {
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter(),
+  ) {
     super();
   }
 
@@ -45,9 +50,9 @@ export class ConfigGetCommand extends CommandRunner {
         const value = this.configService.get(key);
 
         if (value === undefined) {
-          console.log(chalk.yellow(`Configuration key "${key}" not found`));
+          this.presenter.note('warning', `Configuration key "${key}" not found`, 0);
         } else {
-          console.log(chalk.bold(key + ':'), chalk.cyan(value));
+          this.presenter.printValue(`${colors.bold(key + ':')} ${colors.cyan(String(value))}`);
         }
       },
     });
@@ -60,6 +65,10 @@ export class ConfigGetCommand extends CommandRunner {
   arguments: '<key> <value>',
 })
 export class ConfigSetCommand extends CommandRunner {
+  constructor(@Optional() private readonly presenter: CliPresenter = new CliPresenter()) {
+    super();
+  }
+
   async run(passedParams: string[]): Promise<void> {
     await executeAsyncWithCatch({
       fn: async () => {
@@ -71,14 +80,12 @@ export class ConfigSetCommand extends CommandRunner {
 
         const configPath = discoverConfigPath(process.cwd());
 
-        console.log(chalk.yellow('\n⚠  wf config set is advisory. Update your wf.config.* file manually.\n'));
-        console.log(
-          chalk.gray(
-            `Resolved config file: ${configPath ?? 'none found. Create wf.config.js, wf.config.mjs, wf.config.ts, wf.config.mts, wf.config.yaml, or wf.config.yml.'}`,
-          ),
+        this.presenter.note('warning', '\n⚠  wf config set is advisory. Update your wf.config.* file manually.\n', 0);
+        this.presenter.progress(
+          `Resolved config file: ${configPath ?? 'none found. Create wf.config.js, wf.config.mjs, wf.config.ts, wf.config.mts, wf.config.yaml, or wf.config.yml.'}`,
         );
-        console.log(chalk.gray('Suggested update:'));
-        console.log(chalk.cyan(`${key}: ${value}\n`));
+        this.presenter.progress('Suggested update:');
+        this.presenter.accent(`${key}: ${value}\n`);
       },
     });
   }
@@ -89,12 +96,15 @@ export class ConfigSetCommand extends CommandRunner {
   description: 'List all configuration values',
 })
 export class ConfigListCommand extends CommandRunner {
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter(),
+  ) {
     super();
   }
 
   async run(): Promise<void> {
-    console.log(chalk.bold.cyan('\n⚙️  Configuration\n'));
+    this.presenter.accent(colors.bold('\n⚙️  Configuration\n'));
     const config = this.buildConfigSections();
     this.printConfigSections(config);
   }
@@ -156,11 +166,12 @@ export class ConfigListCommand extends CommandRunner {
 
   private printConfigSections(config: Record<string, Record<string, any>>): void {
     for (const [section, values] of Object.entries(config)) {
-      console.log(chalk.bold(section));
+      this.presenter.section(section);
       for (const [key, value] of Object.entries(values)) {
-        console.log(chalk.gray(`  ${key}:`), chalk.cyan(value || chalk.gray('(not set)')));
+        const shown = colors.cyan(String(value || colors.gray('(not set)')));
+        this.presenter.printValue(`${colors.gray(`  ${key}:`)} ${shown}`);
       }
-      console.log();
+      this.presenter.blank();
     }
   }
 
@@ -181,20 +192,23 @@ export class ConfigCommand extends CommandRunner {
   constructor(
     private readonly _configService: ConfigService,
     private readonly _logger: LoggerService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter(),
   ) {
     super();
   }
 
   async run(): Promise<void> {
-    console.log(chalk.yellow('\nUsage: wf config <subcommand> [args]'));
-    console.log(chalk.gray('\nSubcommands:'));
-    console.log(chalk.gray('  get <key>        Get configuration value'));
-    console.log(chalk.gray('  set <key> <val>  Set configuration value'));
-    console.log(chalk.gray('  list             List all configuration'));
-    console.log(chalk.gray('  clean            Delete session state files'));
-    console.log(chalk.gray('\nExamples:'));
-    console.log(chalk.gray('  wf config get atlassian.baseUrl'));
-    console.log(chalk.gray('  wf config set atlassian.email user@example.com'));
-    console.log(chalk.gray('  wf config list\n'));
+    this.presenter.note('warning', '\nUsage: wf config <subcommand> [args]', 0);
+    this.presenter.blank();
+    this.presenter.heading('Subcommands:');
+    this.presenter.progress('  get <key>        Get configuration value');
+    this.presenter.progress('  set <key> <val>  Set configuration value');
+    this.presenter.progress('  list             List all configuration');
+    this.presenter.progress('  clean            Delete session state files');
+    this.presenter.blank();
+    this.presenter.heading('Examples:');
+    this.presenter.progress('  wf config get atlassian.baseUrl');
+    this.presenter.progress('  wf config set atlassian.email user@example.com');
+    this.presenter.progress('  wf config list\n');
   }
 }

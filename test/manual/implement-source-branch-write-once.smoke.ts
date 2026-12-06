@@ -21,7 +21,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
 import { ImplementerAgent } from '../../src/agents/implementer.agent';
 import { GitService, type CreateBranchOptions } from '../../src/integrations/git/git.service';
@@ -95,7 +95,7 @@ async function runTest1(
   implementer: ImplementerAgent, gitService: GitService, ticket: TicketArtifact,
   planArtifact: PlanArtifact, repoDir: string, manifestPath: string,
 ): Promise<{ branchName: string; createBranchCalls: string[]; originalCreateBranch: (...args: unknown[]) => unknown }> {
-  console.log(chalk.bold.cyan('\nTest 1: first run creates the branch for real and records its source'));
+  console.log(colors.bold(colors.cyan('\nTest 1: first run creates the branch for real and records its source')));
   const createBranchCalls: string[] = [];
   const originalCreateBranch = spyOnCreateBranch(gitService, createBranchCalls);
   const options = { trackerName: 'jira', repoDir, silent: true, suppressHeader: true };
@@ -160,7 +160,7 @@ async function runTest2(
   implementer: ImplementerAgent, presenter: CliPresenter, repoDir: string,
   branchName: string, createBranchCalls: string[], ticket: TicketArtifact, planArtifact: PlanArtifact,
 ): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 2: a new, earlier-sorting dev branch cannot override the recorded value'));
+  console.log(colors.bold(colors.cyan('\nTest 2: a new, earlier-sorting dev branch cannot override the recorded value')));
   const presenterDetailCalls = prepareTest2Spy(presenter, createBranchCalls);
   const branchName2 = await (implementer as any)
     .handleBranchWorkflow(ticket, planArtifact, { trackerName: 'jira', repoDir, silent: true, suppressHeader: true });

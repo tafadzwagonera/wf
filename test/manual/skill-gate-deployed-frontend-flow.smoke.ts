@@ -13,7 +13,7 @@
  *   5. five marker files exist under the fake HOME
  */
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { claudeCommandFor, runDeployedCommand, runSyncHooks, seedHome } from './support/deployed-hooks-harness';
 import { createReporter, summarise } from './support/reporter';
 import { editCheckInput, isSilentPass, skillMarkInput } from './support/skill-gate-harness';
@@ -53,7 +53,7 @@ const mark = (home: string, skill: string): void => {
 };
 
 const checkDeniedUntilMarked = (home: string): void => {
-  console.log(chalk.bold('\nTest 2: deployed check denies .vue until nuxt is marked'));
+  console.log(colors.bold('\nTest 2: deployed check denies .vue until nuxt is marked'));
   for (const skill of UNIVERSAL_SKILLS) mark(home, skill);
   const reason = denyReasonOf(edit(home, '/x/src/a.vue').stdout);
   assert('.vue deny names nuxt', reason.includes(FRONTEND_SKILL), reason);
@@ -64,7 +64,7 @@ const checkDeniedUntilMarked = (home: string): void => {
 };
 
 const checkUnlockedAfterMark = (home: string): void => {
-  console.log(chalk.bold('\nTest 3: deployed mark unlocks .vue'));
+  console.log(colors.bold('\nTest 3: deployed mark unlocks .vue'));
   mark(home, FRONTEND_SKILL);
   mark(home, UX_SKILL);
   const vue = edit(home, '/x/src/a.vue');
@@ -74,7 +74,7 @@ const checkUnlockedAfterMark = (home: string): void => {
 };
 
 const checkReactDeniedUntilMarked = (home: string): void => {
-  console.log(chalk.bold('\nTest 4: deployed check denies .tsx until react is marked'));
+  console.log(colors.bold('\nTest 4: deployed check denies .tsx until react is marked'));
   const reason = denyReasonOf(edit(home, '/x/src/a.tsx').stdout);
   assert('.tsx deny names react', reason.includes(REACT_SKILL), reason);
   assert('.tsx deny omits nuxt', !reason.includes(FRONTEND_SKILL), reason);
@@ -86,7 +86,7 @@ const checkReactDeniedUntilMarked = (home: string): void => {
 
 const runChecks = (home: string): void => {
   seedHome(home);
-  console.log(chalk.bold('Test 1: sync run'));
+  console.log(colors.bold('Test 1: sync run'));
   const sync = runSyncHooks(home);
   assert('sync:hooks exits 0', sync.status === 0, sync.stderr);
   checkDeniedUntilMarked(home);
@@ -95,7 +95,7 @@ const runChecks = (home: string): void => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  skill-gate deployed frontend flow smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  skill-gate deployed frontend flow smoke test\n')));
   const home = createMockHome();
   try {
     runChecks(home);

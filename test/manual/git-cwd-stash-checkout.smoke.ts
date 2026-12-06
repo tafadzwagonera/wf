@@ -10,7 +10,7 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { GitService } from '../../src/integrations/git/git.service';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
@@ -27,48 +27,48 @@ function setupTestRepo(tmpDir: string): void {
 }
 
 async function testStashChanges(gitService: GitService, tmpDir: string): Promise<void> {
-  console.log(chalk.gray('  1. stashChanges(msg, cwd)...'));
+  console.log(colors.gray('  1. stashChanges(msg, cwd)...'));
   await gitService.stashChanges('smoke-test-stash', tmpDir);
   const statusAfterStash = await gitService.getStatus(tmpDir);
   if (!statusAfterStash.isClean()) {
     throw new Error('stashChanges did not clean the working tree in the target dir');
   }
-  console.log(chalk.green('     PASS — stash applied in target dir'));
+  console.log(colors.green('     PASS — stash applied in target dir'));
 }
 
 async function testCheckoutBranch(gitService: GitService, tmpDir: string): Promise<void> {
-  console.log(chalk.gray('  2. checkoutBranch(branch, cwd)...'));
+  console.log(colors.gray('  2. checkoutBranch(branch, cwd)...'));
   await gitService.checkoutBranch('test-branch', tmpDir);
   const branch = await gitService.getCurrentBranch(tmpDir);
   if (branch !== 'test-branch') {
     throw new Error(`Expected branch "test-branch", got "${branch}"`);
   }
-  console.log(chalk.green('     PASS — checkout operated in target dir'));
+  console.log(colors.green('     PASS — checkout operated in target dir'));
   // Switch back before popping
   await gitService.checkoutBranch('master', tmpDir);
 }
 
 async function testStashPop(gitService: GitService, tmpDir: string): Promise<void> {
-  console.log(chalk.gray('  3. stashPop(cwd)...'));
+  console.log(colors.gray('  3. stashPop(cwd)...'));
   await gitService.stashPop(tmpDir);
   const statusAfterPop = await gitService.getStatus(tmpDir);
   if (statusAfterPop.isClean()) {
     throw new Error('stashPop did not restore changes in the target dir');
   }
-  console.log(chalk.green('     PASS — stash pop restored in target dir'));
+  console.log(colors.green('     PASS — stash pop restored in target dir'));
 }
 
 async function runCwdTests(gitService: GitService, tmpDir: string): Promise<void> {
   await testStashChanges(gitService, tmpDir);
   await testCheckoutBranch(gitService, tmpDir);
   await testStashPop(gitService, tmpDir);
-  console.log(chalk.bold.green('\nAll smoke tests passed.\n'));
+  console.log(colors.bold(colors.green('\nAll smoke tests passed.\n')));
 }
 
 async function main(): Promise<void> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-git-cwd-'));
-  console.log(chalk.bold.cyan('\nSmoke test: GitService cwd forwarding'));
-  console.log(chalk.gray(`  Temp repo: ${tmpDir}\n`));
+  console.log(colors.bold(colors.cyan('\nSmoke test: GitService cwd forwarding')));
+  console.log(colors.gray(`  Temp repo: ${tmpDir}\n`));
   setupTestRepo(tmpDir);
   const app = await NestFactory.createApplicationContext(AppModule, {
     logger: ['error', 'warn'],
@@ -82,6 +82,6 @@ async function main(): Promise<void> {
 }
 
 main().catch(error => {
-  console.error(chalk.red(`\nFAILED: ${error.message}\n`));
+  console.error(colors.red(`\nFAILED: ${error.message}\n`));
   process.exit(1);
 });

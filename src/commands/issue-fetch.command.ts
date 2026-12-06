@@ -1,7 +1,7 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
 import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
 import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LoggerService } from '../common/logger/logger.service';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
@@ -11,22 +11,14 @@ import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
 import { resolveArtifactDir, resolveRepoBasePath } from '../agents/utils';
 import { parseReposOption } from './utils/repos-option';
-import { printCommandHeader } from '../common/utils/command-header.helper';
+import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { FetchStageService } from '../workflows/stages/fetch-stage.service';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
-import chalk from 'chalk';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as YAML from 'yaml';
 import { PromptService } from '../common/presentation/prompt.service';
-const warnOnIgnoredRepos = (repos?: string[]): void => {
-  if ((repos?.length ?? 0) > 1) {
-    console.log(
-      chalk.yellow(`⚠ Only the first repository will be used for issue:fetch. Ignoring: ${(repos ?? []).slice(1).join(', ')}`)
-    );
-  }
-};
-
 type OutputFormat = 'json' | 'md' | 'yaml' | 'yml';
 
 interface IssueFetchOptions {
@@ -52,7 +44,8 @@ export class IssueFetchCommand extends CommandRunner {
     private readonly logger: LoggerService,
     private readonly dryRunPreview: DryRunPreviewService,
     private readonly fetchStageService: FetchStageService,
-    private readonly promptService: PromptService
+    private readonly promptService: PromptService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter()
   ) {
     super();
   }
@@ -117,13 +110,13 @@ export class IssueFetchCommand extends CommandRunner {
   async run([ticketKey]: [string], options?: IssueFetchOptions): Promise<void> {
     setJiraApiModeOverride(options?.jiraApiMode);
     if (!options?.silent) {
-      printCommandHeader('issue:fetch');
+      this.presenter.commandHeader(COMMAND_DOCS['issue:fetch']);
     }
 
     await executeAsyncWithCatch({ fn: async () => {
       await ensureWfHome(this.promptService);
       const runOptions = withDedupedRepos(options);
-      if (!runOptions?.silent) warnOnIgnoredRepos(runOptions?.repos);
+      if (!runOptions?.silent) this.presenter.warnOnIgnoredRepos('issue:fetch', runOptions?.repos);
 
       const ctx = this.resolveInputs(ticketKey, runOptions);
 
@@ -190,7 +183,7 @@ export class IssueFetchCommand extends CommandRunner {
     await fs.promises.writeFile(ctx.filePath, content, 'utf-8');
 
     if (options?.silent) {
-      console.log(ctx.filePath);
+      this.presenter.printValue(ctx.filePath);
       return;
     }
     this.printTicketDetails(ticket, ctx.filePath);

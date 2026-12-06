@@ -21,7 +21,7 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { GitService } from '../../src/integrations/git/git.service';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
@@ -104,7 +104,7 @@ async function checkExclusionPathsNotStaged(
 }
 
 async function runConflictScenario(gitService: GitService, dirs: string[]): Promise<void> {
-  console.log(chalk.bold.cyan('\nSmoke test: GitService.stageAll on single-sided merge conflicts\n'));
+  console.log(colors.bold(colors.cyan('\nSmoke test: GitService.stageAll on single-sided merge conflicts\n')));
   const { dir, git } = makeRepo();
   dirs.push(dir);
   const baseSha = setupBaseAndBranchA(dir, git);

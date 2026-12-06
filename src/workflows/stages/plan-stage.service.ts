@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from '../../common/presentation/theme';
+import { CliPresenter } from '../../common/presentation/cli-presenter.service';
 import { AiService, ResolutionPlan } from '../../integrations/ai/ai.service';
 import { StageAgentService } from '../../integrations/ai/stage-agent.service';
 import { resolveSkills, collectQualityRules, splitSkillsByLoaded, logSkippedSkill } from '../../skills';
@@ -94,7 +95,8 @@ export class PlanStageService {
     private readonly aiService: AiService,
     private readonly stageAgentService: StageAgentService,
     private readonly configService: ConfigService,
-    private readonly promptService: PromptService
+    private readonly promptService: PromptService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter()
   ) {}
 
   async generatePlan(
@@ -422,7 +424,10 @@ export class PlanStageService {
   private async resolveActionMismatch(
     planAction: ResolutionAction, requestedAction: ResolutionAction, filename: string
   ): Promise<ResolutionAction> {
-    console.log(chalk.yellow(`  ⚠  Cached plan action mismatch for ${filename}: plan contains '${planAction}', requested '${requestedAction}'.`));
+    this.presenter.outcome(
+      'warning',
+      `Cached plan action mismatch for ${filename}: plan contains '${planAction}', requested '${requestedAction}'.`,
+    );
     if (!this.isInteractiveSession()) {
       throw new ValidationError(
         `Cached plan action mismatch: '${filename}' contains '${planAction}' but '${requestedAction}' was requested. `
@@ -473,7 +478,7 @@ export class PlanStageService {
     const skillIds = this.configService.get<string[]>('stages.plan.skills') ?? [];
     const loadedSkills = options.resumeProviderSessionId ? options.loadedSkills ?? [] : [];
     const split = splitSkillsByLoaded(skillIds, loadedSkills);
-    for (const id of split.alreadyLoaded) logSkippedSkill(id, 'planner', chalk.cyan);
+    for (const id of split.alreadyLoaded) logSkippedSkill(id, 'planner', colors.cyan);
     return split;
   }
 
@@ -578,7 +583,10 @@ export class PlanStageService {
 
   private notifyFallback(error: unknown, fallbackReason: string, sessionId?: string): void {
     this.logFallbackDecision(error, { fallbackReason, sessionId });
-    console.log(chalk.yellow(`  ⚠ Agent returned ${fallbackReason} — falling back to structured completion billed to the configured API key`));
+    this.presenter.outcome(
+      'warning',
+      `Agent returned ${fallbackReason} — falling back to structured completion billed to the configured API key`,
+    );
   }
 
   private isValidPlan(result: unknown): result is ResolutionPlan {
@@ -607,7 +615,7 @@ export class PlanStageService {
       ...(agentProse ? { agentAnalysis: agentProse } : {}),
     });
     if (!this.isValidPlan(result)) this.throwInvalidFallbackPlan(agentProse, result);
-    console.log(chalk.green('  ✔ Fallback produced valid plan'));
+    this.presenter.outcome('success', 'Fallback produced valid plan');
     return { plan: result, sessionId };
   }
 

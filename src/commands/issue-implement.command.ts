@@ -1,7 +1,7 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
 import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
 import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   AiService,
@@ -13,7 +13,6 @@ import { headlessPipelineInstruction } from '../integrations/ai/prompt-fragments
 import { withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
 import { createPackageManagerPrompts, ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
-import { printCommandHeader } from '../common/utils/command-header.helper';
 import { LoggerService } from '../common/logger/logger.service';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
 import { isAiProviderErrorLike, ValidationError, ExecutionError, FileSystemError } from '../common/utils/errors';
@@ -33,7 +32,9 @@ import type { ResolutionAction, TicketArtifact, PlanArtifact, ModelRouting } fro
 import { AgentOrchestrator } from '../agents/agent-orchestrator.service';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
+import { colors } from '../common/presentation/theme';
 import {
   deriveCustomSourceName, ensureCustomPlanArtifactManifest, findPlanArtifactReference,
   type PlanArtifactReference,
@@ -109,7 +110,8 @@ export class IssueImplementCommand extends CommandRunner {
     private readonly logger: LoggerService,
     private readonly dryRunPreview: DryRunPreviewService,
     private readonly orchestrator: AgentOrchestrator,
-    private readonly promptService: PromptService
+    private readonly promptService: PromptService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter()
   ) {
     super();
   }
@@ -224,7 +226,7 @@ export class IssueImplementCommand extends CommandRunner {
 
   async run([identifier]: string[], options?: IssueImplementOptions): Promise<void> {
     setJiraApiModeOverride(options?.jiraApiMode);
-    if (!options?.silent) printCommandHeader('issue:implement');
+    if (!options?.silent) this.presenter.commandHeader(COMMAND_DOCS['issue:implement']);
     await executeAsyncWithCatch({ fn: async () => {
       await ensureWfHome(this.promptService);
       if (options?.branch === false) options.noBranch = true;
@@ -232,11 +234,7 @@ export class IssueImplementCommand extends CommandRunner {
       this.validateImplementInputs(identifier, runOptions);
 
       const ctx = this.resolveImplementContext(identifier, runOptions);
-      if (!runOptions?.dryRun) {
-        await ensurePackageManagerAvailable({
-          repoDir: ctx.baseDir, silent: runOptions?.silent, prompts: createPackageManagerPrompts(this.promptService),
-        });
-      }
+      if (!runOptions?.dryRun) await this.ensurePackageManager(ctx.baseDir, runOptions?.silent);
 
       if (ctx.resolvedPlanReference?.sourceKind === 'custom' && ctx.plan) {
         return this.executeCustomPlanMode(ctx, identifier, runOptions);
@@ -244,6 +242,12 @@ export class IssueImplementCommand extends CommandRunner {
 
       await this.executeTicketMode(ctx, runOptions);
     } });
+  }
+
+  private async ensurePackageManager(repoDir: string, silent?: boolean): Promise<void> {
+    await ensurePackageManagerAvailable({
+      repoDir, silent, prompts: createPackageManagerPrompts(this.promptService), presenter: this.presenter,
+    });
   }
 
   private resolveImplementContext(identifier: string, options?: IssueImplementOptions) {
@@ -284,7 +288,7 @@ export class IssueImplementCommand extends CommandRunner {
       artifactPath: ref.artifactPath, action: ref.action, isLegacy: ref.isLegacy,
       ticketKey: ref.ticketKey, customArtifactName: ref.customArtifactName, sourceName: ref.sourceName,
     });
-    if (notice) console.log(chalk.yellow(`⚠  ${notice}`));
+    if (notice) this.presenter.note('warning', `⚠  ${notice}`, 0);
   }
 
   private async executeCustomPlanMode(
@@ -302,7 +306,7 @@ export class IssueImplementCommand extends CommandRunner {
 
     const syntheticTicket = buildSyntheticTicketArtifact(ref.artifactPath, plan);
     const slug = syntheticTicket.ticketKey;
-    console.log(chalk.yellow(`⚠ Created synthetic execution context for custom plan ${path.basename(ref.artifactPath)}. Branch naming will use artifact stem "${slug}".`));
+    this.presenter.note('warning', `⚠ Created synthetic execution context for custom plan ${path.basename(ref.artifactPath)}. Branch naming will use artifact stem "${slug}".`, 0);
     const artifact: PlanArtifact = { plan, action: plan.action, path: ref.artifactPath };
     await this.expandReposFromPlan(ctx, artifact, options?.silent);
     await this.runImplementerLoop(syntheticTicket, artifact, ctx, options, slug);
@@ -318,7 +322,7 @@ export class IssueImplementCommand extends CommandRunner {
     } catch (error) {
       const message = `Could not write manifest for custom plan ${ref.artifactPath}: ${(error as Error).message}`;
       appendToLogFile('WARN', message, 'issue-implement');
-      console.log(chalk.yellow(`⚠ ${message}`));
+      this.presenter.note('warning', `⚠ ${message}`, 0);
     }
   }
 
@@ -396,8 +400,9 @@ export class IssueImplementCommand extends CommandRunner {
     const activeRepos = this.filterActiveRepos(ctx.repos, planArtifact);
     const isMultiRepo = activeRepos.length > 1;
     if (isMultiRepo && !options?.silent) {
-      console.log(chalk.bold.yellow('\n🔧 Implementation'));
-      console.log(chalk.gray('─'.repeat(70)));
+      this.presenter.blank();
+      this.presenter.heading('Implementation', '🔧');
+      this.presenter.separator();
     }
     for (const repo of activeRepos) {
       await initializeWfConfig(resolveRepoBasePath(repo));
@@ -413,11 +418,13 @@ export class IssueImplementCommand extends CommandRunner {
     ctx: ReturnType<IssueImplementCommand['resolveImplementContext']>, options?: IssueImplementOptions,
     isMultiRepo?: boolean, customBranchSlug?: string
   ): Promise<boolean> {
-    if (isMultiRepo && !options?.silent) console.log(chalk.bold.cyan('\n  ── ' + (repo ?? 'current directory') + ' ──'));
+    if (isMultiRepo && !options?.silent) this.presenter.heading(`\n  ── ${repo ?? 'current directory'} ──`);
     const implementOpts = this.buildImplementOpts(repo, ctx, options, isMultiRepo, customBranchSlug, planArtifact);
     const result = await this.orchestrator.implementer.execute(ticketArtifact, planArtifact, implementOpts);
     if (result?.type === 'investigation') {
-      console.log(chalk.bold.green('\n✔ Investigation workflow complete — no further stages will run'));
+      this.presenter.printValue(
+        colors.bold(colors.green('\n✔ Investigation workflow complete — no further stages will run')),
+      );
       return true;
     }
     return false;
@@ -445,7 +452,7 @@ export class IssueImplementCommand extends CommandRunner {
     if (active.length < repos.length) {
       const skipped = repos.filter(repo => repo && !isAffected(repo));
       for (const repo of skipped) {
-        console.log(chalk.gray(`  Skipping ${repo} — not in plan's affected or new repositories`));
+        this.presenter.progress(`  Skipping ${repo} — not in plan's affected or new repositories`);
       }
     }
     return active.length > 0 ? active : repos;
@@ -481,7 +488,7 @@ export class IssueImplementCommand extends CommandRunner {
     if (silent || !this.isInteractiveSession()) {
       for (const repo of newRepos) {
         const repoPath = scaffoldNewRepo(repo, ctx.baseDir);
-        if (!silent) console.log(chalk.green(`  Scaffolded new repository: ${repoPath}`));
+        if (!silent) this.presenter.note('success', `  Scaffolded new repository: ${repoPath}`, 0);
       }
       ctx.repos = [...newRepos, ...ctx.repos];
       return;
@@ -497,19 +504,13 @@ export class IssueImplementCommand extends CommandRunner {
 
   private async promptManualRepoSetup(newRepos: string[], baseDir: string): Promise<string[]> {
     const resolved = newRepos.map(r => ({ name: r, dir: path.resolve(baseDir, '..', r) }));
-    console.log(chalk.yellow('\n  The plan requires new repositories that do not exist locally.'));
-    console.log(chalk.yellow('  Please create each directory and its wf.config.* file before continuing.\n'));
-    for (const r of resolved) {
-      console.log(chalk.cyan(`    ${r.name}`));
-      console.log(chalk.gray(`      Directory:  ${r.dir}`));
-      console.log(chalk.gray(`      Config:     ${r.dir}/wf.config.ts  (or .js / .json / .yaml / .yml)`));
-    }
+    this.presenter.requireNewRepositories(resolved);
     const ready = await this.promptService.confirm({
       message: 'Have you created the directories and config files listed above?', default: false,
     });
     if (!ready) return [];
     this.validateNewReposExist(resolved);
-    for (const r of resolved) console.log(chalk.green(`  Confirmed new repository: ${r.dir}`));
+    this.presenter.confirmNewRepositories(resolved);
     return resolved.map(r => r.name);
   }
 
@@ -526,9 +527,7 @@ export class IssueImplementCommand extends CommandRunner {
       .filter((entry): entry is string => entry !== null);
     if (missing.length === 0) return;
 
-    console.log(chalk.red('\n  The following repos are still missing:'));
-    for (const m of missing) console.log(chalk.red(`    - ${m}`));
-    console.log('');
+    this.presenter.missingRepositories(missing);
     throw new ValidationError(
       'Cannot proceed — new repositories must have both a directory and a wf.config.* file. '
       + `Missing: ${missing.join(', ')}`
@@ -713,19 +712,20 @@ export class IssueImplementCommand extends CommandRunner {
   }
 
   private printFindings(findings: any): void {
-    console.log('\n🔍 Investigation Findings');
-    console.log('─'.repeat(70));
-    console.log(`  Summary: ${findings.summary ?? ''}`);
+    this.presenter.blank();
+    this.presenter.heading('Investigation Findings', '🔍');
+    this.presenter.separator();
+    this.presenter.printValue(`  Summary: ${findings.summary ?? ''}`);
     this.printNumberedList('Findings', findings.findings);
     this.printNumberedList('Recommendations', findings.recommendations);
-    console.log(`\n  Conclusion: ${findings.conclusion ?? ''}`);
+    this.presenter.printValue(`\n  Conclusion: ${findings.conclusion ?? ''}`);
   }
 
   private printNumberedList(label: string, items?: string[]): void {
     if (!items?.length) return;
-    console.log(`\n  ${label}:`);
+    this.presenter.printValue(`\n  ${label}:`);
     for (const [i, item] of items.entries()) {
-      console.log(`    ${i + 1}. ${item}`);
+      this.presenter.printValue(`    ${i + 1}. ${item}`);
     }
   }
 

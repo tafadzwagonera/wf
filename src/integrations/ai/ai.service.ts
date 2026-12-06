@@ -23,7 +23,7 @@ import {
   buildKnownScopesLine,
 } from '../../common/utils/commit-diff-stat';
 import { postProcessCodeReview } from '../../review/code-review-post-processing';
-import chalk from 'chalk';
+import { colors } from '../../common/presentation/theme';
 import { buildSkillPromptFragment } from '../../skills';
 import {
   formatRepoConventionsPromptSection,
@@ -746,7 +746,7 @@ const buildPlanPromptBody = async (
 ): Promise<string> => {
   const packageManager = resolvePackageManager(context);
   const skillNames = extractSkillNames(context);
-  const skillFragment = skillNames?.length ? await buildSkillPromptFragment(skillNames, 'ai-service', chalk.gray) : '';
+  const skillFragment = skillNames?.length ? await buildSkillPromptFragment(skillNames, 'ai-service', colors.gray) : '';
   return assemblePlanPrompt(
     buildPlanPreamble(action, issueContent, context), discoveryBlock,
     buildTestInfraSections(context, packageManager),

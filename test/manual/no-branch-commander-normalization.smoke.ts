@@ -11,7 +11,7 @@
  *   5. The IssueOptions and IssueImplementOptions interfaces include `branch?: boolean`
  *   6. User-facing --no-branch help text says "current branch"
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -61,7 +61,7 @@ function checkImplementCommandNormalizesNoBranch(): void {
 function checkHandleBranchWorkflowShortCircuits(): void {
   test('handleBranchWorkflow short-circuits --no-branch before source detection', () => {
     const noBranchIndex = agentSource.indexOf('if (options.noBranch)');
-    const detectIndex = agentSource.indexOf('console.log(chalk.gray(\'  Detecting source branches...\'));');
+    const detectIndex = agentSource.indexOf("this.presenter.progress('  Detecting source branches...');");
     assert.ok(noBranchIndex !== -1, 'Expected --no-branch guard in handleBranchWorkflow');
     assert.ok(detectIndex !== -1, 'Expected source detection log in handleBranchWorkflow');
     assert.ok(noBranchIndex < detectIndex, '--no-branch guard should run before source detection');
@@ -116,7 +116,7 @@ function checkParseNoBranchReturnsFalseInImplement(): void {
 }
 
 function main(): void {
-  console.log(chalk.bold('\n--no-branch commander normalization smoke test\n'));
+  console.log(colors.bold('\n--no-branch commander normalization smoke test\n'));
   checkCommanderMapsNoBranch();
   checkIssueCommandNormalizesNoBranch();
   checkImplementCommandNormalizesNoBranch();

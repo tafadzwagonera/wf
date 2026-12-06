@@ -14,7 +14,7 @@
  *   4. no "Verification failed: git status" line is printed
  */
 import * as fs from 'node:fs';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupHarness, distMainPath, runImplement, setupImplementHarness,
 } from './support/implement-cli-harness';
@@ -52,7 +52,7 @@ const failMissingDist = (): never => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  verification result attribution smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  verification result attribution smoke test\n')));
   if (!fs.existsSync(distMainPath)) failMissingDist();
   runScenario();
   summarise(counts);

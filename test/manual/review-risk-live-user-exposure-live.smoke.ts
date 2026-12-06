@@ -29,7 +29,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();
@@ -257,7 +257,7 @@ const failMissingPrerequisite = (message: string): never => {
 };
 
 function main(): void {
-  console.log(chalk.bold.cyan('\n  Review risk live-user exposure (live) — smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Review risk live-user exposure (live) — smoke test\n')));
   if (!fs.existsSync(distMainPath)) failMissingPrerequisite('dist/main.js must exist. Run `yarn build` first.');
   if (!process.env['CLAUDE_CODE_OAUTH_TOKEN']) {
     failMissingPrerequisite('CLAUDE_CODE_OAUTH_TOKEN must be set. Run `claude setup-token` and export the token.');

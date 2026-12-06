@@ -12,7 +12,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { UiDesignScreenshotsStageService } from '../../src/review/ui-design-screenshots-stage.service';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';
 import { createReporter } from './support/reporter';
@@ -58,7 +58,7 @@ function checkPngScreenshot(
   service: UiDesignScreenshotsStageService,
   dir: string,
 ): { p: string; screenshot: Screenshot } {
-  console.log(chalk.bold.cyan('\nTest 1: PNG file → mediaType image/png, base64 round-trips'));
+  console.log(colors.bold(colors.cyan('\nTest 1: PNG file → mediaType image/png, base64 round-trips')));
   const p = writeFixture(dir, 'hero.png');
   const { screenshots } = service.encodeFromPaths([p]);
   if (screenshots.length === 1 && screenshots[0].mediaType === 'image/png') {
@@ -128,12 +128,12 @@ function runTest8(
   tmpRoot: string,
   tmpWfHome: string,
 ): void {
-  console.log(chalk.bold.cyan('\nTest 8: missing file is skipped; WARN written to log'));
+  console.log(colors.bold(colors.cyan('\nTest 8: missing file is skipped; WARN written to log')));
   runMissingFileTest(service, tmpRoot, tmpWfHome);
 }
 
 function runTest9(service: UiDesignScreenshotsStageService): void {
-  console.log(chalk.bold.cyan('\nTest 9: empty input returns empty arrays'));
+  console.log(colors.bold(colors.cyan('\nTest 9: empty input returns empty arrays')));
   const { screenshots, paths } = service.encodeFromPaths([]);
   if (screenshots.length === 0 && paths.length === 0) {
     pass('encodeFromPaths([]) returns { screenshots: [], paths: [] }');

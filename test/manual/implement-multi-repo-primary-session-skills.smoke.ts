@@ -15,7 +15,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupPlanImplementHarness, readPromptRuns, runPlanThroughImplement, setupPlanImplementHarness,
   type PlanImplementHarness, type PromptRun,
@@ -102,7 +102,7 @@ const runScenario = (): void => {
 };
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\n multi-repo implement: only the primary repo skips plan-loaded skills\n'));
+  console.log(colors.bold('\n multi-repo implement: only the primary repo skips plan-loaded skills\n'));
   runScenario();
   summarise(counts);
 }

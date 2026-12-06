@@ -22,6 +22,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
 import { createTempDir as createManagedTempDir } from '../../common/testing/temp-dir';
+import { CliPresenter } from '../../common/presentation/cli-presenter.service';
 import { PromptService } from '../../common/presentation/prompt.service';
 import { createMockPromptService, resetMockPromptService } from '../../common/testing/prompt-service';
 
@@ -102,10 +103,12 @@ describe('PlanStageService', () => {
           provide: ConfigService,
           useValue: { get: jest.fn().mockReturnValue(undefined) },
         },
+        { provide: CliPresenter, useValue: { note: jest.fn(), outcome: jest.fn() } },
       ],
     }).compile();
 
     return {
+      presenter: module.get<jest.Mocked<CliPresenter>>(CliPresenter),
       service: module.get(PlanStageService),
       aiService: module.get(AiService),
       stageAgentService: module.get(StageAgentService),
@@ -1257,7 +1260,7 @@ describe('PlanStageService', () => {
     });
 
     it('createPlanArtifact returns cached plan when user picks plan action on mismatch', async () => {
-      const { service } = await buildService();
+      const { service, presenter } = await buildService();
       const tempDir = createManagedTempDir('mismatch');
       const ticketPath = path.join(tempDir, 'PROJ-MISMATCH.md');
       fs.writeFileSync(ticketPath, '# PROJ-MISMATCH: Test');
@@ -1276,6 +1279,10 @@ describe('PlanStageService', () => {
       expect(artifact.fromCache).toBe(true);
       expect(artifact.action).toBe('investigate');
       expect(artifact.plan.action).toBe('investigate');
+      expect(presenter.outcome).toHaveBeenCalledWith(
+        'warning',
+        expect.stringContaining("plan contains 'investigate', requested 'fix'"),
+      );
     });
 
     it('createPlanArtifact falls through to regeneration when user picks requested action on mismatch', async () => {

@@ -7,7 +7,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { JiraService } from '../../src/integrations/jira/jira.service';
 import { resolveArtifactDir } from '../../src/agents/utils';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -20,28 +20,28 @@ async function createApp() {
 }
 
 function displayTicketMeta(ticket: JiraTicket): void {
-  console.log(chalk.bold('Key:'), chalk.white(ticket.key));
-  console.log(chalk.bold('Summary:'), chalk.white(ticket.summary));
-  console.log(chalk.bold('Type:'), chalk.white(ticket.issueType));
-  console.log(chalk.bold('Status:'), chalk.yellow(ticket.status));
-  console.log(chalk.bold('Priority:'), chalk.white(ticket.priority));
-  console.log(chalk.bold('Assignee:'), chalk.white(ticket.assignee || 'Unassigned'));
-  console.log(chalk.bold('Reporter:'), chalk.white(ticket.reporter));
-  console.log(chalk.bold('Created:'), chalk.gray(ticket.created.toLocaleString()));
-  console.log(chalk.bold('Updated:'), chalk.gray(ticket.updated.toLocaleString()));
+  console.log(colors.bold('Key:'), colors.white(ticket.key));
+  console.log(colors.bold('Summary:'), colors.white(ticket.summary));
+  console.log(colors.bold('Type:'), colors.white(ticket.issueType));
+  console.log(colors.bold('Status:'), colors.yellow(ticket.status));
+  console.log(colors.bold('Priority:'), colors.white(ticket.priority));
+  console.log(colors.bold('Assignee:'), colors.white(ticket.assignee || 'Unassigned'));
+  console.log(colors.bold('Reporter:'), colors.white(String(ticket.reporter)));
+  console.log(colors.bold('Created:'), colors.gray(ticket.created.toLocaleString()));
+  console.log(colors.bold('Updated:'), colors.gray(ticket.updated.toLocaleString()));
 }
 
 function displayTicketDescription(ticket: JiraTicket): void {
   if (ticket.labels.length > 0) {
-    console.log(chalk.bold('Labels:'), chalk.blue(ticket.labels.join(', ')));
+    console.log(colors.bold('Labels:'), colors.blue(ticket.labels.join(', ')));
   }
   if (ticket.components.length > 0) {
-    console.log(chalk.bold('Components:'), chalk.white(ticket.components.join(', ')));
+    console.log(colors.bold('Components:'), colors.white(ticket.components.join(', ')));
   }
-  console.log(chalk.bold('\nDescription:'));
-  console.log(chalk.gray('─'.repeat(60)));
-  console.log(chalk.white(ticket.description));
-  console.log(chalk.gray('─'.repeat(60)));
+  console.log(colors.bold('\nDescription:'));
+  console.log(colors.gray('─'.repeat(60)));
+  console.log(colors.white(ticket.description));
+  console.log(colors.gray('─'.repeat(60)));
 }
 
 function buildMarkdown(ticket: JiraTicket): string {
@@ -76,19 +76,19 @@ async function fetchAndDisplay(jiraService: JiraService, ticketKey: string): Pro
   displayTicketMeta(ticket);
   displayTicketDescription(ticket);
   const filePath = await saveTicket(ticket);
-  console.log(chalk.green(`\n✓ Ticket saved to: ${filePath}\n`));
+  console.log(colors.green(`\n✓ Ticket saved to: ${filePath}\n`));
 }
 
 function handleFetchError(error: any): void {
-  console.error(chalk.red('\n✗ Error:'), error.message);
+  console.error(colors.red('\n✗ Error:'), error.message);
   if (error.details) {
-    console.error(chalk.gray('Details:'), error.details);
+    console.error(colors.gray('Details:'), error.details);
   }
 }
 
 async function main(): Promise<void> {
   const ticketKey = process.argv[2] || 'PROJ-2971';
-  console.log(chalk.bold.cyan(`\n🎫 Fetching Jira Ticket: ${ticketKey}\n`));
+  console.log(colors.bold(colors.cyan(`\n🎫 Fetching Jira Ticket: ${ticketKey}\n`)));
   const app = await createApp();
   try {
     const jiraService = app.get(JiraService);

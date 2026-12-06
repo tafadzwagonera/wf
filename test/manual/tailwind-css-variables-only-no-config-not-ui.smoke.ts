@@ -17,7 +17,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { detectRepoConventions } from '../../src/common/utils/detect-repo-conventions';
 import { createReporter, summarise } from './support/reporter';
 
@@ -55,7 +55,7 @@ async function main(): Promise<void> {
   console.log('Manual smoke: :root/-- only CSS does not produce tailwindConfig\n');
   const repos: string[] = [];
   try {
-    console.log(chalk.bold.cyan('\nVariant A: :root { --var } only — no @config, no @theme → tailwindConfig: null'));
+    console.log(colors.bold(colors.cyan('\nVariant A: :root { --var } only — no @config, no @theme → tailwindConfig: null')));
     checkVariantA(repos);
   } finally {
     for (const dir of repos) fs.rmSync(dir, { recursive: true, force: true });

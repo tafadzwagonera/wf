@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { createAnsiPalette } from '../testing/ansi-palette';
 import { ReviewPresenter } from './review-presenter.service';
 import { ConsolaService } from './consola.service';
 import { colors } from './theme';
@@ -108,16 +108,14 @@ describe('ReviewPresenter', () => {
     ['blocking unverified warning at risk 0.5', { severity: 'warning', risk: 0.5, unverified: true }, '\u001b[33m'],
     ['non-blocking warning at risk 0.1', { severity: 'warning', risk: 0.1 }, '\u001b[34m'],
   ] as const)('colours a %s by its blocking status', (_label, issue, expectedCode) => {
-    const originalLevel = chalk.level;
-    chalk.level = 1;
-    jest.spyOn(colors, 'yellow').mockImplementation(value => chalk.yellow(value));
-    jest.spyOn(colors, 'blue').mockImplementation(value => chalk.blue(value));
+    const palette = createAnsiPalette(true);
+    jest.spyOn(colors, 'yellow').mockImplementation(value => palette.yellow(String(value)));
+    jest.spyOn(colors, 'blue').mockImplementation(value => palette.blue(String(value)));
     const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({ ...mockReview, issues: [{ ...issue, message: 'Row', file: 'src/a.ts', line: 1 }] });
 
-    chalk.level = originalLevel;
     const row = consoleLogSpy.mock.calls.flat().map(String).find(line => line.includes('Row'));
     expect(row?.startsWith(expectedCode)).toBe(true);
   });
@@ -137,23 +135,18 @@ describe('ReviewPresenter', () => {
 
   it('colours a blocking unverified warning as a warning, not as info', () => {
     const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
-    const previousLevel = chalk.level;
-    chalk.level = 1;
-    jest.spyOn(colors, 'yellow').mockImplementation(value => chalk.yellow(value));
-    jest.spyOn(colors, 'blue').mockImplementation(value => chalk.blue(value));
+    const palette = createAnsiPalette(true);
+    jest.spyOn(colors, 'yellow').mockImplementation(value => palette.yellow(String(value)));
+    jest.spyOn(colors, 'blue').mockImplementation(value => palette.blue(String(value)));
     const row = '  [warning → info (unverified, risk 0.5, blocking)] Unproven';
-    const warningRow = chalk.yellow(row);
-    const infoRow = chalk.blue(row);
+    const warningRow = palette.yellow(row);
+    const infoRow = palette.blue(row);
     const presenter = new ReviewPresenter();
 
-    try {
-      presenter.displayReview({
-        ...mockReview,
-        issues: [{ severity: 'warning', risk: 0.5, unverified: true, message: 'Unproven', file: 'src/a.ts', line: 1 }],
-      });
-    } finally {
-      chalk.level = previousLevel;
-    }
+    presenter.displayReview({
+      ...mockReview,
+      issues: [{ severity: 'warning', risk: 0.5, unverified: true, message: 'Unproven', file: 'src/a.ts', line: 1 }],
+    });
 
     const output = consoleLogSpy.mock.calls.flat().map(String);
     expect(output).toContain(warningRow);
@@ -348,7 +341,7 @@ describe('ReviewPresenter output integration', () => {
 
   it.each([false, true])('preserves review bytes and logs with forced color %s', async forceColor => {
     const presenter = await makePresenter(forceColor);
-    const palette = new chalk.Instance({ level: forceColor ? 1 : 0 });
+    const palette = createAnsiPalette(forceColor);
     const review = {
       ...mockReview,
       summary: 'First\nSecond',
@@ -366,7 +359,7 @@ describe('ReviewPresenter output integration', () => {
       palette.gray('  (no structured ' + section + ' was returned)'),
     ].join('\n');
     const chunks = [
-      palette.bold('Summary:'), palette.bold.cyan('  First\nSecond'), palette.bold('\nIssues Found:'),
+      palette.bold('Summary:'), palette.bold(palette.cyan('  First\nSecond')), palette.bold('\nIssues Found:'),
       palette.yellow('  [warning] Missing null check'),
       palette.gray('    Evidence: src/repository.ts:88 — find() returns undefined'),
       palette.bold('\nCall Stack:'), trace('call stack'), palette.bold('\nState Transition:'), trace('state transition'),

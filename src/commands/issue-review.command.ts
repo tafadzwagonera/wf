@@ -1,7 +1,7 @@
 import { Command, CommandRunner, Option } from 'nest-commander';
 import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
 import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createPackageManagerPrompts, ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
@@ -33,7 +33,6 @@ import { dedupeRepoDirs, dedupeRepoInputs } from '../common/utils/dedupe-repo-di
 import { resolveExistingRepoDir } from '../common/utils/repo-resolution';
 import { initializeWfConfig } from '../config/wf-config-loader';
 import { parseReposOption } from './utils/repos-option';
-import { printCommandHeader } from '../common/utils/command-header.helper';
 import { ReviewStageService } from '../workflows/stages/review-stage.service';
 import { ConversationService } from '../integrations/ai/conversation/conversation.service';
 import { ConversationContext } from '../common/types/conversation.schema';
@@ -42,7 +41,9 @@ import { SessionService } from '../common/session/session.service';
 import { deriveRepoReviewScope } from '../common/utils/derive-repo-review-scope';
 import { deriveReviewArtifactPath, deriveReviewEvidenceDir } from '../common/utils/plan-artifact';
 import { retryOnTransient } from '../common/utils/retry-on-transient';
-import chalk from 'chalk';
+import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
+import { colors } from '../common/presentation/theme';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as YAML from 'yaml';
@@ -217,6 +218,10 @@ const loadCriteriaFromFile = (filePath: string, baseDir: string): string[] => {
   options: { isDefault: false },
 })
 export class IssueReviewCommand extends CommandRunner {
+  @Optional()
+  @Inject(CliPresenter)
+  private readonly presenter: CliPresenter = new CliPresenter();
+
   // eslint-disable-next-line max-params
   constructor(
     private readonly aiService: AiService,
@@ -249,7 +254,7 @@ export class IssueReviewCommand extends CommandRunner {
   async run(passedParams: string[], options?: IssueReviewOptions): Promise<void> {
     setJiraApiModeOverride(options?.jiraApiMode);
     if (!options?.silent) {
-      printCommandHeader('issue:review');
+      this.presenter.commandHeader(COMMAND_DOCS['issue:review']);
     }
 
     const source = passedParams[0];
@@ -303,7 +308,7 @@ export class IssueReviewCommand extends CommandRunner {
     const repoDirs = this.resolveLocalReviewRepoDirs(repoInputs);
     this.dryRunPreview.showHeader('issue:review', 'sonar-only (' + this.formatRepoScope(repoDirs) + ')');
     for (const repoDir of repoDirs) {
-      console.log(chalk.gray('   Would run SonarQube CLI scan in: ' + repoDir));
+      this.presenter.progress('   Would run SonarQube CLI scan in: ' + repoDir);
     }
     if (options.output) {
       const baseDir = this.resolveOutputBaseDir(!!options.ticketKey, repoInputs);
@@ -350,7 +355,7 @@ export class IssueReviewCommand extends CommandRunner {
     ctx: ReturnType<IssueReviewCommand['resolveReviewDryRunContext']>, options?: IssueReviewOptions
   ): void {
     if (!source && !options?.ticketKey) {
-      console.log(chalk.gray('   Repository: ' + this.formatRepoScope(repoDirs) + '\n'));
+      this.presenter.progress('   Repository: ' + this.formatRepoScope(repoDirs) + '\n');
       return;
     }
     if (options?.ticketKey) {
@@ -521,14 +526,14 @@ export class IssueReviewCommand extends CommandRunner {
       this.printNoChangesWarning(options);
       return;
     }
-    if (!options?.silent) console.log(chalk.cyan('🤖 Analyzing changes with AI...\n'));
+    if (!options?.silent) this.presenter.accent('🤖 Analyzing changes with AI...\n');
 
     const reviewed = await this.executeReviews(reviewable, extraCriteria, options);
     this.ensureReviewBatchSucceeded(reviewable, reviewed);
     this.cacheReviewArtifact(result.reviewPath, reviewed, options);
     await this.persistCommitDescription(result.reviewPath, reviewed, options);
     await this.offerInteractiveChat(reviewed, options);
-    if (!options?.silent) console.log(chalk.green('✔ Code review complete\n'));
+    if (!options?.silent) this.presenter.note('success', '✔ Code review complete\n', 0);
     this.saveReviewOutput(reviewed, repoInputs, options);
   }
 
@@ -544,7 +549,7 @@ export class IssueReviewCommand extends CommandRunner {
       diff: reviewed[0].diff,
       stage: 'review',
       artifactPath: deriveCommitDescriptionPath(reviewPath),
-      onProgress: options?.silent ? undefined : line => console.log(chalk.gray(`  ${line}`)),
+      onProgress: options?.silent ? undefined : line => this.presenter.progress(`  ${line}`),
     });
   }
 
@@ -589,8 +594,8 @@ export class IssueReviewCommand extends CommandRunner {
   ): Promise<ReviewTarget> {
     const repoDirs = this.resolveLocalReviewRepoDirs(repoInputs);
     if (!options?.silent) {
-      console.log(chalk.gray('  Repository: ' + this.formatRepoScope(repoDirs) + '\n'));
-      console.log(chalk.bold.cyan('\n🔍 Reviewing Current Repository Changes\n'));
+      this.presenter.progress('  Repository: ' + this.formatRepoScope(repoDirs) + '\n');
+      this.presenter.accent(colors.bold('\n🔍 Reviewing Current Repository Changes\n'));
     }
     const diff = await this.reviewAnchorRepo(repoDirs[0]);
     return {
@@ -605,8 +610,8 @@ export class IssueReviewCommand extends CommandRunner {
     source: string, repoInputs: string[], options?: IssueReviewOptions
   ): Promise<ReviewTarget> {
     if (!options?.silent) {
-      console.log(chalk.bold.cyan('\n🔍 Reviewing Pull Request\n'));
-      console.log(chalk.gray('  URL: ' + source + '\n'));
+      this.presenter.accent(colors.bold('\n🔍 Reviewing Pull Request\n'));
+      this.presenter.progress('  URL: ' + source + '\n');
     }
     return {
       title: this.formatPullRequestTitle(source),
@@ -623,7 +628,7 @@ export class IssueReviewCommand extends CommandRunner {
     repoInputs: string[], options: IssueReviewOptions
   ): Promise<{ targets: ReviewTarget[]; reviewPath: string; earlyExit?: boolean }> {
     if (!options?.silent) {
-      console.log(chalk.bold.cyan('\n🔍 Reviewing Changes for Ticket: ' + options.ticketKey + '\n'));
+      this.presenter.accent(colors.bold('\n🔍 Reviewing Changes for Ticket: ' + options.ticketKey + '\n'));
     }
     const adapter = this.resolveTicketAdapter(options?.tracker);
     const reviewPath = this.resolveTicketReviewArtifactPath(
@@ -651,8 +656,8 @@ export class IssueReviewCommand extends CommandRunner {
     }
     appendToLogFile('DEBUG', 'commit-description.skip reason=cached-review-served', 'issue-review');
     if (!options?.silent) {
-      console.log(chalk.gray('  Review artifact exists: ' + existingPath));
-      console.log(chalk.gray('  Use --force to regenerate.\n'));
+      this.presenter.progress('  Review artifact exists: ' + existingPath);
+      this.presenter.progress('  Use --force to regenerate.\n');
     }
     this.exportCachedReview(existingPath, repoInputs, options);
     return true;
@@ -665,11 +670,11 @@ export class IssueReviewCommand extends CommandRunner {
       const baseDir = this.resolveOutputBaseDir(true, repoInputs);
       const outputPath = this.resolveOutputPath(options.output, baseDir);
       fs.writeFileSync(outputPath, fs.readFileSync(reviewPath, 'utf-8'));
-      const msg = options?.silent ? outputPath : chalk.green('\n✔ Review saved to: ' + outputPath + '\n');
-      console.log(msg);
+      const msg = options?.silent ? outputPath : colors.green('\n✔ Review saved to: ' + outputPath + '\n');
+      this.presenter.printValue(msg);
       return;
     }
-    if (options?.silent) console.log(reviewPath);
+    if (options?.silent) this.presenter.printValue(reviewPath);
   }
 
   private async fetchTicketForReview(
@@ -677,7 +682,7 @@ export class IssueReviewCommand extends CommandRunner {
     options?: IssueReviewOptions
   ): Promise<UniversalTicket> {
     if (!options?.silent) {
-      console.log(chalk.gray('  Fetching ticket ' + ticketKey + ' from ' + adapter.getTrackerName() + '...\n'));
+      this.presenter.progress('  Fetching ticket ' + ticketKey + ' from ' + adapter.getTrackerName() + '...\n');
     }
     const ticket = await adapter.getTicket(ticketKey);
     if (!ticket) throw new ExecutionError('Ticket lookup failed for ' + ticketKey);
@@ -712,7 +717,7 @@ export class IssueReviewCommand extends CommandRunner {
     ticketCtx: string, options?: IssueReviewOptions
   ): Promise<ReviewTarget[]> {
     if (!options?.silent) {
-      console.log(chalk.gray('  Found ' + pullRequests.length + ' open pull request(s) for ' + ticketKey + '\n'));
+      this.presenter.progress('  Found ' + pullRequests.length + ' open pull request(s) for ' + ticketKey + '\n');
     }
     const targets: ReviewTarget[] = [];
     for (const pr of pullRequests) {
@@ -732,7 +737,7 @@ export class IssueReviewCommand extends CommandRunner {
         repoCount: pr.repoDir ? 1 : 0,
       });
     } catch (error: any) {
-      console.log(chalk.yellow('⚠ Skipping ' + pr.title + ': ' + error.message));
+      this.presenter.note('warning', '⚠ Skipping ' + pr.title + ': ' + error.message, 0);
     }
   }
 
@@ -741,13 +746,13 @@ export class IssueReviewCommand extends CommandRunner {
   ): Promise<ReviewTarget[] | null> {
     this.validateRepoInputsResolvable(repoInputs);
     if (!options?.silent) {
-      console.log(chalk.yellow('⚠ No open pull requests were found for ticket ' + ticketKey));
+      this.presenter.note('warning', '⚠ No open pull requests were found for ticket ' + ticketKey, 0);
       const decision = await this.promptTicketFallbackAction();
       if (decision === 'return') return null;
     }
     const repoDirs = this.resolveLocalReviewRepoDirs(repoInputs);
     if (!options?.silent) {
-      console.log(chalk.gray('  Repository: ' + this.formatRepoScope(repoDirs) + '\n'));
+      this.presenter.progress('  Repository: ' + this.formatRepoScope(repoDirs) + '\n');
     }
     const diff = await this.reviewAnchorRepo(repoDirs[0]);
     return [{
@@ -770,8 +775,8 @@ export class IssueReviewCommand extends CommandRunner {
 
   private printNoChangesWarning(options?: IssueReviewOptions): void {
     if (options?.silent) return;
-    console.log(chalk.yellow('⚠ No changes to review'));
-    console.log(chalk.gray('Make sure you have changes to review (commits, staged, or unstaged)\n'));
+    this.presenter.note('warning', '⚠ No changes to review', 0);
+    this.presenter.progress('Make sure you have changes to review (commits, staged, or unstaged)\n');
   }
 
   private selectReviewableTargets(result: { targets: ReviewTarget[]; reviewPath?: string }): ReviewTarget[] {
@@ -801,6 +806,7 @@ export class IssueReviewCommand extends CommandRunner {
     if (!target.repoDir) return;
     await ensurePackageManagerAvailable({
       repoDir: target.repoDir, silent: options?.silent, prompts: createPackageManagerPrompts(this.promptService),
+      presenter: this.presenter,
     });
   }
 
@@ -828,7 +834,7 @@ export class IssueReviewCommand extends CommandRunner {
   private async reviewSingleTarget(
     target: ReviewTarget, extraCriteria: string[] | null, options?: IssueReviewOptions
   ): Promise<CodeReview | null> {
-    const onProgress = options?.silent ? undefined : (line: string) => console.log(chalk.gray(line));
+    const onProgress = options?.silent ? undefined : (line: string) => this.presenter.progress(line);
     const sonarResult = await this.resolveSonarResultForTarget(target, options, onProgress);
     const figmaResult = await this.resolveFigmaResultForTarget(target, options, onProgress);
     const commentPolicyResult = await this.commentPolicyStageService.scanIfEnabled(
@@ -919,7 +925,7 @@ export class IssueReviewCommand extends CommandRunner {
       providerSessionId: options.sessionId,
       trackerName: this.resolveTrackerNameSafely(options.tracker),
       allowPrompt: true,
-      onProgress: options.silent ? undefined : line => console.log(chalk.gray(line)),
+      onProgress: options.silent ? undefined : line => this.presenter.progress(line),
     });
     if (!result) {
       throw new ExecutionError('SonarQube scan did not run even though --sonar-only forces the scan.');
@@ -939,13 +945,12 @@ export class IssueReviewCommand extends CommandRunner {
     repoDir: string, result: SonarScanResult, multipleRepos: boolean, silent?: boolean
   ): void {
     if (silent && result.status === 'findings') {
-      console.log(result.findingsText ?? '');
+      this.presenter.printValue(result.findingsText ?? '');
       return;
     }
     if (silent) return;
-    console.log(result.status === 'findings'
-      ? chalk.yellow(this.buildSonarOnlySection(repoDir, result, multipleRepos))
-      : this.buildSonarOnlySection(repoDir, result, multipleRepos));
+    const section = this.buildSonarOnlySection(repoDir, result, multipleRepos);
+    this.presenter.printValue(result.status === 'findings' ? colors.yellow(section) : section);
   }
 
   private saveSonarOnlyOutput(
@@ -958,8 +963,8 @@ export class IssueReviewCommand extends CommandRunner {
     fs.writeFileSync(outputPath, sections.join('\n\n'));
     const msg = options.silent
       ? outputPath
-      : chalk.green('\n✔ SonarQube findings saved to: ' + outputPath + '\n');
-    console.log(msg);
+      : colors.green('\n✔ SonarQube findings saved to: ' + outputPath + '\n');
+    this.presenter.printValue(msg);
   }
 
   private async resolveFigmaResultForTarget(
@@ -981,7 +986,7 @@ export class IssueReviewCommand extends CommandRunner {
   ): undefined {
     this.logger.warn(`Review target continuing without SonarQube findings for ${target.title}: ${error.message}`);
     if (!silent) {
-      console.log(chalk.yellow(`\n⚠ SonarQube CLI error — continuing review for ${target.title} without Sonar findings: ${error.message}\n`));
+      this.presenter.note('warning', `\n⚠ SonarQube CLI error — continuing review for ${target.title} without Sonar findings: ${error.message}\n`, 0);
     }
     return undefined;
   }
@@ -990,8 +995,8 @@ export class IssueReviewCommand extends CommandRunner {
     if (!isAiProviderErrorLike(error) || error.category !== 'parse') throw error;
     this.logger.warn('Review target skipped — parse error: ' + (error.message ?? 'unknown'));
     if (options?.silent) return;
-    console.log(chalk.yellow('\n⚠ Review JSON could not be fully validated. Dumping raw payload for manual inspection.\n'));
-    console.log(error.details?.response ?? '');
+    this.presenter.note('warning', '\n⚠ Review JSON could not be fully validated. Dumping raw payload for manual inspection.\n', 0);
+    this.presenter.printValue(error.details?.response ?? '');
   }
 
   private buildAdditionalContextSections(sonarResult?: SonarScanResult): string[] | undefined {
@@ -1012,7 +1017,7 @@ export class IssueReviewCommand extends CommandRunner {
     fs.mkdirSync(path.dirname(reviewPath), { recursive: true });
     this.removeStaleReviewVariants(reviewPath);
     fs.writeFileSync(reviewPath, this.formatReviewOutput(reviewed, this.resolveOutputFormat(options)));
-    if (!options?.silent) console.log(chalk.gray('  Cached to: ' + reviewPath));
+    if (!options?.silent) this.presenter.progress('  Cached to: ' + reviewPath);
   }
 
   private removeStaleReviewVariants(reviewPath: string): void {
@@ -1065,8 +1070,8 @@ export class IssueReviewCommand extends CommandRunner {
     const outputPath = this.resolveOutputPath(options.output, baseDir);
     fs.mkdirSync(path.dirname(outputPath), { recursive: true });
     fs.writeFileSync(outputPath, this.formatReviewOutput(reviewed, format));
-    const msg = options?.silent ? outputPath : chalk.green('\n✔ Review saved to: ' + outputPath + '\n');
-    console.log(msg);
+    const msg = options?.silent ? outputPath : colors.green('\n✔ Review saved to: ' + outputPath + '\n');
+    this.presenter.printValue(msg);
   }
 
   @Option({
@@ -1306,7 +1311,7 @@ export class IssueReviewCommand extends CommandRunner {
     try {
       await adapter.createComment(ref, this.formatReviewAsComment(review));
     } catch (error: any) {
-      console.log(chalk.yellow('⚠ --comment skipped for ' + target.title + ': ' + error.message));
+      this.presenter.note('warning', '⚠ --comment skipped for ' + target.title + ': ' + error.message, 0);
       return;
     }
     await this.postInlineComments(adapter, ref, target.title, review);
@@ -1315,18 +1320,18 @@ export class IssueReviewCommand extends CommandRunner {
   private resolveCommentAdapter(target: ReviewTarget): any {
     const name = target.adapterName ?? this.resolveAdapterNameForPullRequestUrl(target.commentRef ?? '');
     if (!name) {
-      console.log(chalk.yellow('⚠ --comment skipped for ' + target.title + ': no supported PR adapter was resolved'));
+      this.presenter.note('warning', '⚠ --comment skipped for ' + target.title + ': no supported PR adapter was resolved', 0);
       return null;
     }
     try {
       const adapter = this.issueTrackerService.getAdapter(name);
       if (!adapter.createComment) {
-        console.log(chalk.yellow('⚠ --comment skipped for ' + target.title + ': comment API is not supported by ' + name));
+        this.presenter.note('warning', '⚠ --comment skipped for ' + target.title + ': comment API is not supported by ' + name, 0);
         return null;
       }
       return adapter;
     } catch (error: any) {
-      console.log(chalk.yellow('⚠ --comment skipped for ' + target.title + ': ' + error.message));
+      this.presenter.note('warning', '⚠ --comment skipped for ' + target.title + ': ' + error.message, 0);
       return null;
     }
   }
@@ -1339,12 +1344,12 @@ export class IssueReviewCommand extends CommandRunner {
         && i.file != null && i.line != null && i.line > 0
     );
     if (issues.length === 0) return;
-    console.log(chalk.cyan('💬 Posting ' + issues.length + ' inline comment(s) to ' + title + '...\n'));
+    this.presenter.accent('💬 Posting ' + issues.length + ' inline comment(s) to ' + title + '...\n');
     for (const issue of issues) {
       try {
         await adapter.createInlineComment(ref, issue.file || '', issue.line || 0, issue.message);
       } catch (error: any) {
-        console.log(chalk.yellow('⚠ Inline comment skipped (' + issue.file + ':' + issue.line + '): ' + error.message));
+        this.presenter.note('warning', '⚠ Inline comment skipped (' + issue.file + ':' + issue.line + '): ' + error.message, 0);
       }
     }
   }
@@ -1488,7 +1493,7 @@ export class IssueReviewCommand extends CommandRunner {
 
   private logTransientError(error: any, adapterName: string, scope: string): void {
     const message = error instanceof Error ? error.message : String(error);
-    console.log(chalk.dim('⚠ Transient error for ' + adapterName + scope + ': ' + message + ' — retrying in 1s'));
+    this.presenter.printValue(colors.dim('⚠ Transient error for ' + adapterName + scope + ': ' + message + ' — retrying in 1s'));
   }
 
   private handlePrDiscoveryError(
@@ -1496,7 +1501,7 @@ export class IssueReviewCommand extends CommandRunner {
   ): void {
     if (this.isMissingPullRequestRepoScopeError(error)) missingRepoScopeErrors.push((error as Error).message);
     const message = error instanceof Error ? error.message : String(error);
-    console.log(chalk.yellow('⚠ PR discovery skipped for ' + adapterName + scope + ': ' + message));
+    this.presenter.note('warning', '⚠ PR discovery skipped for ' + adapterName + scope + ': ' + message, 0);
   }
 
   private registerDiscoveredPrs(
@@ -1588,7 +1593,7 @@ export class IssueReviewCommand extends CommandRunner {
    */
   private async promptTicketFallbackAction(): Promise<'local' | 'return'> {
     if (!this.isInteractiveSession()) {
-      console.log(chalk.yellow('⚠ Non-interactive session; returning without local review'));
+      this.presenter.note('warning', '⚠ Non-interactive session; returning without local review', 0);
       return 'return';
     }
 
@@ -1842,7 +1847,7 @@ export class IssueReviewCommand extends CommandRunner {
    * @param heading Optional heading to print before the review
    */
   private displayReview(review: CodeReview, heading?: string): void {
-    if (heading) console.log(chalk.bold.cyan('\n' + heading + '\n'));
+    if (heading) this.presenter.accent(colors.bold('\n' + heading + '\n'));
     this.reviewPresenter.displayReview(review);
   }
 

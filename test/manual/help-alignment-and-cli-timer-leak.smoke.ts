@@ -18,7 +18,7 @@
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 
 const repoRoot = path.join(__dirname, '..', '..');
@@ -58,7 +58,7 @@ const run = (command: string, args: string[]): Promise<{ stdout: string; stderr:
   });
 
 function checkSigkillTimerUnref(): void {
-  console.log(chalk.bold('Test 1: SIGKILL grace timer calls .unref()'));
+  console.log(colors.bold('Test 1: SIGKILL grace timer calls .unref()'));
   const source = fs.readFileSync(
     path.join(repoRoot, 'src', 'integrations', 'ai', 'adapters', 'claude-cli-runner.ts'),
     'utf-8'
@@ -72,7 +72,7 @@ function checkSigkillTimerUnref(): void {
 }
 
 async function checkTestSuiteExitsCleanly(): Promise<void> {
-  console.log(chalk.bold('Test 2: test suite exits cleanly (no open handle warning)'));
+  console.log(colors.bold('Test 2: test suite exits cleanly (no open handle warning)'));
   const result = await run('npx', [
     'jest',
     '--detectOpenHandles',
@@ -88,7 +88,7 @@ async function checkTestSuiteExitsCleanly(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\nCLI timer leak smoke test\n'));
+  console.log(colors.bold('\nCLI timer leak smoke test\n'));
   checkSigkillTimerUnref();
   await checkTestSuiteExitsCleanly();
   summarise(counts);

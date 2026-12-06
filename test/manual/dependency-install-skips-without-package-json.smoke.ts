@@ -15,7 +15,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { installDependencies, runDependencyInstallForVerification } from '../../src/common/utils/install-dependencies';
 import { runPostPullDependencyInstall } from '../../src/common/utils/post-pull-install';
 import { createReporter, summarise } from './support/reporter';
@@ -73,7 +73,7 @@ async function checkRealInstallStillRunsWithPackageJson(dir: string): Promise<vo
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\nDependency install skip-without-package-json smoke test\n'));
+  console.log(colors.bold('\nDependency install skip-without-package-json smoke test\n'));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-install-skip-'));
   execSync('git init -q', { cwd: dir });
   fs.writeFileSync(path.join(dir, 'main.tf'), 'resource "null_resource" "x" {}\n');

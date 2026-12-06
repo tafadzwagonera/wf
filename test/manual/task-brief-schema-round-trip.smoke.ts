@@ -14,7 +14,7 @@
  *
  * @returns Promise that resolves when the smoke test completes
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { ZodError } from 'zod';
 import {
   buildTaskBriefParamsSchema,
@@ -131,14 +131,14 @@ function checkBuildPlanContext(planCtxParsed: ReturnType<typeof buildPlanContext
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\n  Scenario 1: buildTaskBriefParamsSchema parse\n'));
+  console.log(colors.bold('\n  Scenario 1: buildTaskBriefParamsSchema parse\n'));
   const fullParsed = checkFullParams();
   checkMinimalParams();
-  console.log(chalk.bold('\n  Scenario 2: buildTaskBriefParamsSchema rejection\n'));
+  console.log(colors.bold('\n  Scenario 2: buildTaskBriefParamsSchema rejection\n'));
   checkSchemaRejections();
-  console.log(chalk.bold('\n  Scenario 3: buildPlanContextParamsSchema parse\n'));
+  console.log(colors.bold('\n  Scenario 3: buildPlanContextParamsSchema parse\n'));
   const planCtxParsed = parsePlanContext(fullParsed);
-  console.log(chalk.bold('\n  Scenario 4: parsed output accepted by prompt builders\n'));
+  console.log(colors.bold('\n  Scenario 4: parsed output accepted by prompt builders\n'));
   checkBuildTaskBrief(fullParsed);
   checkBuildPlanContext(planCtxParsed);
   summarise(counts);

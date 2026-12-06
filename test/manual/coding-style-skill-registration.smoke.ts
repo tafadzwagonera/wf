@@ -20,7 +20,7 @@ import { PromptService } from '../../src/common/presentation/prompt.service';
 import { knownSkills, resolveSkills } from '../../src/skills/skill-registry';
 import { buildSkillPromptFragment } from '../../src/skills/skill-content';
 import { ConfigurationError } from '../../src/common/errors/app.error';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();
@@ -88,7 +88,7 @@ async function checkSkillPromptFragment(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n  coding-style skill registration smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  coding-style skill registration smoke test\n')));
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
   try {
     assert('bootstrap succeeds', app !== undefined);

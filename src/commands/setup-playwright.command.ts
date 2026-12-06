@@ -1,6 +1,6 @@
 import { Command, CommandRunner } from 'nest-commander';
-import { Injectable } from '@nestjs/common';
-import chalk from 'chalk';
+import { Injectable, Optional } from '@nestjs/common';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { reinstallPlaywright } from '../review/ui-probe-playwright-install';
 
 @Injectable()
@@ -9,14 +9,19 @@ import { reinstallPlaywright } from '../review/ui-probe-playwright-install';
   description: 'Install the wf-owned Playwright and Chromium under ~/.wf/playwright for UI verification.',
 })
 export class SetupPlaywrightCommand extends CommandRunner {
+  constructor(@Optional() private readonly presenter: CliPresenter = new CliPresenter()) {
+    super();
+  }
+
   async run(): Promise<void> {
     const result = await reinstallPlaywright({
-      onInstalling: version => console.log(chalk.gray(`Installing Playwright ${version} and Chromium into ~/.wf/playwright`)),
+      onInstalling: version =>
+        this.presenter.progress(`Installing Playwright ${version} and Chromium into ~/.wf/playwright`),
     });
     if (result.ok) {
-      console.log(chalk.green(`Playwright ${result.version} is ready at ${result.playwrightRoot}`));
+      this.presenter.note('success', `Playwright ${result.version} is ready at ${result.playwrightRoot}`, 0);
       return;
     }
-    console.log(chalk.yellow(`Playwright was not installed: ${result.reason}`));
+    this.presenter.note('warning', `Playwright was not installed: ${result.reason}`, 0);
   }
 }

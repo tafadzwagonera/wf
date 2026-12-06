@@ -14,7 +14,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupPlanHarness, distMainPath, runPlanCli, setupPlanHarness, type PlanHarness,
 } from './support/plan-cli-harness';
@@ -123,7 +123,7 @@ const failMissingDist = (): never => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  combined-steps plan serialization smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  combined-steps plan serialization smoke test\n')));
   if (!fs.existsSync(distMainPath)) failMissingDist();
   verifyJsonArtifact();
   verifyMarkdownArtifact();

@@ -12,7 +12,7 @@
  *   4. the stubbed provider was never spawned — the run aborted before implementation work
  */
 import * as fs from 'node:fs';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupHarness, countSpawns, distMainPath, runImplement, setupImplementHarness,
 } from './support/implement-cli-harness';
@@ -66,7 +66,7 @@ const failMissingDist = (): never => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  retired stepIntents rejection smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  retired stepIntents rejection smoke test\n')));
   if (!fs.existsSync(distMainPath)) failMissingDist();
   runScenario();
   summarise(counts);

@@ -1,35 +1,3 @@
-// Mock chalk before any imports
-jest.mock('chalk', () => {
-  const identity = (s: any) => s;
-  const makeChain = () => {
-    const chain: any = identity;
-    for (const name of [
-      'bold',
-      'dim',
-      'italic',
-      'underline',
-      'inverse',
-      'strikethrough',
-      'black',
-      'red',
-      'green',
-      'yellow',
-      'blue',
-      'magenta',
-      'cyan',
-      'white',
-      'gray',
-      'grey',
-    ]) {
-      chain[name] = identity;
-    }
-    return chain;
-  };
-  const chalk = makeChain();
-  chalk.bold = makeChain();
-  return { default: chalk, ...chalk };
-});
-
 jest.mock('fs', () => ({
   existsSync: jest.fn(),
   readFileSync: jest.fn(),
@@ -50,6 +18,8 @@ jest.mock('../agents/utils', () => {
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
+import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
 import { IssuePrCommand } from './issue-pr.command';
 import { IssueTrackerService } from '../integrations/issue-trackers/issue-tracker.service';
 import { AiService } from '../integrations/ai/ai.service';
@@ -114,6 +84,21 @@ const mockConfigService = {
   }),
 };
 
+const createMockPresenter = () => ({
+  accent: jest.fn(),
+  blank: jest.fn(),
+  commandHeader: jest.fn(),
+  heading: jest.fn(),
+  note: jest.fn(),
+  printValue: jest.fn(),
+  progress: jest.fn(),
+  section: jest.fn(),
+  separator: jest.fn(),
+  warnOnIgnoredRepos: jest.fn(),
+});
+
+let mockPresenter = createMockPresenter();
+
 async function buildCommand(): Promise<IssuePrCommand> {
   const module = await Test.createTestingModule({
     providers: [
@@ -124,6 +109,7 @@ async function buildCommand(): Promise<IssuePrCommand> {
       { provide: DryRunPreviewService, useValue: mockDryRunPreviewService },
       { provide: GitService, useValue: mockGitService },
       { provide: ConfigService, useValue: mockConfigService },
+      { provide: CliPresenter, useValue: mockPresenter },
     ],
   }).compile();
 
@@ -138,6 +124,7 @@ describe('IssuePrCommand', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPresenter = createMockPresenter();
     exitSpy = jest.spyOn(process, 'exit').mockImplementation((_code?: number) => {
       throw new Error(`process.exit(${_code})`);
     });
@@ -145,6 +132,7 @@ describe('IssuePrCommand', () => {
 
   afterEach(() => {
     exitSpy.mockRestore();
+    jest.restoreAllMocks();
   });
 
   describe('run()', () => {
@@ -237,8 +225,6 @@ describe('IssuePrCommand', () => {
         mockIssueTrackerAdapter.supports.mockReturnValue(true);
         mockManifestOnDisk([mockFixManifest]);
 
-        const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-
         const command = await buildCommand();
 
         await command.run(['PROJ-2971'], { action: 'fix', base: 'main' });
@@ -252,18 +238,14 @@ describe('IssuePrCommand', () => {
         );
         expect(mockReadFileSync).toHaveBeenCalledWith(mockFixManifest.artifactPath, 'utf-8');
 
-        const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
-        const prUrlLogged = logCalls.some(line => line.includes('https://github.com/owner/repo/pull/1'));
-        expect(prUrlLogged).toBe(true);
-
-        consoleSpy.mockRestore();
+        expect(mockPresenter.printValue).toHaveBeenCalledTimes(1);
+        expect(mockPresenter.printValue.mock.calls[0][0]).toContain('https://github.com/owner/repo/pull/1');
+        expect(mockPresenter.commandHeader).toHaveBeenCalledWith(COMMAND_DOCS['issue:pr']);
       });
 
       it('resolves a single matching plan when no action is given', async () => {
         mockIssueTrackerAdapter.supports.mockReturnValue(true);
         mockManifestOnDisk([mockFixManifest]);
-
-        const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
         const command = await buildCommand();
 
@@ -271,8 +253,6 @@ describe('IssuePrCommand', () => {
 
         expect(mockCreatePullRequest).toHaveBeenCalledWith(expect.objectContaining({ base: 'main' }));
         expect(mockReadFileSync).toHaveBeenCalledWith(mockFixManifest.artifactPath, 'utf-8');
-
-        consoleSpy.mockRestore();
       });
 
       it('exits with error when multiple plans match and no action narrows the search', async () => {

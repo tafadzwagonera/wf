@@ -17,7 +17,7 @@ import { NestFactory } from '@nestjs/core';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
 import { IssueGenerateCommand } from '../../src/commands/issue-generate.command';
 import { AiService } from '../../src/integrations/ai/ai.service';
@@ -209,14 +209,14 @@ async function runTests(
 }
 
 function reportResults(): void {
-  console.log(chalk.bold.cyan(`\n  Results: ${counts.passed} passed, ${counts.failed} failed\n`));
+  console.log(colors.bold(colors.cyan(`\n  Results: ${counts.passed} passed, ${counts.failed} failed\n`)));
   if (counts.failed > 0) {
     process.exit(1);
   }
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n🧪 Manual Test: issue:generate sparse secondary repo excluded with WARN\n'));
+  console.log(colors.bold(colors.cyan('\n🧪 Manual Test: issue:generate sparse secondary repo excluded with WARN\n')));
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-manual-sparse-secondary-'));
   const { primaryRepo, sparseRepo, meaningfulRepo } = setupRepositories(tempRoot);
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });

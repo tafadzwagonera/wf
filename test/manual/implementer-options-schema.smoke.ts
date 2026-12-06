@@ -10,7 +10,7 @@
  */
 
 import assert from 'node:assert/strict';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 
 import {
   implementerOptionsSchema,
@@ -170,7 +170,7 @@ function testImplementerOptionsSchemaShapeKeys(): void {
 }
 
 function checkImplementerOptionsSchemaBaseCases(): void {
-  console.log(chalk.bold('\n--- implementerOptionsSchema parsing ---'));
+  console.log(colors.bold('\n--- implementerOptionsSchema parsing ---'));
   testAcceptsMinimalOptions();
   testAcceptsFullOptions();
   testRejectsMissingTrackerName();
@@ -185,20 +185,20 @@ function checkImplementerOptionsSchemaValidation(): void {
 }
 
 function checkTicketArtifactSchema(): void {
-  console.log(chalk.bold('\n--- ticketArtifactSchema regression ---'));
+  console.log(colors.bold('\n--- ticketArtifactSchema regression ---'));
   testTicketArtifactAcceptsValid();
   testTicketArtifactAcceptsOptionalFromCache();
   testTicketArtifactRejectsMissingContent();
 }
 
 function checkPlanArtifactSchema(): void {
-  console.log(chalk.bold('\n--- planArtifactSchema regression ---'));
+  console.log(colors.bold('\n--- planArtifactSchema regression ---'));
   testPlanArtifactAcceptsValid();
   testPlanArtifactRejectsInvalidAction();
 }
 
 function checkReExportChain(): void {
-  console.log(chalk.bold('\n--- Re-export chain ---'));
+  console.log(colors.bold('\n--- Re-export chain ---'));
   testResolutionActionSchemaValues();
   testModelRoutingSchemaValues();
   testImplementerOptionsSchemaShapeKeys();

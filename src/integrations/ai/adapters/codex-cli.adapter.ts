@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import chalk from 'chalk';
+import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
+import { colors } from '../../../common/presentation/theme';
 import * as path from 'node:path';
 import type { BuildTaskBriefParams, PlanProblem } from '../../../common/types/agent.schema';
 import { AiProviderError } from '../../../common/utils/errors';
@@ -94,7 +95,7 @@ const buildCodexRawSystemPrompt = (params: GenerateAndVerifyParams, repoDir: str
   buildSystemPrompt({ repoDir, conventionsSection: params.conventionsSection });
 
 const buildCodexSkillFragment = async (params: GenerateAndVerifyParams): Promise<string> =>
-  params.skillNames?.length ? await buildSkillPromptFragment(params.skillNames, CODEX_ADAPTER_LABEL, chalk.cyan) : '';
+  params.skillNames?.length ? await buildSkillPromptFragment(params.skillNames, CODEX_ADAPTER_LABEL, colors.cyan) : '';
 
 const codexImplementTail
   = `Implement the changes described above now. Read existing files, apply changes. After ALL edits are complete, run each command listed under "Verification commands:" exactly as written, in order. Do not modify or pipe the commands. ${planProblemInstruction}`;
@@ -124,32 +125,32 @@ const buildCodexImplementPrompt = async (params: GenerateAndVerifyParams, repoDi
   return `${preamble}${systemPrompt}\n\n${taskBrief}${screenshotPaths}${skillFragment}\n\n${tail}`;
 };
 
-const logCommandStarted = (message: CodexCliMessage): boolean => {
+const logCommandStarted = (message: CodexCliMessage, presenter: CliPresenter): boolean => {
   if (message.type !== 'item.started') return false;
   if (message.item?.type !== 'command_execution' || !message.item.command) return false;
   const raw = message.item.command.replaceAll('\r', '\\r').replaceAll('\n', '\\n');
   const cmd = raw.length > 80 ? `${raw.slice(0, 77)}...` : raw;
-  console.log(chalk.cyan(`  [${CODEX_ADAPTER_LABEL}] Running: ${cmd}`));
+  presenter.agentLine(CODEX_ADAPTER_LABEL, `Running: ${cmd}`, 'accent');
   return true;
 };
 
-const logCommandCompleted = (message: CodexCliMessage): boolean => {
+const logCommandCompleted = (message: CodexCliMessage, presenter: CliPresenter): boolean => {
   if (message.type !== 'item.completed') return false;
   if (message.item?.type !== 'command_execution') return false;
   const raw = (message.item.command ?? 'unknown').replaceAll('\r', '\\r').replaceAll('\n', '\\n');
   const shortCmd = raw.length > 60 ? `${raw.slice(0, 57)}...` : raw;
   if (message.item.exit_code === 0) {
-    console.log(chalk.green(`  [${CODEX_ADAPTER_LABEL}] Command completed: ${shortCmd}`));
+    presenter.agentLine(CODEX_ADAPTER_LABEL, `Command completed: ${shortCmd}`, 'success');
   } else if (message.item.exit_code == null) {
-    console.log(chalk.gray(`  [${CODEX_ADAPTER_LABEL}] Command status unknown: ${shortCmd}`));
+    presenter.agentLine(CODEX_ADAPTER_LABEL, `Command status unknown: ${shortCmd}`, 'muted');
   } else {
-    console.log(chalk.red(`  [${CODEX_ADAPTER_LABEL}] Command failed (exit ${message.item.exit_code}): ${shortCmd}`));
+    presenter.agentLine(CODEX_ADAPTER_LABEL, `Command failed (exit ${message.item.exit_code}): ${shortCmd}`, 'error');
   }
   return true;
 };
 
-const logCodexCommandEvent = (message: CodexCliMessage): boolean =>
-  logCommandStarted(message) || logCommandCompleted(message);
+const logCodexCommandEvent = (message: CodexCliMessage, presenter: CliPresenter): boolean =>
+  logCommandStarted(message, presenter) || logCommandCompleted(message, presenter);
 
 const resolveBlockFilePath = (input: Record<string, unknown>): string => {
   if (typeof input['file_path'] === 'string') return input['file_path'];
@@ -157,34 +158,36 @@ const resolveBlockFilePath = (input: Record<string, unknown>): string => {
   return '';
 };
 
-const processAssistantBlock = (block: AssistantBlock, repoDir: string, touchedFiles: Set<string>): boolean => {
+const processAssistantBlock = (
+  block: AssistantBlock, repoDir: string, touchedFiles: Set<string>, presenter: CliPresenter): boolean => {
   if (block.type !== 'tool_use' || !block.name) return false;
   if (!['write', 'edit', 'Write', 'Edit'].includes(block.name)) return false;
   const filePath = resolveBlockFilePath(block.input ?? {});
   if (!filePath) return false;
   const relativePath = path.isAbsolute(filePath) ? path.relative(repoDir, filePath) : filePath;
   touchedFiles.add(relativePath);
-  console.log(chalk.gray(`  [${CODEX_ADAPTER_LABEL}] File updated: ${relativePath}`));
+  presenter.agentLine(CODEX_ADAPTER_LABEL, `File updated: ${relativePath}`, 'muted');
   return true;
 };
 
-const logCodexAssistantBlocks = (message: CodexCliMessage, repoDir: string, touchedFiles: Set<string>): boolean => {
+const logCodexAssistantBlocks = (
+  message: CodexCliMessage, repoDir: string, touchedFiles: Set<string>, presenter: CliPresenter): boolean => {
   if (message.type !== 'assistant') return false;
   const innerMessage = message.message as { content?: AssistantBlock[] } | undefined;
   const blocks = innerMessage?.content;
   if (!Array.isArray(blocks)) return false;
   let wrote = false;
-  for (const block of blocks) if (processAssistantBlock(block, repoDir, touchedFiles)) wrote = true;
+  for (const block of blocks) if (processAssistantBlock(block, repoDir, touchedFiles, presenter)) wrote = true;
   return wrote;
 };
 
-const logAgentSummary = (message: CodexCliMessage): void => {
+const logAgentSummary = (message: CodexCliMessage, presenter: CliPresenter): void => {
   if (message.type !== 'item.completed' || message.item?.type !== 'agent_message') return;
   const summary = message.item.text?.trim();
   if (!summary) return;
-  console.log(chalk.bold('\n  Summary:'));
+  presenter.section('\n  Summary:');
   for (const line of summary.split('\n')) {
-    if (line.trim()) console.log(chalk.cyan(`    ${line}`));
+    if (line.trim()) presenter.accent(`    ${line}`);
   }
 };
 
@@ -197,12 +200,12 @@ const trackMessageFiles = (message: CodexCliMessage, repoDir: string, touchedFil
   return true;
 };
 
-const logAgentMessageText = (message: CodexCliMessage): boolean => {
+const logAgentMessageText = (message: CodexCliMessage, presenter: CliPresenter): boolean => {
   if (message.type !== 'item.completed' || message.item?.type !== 'agent_message') return false;
   if (!message.item.text) return false;
   const raw = message.item.text;
   const text = raw.length > 120 ? `${raw.slice(0, 117)}...` : raw;
-  console.log(chalk.cyan(`  [${CODEX_ADAPTER_LABEL}] Agent: ${text}`));
+  presenter.agentLine(CODEX_ADAPTER_LABEL, `Agent: ${text}`, 'accent');
   return true;
 };
 
@@ -243,15 +246,15 @@ const throwOnTerminalCodexError = (message: CodexCliMessage): void => {
 
 const processCodexMessage = (
   message: CodexCliMessage, ctx: StreamContext,
-): { sessionId?: string; wrote: boolean } => {
+  presenter: CliPresenter): { sessionId?: string; wrote: boolean } => {
   if (message.type === 'system' && message.summary)
-    console.log(chalk.gray(`  [${CODEX_ADAPTER_LABEL}] ${message.summary}`));
-  if (message.tool_name) console.log(chalk.gray(`  [${CODEX_ADAPTER_LABEL}] Tool: ${message.tool_name}`));
-  if (logCodexCommandEvent(message)) return { wrote: false };
-  if (logAgentMessageText(message)) return { wrote: false };
-  const wrote = [logCodexAssistantBlocks(message, ctx.repoDir, ctx.touchedFiles),
+    presenter.agentLine(CODEX_ADAPTER_LABEL, `${message.summary}`, 'muted');
+  if (message.tool_name) presenter.agentLine(CODEX_ADAPTER_LABEL, `Tool: ${message.tool_name}`, 'muted');
+  if (logCodexCommandEvent(message, presenter)) return { wrote: false };
+  if (logAgentMessageText(message, presenter)) return { wrote: false };
+  const wrote = [logCodexAssistantBlocks(message, ctx.repoDir, ctx.touchedFiles, presenter),
     trackMessageFiles(message, ctx.repoDir, ctx.touchedFiles)].some(Boolean);
-  logAgentSummary(message);
+  logAgentSummary(message, presenter);
   applyCodexVerificationOutcome(message, ctx.activityState, ctx.verificationScripts);
   const sessionId = message.type === 'thread.started' ? message.thread_id : undefined;
   return { sessionId, wrote };
@@ -261,15 +264,19 @@ type CodexStreamState = {
   sessionId: string | undefined; wrote: boolean; finalMessageText: string; changeBaseline: FileSnapshot | null;
 };
 
-const logCodexFileChanges = (message: CodexCliMessage, repoDir: string, state: CodexStreamState): void => {
+const logCodexFileChanges = (
+  message: CodexCliMessage, repoDir: string, state: CodexStreamState, presenter: CliPresenter,
+): void => {
   if (message.type !== 'item.completed' || !['command_execution', 'file_change'].includes(message.item?.type ?? '')) return;
   const before = state.changeBaseline;
   if (!before) return;
-  const after = trySnapshotChangedFiles(repoDir, CODEX_ADAPTER_LABEL);
+  const after = trySnapshotChangedFiles(repoDir, CODEX_ADAPTER_LABEL, presenter);
   state.changeBaseline = after;
   if (!after) return;
   const readHead = (relativePath: string): string | null => readHeadContent(repoDir, relativePath);
-  for (const change of diffSnapshots({ before, after, readHead })) logFileChange(change, CODEX_ADAPTER_LABEL);
+  for (const change of diffSnapshots({ before, after, readHead })) {
+    logFileChange(change, CODEX_ADAPTER_LABEL, presenter);
+  }
 };
 
 const trackFinalAgentMessage = (message: CodexCliMessage, state: CodexStreamState): void => {
@@ -279,11 +286,11 @@ const trackFinalAgentMessage = (message: CodexCliMessage, state: CodexStreamStat
 
 const applyCodexMessage = (
   message: CodexCliMessage, ctx: StreamContext, state: CodexStreamState,
-): void => {
+  presenter: CliPresenter): void => {
   throwOnTerminalCodexError(message);
   trackFinalAgentMessage(message, state);
-  const result = processCodexMessage(message, ctx);
-  logCodexFileChanges(message, ctx.repoDir, state);
+  const result = processCodexMessage(message, ctx, presenter);
+  logCodexFileChanges(message, ctx.repoDir, state, presenter);
   if (result.sessionId) state.sessionId = result.sessionId;
   if (result.wrote) state.wrote = true;
 };
@@ -291,14 +298,14 @@ const applyCodexMessage = (
 const processCodexStream = async (
   ctx: StreamContext,
   initialSessionId: string | undefined,
-): Promise<{ sessionId: string | undefined; wrote: boolean }> => {
+  presenter: CliPresenter): Promise<{ sessionId: string | undefined; wrote: boolean }> => {
   const state: CodexStreamState = { sessionId: initialSessionId, wrote: false, finalMessageText: '',
-    changeBaseline: trySnapshotChangedFiles(ctx.repoDir, CODEX_ADAPTER_LABEL),
+    changeBaseline: trySnapshotChangedFiles(ctx.repoDir, CODEX_ADAPTER_LABEL, presenter),
   };
   for await (const message of spawnCodex(
     ctx.cliArgs, ctx.repoDir, ctx.implementPrompt, undefined, ctx.timeoutMs, ctx.inactivityTimeoutMs,
   )) {
-    applyCodexMessage(message, ctx, state);
+    applyCodexMessage(message, ctx, state, presenter);
   }
   collectPlanProblems(ctx.activityState.planProblems, state.finalMessageText, ctx.planStepCount);
   return state;
@@ -322,9 +329,9 @@ const resolveCodexModel = (
   options: ImplementerOptions,
   planArtifact: PlanArtifact,
   configService: ConfigService,
-): string => {
+  presenter: CliPresenter): string => {
   const result = resolveCodexModelRouting(options, planArtifact, configService);
-  console.log(chalk.cyan(`  ${result.logMessage}`));
+  presenter.accent(`  ${result.logMessage}`);
   return result.model;
 };
 
@@ -349,9 +356,9 @@ const buildStreamContext = async (
 const runCodexStream = async (
   params: GenerateAndVerifyParams, repoDir: string, model: string, activityState: ActivityState,
   timeoutMs: number, inactivityTimeoutMs: number,
-): Promise<RunCodexStreamResult> => {
+  presenter: CliPresenter): Promise<RunCodexStreamResult> => {
   const ctx = await buildStreamContext(params, repoDir, model, activityState, timeoutMs, inactivityTimeoutMs);
-  const { sessionId } = await processCodexStream(ctx, params.options.resumeProviderSessionId);
+  const { sessionId } = await processCodexStream(ctx, params.options.resumeProviderSessionId, presenter);
   return { sessionId, touchedFiles: ctx.touchedFiles };
 };
 
@@ -368,7 +375,10 @@ interface VerificationFixState {
 
 @Injectable()
 export class CodexCliAdapter implements ImplementerBackend {
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter(),
+  ) {}
 
   private resolveImplementTimeouts(): { timeoutMs: number; inactivityTimeoutMs: number } {
     return {
@@ -387,27 +397,27 @@ export class CodexCliAdapter implements ImplementerBackend {
   }> {
     const repoDir = params.options.repoDir ?? process.cwd();
     assertCodexCliAvailable();
-    const model = resolveCodexModel(params.options, params.planArtifact, this.configService);
+    const model = resolveCodexModel(params.options, params.planArtifact, this.configService, this.presenter);
     return this.runCodexSession(params, model, repoDir);
   }
 
   private async runCodexSession(
     params: GenerateAndVerifyParams, model: string, repoDir: string,
   ): Promise<CodexSessionResult> {
-    console.log(chalk.bold.cyan(`\n  [${CODEX_ADAPTER_LABEL}] Running Codex CLI agent in ${repoDir}...`));
+    this.presenter.accent(colors.bold(`\n  [${CODEX_ADAPTER_LABEL}] Running Codex CLI agent in ${repoDir}...`));
     const activityState: ActivityState = { verificationOutcomes: [], planProblems: [] };
     const { timeoutMs, inactivityTimeoutMs } = this.resolveImplementTimeouts();
     const { sessionId, touchedFiles } = await runCodexStream(
       params, repoDir, model, activityState, timeoutMs, inactivityTimeoutMs,
-    );
-    await discoverChangedFiles(repoDir, touchedFiles);
+      this.presenter);
+    await discoverChangedFiles(repoDir, touchedFiles, this.presenter);
     const finalized = await this.finalizeCodexSession(params, activityState, touchedFiles, sessionId, model);
     return { ...finalized, modelsUsed: [model] };
   }
 
   private logSessionSummary(touchedFiles: Set<string>, sessionId: string | undefined): void {
-    logFileSummary(touchedFiles);
-    if (sessionId) console.log(chalk.gray(`  [${CODEX_ADAPTER_LABEL}] Provider session: ${sessionId}`));
+    logFileSummary(touchedFiles, new Set(), this.presenter);
+    if (sessionId) this.presenter.agentLine(CODEX_ADAPTER_LABEL, `Provider session: ${sessionId}`, 'muted');
   }
 
   private async finalizeCodexSession(
@@ -420,16 +430,14 @@ export class CodexCliAdapter implements ImplementerBackend {
     const { outcomes, verificationPassCount } = await this.runProgrammaticVerificationLoop({
       params, activityState, touchedFiles, sessionId, model, repoDir, skillNames,
     });
-    printVerificationReport(outcomes);
+    printVerificationReport(outcomes, this.presenter);
     const { planProblems } = activityState;
     return { sessionId, verificationOutcomes: outcomes, verificationPassCount, planProblems };
   }
 
   private logFixPassStart(passNumber: number, failureCount: number): void {
-    console.log(chalk.yellow(
-      `\n  [${CODEX_ADAPTER_LABEL}] Fix pass ${passNumber}: `
-      + `${failureCount} enforced verification(s) failed — sending back for resolution`,
-    ));
+    this.presenter.note('warning', `\n  [${CODEX_ADAPTER_LABEL}] Fix pass ${passNumber}: `
+    + `${failureCount} enforced verification(s) failed — sending back for resolution`, 0);
   }
 
   private async runCodexFixPass(p: {
@@ -442,19 +450,19 @@ export class CodexCliAdapter implements ImplementerBackend {
       { prompt: fixPrompt, model: p.model, cwd: p.ctx.repoDir, permissionMode: 'full-auto', sessionId: p.sessionId },
     );
     const fixCtx = { ...p.ctx, cliArgs: fixArgs, implementPrompt: fixPrompt };
-    const { sessionId, wrote } = await processCodexStream(fixCtx, p.sessionId);
-    if (sessionId) await discoverChangedFiles(p.ctx.repoDir, p.ctx.touchedFiles);
+    const { sessionId, wrote } = await processCodexStream(fixCtx, p.sessionId, this.presenter);
+    if (sessionId) await discoverChangedFiles(p.ctx.repoDir, p.ctx.touchedFiles, this.presenter);
     return { sessionId, wrote };
   }
 
   private async evaluateVerificationPass(
     scripts: VerificationScript[], repoDir: string, passNumber: number,
   ): Promise<{ outcomes: VerificationOutcome[]; codeFailures: VerificationOutcome[] }> {
-    console.log(chalk.bold(`\n  Running verification (pass ${passNumber})...`));
-    const outcomes = await runProgrammaticVerification(scripts, repoDir);
+    this.presenter.section(`\n  Running verification (pass ${passNumber})...`);
+    const outcomes = await runProgrammaticVerification(scripts, repoDir, this.presenter);
     const { codeFailures, commandFailures } = partitionFailures(getEnforcedFailures(outcomes));
     for (const cf of commandFailures) {
-      console.log(chalk.gray(`    [${CODEX_ADAPTER_LABEL}] Skipping unfixable command: ${cf.command}`));
+      this.presenter.progress(`    [${CODEX_ADAPTER_LABEL}] Skipping unfixable command: ${cf.command}`);
     }
     return { outcomes, codeFailures };
   }
@@ -479,7 +487,7 @@ export class CodexCliAdapter implements ImplementerBackend {
       ctx, sessionId, model: p.model, codeFailures, passNumber, repoFiles: p.params.repoFiles,
       skillNames: p.skillNames,
     });
-    if (!fix.wrote) console.log(chalk.gray(`  [${CODEX_ADAPTER_LABEL}] No files written during fix pass — skipping re-verification`));
+    if (!fix.wrote) this.presenter.agentLine(CODEX_ADAPTER_LABEL, `No files written during fix pass — skipping re-verification`, 'muted');
     return fix;
   }
 
@@ -513,7 +521,8 @@ export class CodexCliAdapter implements ImplementerBackend {
     state.outcomes = next.outcomes;
     state.codeFailures = next.codeFailures;
     state.stalled = checkVerificationStall(
-      state.codeFailures.length, state.prevFails, state.stalled, CODEX_ADAPTER_LABEL, this.resolveStallThreshold()
+      state.codeFailures.length, state.prevFails, state.stalled, CODEX_ADAPTER_LABEL, this.resolveStallThreshold(),
+      this.presenter,
     );
     if (state.stalled < 0) state.exhausted = true;
     state.prevFails = state.codeFailures.length;

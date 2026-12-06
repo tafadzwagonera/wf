@@ -2,10 +2,14 @@ import type { AiProviderErrorCategory } from '../errors/app.error';
 import { AppError, AiProviderError, ERROR_CODE } from '../errors/app.error';
 import { appendToLogFile } from '../logger/log-file-writer';
 import { isZodErrorLike, formatZodError } from './zod-error.util';
-import chalk from 'chalk';
+import { CliPresenter } from '../presentation/cli-presenter.service';
 import { stripVTControlCharacters } from 'node:util';
 
 const terminalDetailsMaxLines = 25;
+
+const stderrOptions = { indent: 0, stream: 'stderr', logToFile: false } as const;
+
+const presenter = new CliPresenter();
 
 const aiProviderCategorySuggestions: Partial<Record<AiProviderErrorCategory, string>> = {
   timeout: 'The AI provider request timed out. Check your network connection and retry — the provider may be temporarily overloaded.',
@@ -62,13 +66,15 @@ export class ErrorHandler {
   }
 
   private static printAppError(error: AppError, suggestion: string | null): void {
-    console.error(chalk.red.bold(`\n✖ ${error.name}`));
-    console.error(chalk.red(error.message));
+    presenter.note('error', `\n✖ ${error.name}`, stderrOptions);
+    presenter.note('error', error.message, stderrOptions);
     if (error.details) {
-      console.error(chalk.gray(this.formatDetailsForTerminal(error.details)));
+      presenter.progress(this.formatDetailsForTerminal(error.details), stderrOptions);
     }
-    if (suggestion) console.error(chalk.yellow(`\n💡 Suggestion: ${suggestion}`));
-    if (error.recoverable) console.error(chalk.blue('\nℹ This error is recoverable. You can retry the operation.'));
+    if (suggestion) presenter.note('warning', `\n💡 Suggestion: ${suggestion}`, stderrOptions);
+    if (error.recoverable) {
+      presenter.note('info', '\nℹ This error is recoverable. You can retry the operation.', stderrOptions);
+    }
   }
 
   private static formatDetailsForTerminal(details: unknown): string {
@@ -94,11 +100,11 @@ export class ErrorHandler {
   private static handleUnknownError(error: Error): void {
     const stackSuffix = error.stack ? `\n${error.stack}` : '';
     appendToLogFile('ERROR', `${error.message}${stackSuffix}`, 'ErrorHandler');
-    console.error(chalk.red.bold('\n✖ Unexpected Error'));
-    console.error(chalk.red(error.message));
+    presenter.note('error', '\n✖ Unexpected Error', stderrOptions);
+    presenter.note('error', error.message, stderrOptions);
     if (error.stack) {
-      console.error(chalk.gray('\nStack trace:'));
-      console.error(chalk.gray(error.stack));
+      presenter.progress('\nStack trace:', stderrOptions);
+      presenter.progress(error.stack, stderrOptions);
     }
   }
 

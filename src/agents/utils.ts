@@ -1,7 +1,7 @@
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { execSync } from 'node:child_process';
-import chalk from 'chalk';
 import { repoNotFoundMessage } from '../bootstrap/resolve-config-cwd';
 import { ValidationError } from '../common/errors/app.error';
 import { resolveExistingRepoDir } from '../common/utils/repo-resolution';
@@ -24,17 +24,16 @@ export const extractSummary = (content: string): string => {
   return 'Implementation';
 };
 
-export const resolveRepoBasePath = (repo?: string): string => {
+export const resolveRepoBasePath = (repo?: string, presenter: CliPresenter = new CliPresenter()): string => {
   if (!repo) return process.cwd();
 
   const resolved = resolveExistingRepoDir(repo, process.cwd());
   if (resolved) return resolved;
 
-  console.log(
-    chalk.yellow(
-      `⚠ Repository '${repo}' not found as a path, sibling directory, or under any repos directory. `
-      + 'Using current directory.'
-    )
+  presenter.outcome(
+    'warning',
+    `Repository '${repo}' not found as a path, sibling directory, or under any repos directory. `
+    + 'Using current directory.',
   );
   return process.cwd();
 };

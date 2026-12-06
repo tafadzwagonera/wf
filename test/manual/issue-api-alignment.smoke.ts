@@ -22,7 +22,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { IssueCommand } from '../../src/commands/issue.command';
@@ -152,7 +152,7 @@ async function runWithTmpEnv(
 }
 
 function checkSilentAccepted(): void {
-  console.log(chalk.bold('Test 1: --silent flag is accepted'));
+  console.log(colors.bold('Test 1: --silent flag is accepted'));
   const { exitCode } = runCli('-k TEST-1 --from fetch --to fetch --repos test-repo --dry-run --silent');
   if (exitCode === 0) {
     pass('--silent accepted; dry-run exited 0');
@@ -162,7 +162,7 @@ function checkSilentAccepted(): void {
 }
 
 function checkInteractiveFlagRejected(): void {
-  console.log(chalk.bold('Test 2: --interactive flag is rejected'));
+  console.log(colors.bold('Test 2: --interactive flag is rejected'));
   const result = runCli('-k TEST-2 --from fetch --to fetch --repos test-repo --dry-run --interactive');
   if (rejectsUnknownOption(result, '--interactive')) {
     pass('--interactive correctly rejected');
@@ -172,7 +172,7 @@ function checkInteractiveFlagRejected(): void {
 }
 
 function checkSkipExistingFlagRejected(): void {
-  console.log(chalk.bold('Test 3: --skip-existing flag is rejected'));
+  console.log(colors.bold('Test 3: --skip-existing flag is rejected'));
   const result = runCli('-k TEST-3 --from fetch --to fetch --repos test-repo --dry-run --skip-existing');
   if (rejectsUnknownOption(result, '--skip-existing')) {
     pass('--skip-existing correctly rejected');
@@ -182,7 +182,7 @@ function checkSkipExistingFlagRejected(): void {
 }
 
 function checkForceFlag(): void {
-  console.log(chalk.bold('Test 4: --force accepted; -f rejected (no short form after CLI refactor)'));
+  console.log(colors.bold('Test 4: --force accepted; -f rejected (no short form after CLI refactor)'));
   const { exitCode: exitLong } = runCli('-k TEST-4 --from fetch --to fetch --repos test-repo --dry-run --force');
   const short = runCli('-k TEST-4 --from fetch --to fetch --repos test-repo --dry-run -f');
   const shortRejected = rejectsUnknownOption(short, '-f');
@@ -194,7 +194,7 @@ function checkForceFlag(): void {
 }
 
 async function checkNoForceSkips(command: IssueCommand): Promise<void> {
-  console.log(chalk.bold('Test 5: No --force → dry-run skips FETCH when artifact exists'));
+  console.log(colors.bold('Test 5: No --force → dry-run skips FETCH when artifact exists'));
   const { output, error } = await runWithTmpEnv({
     command, ticketKey: 'TEST-5', opts: { from: 'fetch', to: 'fetch', repos: ['test-repo'], dryRun: true },
   });
@@ -208,7 +208,7 @@ async function checkNoForceSkips(command: IssueCommand): Promise<void> {
 }
 
 async function checkForceOverwrites(command: IssueCommand): Promise<void> {
-  console.log(chalk.bold('Test 6: --force → dry-run overwrites even when artifact exists'));
+  console.log(colors.bold('Test 6: --force → dry-run overwrites even when artifact exists'));
   const { output, error } = await runWithTmpEnv({
     command,
     ticketKey: 'TEST-6',
@@ -240,7 +240,7 @@ const seedPlanWithRenameViolation = (ticketKey: string) => (wfHome: string): voi
 };
 
 async function checkPlanReusesExistingPlan(command: IssuePlanCommand): Promise<void> {
-  console.log(chalk.bold('Test 7: issue:plan without --force reuses an existing plan and validates it'));
+  console.log(colors.bold('Test 7: issue:plan without --force reuses an existing plan and validates it'));
   const { output, error } = await runWithTmpEnv({
     command, ticketKey: 'TEST-7', opts: { action: 'fix', repos: ['test-repo'] },
     seed: seedPlanWithRenameViolation('TEST-7'),
@@ -255,7 +255,7 @@ async function checkPlanReusesExistingPlan(command: IssuePlanCommand): Promise<v
 }
 
 async function checkPlanForceOverwritesTicket(command: IssuePlanCommand): Promise<void> {
-  console.log(chalk.bold('Test 8: issue:plan dry-run shows a ticket "overwrite" only with --force'));
+  console.log(colors.bold('Test 8: issue:plan dry-run shows a ticket "overwrite" only with --force'));
   const dryRun = { action: 'fix', repos: ['test-repo'], dryRun: true };
   const withoutForce = await runWithTmpEnv({ command, ticketKey: 'TEST-8', opts: dryRun });
   const withForce = await runWithTmpEnv({ command, ticketKey: 'TEST-8', opts: { ...dryRun, force: true } });
@@ -283,7 +283,7 @@ const readDocumentedIssueFlags = (readme: string): string[] =>
     .map(([flag]) => flag);
 
 function checkReadmeMatchesHelp(): void {
-  console.log(chalk.bold('Test 9: docs/commands.md flags for `wf issue` match `issue -h`'));
+  console.log(colors.bold('Test 9: docs/commands.md flags for `wf issue` match `issue -h`'));
   const readme = fs.readFileSync(readmePath, 'utf-8');
   const documented = readDocumentedIssueFlags(readme);
   const { output } = runCli('-h');
@@ -312,7 +312,7 @@ function runCliChecks(): void {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n🧪 issue API alignment tests\n'));
+  console.log(colors.bold(colors.cyan('\n🧪 issue API alignment tests\n')));
   runCliChecks();
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   const command = app.get(IssueCommand);

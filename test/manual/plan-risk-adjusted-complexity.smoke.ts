@@ -20,7 +20,7 @@
  * Teardown: the temp root is removed after each run, even on assertion failure.
  */
 import * as fs from 'node:fs';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { distMainPath } from './support/implement-cli-harness';
 import { runRiskScenario, type RiskScenarioRun } from './support/risk-plan-scenario';
 import { createReporter, summarise } from './support/reporter';
@@ -60,7 +60,7 @@ const runAllAndAssert = (): void => {
 };
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n  Plan risk-adjusted complexity — smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Plan risk-adjusted complexity — smoke test\n')));
 
   if (!fs.existsSync(distMainPath)) {
     fail('dist/main.js must exist', 'Run `nest build` first.');

@@ -10,7 +10,7 @@
  *   4. a .tsx edit is still denied after marking only ux, naming react
  *   5. /private/tmp paths and WF_MANAGED_SESSION=1 bypass the gate
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 import { createFakeHome as createMockHome, removeFakeHome } from './support/skills-sync-harness';
 import { editCheckInput, isSilentPass, runGate, skillMarkInput } from './support/skill-gate-harness';
@@ -42,7 +42,7 @@ const checkEdit = (gateEnv: NodeJS.ProcessEnv, file: string, sessionId = SESSION
   runGate('check', { input: editCheckInput(sessionId, `/x/src/${file}`), env: gateEnv });
 
 const checkGatedFilesDenied = (gateEnv: NodeJS.ProcessEnv): void => {
-  console.log(chalk.bold('Test 1: gated extensions need ux'));
+  console.log(colors.bold('Test 1: gated extensions need ux'));
   for (const file of gatedFiles) {
     const reason = denyReason(checkEdit(gateEnv, file, 'unmarked-session').stdout);
     assert(`${file} edit is denied naming ux`, (reason ?? '').includes(UX_SKILL), reason);
@@ -50,7 +50,7 @@ const checkGatedFilesDenied = (gateEnv: NodeJS.ProcessEnv): void => {
 };
 
 const checkUngatedFilesNeverNameUx = (gateEnv: NodeJS.ProcessEnv): void => {
-  console.log(chalk.bold('\nTest 2: other extensions never name ux'));
+  console.log(colors.bold('\nTest 2: other extensions never name ux'));
   for (const file of ungatedFiles) {
     const reason = denyReason(checkEdit(gateEnv, file, 'unmarked-session').stdout) ?? '';
     assert(`${file} reason never names ux`, !reason.includes(UX_SKILL), reason);
@@ -58,7 +58,7 @@ const checkUngatedFilesNeverNameUx = (gateEnv: NodeJS.ProcessEnv): void => {
 };
 
 const checkMarkingUxUnlocksStyleAndMarkup = (gateEnv: NodeJS.ProcessEnv): void => {
-  console.log(chalk.bold('\nTest 3: marking ux unlocks .css, .html and .htm'));
+  console.log(colors.bold('\nTest 3: marking ux unlocks .css, .html and .htm'));
   runGate('mark', { input: skillMarkInput(SESSION_ID, UX_SKILL), env: gateEnv });
   for (const file of styleAndMarkupFiles) {
     const result = checkEdit(gateEnv, file);
@@ -70,7 +70,7 @@ const checkMarkingUxUnlocksStyleAndMarkup = (gateEnv: NodeJS.ProcessEnv): void =
 };
 
 const checkBypasses = (gateEnv: NodeJS.ProcessEnv): void => {
-  console.log(chalk.bold('\nTest 4: bypasses'));
+  console.log(colors.bold('\nTest 4: bypasses'));
   const temp = runGate('check', {
     input: editCheckInput('unmarked-session', '/private/tmp/x/a.css'),
     env: gateEnv,
@@ -84,7 +84,7 @@ const checkBypasses = (gateEnv: NodeJS.ProcessEnv): void => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  skill-gate ux gate smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  skill-gate ux gate smoke test\n')));
   const home = createMockHome();
   const gateEnv = { HOME: home, WF_MANAGED_SESSION: '' };
   try {

@@ -38,7 +38,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   buildPlanArtifactFilename,
   hashPlanArtifactSources,
@@ -233,7 +233,7 @@ const verifyDistMain = (): void => {
 };
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n  Codex no-progress abort — live smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Codex no-progress abort — live smoke test\n')));
   verifyDistMain();
   verifyTextOnlyLoopAborts();
   verifyInterleavedWorkDoesNotAbort();

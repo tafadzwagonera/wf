@@ -1,7 +1,12 @@
 import { Injectable, LoggerService as NestLoggerService } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import chalk from 'chalk';
+import { CliPresenter } from '../presentation/cli-presenter.service';
+import { colors } from '../presentation/theme';
 import { appendToLogFile } from './log-file-writer';
+
+const stdoutOptions = { indent: 0, logToFile: false } as const;
+
+const stderrOptions = { indent: 0, stream: 'stderr', logToFile: false } as const;
 
 export enum LogLevel {
   ERROR = 0,
@@ -13,6 +18,7 @@ export enum LogLevel {
 @Injectable()
 export class LoggerService implements NestLoggerService {
   private readonly logLevel: LogLevel;
+  private readonly presenter = new CliPresenter();
 
   constructor(private readonly configService: ConfigService) {
     const levelStr = this.configService.get<string>('logging.level', 'info');
@@ -35,16 +41,16 @@ export class LoggerService implements NestLoggerService {
 
   log(message: any, context?: string) {
     if (this.logLevel >= LogLevel.INFO) {
-      console.log(chalk.white(message));
+      this.presenter.printValue(colors.white(String(message)), stdoutOptions);
       this.writeToFile('INFO', String(message), context);
     }
   }
 
   error(message: any, trace?: string, context?: string) {
     if (this.logLevel >= LogLevel.ERROR) {
-      console.error(chalk.red(message));
+      this.presenter.note('error', String(message), stderrOptions);
       if (trace) {
-        console.error(chalk.gray(trace));
+        this.presenter.progress(trace, stderrOptions);
       }
       this.writeToFile('ERROR', `${String(message)}${trace ? `\n${trace}` : ''}`, context);
     }
@@ -52,14 +58,14 @@ export class LoggerService implements NestLoggerService {
 
   warn(message: any, context?: string) {
     if (this.logLevel >= LogLevel.WARN) {
-      console.warn(chalk.yellow(message));
+      this.presenter.note('warning', String(message), stderrOptions);
       this.writeToFile('WARN', String(message), context);
     }
   }
 
   debug(message: any, context?: string) {
     if (this.logLevel >= LogLevel.DEBUG) {
-      console.debug(chalk.gray(message));
+      this.presenter.progress(String(message), stdoutOptions);
       this.writeToFile('DEBUG', String(message), context);
     }
   }
@@ -70,14 +76,14 @@ export class LoggerService implements NestLoggerService {
 
   success(message: string, context?: string) {
     if (this.logLevel >= LogLevel.INFO) {
-      console.log(chalk.green(`✔ ${message}`));
+      this.presenter.note('success', `✔ ${message}`, stdoutOptions);
       this.writeToFile('INFO', `✔ ${message}`, context);
     }
   }
 
   info(message: string, context?: string) {
     if (this.logLevel >= LogLevel.INFO) {
-      console.log(chalk.blue(`ℹ ${message}`));
+      this.presenter.note('info', `ℹ ${message}`, stdoutOptions);
       this.writeToFile('INFO', message, context);
     }
   }

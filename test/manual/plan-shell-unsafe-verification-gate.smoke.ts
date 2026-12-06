@@ -18,7 +18,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupPlanHarness, countPlanSpawns, distMainPath, readPlanPrompt, runPlan, setupPlanHarness,
   type PlanHarness, type PlanRunResult,
@@ -104,7 +104,7 @@ const failMissingDist = (): never => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  shell-unsafe verification command plan gate smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  shell-unsafe verification command plan gate smoke test\n')));
   if (!fs.existsSync(distMainPath)) failMissingDist();
   verifyUnsafeCommand();
   verifySafeCommand();

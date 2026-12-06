@@ -7,6 +7,7 @@ import { createTempDir } from '../../../common/testing/temp-dir';
 import { CodexCliAdapter } from './codex-cli.adapter';
 import { STALL_THRESHOLD, runProgrammaticVerification } from './verification-report';
 import * as codexRunner from './codex-cli-runner';
+import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 import * as skillContent from '../../../skills/skill-content';
 
 jest.mock('./codex-cli-runner');
@@ -167,6 +168,25 @@ describe('CodexCliAdapter', () => {
       yield { type: 'result', result: 'done', session_id: 'codex-session', num_turns: 1 };
     })();
 
+  it('prints stream output through the presenter passed as the second constructor argument', async () => {
+    mockSpawnCodex.mockReturnValue(yieldCodexResult());
+    const mockPresenter = {
+      agentLine: jest.fn(), accent: jest.fn(), section: jest.fn(), note: jest.fn(),
+      progress: jest.fn(), printValue: jest.fn(), blank: jest.fn(),
+    };
+    const adapter = new CodexCliAdapter(
+      createMockConfigService() as ConfigService, mockPresenter as unknown as CliPresenter,
+    );
+
+    await adapter.generateAndVerify(createBaseParams());
+
+    expect(mockPresenter.agentLine.mock.calls).toEqual([['codex-cli', 'Provider session: thread-abc', 'muted']]);
+    expect(mockPresenter.accent.mock.calls.map(call => call[0])).toContain(
+      '\n  [codex-cli] Running Codex CLI agent in /repo...',
+    );
+    expect(mockPresenter.section.mock.calls).toEqual([['\n  Running verification (pass 1)...']]);
+  });
+
   it.each(['command_execution', 'file_change'])('shows file diffs after %s completes', async type => {
     const before = new Map([['file.txt', 'before\n']]);
     const after = new Map([['file.txt', 'after\n']]);
@@ -181,7 +201,7 @@ describe('CodexCliAdapter', () => {
 
     expect(mockFileChanges.trySnapshotChangedFiles).toHaveBeenCalledTimes(2);
     expect(mockFileChanges.trySnapshotChangedFiles.mock.calls).toEqual([
-      ['/repo', 'codex-cli'], ['/repo', 'codex-cli'],
+      ['/repo', 'codex-cli', expect.any(CliPresenter)], ['/repo', 'codex-cli', expect.any(CliPresenter)],
     ]);
     expect(mockFileChanges.diffSnapshots).toHaveBeenCalledTimes(1);
     expect(mockFileChanges.diffSnapshots.mock.calls[0][0]).toEqual({
@@ -201,7 +221,9 @@ describe('CodexCliAdapter', () => {
     const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
     await (await createAdapter()).generateAndVerify(createBaseParams());
     expect(mockFileChanges.trySnapshotChangedFiles).toHaveBeenCalledTimes(2);
-    expect(mockFileChanges.trySnapshotChangedFiles.mock.calls).toEqual([['/repo', 'codex-cli'], ['/repo', 'codex-cli']]);
+    expect(mockFileChanges.trySnapshotChangedFiles.mock.calls).toEqual([
+      ['/repo', 'codex-cli', expect.any(CliPresenter)], ['/repo', 'codex-cli', expect.any(CliPresenter)],
+    ]);
     expect(mockFileChanges.diffSnapshots).toHaveBeenCalledTimes(1);
     expect(mockFileChanges.diffSnapshots.mock.calls[0][0]).toEqual({
       before: snapshot, after: snapshot, readHead: expect.any(Function),
@@ -225,7 +247,7 @@ describe('CodexCliAdapter', () => {
     expect(result.verificationPassCount).toBe(1);
     expect(mockFileChanges.trySnapshotChangedFiles).toHaveBeenCalledTimes(failureIndex + 1);
     expect(mockFileChanges.trySnapshotChangedFiles.mock.calls).toEqual(
-      Array.from({ length: failureIndex + 1 }, () => ['/repo', 'codex-cli']),
+      Array.from({ length: failureIndex + 1 }, () => ['/repo', 'codex-cli', expect.any(CliPresenter)]),
     );
     expect(mockFileChanges.diffSnapshots).not.toHaveBeenCalled();
     expect(logSpy.mock.calls.flat().join('\n')).toContain('Diff for shell edits unavailable:');
@@ -252,7 +274,9 @@ describe('CodexCliAdapter', () => {
         ...createBaseParams(), options: { trackerName: 'jira', repoDir },
       });
       expect(mockFileChanges.trySnapshotChangedFiles).toHaveBeenCalledTimes(2);
-      expect(mockFileChanges.trySnapshotChangedFiles.mock.calls).toEqual([[repoDir, 'codex-cli'], [repoDir, 'codex-cli']]);
+      expect(mockFileChanges.trySnapshotChangedFiles.mock.calls).toEqual([
+        [repoDir, 'codex-cli', expect.any(CliPresenter)], [repoDir, 'codex-cli', expect.any(CliPresenter)],
+      ]);
       expect(mockFileChanges.diffSnapshots).toHaveBeenCalledTimes(1);
       expect(mockFileChanges.diffSnapshots.mock.calls[0][0]).toEqual({
         before: new Map(), after: new Map([['file.txt', 'after\n']]), readHead: expect.any(Function),
@@ -283,7 +307,7 @@ describe('CodexCliAdapter', () => {
       verificationScripts: [{ id: 'lint', name: 'lint', command: 'yarn lint', policy: 'enforced', aliases: [] }],
     });
     expect(mockFileChanges.trySnapshotChangedFiles).toHaveBeenCalledTimes(3);
-    expect(mockFileChanges.trySnapshotChangedFiles.mock.calls).toEqual(Array.from({ length: 3 }, () => ['/repo', 'codex-cli']));
+    expect(mockFileChanges.trySnapshotChangedFiles.mock.calls).toEqual(Array.from({ length: 3 }, () => ['/repo', 'codex-cli', expect.any(CliPresenter)]));
     expect(mockFileChanges.diffSnapshots).toHaveBeenCalledTimes(1);
     expect(mockFileChanges.diffSnapshots.mock.calls[0][0]).toEqual({
       before: snapshots[1], after: snapshots[2], readHead: expect.any(Function),

@@ -1,5 +1,5 @@
 import * as path from 'path';
-import chalk from 'chalk';
+import type { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { ValidationError } from '../common/errors/app.error';
 import { restoreEnv, withEnv } from '../common/testing/env';
 import { assertReposResolvable, extractSummary, isRepoResolvable, resolveRepoBasePath, scaffoldNewRepo, slugify, toRepoBasenames, toRepoKeys, truncateSlug, MAX_BRANCH_NAME_LENGTH } from './utils';
@@ -59,15 +59,17 @@ describe('resolveRepoBasePath', () => {
 
   it('falls back to cwd and warns when neither full nor repo-name paths exist', () => {
     existsSync.mockReturnValue(false);
+    const outcome = jest.fn();
+    const presenter = { outcome } as unknown as CliPresenter;
 
-    expect(resolveRepoBasePath('workspace/repo-a')).toBe('/tmp/current-app');
-    expect(consoleLogSpy).toHaveBeenCalledTimes(1);
-    expect(consoleLogSpy.mock.calls[0][0]).toBe(
-      chalk.yellow(
-        '⚠ Repository \'workspace/repo-a\' not found as a path, sibling directory, '
-        + 'or under any repos directory. Using current directory.'
-      )
-    );
+    expect(resolveRepoBasePath('workspace/repo-a', presenter)).toBe('/tmp/current-app');
+
+    expect(outcome).toHaveBeenCalledTimes(1);
+    expect(outcome.mock.calls).toEqual([[
+      'warning',
+      'Repository \'workspace/repo-a\' not found as a path, sibling directory, '
+      + 'or under any repos directory. Using current directory.',
+    ]]);
   });
 
   describe('when the repo exists only under WF_REPOS_DIR', () => {

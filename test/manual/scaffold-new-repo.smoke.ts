@@ -15,7 +15,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { scaffoldNewRepo, isRepoResolvable } from '../../src/agents/utils';
 import { createReporter, summarise } from './support/reporter';
 
@@ -67,7 +67,7 @@ async function runChecks(tmpBase: string, baseDir: string): Promise<void> {
 }
 
 const main = async (): Promise<void> => {
-  console.log(chalk.bold('\nSmoke test: scaffoldNewRepo live side effects\n'));
+  console.log(colors.bold('\nSmoke test: scaffoldNewRepo live side effects\n'));
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-scaffold-test-'));
   const baseDir = path.join(tmpBase, 'existing-app');
   fs.mkdirSync(baseDir, { recursive: true });

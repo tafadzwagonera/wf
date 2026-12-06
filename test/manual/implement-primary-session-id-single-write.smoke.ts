@@ -13,7 +13,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { IssueCommand } from '../../src/commands/issue.command';
@@ -148,7 +148,7 @@ const checkAll = (recordCalls: RecordCall[], finalState: SessionState | undefine
 const removeSmokeRoot = (): void => fs.rmSync(smokeRoot, { recursive: true, force: true });
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\nSmoke test: implement stage records primary session ID exactly once\n'));
+  console.log(colors.bold(colors.cyan('\nSmoke test: implement stage records primary session ID exactly once\n')));
   const app = await NestFactory.createApplicationContext(AppModule, { logger: false });
   try {
     const command = app.get(IssueCommand);
@@ -163,6 +163,6 @@ async function main(): Promise<void> {
 }
 
 main().catch(err => {
-  console.error(chalk.red(`\nFAILED: ${err.message}\n`));
+  console.error(colors.red(`\nFAILED: ${err.message}\n`));
   process.exit(1);
 });

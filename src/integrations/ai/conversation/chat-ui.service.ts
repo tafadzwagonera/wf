@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { clearLine, createInterface, cursorTo, type Interface, type Key } from 'node:readline';
-import chalk from 'chalk';
+import { ChatPresenter } from '../../../common/presentation/chat-presenter.service';
+import { colors } from '../../../common/presentation/theme';
 import { ConversationMessage, ConversationContext, WorkflowStage } from './interfaces';
 import { formatApprovalVerdict } from '../../../review/derive-approval';
 import { AiService } from '../ai.service';
@@ -70,47 +71,10 @@ const formatIntroHeader = (stage: WorkflowStage, provider: string): string =>
  * @param turnNumber - Current turn number
  * @param turnsLeft - Remaining turns
  * @param maxTurns - Maximum allowed turns
- * @returns Formatted chalk prompt string
+ * @returns Formatted prompt string
  */
 const buildPromptMessage = (turnNumber: number, turnsLeft: number, maxTurns: number): string =>
-  chalk.cyan(`💬 You [${turnsLeft} turns left (${turnNumber}/${maxTurns})]: `);
-
-/**
- * Format a single line of assistant response content.
- *
- * @param line - Raw content line
- * @returns Formatted string with chalk colour
- */
-const formatResponseLine = (line: string): string => {
-  const trimmed = line.trim();
-  if (trimmed.startsWith('```')) return chalk.dim(line);
-  if (trimmed.startsWith('-') || trimmed.startsWith('*')) return chalk.cyan(line);
-  if (/^\d+\./.exec(trimmed)) return chalk.cyan(line);
-  if (trimmed.length > 0) return chalk.cyan(line);
-  return line;
-};
-
-/**
- * Format a single token count display line.
- *
- * @param label - Display label
- * @param count - Token count value
- * @returns Formatted chalk dim string
- */
-const formatTokenLine = (label: string, count: number): string => chalk.dim(`${label}: ${count}`);
-
-/**
- * Format a single history entry for display.
- *
- * @param msg - Conversation message
- * @param index - Zero-based message index
- * @param providerName - Short provider name
- * @returns Formatted prefix string for that message role
- */
-const formatHistoryEntry = (msg: ConversationMessage, index: number, providerName: string): string =>
-  msg.role === 'user'
-    ? chalk.cyan(`💬 You [${index + 1}]:`)
-    : chalk.magenta(`🤖 ${providerName} [${index + 1}]:`);
+  colors.cyan(`💬 You [${turnsLeft} turns left (${turnNumber}/${maxTurns})]: `);
 
 /**
  * Service for handling CLI UI for interactive chat sessions
@@ -134,7 +98,10 @@ export class ChatUIService {
     }
   };
 
-  constructor(private readonly aiService: AiService) {}
+  constructor(
+    private readonly aiService: AiService,
+    @Optional() private readonly presenter: ChatPresenter = new ChatPresenter(),
+  ) {}
 
   /**
    * Display introduction to chat session with context
@@ -144,17 +111,17 @@ export class ChatUIService {
    */
   displayChatIntro(stage: WorkflowStage, context: ConversationContext): void {
     const provider = this.aiService.getProviderShortName(stage);
-    console.log(chalk.bold.cyan('\n💬 Interactive Chat Mode'));
-    console.log(chalk.gray('─'.repeat(70)));
-    console.log(chalk.gray(`You can now discuss the output with ${provider}. Type "exit" to continue.`));
-    console.log();
-    console.log(chalk.dim('Commands: Type your question, "history", "help", or "exit"'));
-    console.log();
-    console.log(chalk.gray('━'.repeat(70)));
-    console.log(chalk.bold(formatIntroHeader(stage, provider)));
+    this.presenter.title('\n💬 Interactive Chat Mode', 'cyan');
+    this.presenter.muted('─'.repeat(70));
+    this.presenter.muted(`You can now discuss the output with ${provider}. Type "exit" to continue.`);
+    this.presenter.blank();
+    this.presenter.dim('Commands: Type your question, "history", "help", or "exit"');
+    this.presenter.blank();
+    this.presenter.muted('━'.repeat(70));
+    this.presenter.title(formatIntroHeader(stage, provider));
     if (context.stageOutput) this.displayStageContext(stage, context.stageOutput);
-    console.log(chalk.gray('━'.repeat(70)));
-    console.log();
+    this.presenter.muted('━'.repeat(70));
+    this.presenter.blank();
   }
 
   /**
@@ -165,16 +132,15 @@ export class ChatUIService {
    */
   private displayStageContext(stage: WorkflowStage, output: any): void {
     if (stage === 'plan' && output.summary) {
-      console.log(chalk.dim(`Plan Summary: ${output.summary}`));
+      this.presenter.dim(`Plan Summary: ${output.summary}`);
       if (output.estimatedComplexity) {
-        console.log(chalk.dim(`Complexity: ${output.estimatedComplexity.toUpperCase()}`));
+        this.presenter.dim(`Complexity: ${output.estimatedComplexity.toUpperCase()}`);
       }
     } else if (stage === 'review' && output.summary) {
-      console.log(chalk.dim(`Review Summary: ${output.summary}`));
+      this.presenter.dim(`Review Summary: ${output.summary}`);
       if (output.approved !== undefined) {
         const status = (output.approved ? '✔ ' : '✗ ') + formatApprovalVerdict(output);
-        const color = output.approved ? chalk.green : chalk.red;
-        console.log(color(status));
+        this.presenter.verdict(Boolean(output.approved), status);
       }
     }
   }
@@ -192,7 +158,7 @@ export class ChatUIService {
     let input = '';
     while (!input) {
       input = (await this.readLine(prompt)).trim();
-      if (!input) console.log(chalk.yellow('Please enter a message or command'));
+      if (!input) this.presenter.warning('Please enter a message or command');
     }
     return { input, shouldExit: this.isExitCommand(input) };
   }
@@ -215,11 +181,11 @@ export class ChatUIService {
    * @param stage - Workflow stage for provider resolution
    */
   displayAssistantResponse(message: ConversationMessage, stage: WorkflowStage): void {
-    console.log();
-    console.log(chalk.bold.magenta(`🤖 ${this.aiService.getProviderShortName(stage)}:`));
-    console.log();
-    for (const line of message.content.split('\n')) console.log(formatResponseLine(line));
-    console.log();
+    this.presenter.blank();
+    this.presenter.title(`🤖 ${this.aiService.getProviderShortName(stage)}:`, 'magenta');
+    this.presenter.blank();
+    for (const line of message.content.split('\n')) this.presenter.responseLine(line);
+    this.presenter.blank();
   }
 
   /**
@@ -234,14 +200,14 @@ export class ChatUIService {
   ): void {
     const current = currentUsage.inputTokens + currentUsage.outputTokens;
     const conversationTotal = totalUsage.input + totalUsage.output;
-    console.log(formatTokenLine(
+    this.presenter.tokenLine(
       `📊 Tokens: Input: ${currentUsage.inputTokens} | Output: ${currentUsage.outputTokens} | Total`,
       current
-    ));
-    console.log(chalk.dim(
+    );
+    this.presenter.dim(
       `   Conversation Total: ${conversationTotal} (${totalUsage.input} in, ${totalUsage.output} out)`
-    ));
-    console.log();
+    );
+    this.presenter.blank();
   }
 
   /**
@@ -253,11 +219,11 @@ export class ChatUIService {
    */
   private renderHistoryMessage(msg: ConversationMessage, index: number, provider: string): void {
     const preview = msg.content.length > 150 ? `${msg.content.substring(0, 150)}...` : msg.content;
-    console.log();
-    console.log(formatHistoryEntry(msg, index, provider));
-    console.log(chalk.dim(`  ${msg.timestamp.toLocaleString()}`));
-    console.log(`  ${preview}`);
-    if (msg.tokenUsage) console.log(chalk.dim(`  Tokens: ${msg.tokenUsage.inputTokens + msg.tokenUsage.outputTokens}`));
+    this.presenter.blank();
+    this.presenter.historyEntryHeader(msg.role === 'user' ? 'user' : 'assistant', index, provider);
+    this.presenter.dim(`  ${msg.timestamp.toLocaleString()}`);
+    this.presenter.plain(`  ${preview}`);
+    if (msg.tokenUsage) this.presenter.dim(`  Tokens: ${msg.tokenUsage.inputTokens + msg.tokenUsage.outputTokens}`);
   }
 
   /**
@@ -268,11 +234,10 @@ export class ChatUIService {
    */
   displayConversationHistory(messages: ConversationMessage[], stage: WorkflowStage): void {
     const provider = this.aiService.getProviderShortName(stage);
-    const sep = chalk.gray('─'.repeat(70));
-    console.log(`\n${chalk.bold.cyan('📜 Conversation History')}\n${sep}`);
-    if (messages.length === 0) console.log(chalk.dim('No messages yet'));
+    this.presenter.sectionHeader('📜 Conversation History');
+    if (messages.length === 0) this.presenter.dim('No messages yet');
     for (const [index, msg] of messages.entries()) this.renderHistoryMessage(msg, index, provider);
-    console.log(`\n${sep}\n`);
+    this.presenter.sectionFooter();
   }
 
   /**
@@ -282,17 +247,16 @@ export class ChatUIService {
    */
   displayHelp(stage: WorkflowStage): void {
     const provider = this.aiService.getProviderShortName(stage);
-    const sep = chalk.gray('─'.repeat(70));
-    console.log(`\n${chalk.bold.cyan('💡 Chat Commands')}\n${sep}\n`);
-    console.log(chalk.white(`  • Type any question or message to chat with ${provider}`));
-    console.log(chalk.white('  • "history" - View conversation history'));
-    console.log(chalk.white('  • "help" - Show this help message'));
-    console.log(chalk.white('  • "exit", "quit", "continue" - End chat and resume workflow'));
-    console.log();
-    console.log(chalk.dim(`  - Ask ${provider} to explain steps in more detail`));
-    console.log(chalk.dim('  - Discuss potential issues or alternative approaches'));
-    console.log(chalk.dim('  - Request clarification on review findings'));
-    console.log(`\n${sep}\n`);
+    this.presenter.sectionHeader('💡 Chat Commands', true);
+    this.presenter.white(`  • Type any question or message to chat with ${provider}`);
+    this.presenter.white('  • "history" - View conversation history');
+    this.presenter.white('  • "help" - Show this help message');
+    this.presenter.white('  • "exit", "quit", "continue" - End chat and resume workflow');
+    this.presenter.blank();
+    this.presenter.dim(`  - Ask ${provider} to explain steps in more detail`);
+    this.presenter.dim('  - Discuss potential issues or alternative approaches');
+    this.presenter.dim('  - Request clarification on review findings');
+    this.presenter.sectionFooter();
   }
 
   /**
@@ -301,10 +265,10 @@ export class ChatUIService {
    * @param filePath - Path to saved conversation file
    */
   displayChatEnd(filePath: string): void {
-    console.log();
-    console.log(chalk.green(`✔ Chat session saved to: ${chalk.bold(filePath)}`));
-    console.log(chalk.green('✔ Resuming workflow...'));
-    console.log();
+    this.presenter.blank();
+    this.presenter.success(`✔ Chat session saved to: ${colors.bold(filePath)}`);
+    this.presenter.success('✔ Resuming workflow...');
+    this.presenter.blank();
   }
 
   /**
@@ -313,9 +277,9 @@ export class ChatUIService {
    * @param message - Error message
    */
   displayError(message: string): void {
-    console.log();
-    console.log(chalk.red(`✖ Error: ${message}`));
-    console.log();
+    this.presenter.blank();
+    this.presenter.error(`✖ Error: ${message}`);
+    this.presenter.blank();
   }
 
   /**
@@ -324,9 +288,9 @@ export class ChatUIService {
    * @param message - Warning message
    */
   displayWarning(message: string): void {
-    console.log();
-    console.log(chalk.yellow(`⚠ Warning: ${message}`));
-    console.log();
+    this.presenter.blank();
+    this.presenter.warning(`⚠ Warning: ${message}`);
+    this.presenter.blank();
   }
 
   /**
@@ -335,8 +299,8 @@ export class ChatUIService {
    * @param maxTurns - Maximum turns allowed
    */
   displayMaxTurnsReached(maxTurns: number): void {
-    console.log();
-    console.log(chalk.yellow(`⚠ Maximum conversation turns (${maxTurns}) reached. Ending chat session.`));
-    console.log();
+    this.presenter.blank();
+    this.presenter.warning(`⚠ Maximum conversation turns (${maxTurns}) reached. Ending chat session.`);
+    this.presenter.blank();
   }
 }

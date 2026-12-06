@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Agent, OpenAIProvider, Runner, setTracingExportApiKey, tool } from '@openai/agents';
 import type { JsonSchemaDefinition } from '@openai/agents';
@@ -9,7 +9,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
-import chalk from 'chalk';
+import { CliPresenter } from '../../common/presentation/cli-presenter.service';
+import { colors } from '../../common/presentation/theme';
 import dayjs from 'dayjs';
 import {
   ANTHROPIC_AGENT_LABEL,
@@ -105,6 +106,7 @@ import { resolveProviderModel } from './adapters/shared-routing';
 import { buildSkillPromptFragment, buildSkillReminder } from '../../skills';
 import { estimateLlmCostUsd } from './llm-cost';
 import { buildSanitisedJsonSchema, normalizeOpenAiJsonSchema, serializeOpenAiJsonSchema } from './schema/openai-json-schema';
+
 export { buildSanitisedJsonSchema } from './schema/openai-json-schema';
 
 const execAsync = promisify(exec);
@@ -584,8 +586,8 @@ const buildRetryFeedbackBlock = (feedback?: string[]): string =>
     : '';
 
 const resolvePlanBackendMeta = (key: string | undefined): { backend: string; color: (s: string) => string } => {
-  if (key === 'cli') return { backend: CLI_STAGE_LABEL, color: chalk.gray };
-  return { backend: 'anthropic-agent', color: chalk.cyan };
+  if (key === 'cli') return { backend: CLI_STAGE_LABEL, color: colors.gray };
+  return { backend: 'anthropic-agent', color: colors.cyan };
 };
 
 const resolvePlanPromptOpts = (
@@ -793,13 +795,15 @@ const serializeOpenAiFinalOutput = (output: unknown): string => {
   return JSON.stringify(output);
 };
 
-const finalizeCodexResult = (result: string, sessionId?: string): { content: string; sessionId?: string } => {
+const finalizeCodexResult = (
+  result: string, sessionId: string | undefined, presenter: CliPresenter,
+): { content: string; sessionId?: string } => {
   if (!result) {
-    console.log(chalk.yellow(`  [${CODEX_STAGE_LABEL}] No result message received from Codex CLI`));
-    if (sessionId) console.log(chalk.yellow(`  [${CODEX_STAGE_LABEL}] Provider session: ${sessionId}`));
+    presenter.agentLine(CODEX_STAGE_LABEL, 'No result message received from Codex CLI', 'warning');
+    if (sessionId) presenter.agentLine(CODEX_STAGE_LABEL, `Provider session: ${sessionId}`, 'warning');
     throw new AiProviderError('Codex CLI finished without returning a result.', null, true, 'stall');
   }
-  if (sessionId) console.log(chalk.gray(`  [${CODEX_STAGE_LABEL}] Provider session: ${sessionId}`));
+  if (sessionId) presenter.agentLine(CODEX_STAGE_LABEL, `Provider session: ${sessionId}`, 'muted');
   return { content: result.trim(), sessionId };
 };
 
@@ -894,19 +898,22 @@ const throwCodexTruncationError = (stage: AgentStageName, stopReason: string): n
   );
 };
 
-const logCodexMultiChunkResult = (agentMessageCount: number): void => {
-  console.log(
-    chalk.cyan(`  [${CODEX_STAGE_LABEL}] Codex emitted ${agentMessageCount} agent_message chunks; using the last non-empty chunk.`)
+const logCodexMultiChunkResult = (agentMessageCount: number, presenter: CliPresenter): void => {
+  presenter.agentLine(
+    CODEX_STAGE_LABEL,
+    `Codex emitted ${agentMessageCount} agent_message chunks; using the last non-empty chunk.`,
+    'accent',
   );
 };
 
 const finalizeCodexStageResult = (
   state: CodexStageResultState,
-  stage: AgentStageName
+  stage: AgentStageName,
+  presenter: CliPresenter,
 ): { content: string; sessionId?: string } => {
   if (state.stopReason === 'max_tokens') throwCodexTruncationError(stage, state.stopReason);
-  if (state.agentMessageCount > 1) logCodexMultiChunkResult(state.agentMessageCount);
-  return finalizeCodexResult(state.result, state.sessionId);
+  if (state.agentMessageCount > 1) logCodexMultiChunkResult(state.agentMessageCount, presenter);
+  return finalizeCodexResult(state.result, state.sessionId, presenter);
 };
 
 interface CodexStageResultOpts {
@@ -931,7 +938,7 @@ const computeCodexCostUsd = (model: string | undefined, state: CodexStageResultS
     ?.totalUsd;
 
 const processCodexStageResult = async (
-  args: string[], repoDir: string, fullPrompt: string, stage: AgentStageName,
+  args: string[], repoDir: string, fullPrompt: string, stage: AgentStageName, presenter: CliPresenter,
   opts?: CodexStageResultOpts,
 ): Promise<{ content: string; sessionId?: string; costUsd?: number }> => {
   const state: CodexStageResultState = {
@@ -941,7 +948,7 @@ const processCodexStageResult = async (
   for await (const message of stream) {
     accumulateCodexStageResult(state, message, stage, opts?.onProgress);
   }
-  return { ...finalizeCodexStageResult(state, stage), costUsd: computeCodexCostUsd(opts?.model, state) };
+  return { ...finalizeCodexStageResult(state, stage, presenter), costUsd: computeCodexCostUsd(opts?.model, state) };
 };
 
 export const extractCliResultContent = (
@@ -1236,14 +1243,14 @@ const observeAnthropicSessionId = (
 };
 
 const finalizeAnthropicSessionResult = (
-  result: { content: string }, sessionId: string | undefined, sessionLogPrefix: string
+  result: { content: string }, sessionId: string | undefined, sessionLogPrefix: string, presenter: CliPresenter,
 ): { content: string; sessionId?: string } => {
-  if (sessionId && sessionLogPrefix) console.log(chalk.cyan(sessionLogPrefix + sessionId));
+  if (sessionId && sessionLogPrefix) presenter.accent(sessionLogPrefix + sessionId);
   return { ...result, sessionId };
 };
 
 const drainAnthropicSession = async (
-  session: AnthropicSession, handler: AnthropicResultHandler, sessionLogPrefix: string,
+  session: AnthropicSession, handler: AnthropicResultHandler, sessionLogPrefix: string, presenter: CliPresenter,
   onProviderSessionId?: ProviderSessionIdCallback
 ): Promise<{ content: string; sessionId?: string }> => {
   let sessionId: string | undefined;
@@ -1251,7 +1258,7 @@ const drainAnthropicSession = async (
     for await (const message of session) {
       sessionId = observeAnthropicSessionId(message, sessionId, onProviderSessionId);
       const result = handler(message);
-      if (result) return finalizeAnthropicSessionResult(result, sessionId, sessionLogPrefix);
+      if (result) return finalizeAnthropicSessionResult(result, sessionId, sessionLogPrefix, presenter);
     }
   } finally { session.close(); }
   throw new AiProviderError('Claude Agent SDK finished without returning a result.');
@@ -1369,9 +1376,9 @@ const buildStageParseErrorMessage = (
 };
 
 const surfaceStageParseFailure = (
-  stage: AgentStageName, sessionId: string | undefined, message: string
+  stage: AgentStageName, sessionId: string | undefined, message: string, presenter: CliPresenter,
 ): void => {
-  console.log(chalk.red(message));
+  presenter.note('error', message, 0);
   appendToLogFile(
     'ERROR',
     `stage.parse_failure stage=${stage} session=${sessionId ?? 'none'} ${message.replaceAll('\n', ' | ')}`,
@@ -1380,11 +1387,11 @@ const surfaceStageParseFailure = (
 };
 
 const throwStageParseFailure = (
-  stage: AgentStageName, response: string, sessionId: string | undefined, error: unknown
+  stage: AgentStageName, response: string, sessionId: string | undefined, error: unknown, presenter: CliPresenter,
 ): never => {
   const zodIssues = resolveStageZodIssues(stage, response);
   const message = buildStageParseErrorMessage(stage, response, zodIssues);
-  surfaceStageParseFailure(stage, sessionId, message);
+  surfaceStageParseFailure(stage, sessionId, message, presenter);
   throw new AiProviderError(message, { response, error, sessionId, zodIssues }, true, 'parse');
 };
 
@@ -1421,7 +1428,7 @@ const throwCodexParseError = (
 };
 
 const applySchemaRetry = (
-  state: CliRetryState, stage: AgentStageName, outcome: { content: string; issues: string },
+  state: CliRetryState, stage: AgentStageName, outcome: { content: string; issues: string }, presenter: CliPresenter,
   responseValidator?: ResponseValidator
 ): true => {
   Object.assign(state, { schemaMisses: state.schemaMisses + 1, schemaIssues: outcome.issues });
@@ -1432,7 +1439,7 @@ const applySchemaRetry = (
       true, 'parse'
     );
   }
-  console.log(chalk.yellow(`  [${CLI_STAGE_LABEL}] Pass ${state.passNumber}: schema miss (${outcome.issues.slice(0, 120)}) — retrying`));
+  presenter.agentLine(CLI_STAGE_LABEL, `Pass ${state.passNumber}: schema miss (${outcome.issues.slice(0, 120)}) — retrying`, 'warning');
   return true;
 };
 
@@ -1443,7 +1450,10 @@ const appendAgentSdkScreenshotPaths = (prompt: string, screenshots: UiDesignScre
 
 @Injectable()
 export class StageAgentService {
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter(),
+  ) {}
 
   isEnabledForStage(stage: AgentStageName): boolean {
     const backend = this.resolveStageBackend(stage);
@@ -1464,7 +1474,7 @@ export class StageAgentService {
     if (newEntries.length === 0) return;
     plan.affectedFilesContext ??= [];
     plan.affectedFilesContext.push(...newEntries);
-    console.log(chalk.cyan(`  Discovered ${newEntries.length} per-directory agent config(s)`));
+    this.presenter.accent(`  Discovered ${newEntries.length} per-directory agent config(s)`);
   }
 
   private resolveImplementProvider(): WfAiProviderName {
@@ -1497,7 +1507,7 @@ export class StageAgentService {
       return { plan: this.parseAndValidatePlan(response, modelUsed), sessionId, modelUsed };
     } catch (error) {
       if (isAiProviderErrorLike(error)) throw error;
-      return throwStageParseFailure('plan', response, sessionId, error);
+      return throwStageParseFailure('plan', response, sessionId, error, this.presenter);
     }
   }
 
@@ -1584,7 +1594,7 @@ export class StageAgentService {
       return { review: { ...review, executionMode: backend === 'cli' ? 'cli' : 'agent' }, sessionId };
     } catch (error) {
       if (isAiProviderErrorLike(error)) throw error;
-      return throwStageParseFailure('review', response, sessionId, error);
+      return throwStageParseFailure('review', response, sessionId, error, this.presenter);
     }
   }
 
@@ -1632,10 +1642,10 @@ export class StageAgentService {
 
   private logReviewEpilogueOutcome(label: string, outcome: { sent: true } | { sent: false; reason: string }): void {
     if (outcome.sent) {
-      console.log(chalk.gray(`  [${label}] Review epilogue sent`));
+      this.presenter.agentLine(label, 'Review epilogue sent', 'muted');
       return;
     }
-    console.log(chalk.yellow(`  [${label}] Review epilogue failed (${outcome.reason}) — manual resume may show raw JSON`));
+    this.presenter.agentLine(label, `Review epilogue failed (${outcome.reason}) — manual resume may show raw JSON`, 'warning');
   }
 
   async generateFromPrompt(
@@ -1722,7 +1732,7 @@ export class StageAgentService {
     const provider = overrides?.provider ?? target.provider;
     const model = overrides?.model ?? target.model;
     const message = `llm.adapter resolved-provider=${provider} resolved-model=${model}`;
-    console.log(chalk.blue(`ℹ ${message}`));
+    this.presenter.note('info', `ℹ ${message}`, { indent: 0, logToFile: false });
     appendToLogFile('INFO', message, 'llm-adapter');
   }
 
@@ -1787,7 +1797,7 @@ export class StageAgentService {
   ): void {
     const droppedSuffix = droppedResumeSessionId ? ` dropped-session=${droppedResumeSessionId}` : '';
     const msg = `stage-agent.model.fallback stage=${stage} provider=${this.resolveStageProvider(stage)} backend=${this.resolveStageBackend(stage)} original-model=${this.resolveStageModel(stage)} fallback-model=${fallbackModel} cause=${cause}${droppedSuffix}`;
-    console.log(chalk.yellow(`  [stage-agent] Model unavailable — retrying with fallback-model=${fallbackModel}${droppedSuffix}`));
+    this.presenter.agentLine('stage-agent', `Model unavailable — retrying with fallback-model=${fallbackModel}${droppedSuffix}`, 'warning');
     appendToLogFile('WARN', msg, 'stage-agent');
   }
 
@@ -1809,7 +1819,7 @@ export class StageAgentService {
   private logResumeFallback(stage: AgentStageName, error: unknown, resumeProviderSessionId: string): void {
     const cause = this.extractErrorMessage(error).replaceAll(/\s+/g, ' ').slice(0, 300);
     const message = `issue.session.resume-fallback stage=${stage} provider=${this.resolveStageProvider(stage)} backend=${this.resolveStageBackend(stage)} cause=${cause} dropped-session=${resumeProviderSessionId}`;
-    console.log(chalk.yellow(`  [stage-agent] ${message}`));
+    this.presenter.agentLine('stage-agent', message, 'warning', { logToFile: false });
     appendToLogFile('WARN', message, 'stage-agent');
   }
 
@@ -1863,7 +1873,7 @@ export class StageAgentService {
     const dirs = [...new Set((screenshots ?? []).map(screenshot => path.dirname(screenshot.path)))];
     if (dirs.length === 0) return dirs;
     const message = `Granting read access to design screenshot directories: ${dirs.join(', ')}`;
-    console.log(chalk.cyan(`  [${ANTHROPIC_AGENT_LABEL}] ${message}`));
+    this.presenter.agentLine(ANTHROPIC_AGENT_LABEL, message, 'accent', { logToFile: false });
     appendToLogFile('INFO', message, 'stage-agent');
     return dirs;
   }
@@ -1881,7 +1891,7 @@ export class StageAgentService {
     return drainAnthropicSession(session, msg => {
       const outcome = extractAnthropicResultMessage(msg, onProgress);
       return outcome ? { content: outcome.trim() } : undefined;
-    }, `  [${ANTHROPIC_AGENT_LABEL}] Provider session: `, onProviderSessionId);
+    }, `  [${ANTHROPIC_AGENT_LABEL}] Provider session: `, this.presenter, onProviderSessionId);
   }
 
   private async runOpenAiStagePrompt(params: StagePromptParams): Promise<string> {
@@ -1902,7 +1912,7 @@ export class StageAgentService {
 
   private logOpenAiResumeUnsupported(resumeProviderSessionId: string): void {
     const message = `Session resumption is not yet supported for the OpenAI agent backend, ignoring session ${resumeProviderSessionId} and starting fresh.`;
-    console.log(chalk.yellow(`  [${OPENAI_AGENT_LABEL}] ${message}`));
+    this.presenter.agentLine(OPENAI_AGENT_LABEL, message, 'warning', { logToFile: false });
     appendToLogFile('WARN', message, 'stage-agent');
   }
 
@@ -2025,7 +2035,7 @@ export class StageAgentService {
       const rawCost = (msg as { total_cost_usd?: unknown }).total_cost_usd;
       if (typeof rawCost === 'number') costUsd = rawCost;
       return { content: outcome.trim() };
-    }, '');
+    }, '', this.presenter);
     const sessionId = result.sessionId ?? existingSessionId;
     return { content: result.content, costUsd, session: { provider: 'anthropic' as const, sessionId } };
   }
@@ -2114,7 +2124,7 @@ export class StageAgentService {
         passResult, stage, state.passNumber, state.sessionId, validate, responseValidator, useStageSchema
       );
       if (outcome.kind === 'completed') return { content: outcome.content, sessionId: outcome.sessionId, costUsd: state.costUsd };
-      if (outcome.kind === 'schema-retry' && applySchemaRetry(state, stage, outcome, responseValidator)) continue;
+      if (outcome.kind === 'schema-retry' && applySchemaRetry(state, stage, outcome, this.presenter, responseValidator)) continue;
       advanceCliRetryState(state, passResult);
     }
   }
@@ -2158,8 +2168,8 @@ export class StageAgentService {
   }
 
   private logCliPassCompletion(passResult: CliPassResult, passNumber: number, sessionId?: string): void {
-    console.log(chalk.cyan(`  [${CLI_STAGE_LABEL}] Result extracted via ${passResult.source} (pass ${passNumber})`));
-    if (sessionId) console.log(chalk.gray(`  [${CLI_STAGE_LABEL}] Provider session: ${sessionId}`));
+    this.presenter.agentLine(CLI_STAGE_LABEL, `Result extracted via ${passResult.source} (pass ${passNumber})`, 'accent');
+    if (sessionId) this.presenter.agentLine(CLI_STAGE_LABEL, `Provider session: ${sessionId}`, 'muted');
   }
 
   private resolveCliSchemaRetry(
@@ -2330,7 +2340,7 @@ export class StageAgentService {
       onProgress?: StageProgressCallback; timeoutMs?: number; inactivityTimeoutMs?: number; },
     args: string[],
   ): Promise<{ content: string; sessionId?: string; costUsd?: number }> {
-    return processCodexStageResult(args, opts.repoDir, opts.prompt, opts.stage, {
+    return processCodexStageResult(args, opts.repoDir, opts.prompt, opts.stage, this.presenter, {
       sessionId: opts.sessionId, model: opts.model, onProgress: opts.onProgress,
       timeoutMs: opts.timeoutMs, inactivityTimeoutMs: opts.inactivityTimeoutMs,
     });
@@ -2407,7 +2417,7 @@ export class StageAgentService {
     passBase: CodexPassBase, stage: AgentStageName, issues1: string, sessionId: string,
     invalidContent: string, pass1CostUsd?: number, responseValidator?: ResponseValidator
   ): Promise<{ content: string; sessionId?: string; costUsd?: number }> {
-    console.log(chalk.yellow(`  [${CODEX_STAGE_LABEL}] Pass 1: schema miss — retrying`));
+    this.presenter.agentLine(CODEX_STAGE_LABEL, 'Pass 1: schema miss — retrying', 'warning');
     const pass2 = await this.runCodexRetryPass(passBase, issues1, sessionId, invalidContent);
     const finalSessionId = pass2.sessionId ?? sessionId;
     const costUsd = pass1CostUsd == null && pass2.costUsd == null

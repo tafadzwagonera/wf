@@ -15,7 +15,7 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { GitService } from '../../src/integrations/git/git.service';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
@@ -112,7 +112,7 @@ async function testSubjectRoundTrip(gitService: GitService, dirs: string[]): Pro
 }
 
 async function runAllScenarios(gitService: GitService, dirs: string[]): Promise<void> {
-  console.log(chalk.bold.cyan('\nSmoke test: GitService.listCommitsInRange\n'));
+  console.log(colors.bold(colors.cyan('\nSmoke test: GitService.listCommitsInRange\n')));
   await testLinearRangeAndEmpty(gitService, dirs);
   await testMergesOnlyFilter(gitService, dirs);
   await testSubjectRoundTrip(gitService, dirs);
@@ -125,7 +125,7 @@ function cleanupDirs(dirs: string[]): void {
 }
 
 function reportResults(): void {
-  console.log(chalk.bold(`\n  ${counts.passed} passed, ${counts.failed} failed\n`));
+  console.log(colors.bold(`\n  ${counts.passed} passed, ${counts.failed} failed\n`));
   if (counts.failed > 0) process.exit(1);
 }
 

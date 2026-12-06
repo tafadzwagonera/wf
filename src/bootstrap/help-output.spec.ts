@@ -1,19 +1,13 @@
-jest.mock('chalk', () => {
-  const wrap
-    = (label: string) =>
-      (value: string): string =>
-        `<${label}>${value}</${label}>`;
-
+jest.mock('../common/presentation/theme', () => {
+  const wrap = (label: string) => (value: string): string => `<${label}>${value}</${label}>`;
   return {
-    __esModule: true,
-    default: {
+    ...jest.requireActual('../common/presentation/theme'),
+    colors: {
       cyan: wrap('cyan'),
       yellow: wrap('yellow'),
       green: wrap('green'),
       gray: wrap('gray'),
-      bold: {
-        cyan: wrap('bold-cyan'),
-      },
+      bold: wrap('bold'),
     },
   };
 });
@@ -24,7 +18,7 @@ import { getHelpText } from './help-output';
 import { getCommandHelpCatalog } from './help-catalog-parser';
 
 const catalog = getCommandHelpCatalog(path.join(__dirname, '..', 'commands'));
-const stripStyleTags = (value: string): string => value.replaceAll(/<\/?(?:cyan|yellow|green|gray|bold-cyan)>/g, '');
+const stripStyleTags = (value: string): string => value.replaceAll(/<\/?(?:cyan|yellow|green|gray|bold)>/g, '');
 const normalizeWrappedText = (value: string): string => stripStyleTags(value).replaceAll(/\n\s*/g, ' ');
 
 describe('getHelpText', () => {
@@ -40,7 +34,7 @@ describe('getHelpText', () => {
   it('returns top-level help when no command is requested', () => {
     const helpText = getHelpText(['--help'], catalog);
 
-    expect(helpText).toContain('<bold-cyan>Usage:</bold-cyan>');
+    expect(helpText).toContain('<bold><cyan>Usage:</cyan></bold>');
     expect(helpText).toContain('issue:generate');
   });
 
@@ -57,7 +51,7 @@ describe('getHelpText', () => {
     const plainHelpText = normalizeWrappedText(helpText);
     const plainLines = helpText.split('\n').map(stripStyleTags);
 
-    expect(helpText).toContain('<bold-cyan>Usage:</bold-cyan> <cyan>wf</cyan> issue:generate <sources...> [options]');
+    expect(helpText).toContain('<bold><cyan>Usage:</cyan></bold> <cyan>wf</cyan> issue:generate <sources...> [options]');
     expect(plainHelpText).toContain(
       'Generate ticket descriptions from local files, repo-scoped artifacts via --repos, URLs, or ticket keys.'
     );
@@ -68,7 +62,7 @@ describe('getHelpText', () => {
       'When multiple repos are supplied, the synthesis prompt also compares repo conventions, including linter and formatter rules, and git-hook tools across checkouts'
     );
     expect(helpText).toContain('--title <title>');
-    expect(helpText).toContain('<bold-cyan>Examples:</bold-cyan>');
+    expect(helpText).toContain('<bold><cyan>Examples:</cyan></bold>');
     expect(helpText).toContain('<cyan>wf</cyan> issue:generate');
     expect(plainLines.every(line => line.length <= 80)).toBe(true);
   });
@@ -100,7 +94,7 @@ describe('getHelpText', () => {
   it('returns stage-specific help for issue:commit', () => {
     const helpText = getHelpText(['issue:commit', '-h'], catalog);
 
-    expect(helpText).toContain('<bold-cyan>Usage:</bold-cyan> <cyan>wf</cyan> issue:commit [options]');
+    expect(helpText).toContain('<bold><cyan>Usage:</cyan></bold> <cyan>wf</cyan> issue:commit [options]');
     expect(helpText).not.toContain('--no-ai');
     expect(helpText).toContain('--ticket-key <key>');
     expect(helpText).toContain('--conventional');
@@ -113,7 +107,7 @@ describe('getHelpText', () => {
     const helpText = getHelpText(['issue:create', '--help'], catalog);
     const plainHelpText = normalizeWrappedText(helpText);
 
-    expect(helpText).toContain('<bold-cyan>Usage:</bold-cyan> <cyan>wf</cyan> issue:create [input] [options]');
+    expect(helpText).toContain('<bold><cyan>Usage:</cyan></bold> <cyan>wf</cyan> issue:create [input] [options]');
     expect(plainHelpText).toContain(
       'Create tickets from standardized input (file or stdin); Jira live runs enforce the ADF safety gate.'
     );
@@ -178,7 +172,7 @@ describe('getHelpText', () => {
       'Repo conventions are detected up front and threaded into every backend prompt, including continuation passes, so formatter and structural ESLint constraints survive context compaction'
     );
     expect(plainImplementHelpText).not.toContain('the OpenAI backend emits heuristic progress signals');
-    expect(implementHelpText).toContain('<bold-cyan>Examples:</bold-cyan>');
+    expect(implementHelpText).toContain('<bold><cyan>Examples:</cyan></bold>');
     expect(plainImplementHelpText).not.toContain('Examples: wf issue:implement -k PROJ-123 |');
   });
 

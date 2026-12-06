@@ -13,7 +13,7 @@
  *   2. the step text reaches the implementer prompt unchanged
  */
 import * as fs from 'node:fs';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupHarness, distMainPath, readPrompt, runImplement, setupImplementHarness,
 } from './support/implement-cli-harness';
@@ -53,7 +53,7 @@ const failMissingDist = (): never => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  legacy flat-steps plan compat smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  legacy flat-steps plan compat smoke test\n')));
   if (!fs.existsSync(distMainPath)) failMissingDist();
   runScenario();
   summarise(counts);

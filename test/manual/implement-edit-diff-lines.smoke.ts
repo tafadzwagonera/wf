@@ -6,7 +6,7 @@
  *
  * Scenario: `node dist/main.js issue:implement <plan> --silent --no-branch --skip-install` with a fake `claude`
  * (mode 'editWithDiff') that streams an Edit (alpha -> beta, on line 2 of src/a.ts), a Write of "x\ny\n",
- * and a Write of 25 lines. The child runs with FORCE_COLOR=1 so the raw output keeps the chalk escapes.
+ * and a Write of 25 lines. The child runs with FORCE_COLOR=1 so the raw output keeps the ANSI colour escapes.
  *
  * Config under test:
  *   stages: { implement: { provider: 'anthropic', backend: 'cli' } }
@@ -19,12 +19,16 @@
  *   4. Raw added lines carry dim + green escapes and raw removed lines carry dim + red escapes.
  *   5. A file edited through a Bash command (no Edit/Write tool) still gets a `File updated` line followed by
  *      `2 + export const added = 1;`, and a file it creates gets `File created` with `1 + made`.
+ *   6. With COLORTERM unset and TERM=xterm-256color, added lines carry dim + the 256-colour green (38;5;28)
+ *      and no truecolor escape; removed lines stay dim + red.
+ *   7. With COLORTERM unset and TERM=xterm, added lines carry dim + basic green (32) and neither the 256-colour
+ *      nor the truecolor escape; removed lines stay dim + red.
  *
  * Wire up: support/implement-cli-harness.ts (temp git repo, fake `claude` on PATH, isolated HOME); needs `yarn build`.
  * Teardown: the temp root (repo, bin, home, prompts) is removed.
  */
 import * as fs from 'node:fs';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupHarness, distMainPath, runImplement, setupImplementHarness,
 } from './support/implement-cli-harness';
@@ -39,7 +43,10 @@ const assert = (label: string, condition: boolean, detail?: string): void =>
 const stripAnsi = (text: string): string => text.replaceAll(/\x1b\[[0-9;]*m/g, '');
 
 const DIM = '\u001B[2m';
-const GREEN = '\u001B[32m';
+const GREEN = '\u001B[38;2;46;125;50m';
+const GREEN_256 = '\u001B[38;5;28m';
+const GREEN_BASIC = '\u001B[32m';
+const TRUECOLOR_PREFIX = '\u001B[38;2;';
 const RED = '\u001B[31m';
 const plannedFiles = ['src/a.ts', 'src/diff-new.ts', 'src/diff-long.ts'];
 
@@ -90,7 +97,7 @@ function verifyBashEditDiff(): void {
 function verifyToolDiffOutput(): void {
   const harness = setupImplementHarness('wf-edit-diff-lines-', 'editWithDiff', plannedFiles);
   try {
-    const { output } = runImplement(harness, 60_000, { FORCE_COLOR: '1' });
+    const { output } = runImplement(harness, 60_000, { FORCE_COLOR: '1', COLORTERM: 'truecolor' });
     const rawLines = output.split('\n');
     const lines = rawLines.map(line => stripAnsi(line).trimEnd());
     verifyEditDiff(lines);
@@ -102,8 +109,41 @@ function verifyToolDiffOutput(): void {
   }
 }
 
+const colourFallbacks = [
+  { term: 'xterm-256color', green: GREEN_256, forbidden: [TRUECOLOR_PREFIX] },
+  { term: 'xterm', green: GREEN_BASIC, forbidden: [GREEN_256, TRUECOLOR_PREFIX] },
+];
+
+type ColourFallback = typeof colourFallbacks[number];
+
+function verifyFallbackLines({ term, green, forbidden }: ColourFallback, rawLines: string[]): void {
+  const added = rawLines.find(line => line.includes(' + beta')) ?? '';
+  const removed = rawLines.find(line => line.includes(' - alpha')) ?? '';
+  const addedDetail = JSON.stringify(added);
+  assert(`TERM=${term}: added line is dim ${JSON.stringify(green)}`, added.includes(DIM) && added.includes(green), addedDetail);
+  assert(`TERM=${term}: added line has no richer green`, !forbidden.some(code => added.includes(code)), addedDetail);
+  assert(
+    `TERM=${term}: removed line is dim red`,
+    removed.includes(DIM) && removed.includes(RED),
+    JSON.stringify(removed),
+  );
+}
+
+function verifyColourFallback(fallback: ColourFallback): void {
+  const harness = setupImplementHarness('wf-edit-diff-colour-', 'editWithDiff', plannedFiles);
+  try {
+    const env = { FORCE_COLOR: '1', COLORTERM: undefined, TERM: fallback.term };
+    const { exitCode, output } = runImplement(harness, 60_000, env);
+    assert(`TERM=${fallback.term}: run exits 0`, exitCode === 0, `exit ${exitCode}`);
+    verifyFallbackLines(fallback, output.split('\n'));
+  } finally {
+    cleanupHarness(harness);
+  }
+}
+
 function verifyDiffOutput(): void {
   verifyToolDiffOutput();
+  for (const fallback of colourFallbacks) verifyColourFallback(fallback);
   verifyBashEditDiff();
   summarise(counts);
 }
@@ -114,7 +154,7 @@ const failMissingDist = (): never => {
 };
 
 function main(): void {
-  console.log(chalk.bold.cyan('\n  Implement edit diff lines — smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Implement edit diff lines — smoke test\n')));
   const run = fs.existsSync(distMainPath) ? verifyDiffOutput : failMissingDist;
   run();
 }

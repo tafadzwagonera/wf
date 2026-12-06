@@ -1,5 +1,4 @@
-import chalk from 'chalk';
-import { diffColors } from '../presentation/theme';
+import { colors, diffColors } from '../presentation/theme';
 
 export const DIFF_LINE_CAP = 20;
 
@@ -61,5 +60,5 @@ export const formatEditDiffLines = (
   const added = renderLines(addedLines, { marker: '+', paint: diffColors.added, firstLine, width });
   const changed = [...removed, ...added];
   if (changed.length <= maxLines) return changed;
-  return [...changed.slice(0, maxLines), chalk.gray.dim(`… ${changed.length - maxLines} more lines`)];
+  return [...changed.slice(0, maxLines), colors.gray(colors.dim(`… ${changed.length - maxLines} more lines`))];
 };

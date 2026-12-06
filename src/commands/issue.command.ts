@@ -35,7 +35,7 @@ import {
   resolvePlanToken,
 } from '../common/utils/plan-artifact';
 import { resolveCustomSourcePath } from '../common/utils/custom-source';
-import { Inject } from '@nestjs/common';
+import { Inject, Optional } from '@nestjs/common';
 import { resolveCommitScopeSummary } from '../common/utils/resolve-commit-scope-summary';
 import { resolveCustomReviewArtifactPath, resolveReviewArtifactPath } from '../common/utils/resolve-review-summary';
 import { deriveCommitDescriptionPath } from '../common/utils/commit-description-artifact';
@@ -45,9 +45,10 @@ import { parseReposOption } from './utils/repos-option';
 import { ConfigService } from '@nestjs/config';
 import { AiService } from '../integrations/ai/ai.service';
 import { ReviewPresenter } from '../common/presentation/review-presenter.service';
-import { printCommandHeader } from '../common/utils/command-header.helper';
 import { withRepoLock } from '../common/utils/repo-lock';
-import chalk from 'chalk';
+import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
+import { colors } from '../common/presentation/theme';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { AgentOrchestrator } from '../agents/agent-orchestrator.service';
@@ -299,6 +300,10 @@ const runNestedStage = async <T>(
   options: { isDefault: false },
 })
 export class IssueCommand extends CommandRunner {
+  @Optional()
+  @Inject(CliPresenter)
+  private readonly presenter: CliPresenter = new CliPresenter();
+
   constructor(
     private readonly conversationService: ConversationService,
     private readonly configService: ConfigService,
@@ -519,7 +524,7 @@ export class IssueCommand extends CommandRunner {
   private async validateAndResolveInputs(
     passedParams: string[], options?: IssueOptions
   ): Promise<ResolvedWorkflowContext> {
-    if (!options?.silent) printCommandHeader('issue');
+    if (!options?.silent) this.presenter.commandHeader(COMMAND_DOCS['issue']);
 
     const planToken = passedParams[0];
     if (planToken && options?.sessionId) {
@@ -590,7 +595,7 @@ export class IssueCommand extends CommandRunner {
   private resetExpiredSessionOption(
     options: IssueOptions
   ): { options: IssueOptions; preloadedSession?: SessionState } {
-    console.log(chalk.yellow(`  Session ${options.sessionId} expired — starting fresh`));
+    this.presenter.note('warning', `  Session ${options.sessionId} expired — starting fresh`, 0);
     return { options: { ...options, sessionId: undefined } };
   }
 
@@ -677,7 +682,7 @@ export class IssueCommand extends CommandRunner {
     const toStage = options.to ? this.parseStage(options.to) : WorkflowStage.COMMIT;
 
     if (options?.customPlan && fromStage === WorkflowStage.FETCH) {
-      console.log(chalk.yellow('⚠  Custom plans skip the fetch stage; starting from plan.'));
+      this.presenter.note('warning', '⚠  Custom plans skip the fetch stage; starting from plan.', 0);
       fromStage = WorkflowStage.PLAN;
     }
 
@@ -721,9 +726,11 @@ export class IssueCommand extends CommandRunner {
   private warnWhenExtraReposAreNotSearched(options: IssueOptions): void {
     const [primaryRepo, ...otherRepos] = options.repos ?? [];
     if (!primaryRepo || otherRepos.length === 0) return;
-    console.warn(chalk.yellow(
-      `--custom-plan uses only the first --repos value "${primaryRepo}" to locate the source; not searched: ${otherRepos.join(', ')}`
-    ));
+    this.presenter.note(
+      'warning',
+      `--custom-plan uses only the first --repos value "${primaryRepo}" to locate the source; not searched: ${otherRepos.join(', ')}`,
+      { indent: 0, stream: 'stderr', logToFile: false },
+    );
   }
 
   private resolvePlanTokenIfNeeded(
@@ -772,14 +779,14 @@ export class IssueCommand extends CommandRunner {
   private printWorkflowHeader(ctx: ResolvedWorkflowContext): void {
     if (ctx.options?.silent) return;
 
-    console.log(chalk.bold.cyan('\n🚀 Complete Issue Workflow'));
-    console.log(chalk.gray('═'.repeat(70)));
-    console.log(chalk.gray(`Ticket: ${ctx.ticketKey}`));
-    console.log(chalk.gray(`Platform: ${ctx.trackerName}`));
+    this.presenter.accent(colors.bold('\n🚀 Complete Issue Workflow'));
+    this.presenter.separator({ glyph: '═' });
+    this.presenter.progress(`Ticket: ${ctx.ticketKey}`);
+    this.presenter.progress(`Platform: ${ctx.trackerName}`);
     if (ctx.action) {
-      console.log(chalk.gray(`Action: ${ctx.action}`));
+      this.presenter.progress(`Action: ${ctx.action}`);
     }
-    console.log(chalk.gray(`Stages: ${ctx.fromStage} → ${ctx.toStage}\n`));
+    this.presenter.progress(`Stages: ${ctx.fromStage} → ${ctx.toStage}\n`);
   }
 
   private async executeWorkflow(ctx: ResolvedWorkflowContext): Promise<void> {
@@ -867,7 +874,7 @@ export class IssueCommand extends CommandRunner {
   private async ensurePackageManagers(repos: Array<string | undefined>, silent?: boolean): Promise<void> {
     const repoDirs = [...new Set(repos.map(repo => resolveRepoBasePath(repo)))];
     for (const repoDir of repoDirs) await ensurePackageManagerAvailable({
-      repoDir, silent, prompts: createPackageManagerPrompts(this.promptService),
+      repoDir, silent, prompts: createPackageManagerPrompts(this.promptService), presenter: this.presenter,
     });
   }
 
@@ -909,7 +916,7 @@ export class IssueCommand extends CommandRunner {
       );
       sessionState = result.sessionState;
     } else if (skipReview && !options?.silent) {
-      console.log(chalk.gray('\n  Skipping review -- no file changes from implementation'));
+      this.presenter.progress('\n  Skipping review -- no file changes from implementation');
     }
 
     if (stagesToRun.includes(WorkflowStage.COMMIT) && planArtifact?.action !== 'investigate') {
@@ -943,9 +950,9 @@ export class IssueCommand extends CommandRunner {
     if (dirtyRepos.length === 0) return;
 
     if (!ctx.options?.silent) {
-      console.log(chalk.gray(
+      this.presenter.progress(
         `Commit policy allowed and stage range ends at ${ctx.toStage}: committing remaining changes`
-      ));
+      );
     }
     await this.executeCommitStage(
       ctx.ticketKey, planArtifact, dirtyRepos, ctx.options, ctx.trackerName, this.isCustomSourceRun(ctx), ctx.repos
@@ -962,9 +969,9 @@ export class IssueCommand extends CommandRunner {
   private reportReposSkippedForPriorChanges(ctx: ResolvedWorkflowContext, repos: (string | undefined)[]): void {
     if (ctx.options?.silent) return;
     for (const repo of repos) {
-      console.log(chalk.gray(
+      this.presenter.progress(
         `Not committing ${repo ?? 'the current directory'}: it already had uncommitted changes before implement started`
-      ));
+      );
     }
   }
 
@@ -979,17 +986,17 @@ export class IssueCommand extends CommandRunner {
 
   private printWorkflowComplete(ctx: ResolvedWorkflowContext): void {
     if (ctx.options?.silent) return;
-    console.log(chalk.bold.green('\n✔ Workflow Complete!'));
-    console.log(chalk.gray('═'.repeat(70)));
-    console.log(chalk.bold.cyan('\n🎯 Done!\n'));
+    this.presenter.printValue(colors.bold(colors.green('\n✔ Workflow Complete!')));
+    this.presenter.separator({ glyph: '═' });
+    this.presenter.accent(colors.bold('\n🎯 Done!\n'));
     if (ctx.options?.pr) {
-      console.log(chalk.cyan(`\n  ℹ  Run: wf issue:pr ${ctx.ticketKey} to create a pull request`));
+      this.presenter.accent(`\n  ℹ  Run: wf issue:pr ${ctx.ticketKey} to create a pull request`);
     }
   }
 
   private previewDryRun(ctx: ResolvedWorkflowContext): void {
     this.dryRunPreview.showHeader('issue', ctx.ticketKey);
-    console.log(chalk.gray(`   Stages : ${ctx.fromStage} → ${ctx.toStage}  |  Platform: ${ctx.trackerName}\n`));
+    this.presenter.progress(`   Stages : ${ctx.fromStage} → ${ctx.toStage}  |  Platform: ${ctx.trackerName}\n`);
 
     const counters: DryRunStageCounters = { totalApiCalls: 0, totalFilesCreated: 0, terminalLines: [] };
     const trackerDir = resolveArtifactDir(ctx.repoBaseDir, ctx.trackerName);
@@ -1173,7 +1180,7 @@ export class IssueCommand extends CommandRunner {
     for (const repo of repos) {
       this.printRepoSubheader(repos, repo);
       this.dryRunPreview.showNoSideEffects();
-      console.log(chalk.gray('     Displays: branch name, implementation steps, affected files'));
+      this.presenter.progress('     Displays: branch name, implementation steps, affected files');
       counters.totalApiCalls++;
       counters.totalFilesCreated++;
       counters.terminalLines.push(`✔ Implementation guide displayed for: ${repo ?? 'current directory'}`);
@@ -1203,7 +1210,7 @@ export class IssueCommand extends CommandRunner {
 
   private printRepoSubheader(repos: (string | undefined)[], repo: string | undefined): void {
     if (repos.length <= 1) return;
-    console.log(chalk.bold.cyan(`\n  ── ${repo ?? 'current directory'} ──`));
+    this.presenter.accent(colors.bold(`\n  ── ${repo ?? 'current directory'} ──`));
   }
 
   // eslint-disable-next-line max-lines-per-function
@@ -1259,7 +1266,7 @@ export class IssueCommand extends CommandRunner {
     for (const repo of repos) {
       this.printRepoSubheader(repos, repo);
       this.dryRunPreview.showNoSideEffects();
-      console.log(chalk.gray('     Displays: commit commands — user confirms before execution'));
+      this.presenter.progress('     Displays: commit commands — user confirms before execution');
       counters.terminalLines.push('✔ Commit message generated', '  Message: ' + ticketKey + ': <AI-generated>');
     }
   }
@@ -1296,7 +1303,7 @@ export class IssueCommand extends CommandRunner {
     wfSessionId: string | undefined
   ): { sessionState: SessionState | undefined; wfSessionId: string | undefined } {
     if (!sessionState || !this.sessionService.isExpired(sessionState)) return { sessionState, wfSessionId };
-    console.log(chalk.yellow(`  Session ${wfSessionId} expired — starting fresh`));
+    this.presenter.note('warning', `  Session ${wfSessionId} expired — starting fresh`, 0);
     return { sessionState: undefined, wfSessionId: undefined };
   }
 
@@ -1341,8 +1348,8 @@ export class IssueCommand extends CommandRunner {
   }
 
   private printSessionId(sessionId: string | undefined, silent?: boolean): void {
-    if (!silent) console.log(chalk.gray(`  wf session: ${sessionId}`));
-    if (silent && sessionId) console.log(`session:${sessionId}`);
+    if (!silent) this.presenter.progress(`  wf session: ${sessionId}`);
+    if (silent && sessionId) this.presenter.printValue(`session:${sessionId}`);
   }
 
   private async persistResolvedSessionAction(
@@ -1406,7 +1413,7 @@ export class IssueCommand extends CommandRunner {
     requestedAction: ResolutionAction,
     filename: string
   ): Promise<ResolutionAction> {
-    console.log(chalk.yellow(`  ⚠  Plan token action mismatch for ${filename}: plan contains '${planAction}', requested '${requestedAction}'.`));
+    this.presenter.note('warning', `  ⚠  Plan token action mismatch for ${filename}: plan contains '${planAction}', requested '${requestedAction}'.`, 0);
     if (!this.isInteractiveSession()) {
       throw new ValidationError(`Plan token action mismatch: '${filename}' contains '${planAction}' but '${requestedAction}' was requested. Pass the correct --action or re-run interactively to choose.`);
     }
@@ -1454,7 +1461,7 @@ export class IssueCommand extends CommandRunner {
       trackerName: ctx.trackerName, repo: ctx.options?.repos?.[0],
       skipExisting: ctx.skipExisting, baseDir: ctx.repoBaseDir, silent: ctx.options?.silent,
     });
-    if (ctx.options?.silent) console.log(artifact.path);
+    if (ctx.options?.silent) this.presenter.printValue(artifact.path);
     return artifact;
   }
 
@@ -1462,7 +1469,7 @@ export class IssueCommand extends CommandRunner {
     const artifact = this.agents.fetcher.loadFromDisk(
       ctx.ticketKey, ctx.trackerName, ctx.repoBaseDir, ctx.options?.silent
     );
-    if (ctx.options?.silent) console.log(artifact.path);
+    if (ctx.options?.silent) this.presenter.printValue(artifact.path);
     return artifact;
   }
 
@@ -1507,7 +1514,7 @@ export class IssueCommand extends CommandRunner {
       uiDesignScreenshots,
       figma: ctx.options?.figma,
     });
-    if (ctx.options?.silent) console.log(planArtifact.path);
+    if (ctx.options?.silent) this.presenter.printValue(planArtifact.path);
     return planArtifact;
   }
 
@@ -1616,7 +1623,7 @@ export class IssueCommand extends CommandRunner {
     const validation = this.sessionService.validateForStage(
       sessionState, stage, fingerprint, s => this.resolveStageFingerprint(s)
     );
-    for (const w of validation.warnings) console.log(chalk.yellow(`  ⚠ ${w}`));
+    for (const w of validation.warnings) this.presenter.note('warning', `  ⚠ ${w}`, 0);
     return validation;
   }
 
@@ -1646,8 +1653,9 @@ export class IssueCommand extends CommandRunner {
 
   private printStageHeader(isMultiRepo: boolean, silent: boolean | undefined, title: string): void {
     if (!isMultiRepo || silent) return;
-    console.log(chalk.bold.yellow('\n' + title));
-    console.log(chalk.gray('─'.repeat(70)));
+    this.presenter.blank();
+    this.presenter.heading(title);
+    this.presenter.separator();
   }
 
   /**
@@ -1674,7 +1682,7 @@ export class IssueCommand extends CommandRunner {
     if (silent || !this.isInteractiveSession()) {
       for (const repo of newRepos) {
         const repoPath = scaffoldNewRepo(repo, baseDir);
-        if (!silent) console.log(chalk.green(`  Scaffolded new repository: ${repoPath}`));
+        if (!silent) this.presenter.note('success', `  Scaffolded new repository: ${repoPath}`, 0);
       }
       return [...newRepos, ...repos];
     }
@@ -1686,19 +1694,13 @@ export class IssueCommand extends CommandRunner {
 
   private async promptManualRepoSetup(newRepos: string[], baseDir: string): Promise<string[]> {
     const resolved = newRepos.map(r => ({ name: r, dir: path.resolve(baseDir, '..', r) }));
-    console.log(chalk.yellow('\n  The plan requires new repositories that do not exist locally.'));
-    console.log(chalk.yellow('  Please create each directory and its wf.config.* file before continuing.\n'));
-    for (const r of resolved) {
-      console.log(chalk.cyan(`    ${r.name}`));
-      console.log(chalk.gray(`      Directory:  ${r.dir}`));
-      console.log(chalk.gray(`      Config:     ${r.dir}/wf.config.ts  (or .js / .json / .yaml / .yml)`));
-    }
+    this.presenter.requireNewRepositories(resolved);
     const ready = await this.promptService.confirm({
       message: 'Have you created the directories and config files listed above?', default: false,
     });
     if (!ready) return [];
     this.validateNewReposExist(resolved);
-    for (const r of resolved) console.log(chalk.green(`  Confirmed new repository: ${r.dir}`));
+    this.presenter.confirmNewRepositories(resolved);
     return resolved.map(r => r.name);
   }
 
@@ -1715,9 +1717,7 @@ export class IssueCommand extends CommandRunner {
       .filter((entry): entry is string => entry !== null);
     if (missing.length === 0) return;
 
-    console.log(chalk.red('\n  The following repos are still missing:'));
-    for (const m of missing) console.log(chalk.red(`    - ${m}`));
-    console.log('');
+    this.presenter.missingRepositories(missing);
     throw new ValidationError(
       'Cannot proceed — new repositories must have both a directory and a wf.config.* file. '
       + `Missing: ${missing.join(', ')}`
@@ -1849,7 +1849,7 @@ export class IssueCommand extends CommandRunner {
       repo, repos, options, isMultiRepo, sessionContext, planArtifact);
     const result = await this.agents.implementer.execute(ticketArtifact, planArtifact, implOpts);
     if (result?.type === 'investigation') {
-      console.log(chalk.bold.green('\n✔ Investigation workflow complete — no further stages will run'));
+      this.presenter.printValue(colors.bold(colors.green('\n✔ Investigation workflow complete — no further stages will run')));
       return { implementerResult: result, earlyReturn: true };
     }
     return { implementerResult: result, earlyReturn: false };
@@ -2137,7 +2137,7 @@ export class IssueCommand extends CommandRunner {
     if (repos.length <= 1) throw error;
     const repoLabel = repo ?? path.basename(process.cwd());
     const message = `Review stage failed for ${repoLabel}: ${error instanceof Error ? error.message : String(error)}`;
-    if (!options?.silent) console.log(chalk.yellow(`⚠ ${message}`));
+    if (!options?.silent) this.presenter.note('warning', `⚠ ${message}`, 0);
   }
 
   private scopeSessionContextToRepo<T extends { resumeProviderSessionId?: string; loadedSkills?: string[] }>(
@@ -2231,7 +2231,7 @@ export class IssueCommand extends CommandRunner {
     this.printReviewStatus(reviewArtifact, options?.silent);
     this.printOverwriteWarning(reviewArtifact, reviewContext);
     this.agents.reviewer.persistArtifact(reviewArtifact, ticketArtifact.ticketKey);
-    if (!options?.silent) console.log(chalk.gray('  Saved to ' + reviewArtifact.path));
+    if (!options?.silent) this.presenter.progress('  Saved to ' + reviewArtifact.path);
     const choice = await this.promptReviewResolution(reviewArtifact, options);
     if (choice === 'discuss') {
       await this.startReviewChat(
@@ -2243,12 +2243,12 @@ export class IssueCommand extends CommandRunner {
 
   private printOverwriteWarning(reviewArtifact: ReviewArtifact, reviewContext: ReviewRepoContext): void {
     if (!reviewContext.regenerate || reviewContext.options?.silent) return;
-    console.log(chalk.yellow(`⚠ Overwriting existing review artifact: ${reviewArtifact.path}`));
+    this.presenter.note('warning', `⚠ Overwriting existing review artifact: ${reviewArtifact.path}`, 0);
   }
 
   private printReviewStatus(artifact: ReviewArtifact, silent?: boolean): void {
     if (silent) {
-      console.log(artifact.path);
+      this.presenter.printValue(artifact.path);
       return;
     }
     this.reviewPresenter.displayReview(artifact.review);
@@ -2315,7 +2315,7 @@ export class IssueCommand extends CommandRunner {
       ...(reviewArtifactPath && { reviewArtifactPath }),
     }) ?? undefined;
     if (scopeSummary && scopeSummary !== planArtifact?.plan?.summary && !options?.silent) {
-      console.log(chalk.gray('  Using scope summary from prior review/plan'));
+      this.presenter.progress('  Using scope summary from prior review/plan');
     }
     return scopeSummary;
   }
@@ -2356,7 +2356,7 @@ export class IssueCommand extends CommandRunner {
 
   private printRepoHeader(isMultiRepo: boolean, repo: string | undefined, options: IssueOptions): void {
     if (isMultiRepo && !options?.silent) {
-      console.log(chalk.bold.cyan(`\n  ── ${repo ?? 'current directory'} ──`));
+      this.presenter.accent(colors.bold(`\n  ── ${repo ?? 'current directory'} ──`));
     }
   }
 

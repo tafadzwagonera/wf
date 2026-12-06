@@ -11,7 +11,7 @@
  *   4. the fidelity prompt contains the untracked file's path and its content literal
  */
 import * as fs from 'node:fs';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupHarness, countSpawns, distMainPath, readPrompt, runImplement, setupImplementHarness,
 } from './support/implement-cli-harness';
@@ -71,7 +71,7 @@ const failMissingDist = (): never => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  fidelity untracked-file evidence smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  fidelity untracked-file evidence smoke test\n')));
   if (!fs.existsSync(distMainPath)) failMissingDist();
   runScenario();
   summarise(counts);

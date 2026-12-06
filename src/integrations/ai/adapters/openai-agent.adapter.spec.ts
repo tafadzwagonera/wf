@@ -1,4 +1,5 @@
 import { Test } from '@nestjs/testing';
+import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -1428,6 +1429,21 @@ describe('OpenAIAgentAdapter', () => {
       const logCalls = consoleSpy.mock.calls.map(call => String(call[0]));
       expect(logCalls.some(message => message.includes('Agent completed in 3 turn(s)'))).toBe(true);
       expect(logCalls.some(message => message.includes('Usage: 1000 input / 500 output tokens'))).toBe(true);
+    });
+
+    it('prints completion through the presenter passed as the second constructor argument', async () => {
+      const repoDir = createManagedTempDir('openai-presenter-injection');
+      const mockRunResult = makeStreamedRun([], 'Done.', undefined, 3);
+      mockRunner.mockImplementation(() => ({ run: jest.fn(async () => mockRunResult), config: {} }));
+      const mockPresenter = {
+        agentLine: jest.fn(), accent: jest.fn(), section: jest.fn(), note: jest.fn(),
+        progress: jest.fn(), printValue: jest.fn(), blank: jest.fn(), outcome: jest.fn(),
+      };
+      const adapter = new OpenAIAgentAdapter(makeConfigService(), mockPresenter as unknown as CliPresenter);
+
+      await adapter.generateAndVerify(makeParams(repoDir));
+
+      expect(mockPresenter.agentLine.mock.calls).toContainEqual(['openai-agent', 'Agent completed in 3 turn(s).', 'success']);
     });
 
     it('logs the input and output cost split without an approximation marker', async () => {

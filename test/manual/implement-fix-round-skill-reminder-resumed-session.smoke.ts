@@ -14,7 +14,7 @@
  * Calls the compiled CLI against a fake `claude` that answers the plan stage and records every prompt.
  * Spends no API credits.
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupPlanImplementHarness, PLAN_SESSION_ID, readPrompts, runPlanThroughImplement, setupPlanImplementHarness,
   type PlanImplementHarness,
@@ -71,7 +71,7 @@ const runScenario = (): void => {
 };
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\n plan -> implement: fix round reminds the model of every loaded skill\n'));
+  console.log(colors.bold('\n plan -> implement: fix round reminds the model of every loaded skill\n'));
   runScenario();
   summarise(counts);
 }

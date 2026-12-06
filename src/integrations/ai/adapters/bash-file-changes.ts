@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 import { DIFF_LINE_CAP, formatEditDiffLines } from '../../../common/utils/edit-diff-lines';
 
 const MAX_SNAPSHOT_FILE_BYTES = 256 * 1024;
@@ -51,20 +51,24 @@ export const snapshotChangedFiles = (repoDir: string): FileSnapshot => {
   return snapshot;
 };
 
-export const trySnapshotChangedFiles = (repoDir: string, label: string): FileSnapshot | null => {
+export const trySnapshotChangedFiles = (
+  repoDir: string, label: string, presenter: CliPresenter = new CliPresenter(),
+): FileSnapshot | null => {
   try {
     return snapshotChangedFiles(repoDir);
   } catch (error) {
     const reason = error instanceof Error ? error.message.split('\n')[0] : 'unknown error';
-    console.log(chalk.gray(`  [${label}] Diff for shell edits unavailable: ${reason}`));
+    presenter.agentLine(label, `Diff for shell edits unavailable: ${reason}`, 'muted');
     return null;
   }
 };
 
-export const logFileChange = ({ relativePath, action, oldText, newText }: FileChange, label: string): void => {
-  console.log(chalk.gray(`  [${label}] File ${action}: ${relativePath}`));
+export const logFileChange = (
+  { relativePath, action, oldText, newText }: FileChange, label: string, presenter: CliPresenter = new CliPresenter(),
+): void => {
+  presenter.agentLine(label, `File ${action}: ${relativePath}`, 'muted', { logToFile: true });
   const diff = { oldText, newText, startLine: 1, maxLines: DIFF_LINE_CAP };
-  for (const line of formatEditDiffLines(diff)) console.log(line);
+  for (const line of formatEditDiffLines(diff)) presenter.printValue(line, { logToFile: false });
 };
 
 export const readHeadContent = (repoDir: string, relativePath: string): string | null => {

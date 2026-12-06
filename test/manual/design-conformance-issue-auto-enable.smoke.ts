@@ -27,7 +27,7 @@
  * Teardown: temp repos, fake CLIs, screenshot dirs and stub server removed.
  */
 
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter } from './support/reporter';
 import {
   argAfter, assertDistExists, cleanupScenario, conformanceInvocations, createScenario, heroFinding,
@@ -199,7 +199,7 @@ async function main(): Promise<void> {
   } finally {
     await stopStubServer(stub);
   }
-  console.log(chalk.bold(`\nSummary: ${counts.passed} passed, ${counts.failed} failed`));
+  console.log(colors.bold(`\nSummary: ${counts.passed} passed, ${counts.failed} failed`));
   process.exit(counts.failed > 0 ? 1 : 0);
 }
 

@@ -17,8 +17,8 @@
  * This is a live-process regression guard for a fix applied after code review:
  * renderExamplesSection originally dropped example.comment entirely, silently
  * regressing UX the old printExamples helper had. Unit tests cover the
- * renderer's return value with a mocked chalk; this test instead spawns the
- * built CLI as a real child process (non-TTY stdout, so chalk's real color
+ * renderer's return value with mocked colours; this test instead spawns the
+ * built CLI as a real child process (non-TTY stdout, so the real color
  * logic runs and disables ANSI codes) to confirm the fix holds end-to-end.
  *
  * No AI / API keys required — --help never executes command logic, and the

@@ -8,43 +8,6 @@ import { restoreEnv, withEnv } from '../../../common/testing/env';
 
 jest.mock('node:readline', () => ({ createInterface: jest.fn(), cursorTo: jest.fn(), clearLine: jest.fn() }));
 
-// Mock chalk before any imports
-jest.mock('chalk', () => {
-  const identity = (s: any) => s;
-
-  // Create chainable color methods
-  const createChain = () => {
-    const chain: any = identity;
-    chain.bold = identity;
-    chain.dim = identity;
-    chain.italic = identity;
-    chain.underline = identity;
-    chain.inverse = identity;
-    chain.strikethrough = identity;
-    chain.black = identity;
-    chain.red = identity;
-    chain.green = identity;
-    chain.yellow = identity;
-    chain.blue = identity;
-    chain.magenta = identity;
-    chain.cyan = identity;
-    chain.white = identity;
-    chain.gray = identity;
-    chain.grey = identity;
-    return chain;
-  };
-
-  const chalk = createChain();
-  chalk.bold = createChain();
-  chalk.bold.cyan = identity;
-  chalk.bold.magenta = identity;
-
-  return {
-    default: chalk,
-    ...chalk,
-  };
-});
-
 describe('ChatUIService', () => {
   let service: ChatUIService;
   let consoleLogSpy: jest.SpyInstance;

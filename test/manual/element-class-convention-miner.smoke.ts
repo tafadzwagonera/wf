@@ -15,7 +15,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   detectRepoConventions,
   formatRepoConventionsPromptSection,
@@ -105,7 +105,7 @@ function checkVariantAPrompt(ctx: DesignCtx): void {
 }
 
 function runVariantA(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nVariant A: 3 files agree on h2 class → high-confidence convention'));
+  console.log(colors.bold(colors.cyan('\nVariant A: 3 files agree on h2 class → high-confidence convention')));
   const dir = makeRepo('a');
   repos.push(dir);
   for (const n of ['A', 'B', 'C']) {
@@ -135,7 +135,7 @@ function checkVariantBPrompt(ctx: DesignCtx): void {
 }
 
 function runVariantB(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nVariant B: 2 files (below threshold) → no convention reported'));
+  console.log(colors.bold(colors.cyan('\nVariant B: 2 files (below threshold) → no convention reported')));
   const ctx = setupVariantB(repos);
   const conv = ctx.designSystem?.classConventions.find(c => c.element === 'h4');
   if (conv) {
@@ -184,7 +184,7 @@ function checkVariantCGapOnly(conv: ClassConvention | undefined): void {
 }
 
 function runVariantC(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nVariant C: grid-gap detection → modalClasses contains only gap-* token'));
+  console.log(colors.bold(colors.cyan('\nVariant C: grid-gap detection → modalClasses contains only gap-* token')));
   const dir = makeRepo('c');
   repos.push(dir);
   for (const n of ['A', 'B', 'C']) {
@@ -206,7 +206,7 @@ function setupVariantD(repos: string[]) {
 }
 
 function runVariantD(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nVariant D: class order canonicalisation → same convention despite different attribute order'));
+  console.log(colors.bold(colors.cyan('\nVariant D: class order canonicalisation → same convention despite different attribute order')));
   const ctx = setupVariantD(repos);
   const conv = ctx.designSystem?.classConventions.find(c => c.element === 'h3');
   if (conv?.confidence === 'high') {

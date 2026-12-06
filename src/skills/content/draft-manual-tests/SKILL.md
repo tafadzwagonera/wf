@@ -107,7 +107,7 @@ runManualTest().catch(error => {
 Shared pass/fail reporter; `summarise` prints a human-readable tally and exits 1 on any failure:
 
 ```typescript
-import chalk from 'chalk';
+import { colors } from './colors';
 
 export interface TestCounts { passed: number; failed: number }
 
@@ -120,12 +120,12 @@ export interface Reporter {
 export function createReporter(): Reporter {
   const counts: TestCounts = { passed: 0, failed: 0 };
   const pass = (msg: string): void => {
-    console.log(chalk.green(`  PASS  ${msg}`));
+    console.log(colors.green(`  PASS  ${msg}`));
     counts.passed++;
   };
   const fail = (msg: string, detail?: string): void => {
     const suffix = detail ? '\n    → ' + detail : '';
-    console.error(chalk.red('  FAIL  ' + msg + suffix));
+    console.error(colors.red('  FAIL  ' + msg + suffix));
     counts.failed++;
   };
   return { counts, pass, fail };
@@ -139,6 +139,17 @@ export function summarise(counts: TestCounts): void {
   if (counts.failed > 0) process.exit(1);
 }
 ```
+
+### Helper — `test/manual/support/colors.ts`
+
+```ts
+const wrap = (open: number, close: number) => (text: string): string =>
+  process.env.NO_COLOR || ['0', 'false'].includes(process.env.FORCE_COLOR ?? '') ? text : `\u001B[${open}m${text}\u001B[${close}m`;
+
+export const colors = { green: wrap(32, 39), red: wrap(31, 39), bold: wrap(1, 22) };
+```
+
+A repo with its own colour helper re-exports that instead. The wf repo does this: its `test/manual/support/colors.ts` re-exports `colors` from `src/common/presentation/theme.ts`.
 
 Scenario-specific harnesses (temp git repos, fake home directories, CLI spawners) live beside it in `test/manual/support/` and are reused across tests rather than re-implemented inline.
 

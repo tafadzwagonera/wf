@@ -18,7 +18,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
 import { SonarStageService } from '../../src/review/sonar-stage.service';
 import * as sonarScannerModule from '../../src/review/sonar-scanner';
@@ -115,7 +115,7 @@ async function runTest1(
   capturedRefs: string[],
   expectedDevelopMergeBase: string,
 ): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 1: heuristic picks develop when no manifest is recorded'));
+  console.log(colors.bold(colors.cyan('\nTest 1: heuristic picks develop when no manifest is recorded')));
   await sonarStageService.scanIfEnabled({ repoDir, force: true, allowPrompt: true, onProgress: () => {} });
   checkHeuristicPicksDevelop(capturedRefs, expectedDevelopMergeBase);
 }
@@ -168,7 +168,7 @@ async function runTest2(
   capturedRefs: string[],
   expectedReleaseMergeBase: string,
 ): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 2: manifest-recorded source branch wins over heuristic'));
+  console.log(colors.bold(colors.cyan('\nTest 2: manifest-recorded source branch wins over heuristic')));
   setupTest2Manifest(repoDir);
   await sonarStageService.scanIfEnabled({ repoDir, force: true, trackerName: 'jira', allowPrompt: true, onProgress: () => {} });
   checkManifestSourceBranchWins(capturedRefs, expectedReleaseMergeBase);

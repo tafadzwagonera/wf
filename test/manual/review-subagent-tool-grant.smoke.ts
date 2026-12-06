@@ -23,7 +23,7 @@
  * Teardown: both harness temp roots (repo, bin, home, prompts) are removed.
  */
 import * as fs from 'node:fs';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupReviewHarness, countReviewSpawns, distMainPath, readAllowedTools, readReviewPrompt,
   runReview, setupReviewHarness, type ReviewHarness,
@@ -94,7 +94,7 @@ const failMissingDist = (): never => {
 };
 
 function main(): void {
-  console.log(chalk.bold.cyan('\n  Review sub-agent tool grant — smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Review sub-agent tool grant — smoke test\n')));
   if (!fs.existsSync(distMainPath)) failMissingDist();
   verifyReviewToolGrants();
   verifyPlanToolGrants();

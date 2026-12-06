@@ -12,7 +12,7 @@
  *
  * @returns void
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { buildCliArgs } from '../../src/integrations/ai/adapters/claude-cli-runner';
@@ -75,7 +75,7 @@ function checkAnthropicStageToolsLacksSkill(stageAgentSource: string): void {
 }
 
 function main(): void {
-  console.log(chalk.bold('\nSkill tool CLI allowlist smoke test\n'));
+  console.log(colors.bold('\nSkill tool CLI allowlist smoke test\n'));
   const adapterSource = fs.readFileSync(path.join(process.cwd(), 'src/integrations/ai/adapters/claude-cli.adapter.ts'), 'utf-8');
   const stageAgentSource = fs.readFileSync(path.join(process.cwd(), 'src/integrations/ai/stage-agent.service.ts'), 'utf-8');
   checkImplementToolsIncludesSkill(adapterSource);

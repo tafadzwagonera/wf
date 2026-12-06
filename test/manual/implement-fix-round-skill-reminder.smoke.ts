@@ -12,7 +12,7 @@
  *
  * Calls `node dist/main.js issue:implement` against a fake `claude` that records every prompt. Spends no API credits.
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupHarness, countSpawns, readPrompt, runImplement, setupImplementHarness, type ImplementHarness,
 } from './support/implement-cli-harness';
@@ -64,7 +64,7 @@ const runScenario = (): void => {
 };
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\n implement: verification fix round sends a skill reminder, not the skill text\n'));
+  console.log(colors.bold('\n implement: verification fix round sends a skill reminder, not the skill text\n'));
   runScenario();
   summarise(counts);
 }

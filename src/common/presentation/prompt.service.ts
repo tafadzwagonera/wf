@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import chalk from 'chalk';
+import { colors } from './theme';
 import inquirer from 'inquirer';
 
 type Choice<T> = { name: string; value: T };
@@ -27,7 +27,7 @@ export interface CheckboxOptions<T extends string> extends BasePromptOptions<T[]
 
 const defaultPrefix = ' ';
 
-export const questionMarkPrefix = chalk.green('?');
+export const questionMarkPrefix = colors.green('?');
 
 @Injectable()
 export class PromptService {

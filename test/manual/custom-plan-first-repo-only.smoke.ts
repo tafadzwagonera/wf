@@ -21,7 +21,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { cleanupPlanHarness, runPlanCli, runWfCli, setupPlanHarness, type PlanHarness } from './support/plan-cli-harness';
 import { createReporter, summarise } from './support/reporter';
 
@@ -110,7 +110,7 @@ function verifyIssueDoesNotSearchSecondRepo(): void {
   }, ['repo-b']);
 }
 
-console.log(chalk.bold('\ncustom-plan-first-repo-only smoke test\n'));
+console.log(colors.bold('\ncustom-plan-first-repo-only smoke test\n'));
 verifyExtraReposAreIgnoredWithWarning();
 verifyWarningSurvivesSilentMode();
 verifySingleRepoDoesNotWarn();

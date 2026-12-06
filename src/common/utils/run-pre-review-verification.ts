@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
-import chalk from 'chalk';
+import { CliPresenter } from '../presentation/cli-presenter.service';
 import { appendToLogFile } from '../logger/log-file-writer';
 import { runDependencyInstallForVerification } from './install-dependencies';
 import { cleanStaleVerificationWorktrees, createVerificationSnapshot } from './verification-snapshot';
@@ -153,7 +153,7 @@ const printVerificationStart = (
   options: PreReviewVerificationOptions, scripts: string[], packageManager: string
 ): void => {
   if (!options.silent && scripts.length > 0) {
-    console.log(chalk.gray(`  Running pre-review verification (${packageManager})...`));
+    new CliPresenter().progress(`  Running pre-review verification (${packageManager})...`);
   }
 };
 

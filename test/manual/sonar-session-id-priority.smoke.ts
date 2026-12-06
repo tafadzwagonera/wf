@@ -19,7 +19,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
 import { SonarStageService } from '../../src/review/sonar-stage.service';
 import { SessionService } from '../../src/common/session/session.service';
@@ -102,7 +102,7 @@ async function saveSessionPair(sessionService: SessionService): Promise<void> {
 }
 
 async function setupSessionsAndCheckTest1(sessionService: SessionService): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 1: findByProviderSessionId picks the most recent match'));
+  console.log(colors.bold(colors.cyan('\nTest 1: findByProviderSessionId picks the most recent match')));
   await saveSessionPair(sessionService);
   const found = await sessionService.findByProviderSessionId('provider-abc', 'plan');
   if (found?.sessionId === 'newer-session' && found.sourceBranch === 'release/2026') {
@@ -124,7 +124,7 @@ async function runAndCheckTest2Bypass(
   repoDir: string,
   expectedReleaseMergeBase: string,
 ): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 2: scanIfEnabled uses --session-id, bypassing manifest/reflog'));
+  console.log(colors.bold(colors.cyan('\nTest 2: scanIfEnabled uses --session-id, bypassing manifest/reflog')));
   const capturedScopes: unknown[] = [];
   const { reflogCallsRef, manifestCallsRef, restoreScan } = setupTest2Mocks(sonarStageService, capturedScopes);
   await sonarStageService.scanIfEnabled({ repoDir, force: true, ticketKey: 'PROJ-1', providerSessionId: 'provider-abc', allowPrompt: true, onProgress: () => {} });

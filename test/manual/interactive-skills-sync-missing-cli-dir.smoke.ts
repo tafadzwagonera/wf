@@ -12,7 +12,7 @@
  *   5. stdout has no per-skill status lines
  */
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 import {
   createFakeHome,
@@ -40,7 +40,7 @@ const checkFailureWithoutSideEffects = (home: string): void => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  Interactive skills sync missing CLI dir smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Interactive skills sync missing CLI dir smoke test\n')));
   const home = createFakeHome();
   try {
     checkFailureWithoutSideEffects(home);

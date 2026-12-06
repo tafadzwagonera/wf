@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 
 const DIST_MAIN = path.join(__dirname, '../../dist/main.js');
@@ -51,14 +51,14 @@ const runCowsay = (cwd: string): CliResult => {
 };
 
 const checkValidSkillAccepted = (repoDir: string): void => {
-  console.log(chalk.bold('Test 1: react is accepted'));
+  console.log(colors.bold('Test 1: react is accepted'));
   const result = runCowsay(repoDir);
   assert('issue:cowsay exits 0', result.exitCode === 0, result.output);
   assert('no "Invalid wf config" in output', !result.output.includes('Invalid wf config'), result.output);
 };
 
 const checkTypoRejected = (repoDir: string): void => {
-  console.log(chalk.bold('\nTest 2: reactjs is rejected'));
+  console.log(colors.bold('\nTest 2: reactjs is rejected'));
   const result = runCowsay(repoDir);
   assert('issue:cowsay exits 1', result.exitCode === 1, `exit ${result.exitCode}`);
   assert('output names stages.plan.skills', result.output.includes('stages.plan.skills'), result.output);
@@ -66,7 +66,7 @@ const checkTypoRejected = (repoDir: string): void => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  react config acceptance smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  react config acceptance smoke test\n')));
   const validRepo = writeRepoWithSkill('react');
   const typoRepo = writeRepoWithSkill('reactjs');
   try {

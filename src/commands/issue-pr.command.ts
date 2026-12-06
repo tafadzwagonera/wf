@@ -1,3 +1,4 @@
+import { Optional } from '@nestjs/common';
 import { Command, CommandRunner, Option } from 'nest-commander';
 import { ConfigService } from '@nestjs/config';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
@@ -6,14 +7,15 @@ import { GitService } from '../integrations/git/git.service';
 import { IssueTrackerFeature } from '../integrations/issue-trackers/issue-tracker-adapter.interface';
 import { ValidationError, FileSystemError, PlanArtifactNotFoundError } from '../common/utils/errors';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
-import { printCommandHeader } from '../common/utils/command-header.helper';
+import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { resolveArtifactDir, resolveRepoBasePath } from '../agents/utils';
 import { parsePlanArtifact, resolvePlanArtifactReference } from '../common/utils/plan-artifact';
 import type { PlanArtifactReference, ResolutionAction } from '../common/types/plan-artifact.schema';
 import type { PlanStep } from '../common/types/ai.schema';
 import type { ResolutionPlan } from '../integrations/ai/ai.service';
 import { parseReposOption } from './utils/repos-option';
-import chalk from 'chalk';
+import { colors } from '../common/presentation/theme';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -26,14 +28,6 @@ interface IssuePrOptions {
   silent?: boolean;
   title?: string;
 }
-const warnOnIgnoredRepos = (repos?: string[]): void => {
-  if ((repos?.length ?? 0) > 1) {
-    console.log(
-      chalk.yellow(`⚠ Only the first repository will be used for issue:pr. Ignoring: ${(repos ?? []).slice(1).join(', ')}`)
-    );
-  }
-};
-
 /**
  * Command to create a pull request from a plan artifact.
  * Resolves the ticket's canonical plan through its sidecar manifest, parses it
@@ -50,15 +44,16 @@ export class IssuePrCommand extends CommandRunner {
     private readonly issueTrackerService: IssueTrackerService,
     private readonly dryRunPreview: DryRunPreviewService,
     private readonly gitService: GitService,
-    private readonly configService: ConfigService
+    private readonly configService: ConfigService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter()
   ) {
     super();
   }
 
   async run(passedParams: string[], options?: IssuePrOptions): Promise<void> {
     if (!options?.silent) {
-      printCommandHeader('issue:pr');
-      warnOnIgnoredRepos(options?.repos);
+      this.presenter.commandHeader(COMMAND_DOCS['issue:pr']);
+      this.presenter.warnOnIgnoredRepos('issue:pr', options?.repos);
     }
 
     await executeAsyncWithCatch({ fn: async () => {
@@ -72,7 +67,7 @@ export class IssuePrCommand extends CommandRunner {
 
   private previewDryRun(ticketKey: string | null, options?: IssuePrOptions): void {
     this.dryRunPreview.showHeader('issue:pr', ticketKey ?? undefined);
-    console.log(chalk.gray(`   Would create PR for ticket: ${ticketKey ?? '<unknown>'}  |  base: ${options?.base ?? 'main'}\n`));
+    this.presenter.progress(`   Would create PR for ticket: ${ticketKey ?? '<unknown>'}  |  base: ${options?.base ?? 'main'}\n`);
     this.dryRunPreview.showSummary({
       apiCallCount: 1, fileCreatedCount: 0, fileModifiedCount: 0, gitOperationCount: 0,
       terminalOutputLines: ['PR URL: <would be printed here>'],
@@ -95,7 +90,7 @@ export class IssuePrCommand extends CommandRunner {
       throw new ValidationError('The active tracker adapter does not support pull request creation.');
     }
     const prUrl = await adapter.createPullRequest(prParams);
-    console.log(options?.silent ? prUrl : chalk.bold.cyan(`\n✔ Pull request created: ${prUrl}\n`));
+    this.presenter.printValue(options?.silent ? prUrl : colors.bold(colors.cyan(`\n✔ Pull request created: ${prUrl}\n`)));
   }
 
   private async buildPrParams(ticketKey: string, plan: ResolutionPlan, planPath: string, options?: IssuePrOptions) {
@@ -144,11 +139,13 @@ export class IssuePrCommand extends CommandRunner {
   }
 
   private printPrHeader(ticketKey: string, head: string, base: string, title: string): void {
-    console.log(chalk.bold.cyan('\n🔀 Creating Pull Request\n'));
-    console.log(chalk.gray(`  Ticket : ${ticketKey}`));
-    console.log(chalk.gray(`  Head   : ${head}`));
-    console.log(chalk.gray(`  Base   : ${base}`));
-    console.log(chalk.gray(`  Title  : ${title}\n`));
+    this.presenter.blank();
+    this.presenter.heading('Creating Pull Request', '🔀');
+    this.presenter.blank();
+    this.presenter.progress(`  Ticket : ${ticketKey}`);
+    this.presenter.progress(`  Head   : ${head}`);
+    this.presenter.progress(`  Base   : ${base}`);
+    this.presenter.progress(`  Title  : ${title}\n`);
   }
 
   @Option({

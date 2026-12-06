@@ -21,7 +21,7 @@ import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { once } from 'node:events';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { AnthropicAdapter } from '../../src/integrations/ai/adapters/anthropic.adapter';
@@ -215,7 +215,7 @@ function assertContent(result: AIResponse): boolean {
 }
 
 async function runCase(adapter: AnthropicAdapter, capturedRequests: CapturedRequest[], tc: TestCase): Promise<boolean> {
-  console.log(chalk.bold(`\nCase: ${tc.label}`));
+  console.log(colors.bold(`\nCase: ${tc.label}`));
   capturedRequests.length = 0;
   const result = await executeAdapter(adapter, tc);
   if (result === null) return false;
@@ -258,9 +258,9 @@ async function runTests(adapter: AnthropicAdapter, capturedRequests: CapturedReq
   }
   console.log('');
   if (exitCode === 0) {
-    console.log(chalk.bold.green('All cases passed.'));
+    console.log(colors.bold(colors.green('All cases passed.')));
   } else {
-    console.log(chalk.bold.red('One or more cases failed.'));
+    console.log(colors.bold(colors.red('One or more cases failed.')));
   }
   return exitCode;
 }
@@ -307,7 +307,7 @@ async function main(): Promise<void> {
   try {
     exitCode = await runWithApp(repoDir, baseUrl, capturedRequests);
   } catch (err) {
-    console.error(chalk.red('Fatal error:'), formatFatalError(err));
+    console.error(colors.red('Fatal error:'), formatFatalError(err));
     exitCode = 1;
   } finally {
     teardownSmoke(originalCwd, server, tempRoot, exitCode);

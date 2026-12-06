@@ -14,7 +14,7 @@
 import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter } from './support/reporter';
 
 const repoRoot = path.join(__dirname, '..', '..');
@@ -73,7 +73,7 @@ function verifyRequiredFlags(helpOutput: string): void {
 }
 
 function runTest1(): void {
-  console.log(chalk.bold('Test 1: issue:generate help includes short and long flags'));
+  console.log(colors.bold('Test 1: issue:generate help includes short and long flags'));
   try {
     const helpOutput = run('yarn start issue:generate -h');
     verifyRequiredFlags(helpOutput);
@@ -93,7 +93,7 @@ function verifyColumnAlignment(helpOutput: string): void {
 }
 
 function runTest2(): void {
-  console.log(chalk.bold('Test 2: help option descriptions are column-aligned'));
+  console.log(colors.bold('Test 2: help option descriptions are column-aligned'));
   try {
     const helpOutput = run('yarn start issue:generate -h');
     verifyColumnAlignment(helpOutput);
@@ -117,7 +117,7 @@ function verifyLineLength(helpOutput: string): void {
 }
 
 function runTest3(): void {
-  console.log(chalk.bold('Test 3: help lines stay within 80 characters'));
+  console.log(colors.bold('Test 3: help lines stay within 80 characters'));
   try {
     const helpOutput = run('yarn start issue:generate -h');
     verifyLineLength(helpOutput);
@@ -155,7 +155,7 @@ function verifyReadmeMarkers(readme: string): void {
 }
 
 function runTest4(): void {
-  console.log(chalk.bold('Test 4: docs/commands.md contains generated issue command doc blocks'));
+  console.log(colors.bold('Test 4: docs/commands.md contains generated issue command doc blocks'));
   try {
     const readme = fs.readFileSync(readmePath, 'utf8');
     verifyReadmeMarkers(readme);
@@ -165,7 +165,7 @@ function runTest4(): void {
 }
 
 function runTest5(): void {
-  console.log(chalk.bold('Test 5: generated docs sync is idempotent'));
+  console.log(colors.bold('Test 5: generated docs sync is idempotent'));
   try {
     const firstSync = run('yarn sync:generated-docs');
     const secondSync = run('yarn sync:generated-docs');
@@ -180,7 +180,7 @@ function runTest5(): void {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n🧪 issue help/doc sync smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n🧪 issue help/doc sync smoke test\n')));
 
   runTest1();
   runTest2();
@@ -188,7 +188,7 @@ async function main(): Promise<void> {
   runTest4();
   runTest5();
 
-  console.log(chalk.bold('\nSummary'));
+  console.log(colors.bold('\nSummary'));
   console.log(`  Passed: ${counts.passed}`);
   console.log(`  Failed: ${counts.failed}`);
 

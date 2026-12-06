@@ -1,6 +1,7 @@
 import * as path from 'path';
 import { ConfigurationError } from '../common/errors/app.error';
 import { appendToLogFile } from '../common/logger/log-file-writer';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { readRuntimeAsset } from '../common/utils/runtime-assets';
 
 export const TDD_SKILL_ID = 'test-driven-development';
@@ -31,7 +32,7 @@ const loadSkillSection = async (skillId: string): Promise<string> => {
 
 const loadOneSkill = async (skillId: string, backend: string, color: (text: string) => string): Promise<string> => {
   const section = await loadSkillSection(skillId);
-  console.log(color(`  [${backend}] Skill('${skillId}') loaded`));
+  new CliPresenter().printValue(color(`  [${backend}] Skill('${skillId}') loaded`), { logToFile: false });
   appendToLogFile('INFO', `Skill('${skillId}') loaded`, backend);
   return section;
 };
@@ -44,7 +45,10 @@ export const splitSkillsByLoaded = (
 });
 
 export const logSkippedSkill = (skillId: string, backend: string, color: (text: string) => string): void => {
-  console.log(color(`  [${backend}] Skill('${skillId}') already loaded in session, skipping`));
+  new CliPresenter().printValue(
+    color(`  [${backend}] Skill('${skillId}') already loaded in session, skipping`),
+    { logToFile: false },
+  );
   appendToLogFile('INFO', `Skill('${skillId}') already loaded in session, skipping`, backend);
 };
 

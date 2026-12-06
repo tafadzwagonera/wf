@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { colors } from './theme';
 
 export type TraceProvenance = 'evidence-based' | 'best-effort' | 'unavailable';
 
@@ -10,10 +10,10 @@ export const PROVENANCE_LABELS: Record<TraceProvenance, string> = {
   unavailable: 'Provenance: unavailable (no concrete code-path trace could be inferred from the diff)',
 };
 
-export const PROVENANCE_COLORS: Record<TraceProvenance, typeof chalk.green> = {
-  'evidence-based': chalk.green,
-  'best-effort': chalk.yellow,
-  unavailable: chalk.gray,
+export const PROVENANCE_COLORS: Record<TraceProvenance, typeof colors.green> = {
+  'evidence-based': colors.green,
+  'best-effort': colors.yellow,
+  unavailable: colors.gray,
 };
 
 export const TRACE_DETAIL_LINES: Record<'evidence-based' | 'unavailable', (s: SectionLabel) => string> = {

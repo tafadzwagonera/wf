@@ -1,39 +1,7 @@
-// Mock chalk before any imports
 jest.mock('../common/utils/ensure-package-manager-available', () => ({
   ensurePackageManagerAvailable: jest.fn().mockResolvedValue({ status: 'not-applicable' }),
   createPackageManagerPrompts: jest.fn(),
 }));
-jest.mock('chalk', () => {
-  const identity = (s: any) => s;
-  const makeChain = () => {
-    const chain: any = identity;
-    for (const name of [
-      'bold',
-      'dim',
-      'italic',
-      'underline',
-      'inverse',
-      'strikethrough',
-      'black',
-      'red',
-      'green',
-      'yellow',
-      'blue',
-      'magenta',
-      'cyan',
-      'white',
-      'gray',
-      'grey',
-    ]) {
-      chain[name] = identity;
-    }
-    return chain;
-  };
-  const chalk = makeChain();
-  chalk.bold = makeChain();
-  return { default: chalk, ...chalk };
-});
-
 jest.mock('../common/utils/ensure-wf-home', () => ({
   ensureWfHome: jest.fn(),
 }));
@@ -683,7 +651,7 @@ describe('IssueCommand', () => {
   describe('--custom-plan with multiple --repos', () => {
     const runCustomPlan = async (repos: string[]) => {
       const command = await buildCommand();
-      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const warnSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
       const existsSyncSpy = jest.spyOn(require('fs'), 'existsSync').mockReturnValue(true);
       const ctx = await (command as any).validateAndResolveInputs([], {
         customPlan: 'spec.md', action: 'fix', repos, silent: true,
@@ -5285,5 +5253,30 @@ describe('IssueCommand', () => {
       expect(loggedLines.some(line => line.includes('Review stage failed for repo-a: plan exploded'))).toBe(true);
       expect(reviewer.execute).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it('prints the workflow banner and completion with the double rule', async () => {
+    const command = await buildCommand();
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const ctx = { ticketKey: 'PROJ-1', trackerName: 'jira', fromStage: 'fetch', toStage: 'commit', options: {} };
+
+    (command as any).printWorkflowHeader(ctx);
+    (command as any).printWorkflowComplete(ctx);
+
+    const rules = logSpy.mock.calls.map(([line]) => String(line)).filter(line => /[\u2500\u2550]{70}/.test(line));
+    expect(rules).toHaveLength(2);
+    for (const rule of rules) expect(rule).toContain('\u2550'.repeat(70));
+    logSpy.mockRestore();
+  });
+
+  it('keeps the light rule for per-stage headers', async () => {
+    const command = await buildCommand();
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    (command as any).printStageHeader(true, false, '\ud83d\udd0d Reviewing');
+
+    const printed = logSpy.mock.calls.map(([line]) => String(line));
+    expect(printed.some(line => line.includes('\u2500'.repeat(70)))).toBe(true);
+    logSpy.mockRestore();
   });
 });

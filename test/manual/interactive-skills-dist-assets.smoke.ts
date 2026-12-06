@@ -12,7 +12,7 @@
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { skillTaxonomy } from '../../src/skills/skill-taxonomy';
 import { createReporter, summarise } from './support/reporter';
 import { contentDir, repoRoot } from './support/skills-sync-harness';
@@ -24,13 +24,13 @@ const assert = (label: string, condition: boolean, detail?: string): void =>
 const distContentDir = path.join(repoRoot, 'dist', 'skills', 'content');
 
 const checkBuild = (): void => {
-  console.log(chalk.bold('Test 1: yarn build'));
+  console.log(colors.bold('Test 1: yarn build'));
   const build = spawnSync('yarn', ['build'], { cwd: repoRoot, encoding: 'utf8' });
   assert('yarn build exits 0', build.status === 0, build.stderr);
 };
 
 const checkAssets = (): void => {
-  console.log(chalk.bold('\nTest 2: dist assets match src'));
+  console.log(colors.bold('\nTest 2: dist assets match src'));
   for (const id of Object.keys(skillTaxonomy)) {
     const distFile = path.join(distContentDir, id, 'SKILL.md');
     const srcFile = path.join(contentDir, id, 'SKILL.md');
@@ -41,13 +41,13 @@ const checkAssets = (): void => {
 };
 
 const checkNoOrphans = (): void => {
-  console.log(chalk.bold('\nTest 3: no orphan dist dirs'));
+  console.log(colors.bold('\nTest 3: no orphan dist dirs'));
   const orphans = fs.readdirSync(distContentDir).filter(id => skillTaxonomy[id] === undefined);
   assert('every dist content dir is in the taxonomy', orphans.length === 0, orphans.join(', '));
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  Interactive skills dist assets smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Interactive skills dist assets smoke test\n')));
   checkBuild();
   checkAssets();
   checkNoOrphans();

@@ -102,9 +102,8 @@ first.
 
 **Non-negotiable rules:**
 - Options MUST be sorted alphabetically (short flag before long flag).
-- Each command MUST include `--dry-run` and at least one chalk-colored example.
-- Help text MUST follow the chalk color convention documented in project memory
-  (`feedback_chalk_color_convention.md`).
+- Each command MUST include `--dry-run` and at least one colored example.
+- Help text MUST use the theme colours (`colors` from `src/common/presentation/theme.ts`).
 
 ### VII. Build Gate
 

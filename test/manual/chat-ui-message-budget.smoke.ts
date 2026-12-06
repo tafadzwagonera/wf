@@ -1,5 +1,5 @@
 // test/manual/chat-ui-message-budget.smoke.ts
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import type { AiService } from '../../src/integrations/ai/ai.service';
 import { ChatUIService } from '../../src/integrations/ai/conversation/chat-ui.service';
 
@@ -35,7 +35,7 @@ async function runSingleCase(turn: number, maxTurns: number, expected: string): 
   const message = capturedMessages[0] ?? '';
   const ok = message.includes(expected);
   console.log(
-    ok ? chalk.green('  PASS') : chalk.red('  FAIL'),
+    ok ? colors.green('  PASS') : colors.red('  FAIL'),
     `turn=${turn}, maxTurns=${maxTurns}`,
     ok ? `contains "${expected}"` : `expected "${expected}" in "${message}"`
   );
@@ -46,14 +46,14 @@ function printSummary(passed: number, total: number): void {
   console.log();
   console.log(
     passed === total
-      ? chalk.green(`All ${total} cases passed.`)
-      : chalk.red(`${passed}/${total} cases passed.`)
+      ? colors.green(`All ${total} cases passed.`)
+      : colors.red(`${passed}/${total} cases passed.`)
   );
-  console.log(chalk.bold('\n--- End of test ---\n'));
+  console.log(colors.bold('\n--- End of test ---\n'));
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\n--- Test: message budget in conversation prompt ---\n'));
+  console.log(colors.bold('\n--- Test: message budget in conversation prompt ---\n'));
   const cases = buildTestCases();
   let passed = 0;
   for (const { turn, maxTurns, expected } of cases) {

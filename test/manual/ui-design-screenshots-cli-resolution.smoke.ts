@@ -56,7 +56,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter } from './support/reporter';
 
 type SpawnResult = {
@@ -446,7 +446,7 @@ async function main(): Promise<void> {
   } finally {
     fs.rmSync(dirs.tempRoot, { recursive: true, force: true });
   }
-  console.log(chalk.bold(`\nSummary: ${counts.passed} passed, ${counts.failed} failed`));
+  console.log(colors.bold(`\nSummary: ${counts.passed} passed, ${counts.failed} failed`));
   process.exit(counts.failed > 0 ? 1 : 0);
 }
 

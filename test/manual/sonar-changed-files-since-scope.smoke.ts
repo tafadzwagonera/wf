@@ -19,7 +19,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
 import { SonarStageService } from '../../src/review/sonar-stage.service';
 import { GitService } from '../../src/integrations/git/git.service';
@@ -55,7 +55,7 @@ async function checkChangedFilesSince(
   repoDir: string,
   expectedFiles: string[],
 ): Promise<string[]> {
-  console.log(chalk.bold.cyan('\nTest 1: getChangedFilesSince matches real git diff --name-only output'));
+  console.log(colors.bold(colors.cyan('\nTest 1: getChangedFilesSince matches real git diff --name-only output')));
   const actualFiles = (await gitService.getChangedFilesSince(mergeBaseSha, repoDir)).slice().sort();
   if (JSON.stringify(actualFiles) === JSON.stringify(expectedFiles)) {
     pass(`getChangedFilesSince returned ${JSON.stringify(actualFiles)}, matching real git diff output`);
@@ -66,7 +66,7 @@ async function checkChangedFilesSince(
 }
 
 function checkUntrackedExcluded(actualFiles: string[]): void {
-  console.log(chalk.bold.cyan('\nTest 2: untracked-new.txt (never git add\'ed) is excluded'));
+  console.log(colors.bold(colors.cyan('\nTest 2: untracked-new.txt (never git add\'ed) is excluded')));
   if (actualFiles.includes('untracked-new.txt')) {
     fail('untracked-new.txt should not appear in the changed-files list');
   } else {
@@ -118,7 +118,7 @@ async function checkSecretPathsForwarded(
   repoDir: string,
   expectedFiles: string[],
 ): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 3: resolveSonarOutputForTarget forwards this exact list as secretPaths'));
+  console.log(colors.bold(colors.cyan('\nTest 3: resolveSonarOutputForTarget forwards this exact list as secretPaths')));
   setupSonarArtifact(repoDir);
   const capture = setupSonarScanCapture();
   await sonarStageService.scanIfEnabled({ repoDir, force: true, trackerName: 'jira', allowPrompt: true, onProgress: () => {} });

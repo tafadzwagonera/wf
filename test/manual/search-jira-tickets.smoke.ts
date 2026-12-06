@@ -5,12 +5,12 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { JiraService } from '../../src/integrations/jira/jira.service';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 
 function printTicket(index: number, ticket: any): void {
-  console.log(chalk.bold(`${index + 1}. ${ticket.key}:`), chalk.white(ticket.summary));
-  console.log(chalk.gray(`   Status: ${ticket.status} | Type: ${ticket.issueType}`));
-  console.log(chalk.gray(`   Created: ${ticket.created.toLocaleDateString()}`));
+  console.log(colors.bold(`${index + 1}. ${ticket.key}:`), colors.white(ticket.summary));
+  console.log(colors.gray(`   Status: ${ticket.status} | Type: ${ticket.issueType}`));
+  console.log(colors.gray(`   Created: ${ticket.created.toLocaleDateString()}`));
   console.log();
 }
 
@@ -19,22 +19,22 @@ async function searchAndPrint(jiraService: JiraService): Promise<void> {
     jql: 'assignee = currentUser() OR reporter = currentUser() ORDER BY created DESC',
     maxResults: 10,
   });
-  console.log(chalk.bold(`Found ${tickets.length} recent tickets:\n`));
+  console.log(colors.bold(`Found ${tickets.length} recent tickets:\n`));
   for (const [index, ticket] of tickets.entries()) {
     printTicket(index, ticket);
   }
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n🔍 Searching for available tickets...\n'));
+  console.log(colors.bold(colors.cyan('\n🔍 Searching for available tickets...\n')));
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   try {
     const jiraService = app.get(JiraService);
     await searchAndPrint(jiraService);
   } catch (error: any) {
-    console.error(chalk.red('✗ Error:'), error.message);
+    console.error(colors.red('✗ Error:'), error.message);
     if (error.details) {
-      console.error(chalk.gray('Details:'), JSON.stringify(error.details, null, 2));
+      console.error(colors.gray('Details:'), JSON.stringify(error.details, null, 2));
     }
   } finally {
     await app.close();

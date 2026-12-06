@@ -1,5 +1,7 @@
 import { SubCommand, CommandRunner, Option } from 'nest-commander';
-import chalk from 'chalk';
+import { Optional } from '@nestjs/common';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
+import { colors } from '../common/presentation/theme';
 import { SessionService } from '../common/session/session.service';
 import type { SessionState } from '../common/types/session.schema';
 import { ValidationError } from '../common/utils/errors';
@@ -41,7 +43,8 @@ interface ConfigCleanOptions {
 export class ConfigCleanCommand extends CommandRunner {
   constructor(
     private readonly sessionService: SessionService,
-    private readonly promptService: PromptService
+    private readonly promptService: PromptService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter()
   ) {
     super();
   }
@@ -117,20 +120,20 @@ export class ConfigCleanCommand extends CommandRunner {
         const sessions = await this.filterSessions(options);
 
         if (!sessions.length) {
-          console.log(chalk.yellow('No matching sessions found.'));
+          this.presenter.note('warning', 'No matching sessions found.', 0);
           return;
         }
 
         this.displayMatchedSessions(sessions);
 
         if (options?.dryRun) {
-          console.log(chalk.yellow('Dry run — no sessions deleted.'));
+          this.presenter.note('warning', 'Dry run — no sessions deleted.', 0);
           return;
         }
 
         await this.confirmOrThrow(sessions.length, options?.force);
         const deletedCount = await this.deleteSessions(sessions);
-        console.log(chalk.green(`Deleted ${deletedCount} session(s).`));
+        this.presenter.note('success', `Deleted ${deletedCount} session(s).`, 0);
       },
     });
   }
@@ -172,17 +175,15 @@ export class ConfigCleanCommand extends CommandRunner {
   }
 
   private displayMatchedSessions(sessions: SessionState[]): void {
-    console.log(chalk.bold.cyan(`\nMatched ${sessions.length} session(s):\n`));
+    this.presenter.accent(colors.bold(`\nMatched ${sessions.length} session(s):\n`));
     for (const session of sessions) {
       const stageCount = Object.keys(session.stages).length;
       const status = this.sessionStatus(session);
-      console.log(
-        chalk.gray(
-          `  ${session.ticketKey}  ${session.sessionId}  created: ${session.createdAt}  stages: ${stageCount}  status: ${status}`,
-        ),
+      this.presenter.progress(
+        `  ${session.ticketKey}  ${session.sessionId}  created: ${session.createdAt}  stages: ${stageCount}  status: ${status}`,
       );
     }
-    console.log();
+    this.presenter.blank();
   }
 
   private sessionStatus(session: SessionState): string {
@@ -198,7 +199,7 @@ export class ConfigCleanCommand extends CommandRunner {
     }
     const confirm = await this.promptService.confirm({ message: `Delete ${count} session(s)?`, default: false });
     if (confirm) return;
-    console.log(chalk.yellow('Aborted.'));
+    this.presenter.note('warning', 'Aborted.', 0);
     throw new ValidationError('User cancelled deletion.');
   }
 

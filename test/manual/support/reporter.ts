@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { colors } from './colors';
 
 export interface TestCounts {
   passed: number;
@@ -15,13 +15,13 @@ export function createReporter(): Reporter {
   const counts: TestCounts = { passed: 0, failed: 0 };
 
   const pass = (msg: string): void => {
-    console.log(chalk.green(`  PASS  ${msg}`));
+    console.log(colors.green(`  PASS  ${msg}`));
     counts.passed++;
   };
 
   const fail = (msg: string, detail?: string): void => {
     const suffix = detail ? '\n    → ' + detail : '';
-    console.error(chalk.red('  FAIL  ' + msg + suffix));
+    console.error(colors.red('  FAIL  ' + msg + suffix));
     counts.failed++;
   };
 

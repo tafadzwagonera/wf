@@ -13,7 +13,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { skillTaxonomy } from '../../src/skills/skill-taxonomy';
 import { createReporter, summarise } from './support/reporter';
 import {
@@ -34,7 +34,7 @@ const assert = (label: string, condition: boolean, detail?: string): void =>
 const checkRealDirectoryBlocksSync = (home: string, legacyDir: string): void => {
   const claudeSkills = path.dirname(legacyDir);
   const codexSkills = path.join(home, '.codex', 'skills');
-  console.log(chalk.bold('Test 1: real directory blocks the sync'));
+  console.log(colors.bold('Test 1: real directory blocks the sync'));
   const blocked = runSkillsSync(home);
   assert('exits 1', blocked.status === 1, `status ${blocked.status}`);
   assert('stderr names the path', blocked.stderr.includes(legacyDir), blocked.stderr);
@@ -48,7 +48,7 @@ const checkRealDirectoryBlocksSync = (home: string, legacyDir: string): void => 
 };
 
 const checkRemediationWorks = (home: string, legacyDir: string): void => {
-  console.log(chalk.bold('\nTest 2: remediation works'));
+  console.log(colors.bold('\nTest 2: remediation works'));
   fs.rmSync(legacyDir, { recursive: true, force: true });
   const recovered = runSkillsSync(home);
   assert('re-run exits 0', recovered.status === 0, recovered.stderr);
@@ -64,7 +64,7 @@ const seedLegacyCommitDir = (home: string): string => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  Interactive skills sync real-dir guard smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Interactive skills sync real-dir guard smoke test\n')));
   const home = createFakeHome();
   try {
     const legacyDir = seedLegacyCommitDir(home);

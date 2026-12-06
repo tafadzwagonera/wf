@@ -1,17 +1,7 @@
-import chalk from 'chalk';
+import { restoreEnv, withEnv } from '../testing/env';
 import { findLineNumber, formatEditDiffLines } from './edit-diff-lines';
 
 describe('formatEditDiffLines', () => {
-  const originalChalkLevel = chalk.level;
-
-  beforeAll(() => {
-    chalk.level = 0;
-  });
-
-  afterAll(() => {
-    chalk.level = originalChalkLevel;
-  });
-
   afterEach(() => {
     jest.restoreAllMocks();
   });
@@ -78,20 +68,76 @@ describe('formatEditDiffLines', () => {
 });
 
 describe('formatEditDiffLines colour', () => {
-  const originalChalkLevel = chalk.level;
+  const loadColoured = (overrides: Record<string, string | undefined> = {}): typeof import('./edit-diff-lines') => {
+    withEnv({ FORCE_COLOR: '1', ...overrides });
+    let loaded: typeof import('./edit-diff-lines') | undefined;
+    jest.isolateModules(() => {
+      loaded = require('./edit-diff-lines');
+    });
+    return loaded as typeof import('./edit-diff-lines');
+  };
 
-  beforeAll(() => {
-    chalk.level = 3;
+  afterEach(() => {
+    restoreEnv();
+    jest.restoreAllMocks();
   });
 
-  afterAll(() => {
-    chalk.level = originalChalkLevel;
-  });
+  it.each(['truecolor', '24bit'])('paints added lines in a dimmed dark green when COLORTERM is %s', colorterm => {
+    const { formatEditDiffLines: formatColoured } = loadColoured({ COLORTERM: colorterm });
 
-  it('paints added lines in a dimmed dark green', () => {
-    expect(formatEditDiffLines({ oldText: '', newText: 'x', maxLines: 20 })).toEqual([
-      chalk.hex('#2e7d32').dim('+ x'),
+    expect(formatColoured({ oldText: '', newText: 'x', maxLines: 20 })).toEqual([
+      '\u001b[38;2;46;125;50m\u001b[2m+ x\u001b[22m\u001b[39m',
     ]);
+  });
+
+  it.each(['xterm-256color', 'screen-256color', 'tmux-256color'])(
+    'paints added lines in the 256-colour dark green when TERM is %s and truecolor is not advertised',
+    term => {
+      const { formatEditDiffLines: formatColoured } = loadColoured({ COLORTERM: undefined, TERM: term });
+
+      expect(formatColoured({ oldText: '', newText: 'x', maxLines: 20 })).toEqual([
+        '\u001b[38;5;28m\u001b[2m+ x\u001b[22m\u001b[39m',
+      ]);
+    },
+  );
+
+  it.each([undefined, 'xterm'])('falls back to basic green for added lines when TERM is %s', term => {
+    const { formatEditDiffLines: formatColoured } = loadColoured({ COLORTERM: undefined, TERM: term });
+
+    expect(formatColoured({ oldText: '', newText: 'x', maxLines: 20 })).toEqual([
+      '\u001b[32m\u001b[2m+ x\u001b[22m\u001b[39m',
+    ]);
+  });
+
+  it.each(['truecolor', undefined])('paints removed lines in a dimmed red when COLORTERM is %s', colorterm => {
+    const { formatEditDiffLines: formatColoured } = loadColoured({ COLORTERM: colorterm });
+
+    expect(formatColoured({ oldText: 'x', newText: '', maxLines: 20 })).toEqual([
+      '\u001b[31m\u001b[2m- x\u001b[22m\u001b[39m',
+    ]);
+  });
+
+  it('leaves lines unstyled when colour is switched off', () => {
+    withEnv({ FORCE_COLOR: '0' });
+    let plain: typeof import('./edit-diff-lines') | undefined;
+    jest.isolateModules(() => {
+      plain = require('./edit-diff-lines');
+    });
+
+    expect(plain?.formatEditDiffLines({ oldText: '', newText: 'x', maxLines: 20 })).toEqual(['+ x']);
+  });
+
+  it.each([
+    ['FORCE_COLOR is 0', { FORCE_COLOR: '0', COLORTERM: 'truecolor' }],
+    ['NO_COLOR is set', { NO_COLOR: '1', FORCE_COLOR: undefined, COLORTERM: 'truecolor' }],
+  ])('emits plain text under truecolor when %s', (_name, env) => {
+    withEnv(env);
+    let plain: typeof import('./edit-diff-lines') | undefined;
+    jest.isolateModules(() => {
+      plain = require('./edit-diff-lines');
+    });
+
+    expect(plain?.formatEditDiffLines({ oldText: '', newText: 'x', maxLines: 20 })).toEqual(['+ x']);
   });
 });
 

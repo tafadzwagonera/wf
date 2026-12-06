@@ -15,7 +15,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { runPreReviewVerification } from '../../src/common/utils/run-pre-review-verification';
 import { createReporter, summarise } from './support/reporter';
 
@@ -66,7 +66,7 @@ function initGitRepoWithTerraformFile(dir: string): void {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\nPre-review verification skip-install-without-package-json smoke test\n'));
+  console.log(colors.bold('\nPre-review verification skip-install-without-package-json smoke test\n'));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-verify-skip-'));
   initGitRepoWithTerraformFile(dir);
   try {

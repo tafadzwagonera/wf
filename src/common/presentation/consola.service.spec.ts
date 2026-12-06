@@ -67,4 +67,16 @@ describe('ConsolaService', () => {
     new ConsolaService().print('visible');
     expectBoundaries(['visible\n'], ['[INFO] [presenter] visible']);
   });
+
+  it('writes stderr-stream messages with console.error and skips log-file writes when logToFile is false', () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const logSpy = jest.spyOn(console, 'log');
+    const service = new ConsolaService();
+
+    service.print('boom', { stream: 'stderr', logToFile: false });
+
+    expect(errorSpy.mock.calls).toEqual([['boom']]);
+    expect(logSpy).not.toHaveBeenCalled();
+    expect(mockAppend).not.toHaveBeenCalled();
+  });
 });

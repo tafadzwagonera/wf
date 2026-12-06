@@ -23,7 +23,7 @@
  * Teardown: the harness temp root is removed via cleanupReviewHarness.
  */
 import * as fs from 'node:fs';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupReviewHarness, distMainPath, readReviewPrompt, runReview, setupReviewHarness,
 } from './support/review-cli-harness';
@@ -107,7 +107,7 @@ const failMissingDist = (): never => {
 };
 
 function main(): void {
-  console.log(chalk.bold.cyan('\n  Review origin schema description — smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Review origin schema description — smoke test\n')));
   if (!fs.existsSync(distMainPath)) failMissingDist();
   verifyReviewCall();
   summarise(counts);

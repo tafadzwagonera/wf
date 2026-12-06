@@ -19,7 +19,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
 import { SonarStageService } from '../../src/review/sonar-stage.service';
 import { SessionService } from '../../src/common/session/session.service';
@@ -132,9 +132,9 @@ async function setupAndVerifyTierBSession(sessionService: SessionService): Promi
 
 function logTierBTest(): void {
   console.log(
-    chalk.bold.cyan(
+    colors.bold(colors.cyan(
       '\nTest 1 (Tier B): a bare ticket key finds the session by ticket key directly'
-    )
+    ))
   );
 }
 
@@ -195,9 +195,9 @@ async function runBothTiers(
 
 function logTierCTest(): void {
   console.log(
-    chalk.bold.cyan(
+    colors.bold(colors.cyan(
       '\nTest 2 (Tier C): the session recorded for the manifest\'s identifier wins over the manifest\'s own sourceBranch'
-    )
+    ))
   );
 }
 

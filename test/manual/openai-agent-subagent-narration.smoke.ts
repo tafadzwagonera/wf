@@ -35,7 +35,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { cleanupReviewHarness, distMainPath, setupReviewHarness } from './support/review-cli-harness';
 import {
   buildOpenAiAgentConfig, runWfCliAgainstStub, startOpenAiResponsesStub, stopOpenAiResponsesStub,
@@ -108,7 +108,7 @@ const failMissingDist = (): never => {
 };
 
 const main = async (): Promise<void> => {
-  console.log(chalk.bold.cyan('\n  OpenAI agent sub-agent narration — smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  OpenAI agent sub-agent narration — smoke test\n')));
   if (!fs.existsSync(distMainPath)) failMissingDist();
   await verifyReviewNarration();
   summarise(counts);

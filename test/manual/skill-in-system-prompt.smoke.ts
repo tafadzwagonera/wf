@@ -11,7 +11,7 @@
  *
  * @returns void
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { buildSystemPrompt } from '../../src/integrations/ai/adapters/anthropic-agent.adapter';
 
 import { createReporter, summarise } from './support/reporter';
@@ -27,7 +27,7 @@ const assert = (label: string, condition: boolean, detail?: string): void => {
 };
 
 function checkSkillEntryPresent(prompt: string): void {
-  console.log(chalk.bold('Test 1: buildSystemPrompt contains Skill tool entry'));
+  console.log(colors.bold('Test 1: buildSystemPrompt contains Skill tool entry'));
   assert(
     'prompt contains "- Skill(skill, args?): invoke a specialized skill"',
     prompt.includes('- Skill(skill, args?): invoke a specialized skill'),
@@ -36,7 +36,7 @@ function checkSkillEntryPresent(prompt: string): void {
 }
 
 function checkSkillInToolsSection(prompt: string): void {
-  console.log(chalk.bold('\nTest 2: Skill appears in the Available tools section'));
+  console.log(colors.bold('\nTest 2: Skill appears in the Available tools section'));
   const toolsSection = prompt.split('Available tools:\n')[1]?.split('\n\nRules:')[0] ?? '';
   assert(
     'Skill line is between "Available tools:" and "Rules:"',
@@ -46,7 +46,7 @@ function checkSkillInToolsSection(prompt: string): void {
 }
 
 function checkSkillSignatureAndDescription(prompt: string): void {
-  console.log(chalk.bold('\nTest 3: Skill entry has expected signature and description'));
+  console.log(colors.bold('\nTest 3: Skill entry has expected signature and description'));
   const skillLine = prompt.split('\n').find(l => l.includes('Skill(skill, args?)'));
   assert(
     'Skill line mentions "specialized skill"',
@@ -67,7 +67,7 @@ function extractToolNames(prompt: string): string[] {
 }
 
 function checkToolCount(prompt: string): void {
-  console.log(chalk.bold('\nTest 4: Available tools section lists exactly 8 tools'));
+  console.log(colors.bold('\nTest 4: Available tools section lists exactly 8 tools'));
   const toolNames = extractToolNames(prompt);
   assert(
     `8 tools listed: ${toolNames.join(', ')}`,
@@ -82,7 +82,7 @@ function checkToolCount(prompt: string): void {
 }
 
 function main(): void {
-  console.log(chalk.bold.cyan('\n  Skill in buildSystemPrompt smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Skill in buildSystemPrompt smoke test\n')));
   const prompt = buildSystemPrompt({ repoDir: '/tmp/repo' });
   checkSkillEntryPresent(prompt);
   checkSkillInToolsSection(prompt);

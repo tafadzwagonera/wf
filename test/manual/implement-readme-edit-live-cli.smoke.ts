@@ -30,7 +30,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { distMainPath } from './support/implement-cli-harness';
 import { seedPlanArtifact } from './support/plan-artifact-seed';
 import { createReporter, summarise } from './support/reporter';
@@ -207,7 +207,7 @@ const verifyRun = (
 };
 
 const runScenario = (scenario: LiveScenario): void => {
-  console.log(chalk.bold(`\n${scenario.binary} (${scenario.provider} / ${scenario.model})`));
+  console.log(colors.bold(`\n${scenario.binary} (${scenario.provider} / ${scenario.model})`));
   const workspace = createWorkspace(scenario);
   try {
     if (!checkBinaryVersion(scenario) || !prepareAuth(scenario, workspace)) return;
@@ -225,7 +225,7 @@ const selectedScenarios = (): LiveScenario[] => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  issue:implement README edit — live Claude and Codex CLI smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  issue:implement README edit — live Claude and Codex CLI smoke test\n')));
   if (!fs.existsSync(distMainPath)) {
     fail('dist/main.js exists', 'Run `yarn build` first.');
     process.exit(1);

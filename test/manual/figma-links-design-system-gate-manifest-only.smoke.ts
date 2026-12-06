@@ -15,7 +15,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { PromptService } from '../../src/common/presentation/prompt.service';
 import { resolvePostParseFigmaLinks } from '../../src/common/utils/extract-figma-links';
 import { detectRepoConventions } from '../../src/common/utils/detect-repo-conventions';
@@ -37,7 +37,7 @@ function makeDesignSystemRepo(dir: string): void {
 }
 
 function runDetectionCase(conventions: Conventions): void {
-  console.log(chalk.bold.cyan('\nTest 1: detectRepoConventions detects hasUiEnvironment when design system present'));
+  console.log(colors.bold(colors.cyan('\nTest 1: detectRepoConventions detects hasUiEnvironment when design system present')));
   if (conventions.designSystem?.hasUiEnvironment) {
     pass(`Design system detected with hasUiEnvironment=true: ${conventions.designSystem.hasUiEnvironment}`);
   } else {
@@ -53,7 +53,7 @@ async function runNoPromptCase(
   autoLinks: string[],
   conventions: Conventions,
 ): Promise<void> {
-  console.log(chalk.bold.cyan(NO_PROMPT_LABEL));
+  console.log(colors.bold(colors.cyan(NO_PROMPT_LABEL)));
   const result = await resolvePostParseFigmaLinks(ticketContent, autoLinks, {
     allowPrompt: false, conventions, promptService: new PromptService(),
   });
@@ -87,7 +87,7 @@ async function runNonTtyCase(
   autoLinks: string[],
   conventions: Conventions,
 ): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 3: non-interactive session (non-TTY stdout) suppresses the prompt even with a design system'));
+  console.log(colors.bold(colors.cyan('\nTest 3: non-interactive session (non-TTY stdout) suppresses the prompt even with a design system')));
   const isTTY = setNonTtyMode();
   const promptService = new PromptService();
   const result = await resolvePostParseFigmaLinks(ticketContent, autoLinks, {

@@ -53,7 +53,19 @@ const createMockPresenter = () => ({
   outcome: jest.fn(),
   detail: jest.fn(),
   summaryBlock: jest.fn(),
+  note: jest.fn(),
+  section: jest.fn(),
+  accent: jest.fn(),
+  blank: jest.fn(),
+  printValue: jest.fn(),
+  agentLine: jest.fn(),
+  heading: jest.fn(),
+  list: jest.fn(),
 });
+
+const printedMessages = (mockPresenter: ReturnType<typeof createMockPresenter>): string[] =>
+  Object.entries(mockPresenter).flatMap(([method, fn]) =>
+    (fn).mock.calls.map(call => String(['note', 'agentLine'].includes(method) ? call[1] : call[0])));
 
 describe('ImplementerAgent', () => {
   let agent: ImplementerAgent;
@@ -494,6 +506,30 @@ describe('ImplementerAgent', () => {
       expect(adapterSpy).toHaveBeenCalledTimes(1);
     });
 
+    it.each(['claude-cli', 'codex-cli', 'openai-agent', 'anthropic-agent'])(
+      'builds the %s adapter with the presenter injected into ImplementerAgent',
+      selected => {
+        const adapter = (agent as any).createAdapter({ selected, configured: selected, provider: 'anthropic' });
+
+        expect(adapter.presenter).toBe(presenter);
+      },
+    );
+
+    it('builds the anthropic adapter with the presenter injected into ImplementerAgent', async () => {
+      const adapterPresenters: unknown[] = [];
+      jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockImplementation(async function (this: unknown) {
+        adapterPresenters.push((this as { presenter: unknown }).presenter);
+        return { sessionId: undefined, verificationOutcomes: [] };
+      });
+
+      await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
+        trackerName: 'jira',
+        repoDir: '/tmp/repo-a',
+      });
+
+      expect(adapterPresenters).toEqual([presenter]);
+    });
+
     it('logs the selected anthropic-agent backend', async () => {
       jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({ sessionId: undefined, verificationOutcomes: [] });
 
@@ -504,7 +540,7 @@ describe('ImplementerAgent', () => {
         repoDir: '/tmp/repo-a',
       });
 
-      const logCalls = consoleSpy.mock.calls.map(call => String(call[0]));
+      const logCalls = printedMessages(presenter);
       expect(logCalls.some(message => message.includes('Implement backend: anthropic-agent'))).toBe(true);
     });
 
@@ -750,7 +786,7 @@ describe('ImplementerAgent', () => {
         repoDir: '/tmp/repo-a',
       });
 
-      const logCalls = consoleSpy.mock.calls.map(call => String(call[0]));
+      const logCalls = printedMessages(module.get(CliPresenter));
       expect(logCalls.some(message => message.includes('Implement backend: openai-agent'))).toBe(true);
       expect(openaiAdapterSpy).toHaveBeenCalledTimes(1);
     });
@@ -944,7 +980,7 @@ describe('ImplementerAgent', () => {
       });
 
       expect(gitService.resetSoftToCommit).not.toHaveBeenCalled();
-      const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
+      const logCalls = printedMessages(presenter);
       expect(logCalls.some(msg => msg.includes('branch changed'))).toBe(true);
     });
 
@@ -966,7 +1002,7 @@ describe('ImplementerAgent', () => {
       });
 
       expect(gitService.resetSoftToCommit).not.toHaveBeenCalled();
-      const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
+      const logCalls = printedMessages(presenter);
       expect(logCalls.some(msg => msg.includes('merge commits'))).toBe(true);
     });
 
@@ -993,7 +1029,7 @@ describe('ImplementerAgent', () => {
       });
 
       expect(gitService.resetSoftToCommit).not.toHaveBeenCalled();
-      const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
+      const logCalls = printedMessages(presenter);
       expect(logCalls.some(msg => msg.includes('already pushed'))).toBe(true);
     });
 
@@ -1073,7 +1109,7 @@ describe('ImplementerAgent', () => {
       })).resolves.toBeDefined();
 
       expect(gitService.resetSoftToCommit).not.toHaveBeenCalled();
-      const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
+      const logCalls = printedMessages(presenter);
       expect(logCalls.some(msg => msg.includes('git safety check failed'))).toBe(true);
     });
   });
@@ -1135,7 +1171,7 @@ describe('ImplementerAgent', () => {
       }), { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true, noBranch: true });
 
       expect(gitService.resetSoftToCommit).not.toHaveBeenCalled();
-      const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
+      const logCalls = printedMessages(presenter);
       expect(logCalls.some(msg => msg.includes('branch changed'))).toBe(true);
     });
 
@@ -1662,9 +1698,7 @@ describe('ImplementerAgent', () => {
       const [branchName] = gitService.createBranch.mock.calls[0];
       expect(branchName.length).toBeLessThanOrEqual(100);
       expect(branchName).not.toMatch(/-$/);
-      expect(
-        consoleSpy.mock.calls.some(args => typeof args[0] === 'string' && args[0].includes('truncated to fit'))
-      ).toBe(true);
+      expect(printedMessages(presenter).some(message => message.includes('truncated to fit'))).toBe(true);
     });
 
     it('does not truncate branch name within limit', async () => {
@@ -1769,7 +1803,7 @@ describe('ImplementerAgent', () => {
         isNewRepo: true,
       });
 
-      const logCalls = consoleSpy.mock.calls.map(call => String(call[0]));
+      const logCalls = printedMessages(presenter);
       expect(logCalls.some(msg => msg.includes('Branch workflow: Skip (newly scaffolded)'))).toBe(true);
     });
 
@@ -1784,7 +1818,7 @@ describe('ImplementerAgent', () => {
         stayOnCurrentBranch: true,
       });
 
-      const logCalls = consoleSpy.mock.calls.map(call => String(call[0]));
+      const logCalls = printedMessages(presenter);
       expect(logCalls.some(msg => msg.includes('Branch workflow: Stay (review resolution)'))).toBe(true);
       expect(mockPromptService.select).not.toHaveBeenCalled();
       expect(mockPromptService.confirm).not.toHaveBeenCalled();
@@ -1867,7 +1901,7 @@ describe('ImplementerAgent', () => {
         { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true }
       );
 
-      const logCalls = consoleSpy.mock.calls.map(call => String(call[0]));
+      const logCalls = printedMessages(presenter);
       expect(logCalls.some(msg => msg.includes('gitignored'))).toBe(true);
     });
 
@@ -1998,7 +2032,7 @@ describe('ImplementerAgent', () => {
 
       const call = adapterSpy.mock.calls[0][0];
       expect(call.repoFiles).toEqual(['repo-a/src/real-file.ts']);
-      const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
+      const logCalls = printedMessages(presenter);
       expect(logCalls.some(msg => msg.includes('nonexistent path'))).toBe(true);
       expect(logCalls.some(msg => msg.includes('phantom.ts'))).toBe(true);
     });
@@ -2040,7 +2074,7 @@ describe('ImplementerAgent', () => {
 
       const call = adapterSpy.mock.calls[0][0];
       expect(call.contextFiles).not.toContainEqual(expect.stringContaining('phantom-ctx'));
-      const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
+      const logCalls = printedMessages(presenter);
       expect(logCalls.some(msg => msg.includes('nonexistent context file'))).toBe(true);
     });
 
@@ -2056,7 +2090,7 @@ describe('ImplementerAgent', () => {
         silent: true,
       });
 
-      const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
+      const logCalls = printedMessages(presenter);
       expect(logCalls.some(msg => msg.includes('No planned files to implement'))).toBe(true);
     });
   });
@@ -2380,9 +2414,7 @@ describe('ImplementerAgent', () => {
         { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true, allowMultiRepoScope: true },
       );
 
-      expect(consoleSpy).toHaveBeenCalledWith(
-        expect.stringContaining('typecheck-shop'),
-      );
+      expect(printedMessages(presenter).some(message => message.includes('typecheck-shop'))).toBe(true);
     });
   });
 
@@ -2932,7 +2964,7 @@ describe('ImplementerAgent', () => {
 
       await executeWith(['repo-a/src/example.ts: one', 'repo-a/src/example.ts: two']);
 
-      const lines = logSpy.mock.calls.map(([line]) => String(line));
+      const lines = printedMessages(presenter);
       expect(lines.filter(line => line.includes('Plan problem reported for step'))).toHaveLength(2);
       expect(lines.some(line => line.includes(
         'Plan problem reported for step 1: resolver differs from plan text (instead: matched the runtime resolver)',
@@ -3051,7 +3083,7 @@ describe('ImplementerAgent', () => {
         const mockCheck = await runWithDesignConformance(true, []);
 
         expect(mockCheck).not.toHaveBeenCalled();
-        const lines = logSpy.mock.calls.map(call => String(call[0]));
+        const lines = printedMessages(presenter);
         expect(lines.some(line => line.includes('design conformance check skipped: the plan artifact lists no uiDesignScreenshots'))).toBe(true);
       });
 
@@ -3089,7 +3121,7 @@ describe('ImplementerAgent', () => {
         const mockCheck = await runWithDesignConformance(undefined, [], true);
 
         expect(mockCheck).not.toHaveBeenCalled();
-        const lines = logSpy.mock.calls.map(call => String(call[0]));
+        const lines = printedMessages(presenter);
         expect(lines.some(line => line.includes('design conformance check skipped'))).toBe(true);
       });
 
@@ -3098,7 +3130,7 @@ describe('ImplementerAgent', () => {
 
         await runWithDesignConformance(false, []);
 
-        const lines = logSpy.mock.calls.map(call => String(call[0]));
+        const lines = printedMessages(presenter);
         expect(lines.some(line => line.includes('design conformance check skipped'))).toBe(false);
       });
     });
@@ -4164,10 +4196,7 @@ describe('ImplementerAgent', () => {
           ImplementerAgent,
           {
             provide: CliPresenter,
-            useValue: {
-              stageHeader: jest.fn(), separator: jest.fn(), progress: jest.fn(),
-              outcome: jest.fn(), detail: jest.fn(), summaryBlock: jest.fn(),
-            },
+            useValue: createMockPresenter(),
           },
           {
             provide: ConfigService,

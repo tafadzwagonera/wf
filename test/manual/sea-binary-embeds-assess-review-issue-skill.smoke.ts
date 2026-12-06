@@ -12,7 +12,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 import { assertSeaBinaryBuilt, projectRoot, seaBinaryPath } from './support/sea-binary-harness';
 
@@ -31,12 +31,12 @@ const readAssets = (): Record<string, string> =>
   (JSON.parse(fs.readFileSync(SEA_CONFIG_PATH, 'utf8')) as { assets: Record<string, string> }).assets;
 
 const checkAssetMapEntry = (assets: Record<string, string>): void => {
-  console.log(chalk.bold('\nTest 2: sea-config.json entry'));
+  console.log(colors.bold('\nTest 2: sea-config.json entry'));
   assert(`${ASSET_KEY} maps to ${EXPECTED_SOURCE}`, assets[ASSET_KEY] === EXPECTED_SOURCE, `got ${assets[ASSET_KEY]}`);
 };
 
 const checkAssetKeysMatchContentDirs = (assets: Record<string, string>): void => {
-  console.log(chalk.bold('\nTest 3: skills/* asset keys match content dirs'));
+  console.log(colors.bold('\nTest 3: skills/* asset keys match content dirs'));
   const embeddedIds = Object.keys(assets)
     .filter(key => key.startsWith('skills/'))
     .map(key => key.split('/')[1]);
@@ -49,7 +49,7 @@ const checkAssetKeysMatchContentDirs = (assets: Record<string, string>): void =>
 };
 
 const checkBinaryEmbedsSkill = (): void => {
-  console.log(chalk.bold('\nTest 4: binary contains the skill bytes'));
+  console.log(colors.bold('\nTest 4: binary contains the skill bytes'));
   const binary = fs.readFileSync(seaBinaryPath);
   const nameNeedle = Buffer.from(`name: ${SKILL_ID}`, 'utf8');
   const descriptionNeedle = Buffer.from(DESCRIPTION_PREFIX, 'utf8');
@@ -58,8 +58,8 @@ const checkBinaryEmbedsSkill = (): void => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  SEA binary embeds assess-review-issue skill\n'));
-  console.log(chalk.bold('Test 1: binary present'));
+  console.log(colors.bold(colors.cyan('\n  SEA binary embeds assess-review-issue skill\n')));
+  console.log(colors.bold('Test 1: binary present'));
   assertSeaBinaryBuilt();
   pass(`binary present at ${seaBinaryPath}`);
   const assets = readAssets();

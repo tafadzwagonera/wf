@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import chalk from 'chalk';
+import { Injectable, Optional } from '@nestjs/common';
+import { DryRunPresenter } from '../presentation/dry-run-presenter.service';
 import {
   ApiCallPreview,
   DryRunSummary,
@@ -8,32 +8,21 @@ import {
   GitOperationPreview,
 } from './preview.interfaces';
 
-const PAYLOAD_LINE_PREFIX = '       ';
-
-const buildSummaryParts = (summary: DryRunSummary): string[] => {
-  const parts: string[] = [];
-  if (summary.apiCallCount > 0) parts.push(`${summary.apiCallCount} API call${summary.apiCallCount !== 1 ? 's' : ''}`);
-  if (summary.fileCreatedCount > 0) parts.push(`${summary.fileCreatedCount} file${summary.fileCreatedCount !== 1 ? 's' : ''} created`);
-  if (summary.fileModifiedCount > 0) parts.push(`${summary.fileModifiedCount} file${summary.fileModifiedCount !== 1 ? 's' : ''} modified`);
-  if (summary.gitOperationCount > 0) parts.push(`${summary.gitOperationCount} git op${summary.gitOperationCount !== 1 ? 's' : ''}`);
-  return parts;
-};
-
 /**
  * Service for displaying dry-run previews with consistent formatting across
  * all issue:* commands.
  */
 @Injectable()
 export class DryRunPreviewService {
+  constructor(@Optional() private readonly presenter: DryRunPresenter = new DryRunPresenter()) {}
+
   /**
    * Display the dry-run mode header
    * @param commandName Name of the command being previewed
    * @param label Optional description suffix (e.g., the ticket key)
    */
   showHeader(commandName: string, label?: string): void {
-    const suffix = label ? ` ${label}` : '';
-    console.log(chalk.bold.blue(`\n🔍 Dry Run  ${commandName}${suffix}`));
-    console.log(chalk.black('   no changes will be made\n'));
+    this.presenter.header(commandName, label);
   }
 
   /**
@@ -41,16 +30,7 @@ export class DryRunPreviewService {
    * @param preview API call details
    */
   previewApiCall(preview: ApiCallPreview): void {
-    console.log(`  📡 ${chalk.black(preview.method)} ${preview.endpoint}` + chalk.black(`  [${preview.platform}]`));
-    console.log(chalk.black(`     ↳ ${preview.description}`));
-    if (preview.estimatedResponse) {
-      const lines = preview.estimatedResponse.split('\n');
-      for (const [i, line] of lines.entries()) console.log(chalk.black(`     ${i === 0 ? '↳ Response: ' : ''}${line}`));
-    }
-    if ((preview.payloadPreviewLines?.length ?? 0) > 0) {
-      console.log(chalk.black('     ↳ Payload:'));
-    }
-    for (const line of preview.payloadPreviewLines ?? []) console.log(chalk.black(`${PAYLOAD_LINE_PREFIX}${line}`));
+    this.presenter.apiCall(preview);
   }
 
   /**
@@ -58,15 +38,7 @@ export class DryRunPreviewService {
    * @param preview File write details
    */
   previewFileWrite(preview: FileWritePreview): void {
-    const opLabel = preview.operation === 'overwrite' ? chalk.magenta('overwrite') : chalk.green('create');
-    console.log(`  📝 ${opLabel} ${preview.filePath}`);
-    if (preview.contentPreview) {
-      const allLines = preview.contentPreview.split('\n');
-      for (const line of allLines.slice(0, 10)) console.log(chalk.black(`       ${line}`));
-      if (allLines.length > 10) {
-        console.log(chalk.black('       ...'));
-      }
-    }
+    this.presenter.fileWrite(preview);
   }
 
   /**
@@ -74,8 +46,7 @@ export class DryRunPreviewService {
    * @param preview File read details
    */
   previewFileRead(preview: FileReadPreview): void {
-    const status = preview.exists ? chalk.green('exists') : chalk.red('not found — will be fetched');
-    console.log(`  📖 ${preview.filePath}` + chalk.black(`  [${status}]`));
+    this.presenter.fileRead(preview);
   }
 
   /**
@@ -83,13 +54,7 @@ export class DryRunPreviewService {
    * @param preview Git operation details
    */
   previewGitOperation(preview: GitOperationPreview): void {
-    const icons: Record<GitOperationPreview['operation'], string> = {
-      commit: '🔧',
-      branch: '🌿',
-      checkout: '🔀',
-      push: '🚀',
-    };
-    console.log(`  ${icons[preview.operation]} git ${preview.operation}` + chalk.black(`  ${preview.description}`));
+    this.presenter.gitOperation(preview);
   }
 
   /**
@@ -97,11 +62,7 @@ export class DryRunPreviewService {
    * @param summary Aggregated counts for the operation
    */
   showSummary(summary: DryRunSummary): void {
-    const parts = buildSummaryParts(summary);
-    if (parts.length > 0) console.log(chalk.black(`\n  ${parts.join(' · ')}`));
-    if (summary.terminalOutputLines && summary.terminalOutputLines.length > 0) {
-      this.showTerminalOutput(summary.terminalOutputLines);
-    }
+    this.presenter.summary(summary);
   }
 
   /**
@@ -109,7 +70,7 @@ export class DryRunPreviewService {
    * @param hint Optional action hint (e.g., "remove --dry-run to execute")
    */
   showValidationResult(hint = 'Remove --dry-run to execute'): void {
-    console.log(chalk.green(`✔ ${hint}\n`));
+    this.presenter.validationResult(hint);
   }
 
   /**
@@ -117,7 +78,7 @@ export class DryRunPreviewService {
    * @param stageName Display name for the stage
    */
   showStageHeader(stageName: string): void {
-    console.log(chalk.bold.blue(`\n  [${stageName.toUpperCase()}]`));
+    this.presenter.stageHeader(stageName);
   }
 
   /**
@@ -125,14 +86,14 @@ export class DryRunPreviewService {
    * @param reason Why the stage is skipped
    */
   showSkipped(reason: string): void {
-    console.log(chalk.black(`     ↷ Skipped — ${reason}`));
+    this.presenter.skipped(reason);
   }
 
   /**
    * Display a note that a stage has no side effects
    */
   showNoSideEffects(): void {
-    console.log(chalk.black('     Display-only stage — no side effects'));
+    this.presenter.noSideEffects();
   }
 
   /**
@@ -140,8 +101,6 @@ export class DryRunPreviewService {
    * @param lines Lines the live command would emit
    */
   showTerminalOutput(lines: string[]): void {
-    if (lines.length === 0) return;
-    console.log(chalk.black('\n  Terminal output preview:'));
-    for (const line of lines) console.log(chalk.black(`  │ ${line}`));
+    this.presenter.terminalOutput(lines);
   }
 }

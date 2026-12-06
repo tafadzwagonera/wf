@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { UserCancelledError, ValidationError } from '../errors/app.error';
 import { appendToLogFile } from '../logger/log-file-writer';
+import type { CliPresenter } from '../presentation/cli-presenter.service';
 import { restoreEnv, withEnv } from '../testing/env';
 import { asPromptService, createMockPromptService } from '../testing/prompt-service';
 import { runDependencyInstallForVerification } from './install-dependencies';
@@ -225,6 +226,40 @@ describe('ensurePackageManagerAvailable', () => {
     expect(mockInstall.mock.calls[0][0]).toMatchObject({ packageManager: 'yarn', version: '1.22.22' });
     expect(outcome).toEqual({ status: 'installed', packageManager: 'yarn', version: '1.22.22' });
     expect(detectRepoConventions(repoDir)).toMatchObject({ packageManager: 'yarn', packageManagerSource: 'user-installed' });
+  });
+
+  describe('install announcements', () => {
+    const arrangeInstall = (): void => {
+      withEnv({ WF_INSTALL_PACKAGE_MANAGER: 'yarn' });
+      let installed = false;
+      mockVerify.mockImplementation(() => (installed ? { ok: true, version: '1.22.22' } : missing));
+      mockInstall.mockImplementation(async params => {
+        params.onCommand?.('corepack enable');
+        installed = true;
+        return { ok: true, commands: ['corepack enable'] };
+      });
+    };
+
+    it('announces install commands through the injected presenter instead of console.log', async () => {
+      arrangeInstall();
+      const mockPresenter = { progress: jest.fn() };
+
+      await ensurePackageManagerAvailable({ repoDir, prompts, presenter: mockPresenter as unknown as CliPresenter });
+
+      expect(mockPresenter.progress).toHaveBeenCalledWith('  Running: corepack enable');
+      expect(console.log).not.toHaveBeenCalled();
+    });
+
+    it('announces nothing through the presenter when silent', async () => {
+      arrangeInstall();
+      const mockPresenter = { progress: jest.fn() };
+
+      await ensurePackageManagerAvailable({
+        repoDir, silent: true, prompts, presenter: mockPresenter as unknown as CliPresenter,
+      });
+
+      expect(mockPresenter.progress).not.toHaveBeenCalled();
+    });
   });
 
   it('treats WF_INSTALL_PACKAGE_MANAGER=none as declining', async () => {

@@ -31,7 +31,7 @@
  * Teardown: the harness temp root (repo, bin, home, prompts) is removed.
  */
 import * as fs from 'node:fs';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { cleanupPlanHarness, distMainPath, readPlanPrompt, runPlan, setupPlanHarness } from './support/plan-cli-harness';
 import { createReporter, summarise } from './support/reporter';
 
@@ -110,7 +110,7 @@ const failMissingDist = (): never => {
 };
 
 function main(): void {
-  console.log(chalk.bold.cyan('\n  Plan sub-agent prompt guidance — smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Plan sub-agent prompt guidance — smoke test\n')));
   if (!fs.existsSync(distMainPath)) failMissingDist();
   verifyPlanPromptGuidance();
   summarise(counts);

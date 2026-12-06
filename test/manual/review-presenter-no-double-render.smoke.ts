@@ -19,7 +19,7 @@ import { AppModule } from '../../src/app.module';
 import { ReviewerAgent } from '../../src/agents/reviewer.agent';
 import { ReviewPresenter } from '../../src/common/presentation/review-presenter.service';
 import { IssueCommand } from '../../src/commands/issue.command';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter } from './support/reporter';
 import type { Reporter } from './support/reporter';
 import { strict as assert } from 'node:assert';
@@ -112,7 +112,7 @@ function testSilent(cmd: IssueCommand, artifact: unknown, pass: any, fail: any):
 }
 
 function runTest1(originalLog: typeof console.log, agent: ReviewerAgent, reporter: Reporter): void {
-  originalLog(chalk.bold.cyan('Test 1: ReviewerAgent has no ReviewPresenter dependency'));
+  originalLog(colors.bold(colors.cyan('Test 1: ReviewerAgent has no ReviewPresenter dependency')));
   const { pass, fail } = reporter;
   testAgent(agent, pass, fail);
 }
@@ -133,13 +133,13 @@ function mkArtifact(): unknown {
 function runTest2(
   originalLog: any, command: IssueCommand, options: { stripAnsi: (s: string) => string; reporter: Reporter },
 ): void {
-  originalLog(chalk.bold.cyan('\nTest 2: printReviewStatus renders exactly once (non-silent)'));
+  originalLog(colors.bold(colors.cyan('\nTest 2: printReviewStatus renders exactly once (non-silent)')));
   const { pass, fail } = options.reporter;
   testRenderCount(command, mkArtifact(), options.stripAnsi, pass, fail);
 }
 
 function runTest3(originalLog: any, command: IssueCommand, reporter: Reporter): void {
-  originalLog(chalk.bold.cyan('\nTest 3: printReviewStatus silent mode prints path only'));
+  originalLog(colors.bold(colors.cyan('\nTest 3: printReviewStatus silent mode prints path only')));
   const { pass, fail } = reporter;
   testSilent(command, mkArtifact(), pass, fail);
 }

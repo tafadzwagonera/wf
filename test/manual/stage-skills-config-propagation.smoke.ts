@@ -18,7 +18,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
 import { initializeWfConfig } from '../../src/config/wf-config-loader';
 import { buildSkillPromptFragment, resolveSkills } from '../../src/skills';
@@ -102,7 +102,7 @@ async function assertRegistryResolution(planIds: string[], implementIds: string[
 async function assertLiveObservability(implementIds: string[]): Promise<void> {
   const logBefore = readAgentLogFile();
   const { captured, restore } = interceptConsoleLog();
-  const fragment = await buildSkillPromptFragment(implementIds, backendLabel, chalk.gray);
+  const fragment = await buildSkillPromptFragment(implementIds, backendLabel, colors.gray);
   restore();
   const newLogEntries = readAgentLogFile().slice(logBefore.length);
   assert('fragment contains one section per configured skill', implementIds.every(id => fragment.includes(`## Skill: ${id}`)));
@@ -120,7 +120,7 @@ async function bootstrapWith(dir: string): Promise<Awaited<ReturnType<typeof Nes
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n  Stage skills config propagation smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Stage skills config propagation smoke test\n')));
   const dir = makeTempConfig();
   const app = await bootstrapWith(dir);
   try {

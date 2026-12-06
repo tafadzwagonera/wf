@@ -1,35 +1,3 @@
-// Mock chalk before any imports
-jest.mock('chalk', () => {
-  const identity = (s: any) => s;
-  const makeChain = () => {
-    const chain: any = identity;
-    for (const name of [
-      'bold',
-      'dim',
-      'italic',
-      'underline',
-      'inverse',
-      'strikethrough',
-      'black',
-      'red',
-      'green',
-      'yellow',
-      'blue',
-      'magenta',
-      'cyan',
-      'white',
-      'gray',
-      'grey',
-    ]) {
-      chain[name] = identity;
-    }
-    return chain;
-  };
-  const chalk = makeChain();
-  chalk.bold = makeChain();
-  return { default: chalk, ...chalk };
-});
-
 jest.mock('fs', () => {
   const actual = jest.requireActual('fs');
   return {

@@ -19,7 +19,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
 import { SonarStageService } from '../../src/review/sonar-stage.service';
 import { GitService } from '../../src/integrations/git/git.service';
@@ -75,7 +75,7 @@ function setupReflogRepo(repoDir: string): void {
 }
 
 async function runAndCheckTest1(gitService: GitService, repoDir: string): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 1: GitService.getBranchCreationSource reads the real reflog'));
+  console.log(colors.bold(colors.cyan('\nTest 1: GitService.getBranchCreationSource reads the real reflog')));
   const reflogSource = await gitService.getBranchCreationSource('feature/PROJ-1-thing', repoDir);
   if (reflogSource === 'release/2026') {
     pass("getBranchCreationSource returned 'release/2026', read from the real reflog");
@@ -149,7 +149,7 @@ async function runAndCheckTest2(
   sonarStageService: SonarStageService,
   repoDir: string,
 ): Promise<Test2Result> {
-  console.log(chalk.bold.cyan('\nTest 2: recovery works non-interactively, with zero prompting'));
+  console.log(colors.bold(colors.cyan('\nTest 2: recovery works non-interactively, with zero prompting')));
   const expectedMergeBase = git(repoDir, ['merge-base', 'release/2026', 'feature/PROJ-1-thing']);
   await verifyScanRecovery(sonarStageService, repoDir, expectedMergeBase);
   const manifestPath = getManifestPathForTest2(repoDir);
@@ -157,7 +157,7 @@ async function runAndCheckTest2(
 }
 
 function checkManifestPersisted(persisted: ReturnType<typeof readPlanArtifactManifest>): void {
-  console.log(chalk.bold.cyan('\nTest 3: recovered value is persisted to the manifest file on disk'));
+  console.log(colors.bold(colors.cyan('\nTest 3: recovered value is persisted to the manifest file on disk')));
   if (persisted?.sourceBranch === 'release/2026') {
     pass('Manifest file on disk now records sourceBranch: release/2026');
   } else {
@@ -195,7 +195,7 @@ async function runAndCheckTest4(
   manifestPath: string,
   persisted: NonNullable<ReturnType<typeof readPlanArtifactManifest>>,
 ): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 4: write-once — a hand-edit is not reverted by a second run'));
+  console.log(colors.bold(colors.cyan('\nTest 4: write-once — a hand-edit is not reverted by a second run')));
   writePlanArtifactManifest({ ...persisted, sourceBranch: 'develop' });
   await verifyWriteOnceGuard(sonarStageService, repoDir, manifestPath);
 }

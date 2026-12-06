@@ -9,7 +9,7 @@
  *   3. resolveStageModel('implement') falls back to the global provider model when models.default is absent
  */
 
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { IssueCommand } from '../../src/commands/issue.command';
@@ -70,7 +70,7 @@ function checkImplementFallsBackWhenModelsAbsent(command: IssueCommand): void {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\nSmoke test: implement stage resolves models.default from config\n'));
+  console.log(colors.bold(colors.cyan('\nSmoke test: implement stage resolves models.default from config\n')));
   const app = await NestFactory.createApplicationContext(AppModule, { logger: false });
   try {
     const command = app.get(IssueCommand);
@@ -84,6 +84,6 @@ async function main(): Promise<void> {
 }
 
 main().catch(error => {
-  console.error(chalk.red(`\nFAILED: ${error.message}\n`));
+  console.error(colors.red(`\nFAILED: ${error.message}\n`));
   process.exit(1);
 });

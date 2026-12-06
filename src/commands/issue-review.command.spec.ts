@@ -1,41 +1,7 @@
-// Mock chalk before any imports
 jest.mock('../common/utils/ensure-package-manager-available', () => ({
   ensurePackageManagerAvailable: jest.fn().mockResolvedValue({ status: 'not-applicable' }),
   createPackageManagerPrompts: jest.fn(),
 }));
-jest.mock('chalk', () => {
-  const identity = (s: any) => s;
-  const makeChain = () => {
-    const chain: any = identity;
-    for (const name of [
-      'bold',
-      'dim',
-      'italic',
-      'underline',
-      'inverse',
-      'strikethrough',
-      'black',
-      'red',
-      'green',
-      'yellow',
-      'blue',
-      'blueBright',
-      'magenta',
-      'cyan',
-      'white',
-      'whiteBright',
-      'gray',
-      'grey',
-    ]) {
-      chain[name] = identity;
-    }
-    return chain;
-  };
-  const chalk = makeChain();
-  chalk.bold = makeChain();
-  return { default: chalk, ...chalk };
-});
-
 jest.mock('../common/logger/log-file-writer', () => ({ appendToLogFile: jest.fn() }));
 
 jest.mock('../common/utils/ensure-wf-home', () => ({
@@ -683,7 +649,7 @@ describe('IssueReviewCommand', () => {
       await command.run([], { repos: ['anchor', 'anchor'], silent });
 
       expect(mockEnsure.mock.calls).toHaveLength(1);
-      expect(mockEnsure.mock.calls[0][0]).toEqual({ repoDir: '/mock/anchor', silent });
+      expect(mockEnsure.mock.calls[0][0]).toEqual({ repoDir: '/mock/anchor', silent, presenter: expect.anything() });
     });
 
     it('does not run in dry-run', async () => {

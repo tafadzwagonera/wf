@@ -19,7 +19,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupPlanHarness, countPlanSpawns, distMainPath, runPlan, setupPlanHarness, type PlanHarness,
 } from './support/plan-cli-harness';
@@ -101,7 +101,7 @@ const failMissingDist = (): never => {
 };
 
 function main(): void {
-  console.log(chalk.bold.cyan('\n  Duplicate-resolver plan rule — live smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Duplicate-resolver plan rule — live smoke test\n')));
   const run = fs.existsSync(distMainPath) ? verifyDuplicateResolverRisk : failMissingDist;
   run();
 }

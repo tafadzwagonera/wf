@@ -1,6 +1,8 @@
+import { Optional } from '@nestjs/common';
 import { Command, CommandRunner, Option } from 'nest-commander';
 import { ConfigService } from '@nestjs/config';
-import chalk from 'chalk';
+import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { LoggerService } from '../common/logger/logger.service';
@@ -8,7 +10,6 @@ import { DryRunPreviewService } from '../common/preview/dry-run-preview.service'
 import { ValidationError, FileSystemError } from '../common/utils/errors';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { parseReposOption } from './utils/repos-option';
-import { printCommandHeader } from '../common/utils/command-header.helper';
 import { resolveArtifactDir, resolveRepoBasePath } from '../agents/utils';
 import { type GeneratedTicketSourceManifest } from '../common/utils/generated-ticket-artifact';
 
@@ -30,13 +31,14 @@ export class IssueGenerateLookupCommand extends CommandRunner {
   constructor(
     private readonly configService: ConfigService,
     private readonly logger: LoggerService,
-    private readonly dryRunPreview: DryRunPreviewService
+    private readonly dryRunPreview: DryRunPreviewService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter()
   ) {
     super();
   }
 
   async run(passedParams: string[], options?: IssueGenerateLookupOptions): Promise<void> {
-    if (!options?.silent) printCommandHeader('issue:generate:lookup');
+    if (!options?.silent) this.presenter.commandHeader(COMMAND_DOCS['issue:generate:lookup']);
 
     await executeAsyncWithCatch({ fn: async () => {
       const { token, artifactDir } = this.resolveInputs(passedParams, options);
@@ -132,8 +134,8 @@ export class IssueGenerateLookupCommand extends CommandRunner {
 
   private renderLookupResults(token: string, artifactDir: string, manifests: GeneratedTicketSourceManifest[]): void {
     this.dryRunPreview.showHeader('issue:generate:lookup', token);
-    console.log(chalk.gray(`  Scope   : ${artifactDir}`));
-    console.log(chalk.gray(`  Matches : ${manifests.length}`));
+    this.presenter.progress(`  Scope   : ${artifactDir}`);
+    this.presenter.progress(`  Matches : ${manifests.length}`);
 
     for (const [index, manifest] of manifests.entries()) {
       this.renderManifestEntry(index, manifest);
@@ -142,21 +144,21 @@ export class IssueGenerateLookupCommand extends CommandRunner {
   }
 
   private renderManifestEntry(index: number, manifest: GeneratedTicketSourceManifest): void {
-    console.log(chalk.blue(`\n  [${index + 1}] ${path.basename(manifest.artifactPath)}`));
-    console.log(chalk.gray(`     Hash    : ${manifest.hash}`));
-    console.log(chalk.gray(`     Created : ${manifest.createdAt}`));
-    console.log(chalk.gray(`     Format  : ${manifest.format}`));
+    this.presenter.note('info', `\n  [${index + 1}] ${path.basename(manifest.artifactPath)}`, 0);
+    this.presenter.progress(`     Hash    : ${manifest.hash}`);
+    this.presenter.progress(`     Created : ${manifest.createdAt}`);
+    this.presenter.progress(`     Format  : ${manifest.format}`);
     this.renderManifestSources(manifest.sources);
   }
 
   private renderManifestSources(sources: string[]): void {
-    console.log(chalk.gray('     Sources :'));
+    this.presenter.progress('     Sources :');
     if (sources.length === 0) {
-      console.log(chalk.cyan('       1. <none recorded>'));
+      this.presenter.accent('       1. <none recorded>');
       return;
     }
     for (const [i, source] of sources.entries()) {
-      console.log(chalk.cyan(`       ${i + 1}. ${source}`));
+      this.presenter.accent(`       ${i + 1}. ${source}`);
     }
   }
 }

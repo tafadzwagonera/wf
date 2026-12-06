@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Command, CommandRunner, Option } from 'nest-commander';
 import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
 import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
@@ -9,12 +9,13 @@ import { DryRunPreviewService } from '../common/preview/dry-run-preview.service'
 import { ValidationError, FileSystemError, ExecutionError } from '../common/utils/errors';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { TicketPriority, TicketType, UniversalTicket } from '../common/dto/universal-ticket.dto';
-import { printCommandHeader } from '../common/utils/command-header.helper';
+import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { parseReposOption } from './utils/repos-option';
 import { resolveArtifactDir, resolveRepoBasePath } from '../agents/utils';
 import { JiraAdapter } from '../integrations/issue-trackers/jira/jira-adapter';
 import { stripRedundantSectionsWithReport } from '../common/utils/markdown-text';
-import chalk from 'chalk';
+import { colors } from '../common/presentation/theme';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -192,19 +193,9 @@ const readStdin = (): Promise<string> =>
   });
 
 const logFileInput = (filePath: string): void => {
-  console.log(chalk.bold.cyan(`\n📋 Creating Ticket from Input\n`));
-  console.log(chalk.gray(`  Input file: ${filePath}`));
-};
-
-const warnOnIgnoredRepos = (repos?: string[]): void => {
-  if (repos?.length) {
-    const ignoredRepos = repos.slice(1).join(', ');
-    console.log(
-      chalk.yellow(
-        `⚠ Only the first repository will be used for issue:create artifact lookup. Ignoring: ${ignoredRepos}`
-      )
-    );
-  }
+  const presenter = new CliPresenter();
+  presenter.accent(colors.bold('\n📋 Creating Ticket from Input\n'));
+  presenter.progress(`  Input file: ${filePath}`);
 };
 
 const applyTicketOverrides = (ticket: UniversalTicket, options?: IssueCreateOptions): void => {
@@ -215,7 +206,7 @@ const applyTicketOverrides = (ticket: UniversalTicket, options?: IssueCreateOpti
 
 const logStrippedSections = (strippedHeadings: string[], silent?: boolean): void => {
   if (!silent && strippedHeadings.length > 0) {
-    console.log(chalk.gray(`  Removed internal-only sections: ${strippedHeadings.join(', ')}`));
+    new CliPresenter().progress(`  Removed internal-only sections: ${strippedHeadings.join(', ')}`);
   }
 };
 
@@ -293,7 +284,8 @@ export class IssueCreateCommand extends CommandRunner {
     private readonly jiraAdapter: JiraAdapter,
     private readonly formatConverterService: FormatConverterService,
     private readonly configService: ConfigService,
-    private readonly dryRunPreview: DryRunPreviewService
+    private readonly dryRunPreview: DryRunPreviewService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter()
   ) {
     super();
   }
@@ -309,8 +301,8 @@ export class IssueCreateCommand extends CommandRunner {
   async run(passedParams: string[], options?: IssueCreateOptions): Promise<void> {
     setJiraApiModeOverride(options?.jiraApiMode);
     if (!options?.silent) {
-      printCommandHeader('issue:create');
-      warnOnIgnoredRepos(options?.repos);
+      this.presenter.commandHeader(COMMAND_DOCS['issue:create']);
+      this.presenter.warnOnIgnoredRepos('issue:create artifact lookup', options?.repos);
     }
 
     await executeAsyncWithCatch({ fn: async () => {
@@ -340,7 +332,7 @@ export class IssueCreateCommand extends CommandRunner {
     ticket.description = strippedDescription.description;
     logStrippedSections(strippedDescription.strippedHeadings, options?.silent);
 
-    if (!options?.silent) console.log(chalk.gray(`  Target tracker: ${trackerName}\n`));
+    if (!options?.silent) this.presenter.progress(`  Target tracker: ${trackerName}\n`);
     return { ticket, trackerName };
   }
 
@@ -351,8 +343,8 @@ export class IssueCreateCommand extends CommandRunner {
     }
     const format = options?.format ?? 'md';
     if (!options?.silent) {
-      console.log(chalk.bold.cyan(`\n📋 Creating Ticket from stdin\n`));
-      console.log(chalk.gray(`  Detected format: ${format}`));
+      this.presenter.accent(colors.bold(`\n📋 Creating Ticket from stdin\n`));
+      this.presenter.progress(`  Detected format: ${format}`);
     }
     return { content, format };
   }
@@ -373,7 +365,7 @@ export class IssueCreateCommand extends CommandRunner {
     if (!format) {
       throw new ValidationError(`Unable to detect format from file extension in '${inputFilePath}'. Use --format to specify explicitly.`);
     }
-    if (!options?.silent) console.log(chalk.gray(`  Detected format: ${format}`));
+    if (!options?.silent) this.presenter.progress(`  Detected format: ${format}`);
     return { content, format };
   }
 
@@ -400,19 +392,19 @@ export class IssueCreateCommand extends CommandRunner {
   ): Promise<void> {
     assertCreateTicketIsValid(ticket, trackerName, this.jiraAdapter);
     const adapter = this.issueTrackerService.getAdapter(trackerName);
-    if (!options?.silent) console.log(chalk.cyan('🚀 Creating ticket on tracker...\n'));
+    if (!options?.silent) this.presenter.accent('🚀 Creating ticket on tracker...\n');
     const reference = await adapter.createTicket(ticket);
 
     if (options?.silent) {
-      console.log(reference.key);
+      this.presenter.printValue(reference.key);
       return;
     }
-    console.log(chalk.green('✔ Ticket created successfully!\n'));
-    console.log(chalk.bold('Tracker:'), chalk.cyan(reference.tracker));
-    console.log(chalk.bold('Key:'), chalk.bold.cyan(reference.key));
-    console.log(chalk.bold('ID:'), chalk.cyan(reference.id));
-    if (reference.url) console.log(chalk.bold('URL:'), chalk.cyan(reference.url));
-    console.log();
+    this.presenter.note('success', '✔ Ticket created successfully!\n', 0);
+    this.presenter.printValue(`${colors.bold('Tracker:')} ${colors.cyan(reference.tracker)}`);
+    this.presenter.printValue(`${colors.bold('Key:')} ${colors.bold(colors.cyan(String(reference.key)))}`);
+    this.presenter.printValue(`${colors.bold('ID:')} ${colors.cyan(reference.id)}`);
+    if (reference.url) this.presenter.printValue(`${colors.bold('URL:')} ${colors.cyan(reference.url)}`);
+    this.presenter.blank();
   }
 
   @Option({

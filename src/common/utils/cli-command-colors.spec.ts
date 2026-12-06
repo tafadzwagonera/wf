@@ -1,15 +1,12 @@
-jest.mock('chalk', () => {
-  const wrap
-    = (label: string) =>
-      (value: string): string =>
-        `<${label}>${value}</${label}>`;
-
+jest.mock('../presentation/theme', () => {
+  const wrap = (label: string) => (value: string): string => `<${label}>${value}</${label}>`;
   return {
-    __esModule: true,
-    default: {
+    ...jest.requireActual('../presentation/theme'),
+    colors: {
       cyan: wrap('cyan'),
       yellow: wrap('yellow'),
       green: wrap('green'),
+      gray: wrap('gray'),
     },
   };
 });

@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { Injectable } from '@nestjs/common';
-import chalk from 'chalk';
+import { Injectable, Optional } from '@nestjs/common';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { readUiDesignScreenshotsFromPlanArtifact } from '../common/utils/plan-artifact';
 import type { UiDesignScreenshot, UiDesignScreenshotsResult, UiDesignScreenshotsStageOptions } from '../common/types/ui-design-screenshot';
@@ -20,6 +20,8 @@ const LOG_CONTEXT = 'ui-design-screenshots';
 
 @Injectable()
 export class UiDesignScreenshotsStageService {
+  constructor(@Optional() private readonly presenter: CliPresenter = new CliPresenter()) {}
+
   private encodeFile(p: string): UiDesignScreenshot {
     const buf = fs.readFileSync(p);
     const ext = path.extname(p).toLowerCase();
@@ -31,7 +33,9 @@ export class UiDesignScreenshotsStageService {
     const screenshots: UiDesignScreenshot[] = [];
     for (const p of paths) {
       if (!fs.existsSync(p)) {
-        console.log(chalk.yellow(`  [ui-design-screenshots] file not found, skipped: ${p}`));
+        this.presenter.note(
+          'warning', `  [${LOG_CONTEXT}] file not found, skipped: ${p}`, { indent: 0, context: LOG_CONTEXT },
+        );
         appendToLogFile('WARN', `ui-design-screenshots: file not found at encode time — ${p}`, LOG_CONTEXT);
         continue;
       }

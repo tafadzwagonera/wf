@@ -10,7 +10,7 @@
  * Run: nr test:manual review-rubric-accessibility-scope.smoke.ts
  */
 
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { ReviewStageService } from '../../src/workflows/stages/review-stage.service';
@@ -76,11 +76,11 @@ function getBuild(svc: ReviewStageService): (opts: { context: string; extraCrite
 }
 
 function runAllTests(build: any, ctx: string): void {
-  console.log(chalk.bold.cyan('\nTest 1: default guidelines contain required criteria'));
+  console.log(colors.bold(colors.cyan('\nTest 1: default guidelines contain required criteria')));
   test1(build, ctx);
-  console.log(chalk.bold.cyan('\nTest 2: defaultReviewGuidelines has 14 entries (Relevancy added separately)'));
+  console.log(colors.bold(colors.cyan('\nTest 2: defaultReviewGuidelines has 14 entries (Relevancy added separately)')));
   test2(build, ctx);
-  console.log(chalk.bold.cyan('\nTest 3: extraCriteria appended without removing defaults'));
+  console.log(colors.bold(colors.cyan('\nTest 3: extraCriteria appended without removing defaults')));
   test3(build, ctx);
 }
 

@@ -21,7 +21,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
 import { SonarStageService } from '../../src/review/sonar-stage.service';
 import * as sonarScannerModule from '../../src/review/sonar-scanner';
@@ -69,7 +69,7 @@ function mockSonarScanCapture(capturedRefs: unknown[]): () => void {
 }
 
 function checkBareAnalyzeFallback(capturedRefs: unknown[]): void {
-  console.log(chalk.bold.cyan('\nTest 1: falls back to a bare analyze instead of skipping'));
+  console.log(colors.bold(colors.cyan('\nTest 1: falls back to a bare analyze instead of skipping')));
   if (
     capturedRefs.length === 1
     && JSON.stringify((capturedRefs[0] as { scope: unknown }).scope) === JSON.stringify({ kind: 'branch' })
@@ -81,7 +81,7 @@ function checkBareAnalyzeFallback(capturedRefs: unknown[]): void {
 }
 
 function checkWarnLogFile(wfHome: string, expectedMessage: string): void {
-  console.log(chalk.bold.cyan('\nTest 2: a real WARN line lands in the on-disk log file'));
+  console.log(colors.bold(colors.cyan('\nTest 2: a real WARN line lands in the on-disk log file')));
   const today = new Date().toISOString().split('T')[0];
   const logFilePath = path.join(wfHome, 'logs', `agent-${today}.log`);
   if (fs.existsSync(logFilePath)) {
@@ -97,7 +97,7 @@ function checkWarnLogFile(wfHome: string, expectedMessage: string): void {
 }
 
 function checkProgressCallback(progressMessages: string[], expectedMessage: string): void {
-  console.log(chalk.bold.cyan('\nTest 3: the same message reaches onProgress'));
+  console.log(colors.bold(colors.cyan('\nTest 3: the same message reaches onProgress')));
   if (progressMessages.includes(expectedMessage)) {
     pass('onProgress received the same skip message');
   } else {

@@ -22,7 +22,7 @@
  * Teardown: the temp root is removed.
  */
 import * as fs from 'node:fs';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { cleanupHarness, distMainPath } from './support/implement-cli-harness';
 import { createReporter, summarise } from './support/reporter';
 import { countOccurrences, runStepVerifyScenario, type StepVerifyRun } from './support/step-verify-scenario';
@@ -59,7 +59,7 @@ const failMissingDist = (): never => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  Step-verify pull all-dropped — live smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Step-verify pull all-dropped — live smoke test\n')));
   const run = fs.existsSync(distMainPath) ? verifyScenario : failMissingDist;
   run();
 };

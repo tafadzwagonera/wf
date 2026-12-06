@@ -12,7 +12,7 @@ import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 import { buildSessionFileName } from '../../src/common/utils/session-file-name';
 
@@ -177,13 +177,13 @@ function checkScenario8(): void {
 
 const ensureDistBuilt = (): void => {
   if (!fs.existsSync(path.join(process.cwd(), 'dist', 'main.js'))) {
-    console.error(chalk.red('dist/main.js not found — run `yarn build` first.'));
+    console.error(colors.red('dist/main.js not found — run `yarn build` first.'));
     process.exit(1);
   }
 };
 
 function main(): void {
-  console.log(chalk.bold.cyan('\nconfig-clean smoke tests\n'));
+  console.log(colors.bold(colors.cyan('\nconfig-clean smoke tests\n')));
   ensureDistBuilt();
   checkScenario1();
   checkScenario2();

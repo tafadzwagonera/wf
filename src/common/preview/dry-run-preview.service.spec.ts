@@ -1,44 +1,3 @@
-// Mock chalk before any imports so the service receives identity functions
-jest.mock('chalk', () => {
-  const identity = (s: any) => s;
-
-  const makeChain = () => {
-    const chain: any = identity;
-    const colorNames = [
-      'bold',
-      'dim',
-      'italic',
-      'underline',
-      'inverse',
-      'strikethrough',
-      'black',
-      'red',
-      'green',
-      'yellow',
-      'blue',
-      'magenta',
-      'cyan',
-      'white',
-      'gray',
-      'grey',
-    ];
-    for (const name of colorNames) {
-      chain[name] = identity;
-    }
-    return chain;
-  };
-
-  const chalk = makeChain();
-  // chalk.bold needs its own sub-properties (e.g. chalk.bold.blue)
-  const boldChain = makeChain();
-  chalk.bold = boldChain;
-
-  return {
-    default: chalk,
-    ...chalk,
-  };
-});
-
 import { Test } from '@nestjs/testing';
 import { DryRunPreviewService } from './dry-run-preview.service';
 
@@ -223,8 +182,7 @@ describe('DryRunPreviewService', () => {
       expect(calls.some(c => c.includes('1 file created'))).toBe(true);
     });
 
-    it('calls showTerminalOutput when terminalOutputLines provided', () => {
-      const spy = jest.spyOn(service, 'showTerminalOutput');
+    it('prints the terminal output preview when terminalOutputLines provided', () => {
       service.showSummary({
         apiCallCount: 0,
         fileCreatedCount: 0,
@@ -232,7 +190,9 @@ describe('DryRunPreviewService', () => {
         gitOperationCount: 0,
         terminalOutputLines: ['✔ Done'],
       });
-      expect(spy).toHaveBeenCalledWith(['✔ Done']);
+      const printed = mockConsoleLog.mock.calls.map(call => String(call[0]));
+      expect(printed.some(line => line.includes('Terminal output preview:'))).toBe(true);
+      expect(printed.some(line => line.includes('│ ✔ Done'))).toBe(true);
     });
 
     it('does not call showTerminalOutput when field is absent', () => {

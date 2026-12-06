@@ -19,7 +19,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { resolveUiDesignScreenshots } from '../../src/common/utils/resolve-ui-design-screenshots';
 import { FileSystemError } from '../../src/common/errors/app.error';
 import { createReporter, summarise } from './support/reporter';
@@ -214,13 +214,13 @@ function setupScanDir(tmpRoot: string, tmpWfHome: string): ScanDirFixture {
 
 async function runScenario(tmpRoot: string, tmpWfHome: string): Promise<void> {
   const { artifactDir, identifier, scanDir } = setupScanDir(tmpRoot, tmpWfHome);
-  console.log(chalk.bold.cyan('\nTest 1: no-arg mode returns only supported-extension files from scan dir'));
+  console.log(colors.bold(colors.cyan('\nTest 1: no-arg mode returns only supported-extension files from scan dir')));
   checkNoArgMode(artifactDir, identifier);
-  console.log(chalk.bold.cyan('\nTest 2: no-arg mode returns [] when scan dir missing; WARN logged'));
+  console.log(colors.bold(colors.cyan('\nTest 2: no-arg mode returns [] when scan dir missing; WARN logged')));
   checkNoArgMissingDir(tmpRoot, tmpWfHome);
-  console.log(chalk.bold.cyan('\nTest 3: single-arg directory mode scans that directory'));
+  console.log(colors.bold(colors.cyan('\nTest 3: single-arg directory mode scans that directory')));
   checkSingleArgDirMode(tmpRoot, artifactDir, identifier);
-  console.log(chalk.bold.cyan('\nTest 4: single-arg file mode returns exactly that file'));
+  console.log(colors.bold(colors.cyan('\nTest 4: single-arg file mode returns exactly that file')));
   checkSingleArgFileMode(scanDir, artifactDir, identifier);
   runExplicitListAndSanitizationScenario(tmpRoot, scanDir, artifactDir, identifier, tmpWfHome);
 }
@@ -228,22 +228,22 @@ async function runScenario(tmpRoot: string, tmpWfHome: string): Promise<void> {
 function runExplicitListAndSanitizationScenario(
   tmpRoot: string, scanDir: string, artifactDir: string, identifier: string, tmpWfHome: string,
 ): void {
-  console.log(chalk.bold.cyan('\nTest 5: multi-arg mode resolves valid paths; unsupported extension skipped with WARN'));
+  console.log(colors.bold(colors.cyan('\nTest 5: multi-arg mode resolves valid paths; unsupported extension skipped with WARN')));
   checkMultiArgMode(scanDir, artifactDir, identifier);
-  console.log(chalk.bold.cyan('\nTest 6: missing explicit file throws FileSystemError'));
+  console.log(colors.bold(colors.cyan('\nTest 6: missing explicit file throws FileSystemError')));
   checkMissingFileThrows(tmpRoot, artifactDir, identifier);
   runNonAsciiSanitizationScenario(tmpWfHome);
 }
 
 function runNonAsciiSanitizationScenario(tmpWfHome: string): void {
   const nonAsciiFixture = setupNonAsciiScanDir(tmpWfHome);
-  console.log(chalk.bold.cyan('\nTest 7: non-ASCII screenshot basename sanitized to a model-safe copy'));
+  console.log(colors.bold(colors.cyan('\nTest 7: non-ASCII screenshot basename sanitized to a model-safe copy')));
   const safePath = checkNonAsciiSanitizedShape(nonAsciiFixture);
   checkSafePathContentMatches(safePath, nonAsciiFixture.nonAsciiBytes);
   checkOriginalNonAsciiFileIntact(nonAsciiFixture);
-  console.log(chalk.bold.cyan('\nTest 8: no .wf-safe/ created when every scanned file is ASCII-named'));
+  console.log(colors.bold(colors.cyan('\nTest 8: no .wf-safe/ created when every scanned file is ASCII-named')));
   checkNoSafeDirForAllAsciiScan(tmpWfHome);
-  console.log(chalk.bold.cyan('\nTest 9: re-resolving the same non-ASCII fixture is idempotent'));
+  console.log(colors.bold(colors.cyan('\nTest 9: re-resolving the same non-ASCII fixture is idempotent')));
   checkNonAsciiSanitizationIsIdempotent(nonAsciiFixture, safePath);
 }
 

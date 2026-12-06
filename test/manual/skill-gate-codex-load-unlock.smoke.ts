@@ -12,7 +12,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { codexStopCommandFor, runDeployedCommand, runSyncHooks, seedHome } from './support/deployed-hooks-harness';
 import { createReporter, summarise } from './support/reporter';
 import { isSilentPass, runGate, stopInput } from './support/skill-gate-harness';
@@ -51,7 +51,7 @@ const stopCheck = (home: string, transcript: string) =>
   });
 
 const checkVueUnlocksViaLoad = (home: string, workDir: string): void => {
-  console.log(chalk.bold('\nTest 2: .vue patch unlocks via load'));
+  console.log(colors.bold('\nTest 2: .vue patch unlocks via load'));
   const transcript = path.join(workDir, 'vue.jsonl');
   fs.writeFileSync(transcript, patchTranscriptLine('src/a.vue'));
   const reason = blockReasonOf(stopCheck(home, transcript).stdout);
@@ -67,7 +67,7 @@ const checkVueUnlocksViaLoad = (home: string, workDir: string): void => {
 };
 
 const checkTsNeedsUniversalAndTypescript = (home: string, workDir: string): void => {
-  console.log(chalk.bold('\nTest 3: .ts patch needs the universal and typescript sentinels'));
+  console.log(colors.bold('\nTest 3: .ts patch needs the universal and typescript sentinels'));
   const transcript = path.join(workDir, 'ts.jsonl');
   fs.writeFileSync(transcript, patchTranscriptLine('src/a.ts'));
   fs.appendFileSync(transcript, outputTranscriptLine('WF_SKILL_LOADED: coding-style'));
@@ -79,7 +79,7 @@ const checkTsNeedsUniversalAndTypescript = (home: string, workDir: string): void
 
 const runChecks = (home: string, workDir: string): void => {
   seedHome(home);
-  console.log(chalk.bold('Test 1: sync run'));
+  console.log(colors.bold('Test 1: sync run'));
   const sync = runSyncHooks(home);
   assert('sync:hooks exits 0', sync.status === 0, sync.stderr);
   checkVueUnlocksViaLoad(home, workDir);
@@ -87,7 +87,7 @@ const runChecks = (home: string, workDir: string): void => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  skill-gate Codex load unlock smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  skill-gate Codex load unlock smoke test\n')));
   const home = createMockHome();
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-skill-gate-load-'));
   try {

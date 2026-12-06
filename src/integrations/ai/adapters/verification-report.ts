@@ -1,5 +1,6 @@
 import { execSync, spawn } from 'node:child_process';
-import chalk from 'chalk';
+import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
+import { colors } from '../../../common/presentation/theme';
 import { needleSearchReminder } from '../prompt-fragments';
 import { buildSkillReminder } from '../../../skills/skill-content';
 import { executeWithCatch } from '../../../common/utils/execute-with-catch';
@@ -31,9 +32,9 @@ export function resolveSkippedSteps(
 }
 
 const statusIcons: Record<VerificationOutcome['status'], string> = {
-  passed: chalk.green('✔'),
-  failed: chalk.red('✖'),
-  skipped: chalk.yellow('⏭'),
+  passed: colors.green('✔'),
+  failed: colors.red('✖'),
+  skipped: colors.yellow('⏭'),
 };
 
 const SCRIPT_TIMEOUT_MS = 120_000;
@@ -70,8 +71,10 @@ const isBinaryAvailable = (binary: string): boolean => {
   return !error;
 };
 
-const createSkippedOutcome = (script: VerificationScript, binary: string): VerificationOutcome => {
-  console.log(chalk.yellow(`    ⏭ ${script.command}`));
+const createSkippedOutcome = (
+  script: VerificationScript, binary: string, presenter: CliPresenter,
+): VerificationOutcome => {
+  presenter.note('warning', `    ⏭ ${script.command}`, 0);
   return {
     id: script.id,
     command: script.command,
@@ -81,18 +84,20 @@ const createSkippedOutcome = (script: VerificationScript, binary: string): Verif
   };
 };
 
-const executeScriptAndCreateOutcome = (script: VerificationScript, repoDir: string): VerificationOutcome => {
+const executeScriptAndCreateOutcome = (
+  script: VerificationScript, repoDir: string, presenter: CliPresenter,
+): VerificationOutcome => {
   const [, error] = executeWithCatch({
     fn: () => execSync(script.command, { cwd: repoDir, stdio: 'pipe', timeout: SCRIPT_TIMEOUT_MS }),
     onError: (error: unknown) => error,
   });
 
   if (error) {
-    console.log(chalk.red(`    ✖ ${script.command}`));
+    presenter.note('error', `    ✖ ${script.command}`, 0);
     return { id: script.id, command: script.command, policy: script.policy, status: 'failed', output: extractErrorOutput(error) };
   }
 
-  console.log(chalk.green(`    ✔ ${script.command}`));
+  presenter.note('success', `    ✔ ${script.command}`, 0);
   return { id: script.id, command: script.command, policy: script.policy, status: 'passed' };
 };
 
@@ -113,15 +118,11 @@ class EarlyExitRun {
     script: EarlyExitScript,
     repoDir: string,
     timeoutMs: number,
+    private readonly presenter: CliPresenter,
   ) {
     this.script = script;
     this.timeoutMs = timeoutMs;
-    this.child = spawn(script.command, {
-      cwd: repoDir,
-      shell: true,
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    this.child = spawn(script.command, { cwd: repoDir, shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     this.pattern = new RegExp(script.earlyExitPattern ?? '');
   }
 
@@ -168,24 +169,30 @@ class EarlyExitRun {
     this.settled = true;
     if (this.timeout) clearTimeout(this.timeout);
     if (this.killGrace) clearTimeout(this.killGrace);
-    console.log(status === 'passed' ? chalk.green(`    ✔ ${this.script.command}`) : chalk.red(`    ✖ ${this.script.command}`));
+    this.presenter.printValue(status === 'passed' ? colors.green(`    ✔ ${this.script.command}`) : colors.red(`    ✖ ${this.script.command}`));
     resolve({ id: this.script.id, command: this.script.command, policy: this.script.policy, status, output: `${diagnostic}\n${this.output}`.slice(0, 4000) });
   }
 }
 
 export const runScriptWithEarlyExit = (
-  script: EarlyExitScript, repoDir: string, timeoutMs = SCRIPT_TIMEOUT_MS,
-): Promise<VerificationOutcome> => new EarlyExitRun(script, repoDir, timeoutMs).run();
+  script: EarlyExitScript,
+  repoDir: string,
+  timeoutMs = SCRIPT_TIMEOUT_MS,
+  presenter: CliPresenter = new CliPresenter(),
+): Promise<VerificationOutcome> => new EarlyExitRun(script, repoDir, timeoutMs, presenter).run();
 
-const runSingleScript = async (script: VerificationScript, repoDir: string): Promise<VerificationOutcome> => {
+const runSingleScript = async (
+  script: VerificationScript, repoDir: string, presenter: CliPresenter,
+): Promise<VerificationOutcome> => {
   const binary = extractLeadingBinary(script.command);
   if (binary && !isBinaryAvailable(binary)) {
-    return createSkippedOutcome(script, binary);
+    return createSkippedOutcome(script, binary, presenter);
   }
   if (script.earlyExitPattern) {
-    return runScriptWithEarlyExit({ ...script, earlyExitPattern: script.earlyExitPattern }, repoDir);
+    const earlyExitScript = { ...script, earlyExitPattern: script.earlyExitPattern };
+    return runScriptWithEarlyExit(earlyExitScript, repoDir, SCRIPT_TIMEOUT_MS, presenter);
   }
-  return executeScriptAndCreateOutcome(script, repoDir);
+  return executeScriptAndCreateOutcome(script, repoDir, presenter);
 };
 
 /**
@@ -200,10 +207,11 @@ const runSingleScript = async (script: VerificationScript, repoDir: string): Pro
 export async function runProgrammaticVerification(
   scripts: VerificationScript[],
   repoDir: string,
+  presenter: CliPresenter = new CliPresenter(),
 ): Promise<VerificationOutcome[]> {
   if (scripts.length === 0) return [];
   const outcomes: VerificationOutcome[] = [];
-  for (const script of scripts) outcomes.push(await runSingleScript(script, repoDir));
+  for (const script of scripts) outcomes.push(await runSingleScript(script, repoDir, presenter));
   return outcomes;
 }
 
@@ -213,15 +221,17 @@ export async function runProgrammaticVerification(
  *
  * @param outcomes - The complete list of verification outcomes.
  */
-export function printVerificationReport(outcomes: VerificationOutcome[]): void {
+export function printVerificationReport(
+  outcomes: VerificationOutcome[], presenter: CliPresenter = new CliPresenter(),
+): void {
   if (outcomes.length === 0) return;
-  console.log(chalk.bold('\n  Verification report:'));
+  presenter.section('\n  Verification report:');
   for (const outcome of outcomes) {
     const icon = statusIcons[outcome.status];
-    const policy = outcome.policy === 'enforced' ? chalk.red('[enforced]') : chalk.gray('[best_effort]');
-    console.log(`    ${icon} ${policy} ${outcome.command}`);
+    const policy = outcome.policy === 'enforced' ? colors.red('[enforced]') : colors.gray('[best_effort]');
+    presenter.printValue(`    ${icon} ${policy} ${outcome.command}`);
   }
-  console.log();
+  presenter.blank();
 }
 
 /**
@@ -340,11 +350,10 @@ export function checkVerificationStall(
   stalledPasses: number,
   adapterLabel: string,
   threshold = STALL_THRESHOLD,
+  presenter: CliPresenter = new CliPresenter(),
 ): number {
   const updated = currentFailures < previousFailures ? 0 : stalledPasses + 1;
   if (updated < threshold) return updated;
-  console.log(chalk.yellow(
-    `\n  [${adapterLabel}] Verification failures not decreasing after ${threshold} passes — stopping`,
-  ));
+  presenter.note('warning', `\n  [${adapterLabel}] Verification failures not decreasing after ${threshold} passes — stopping`, 0);
   return -1;
 }

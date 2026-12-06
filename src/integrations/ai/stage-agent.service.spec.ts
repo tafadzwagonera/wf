@@ -1,5 +1,7 @@
 import { ConfigService } from '@nestjs/config';
-import chalk from 'chalk';
+import { Test } from '@nestjs/testing';
+import { CliPresenter } from '../../common/presentation/cli-presenter.service';
+import { colors } from '../../common/presentation/theme';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -1255,9 +1257,38 @@ describe('StageAgentService', () => {
       logSpy.mockRestore();
     });
 
+    it('prints the provider session line through the injected presenter', async () => {
+      const sessionId = 'sess_x';
+      const validResult = JSON.stringify({ action: 'fix', summary: 'Test', steps: ['Step 1'], estimatedComplexity: 'low' });
+      async function* fakeSpawn() {
+        yield { type: 'result', subtype: 'success', result: validResult, session_id: sessionId };
+      }
+      spawnCli.mockReturnValue(fakeSpawn());
+      const mockPresenter = { agentLine: jest.fn(), accent: jest.fn(), note: jest.fn() };
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      const service = new StageAgentService(createCliConfigService(), mockPresenter as unknown as CliPresenter);
+      await (service as any).runCliStagePrompt({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
+
+      expect(mockPresenter.agentLine).toHaveBeenCalledWith('claude-cli', `Provider session: ${sessionId}`, 'muted');
+      expect(logSpy).not.toHaveBeenCalled();
+      logSpy.mockRestore();
+    });
+
+    it('receives the presenter through NestJS dependency injection', async () => {
+      const mockPresenter = { agentLine: jest.fn(), accent: jest.fn(), note: jest.fn() };
+      const module = await Test.createTestingModule({
+        providers: [
+          StageAgentService,
+          { provide: ConfigService, useValue: createCliConfigService() },
+          { provide: CliPresenter, useValue: mockPresenter },
+        ],
+      }).compile();
+
+      expect(Reflect.get(module.get(StageAgentService), 'presenter')).toBe(mockPresenter);
+    });
+
     it('prints the provider session line in the same gray as other progress lines', async () => {
-      const originalChalkLevel = chalk.level;
-      chalk.level = 1;
       const sessionId = 'sess_gray123';
       const validResult = JSON.stringify({ action: 'fix', summary: 'Test', steps: ['Step 1'], estimatedComplexity: 'low' });
       async function* fakeSpawn() {
@@ -1272,10 +1303,9 @@ describe('StageAgentService', () => {
       await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
 
       const sessionLine = logSpy.mock.calls.map(call => String(call[0])).find(line => line.includes('Provider session:'));
-      expect(sessionLine).toBe(chalk.gray(`  [claude-cli] Provider session: ${sessionId}`));
+      expect(sessionLine).toBe(colors.gray(`  [claude-cli] Provider session: ${sessionId}`));
 
       logSpy.mockRestore();
-      chalk.level = originalChalkLevel;
     });
 
     it('does not log provider session when sessionId is undefined', async () => {

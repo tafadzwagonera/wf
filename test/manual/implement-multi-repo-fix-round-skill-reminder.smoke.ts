@@ -17,7 +17,7 @@
  * Scope: exercises the adapter's programmatic fix passes. Plan-step and design-conformance fix rounds (the path that
  * `scopeSessionContextToRepo` clearing `loadedSkills` protects) are covered by the `issue.command.spec.ts` specs.
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupPlanImplementHarness, readPromptRuns, runPlanThroughImplement, setupPlanImplementHarness,
   type PlanImplementHarness, type PromptRun,
@@ -97,7 +97,7 @@ const runScenario = (): void => {
 };
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\n multi-repo implement: fix-round reminder per repo\n'));
+  console.log(colors.bold('\n multi-repo implement: fix-round reminder per repo\n'));
   runScenario();
   summarise(counts);
 }

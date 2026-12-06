@@ -13,7 +13,7 @@
  *
  * @returns Promise that resolves when the smoke test completes
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { buildSystemPrompt } from '../../src/integrations/ai/adapters/anthropic-agent.adapter';
@@ -67,12 +67,12 @@ async function main(): Promise<void> {
   const adaptersDir = path.join(__dirname, '..', '..', 'src', 'integrations', 'ai', 'adapters');
   const { openaiSource, cliSource } = loadAdapterSources(adaptersDir);
   const prompt = buildSystemPrompt({ repoDir: '/tmp/test-repo' });
-  console.log(chalk.bold('\n  Live buildSystemPrompt output assertions\n'));
+  console.log(colors.bold('\n  Live buildSystemPrompt output assertions\n'));
   checkSystemPromptContents(prompt);
   checkSystemPromptExclusions(prompt);
-  console.log(chalk.bold('\n  OpenAI adapter structural assertions\n'));
+  console.log(colors.bold('\n  OpenAI adapter structural assertions\n'));
   checkOpenAiAdapter(openaiSource);
-  console.log(chalk.bold('\n  CLI adapter delegation assertion\n'));
+  console.log(colors.bold('\n  CLI adapter delegation assertion\n'));
   checkCliAdapter(cliSource);
   summarise(counts);
 }

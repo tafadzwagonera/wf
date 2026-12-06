@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './colors';
 import { createReporter } from './reporter';
 import {
   cleanupHarness,
@@ -347,6 +347,6 @@ export const runSmoke = async (options: SmokeOptions): Promise<void> => {
     await stopStubServer(stub);
     cleanupScenario(scenario);
   }
-  console.log(chalk.bold(`\nSummary: ${counts.passed} passed, ${counts.failed} failed`));
+  console.log(colors.bold(`\nSummary: ${counts.passed} passed, ${counts.failed} failed`));
   process.exit(counts.failed > 0 ? 1 : 0);
 };

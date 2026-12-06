@@ -33,7 +33,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 
 const projectRoot = path.resolve(__dirname, '../..');
@@ -117,7 +117,7 @@ const verifyHookBlocksWhenNotManaged = (repoDir: string): void => {
 };
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n  quality-checks.sh WF_MANAGED_SESSION bypass — live smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  quality-checks.sh WF_MANAGED_SESSION bypass — live smoke test\n')));
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-hook-bypass-'));
   try {
     const repoDir = setupHookRepo(tempRoot);

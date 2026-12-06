@@ -15,7 +15,7 @@
  *
  * @returns void
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { ClaudeCliAdapter } from '../../src/integrations/ai/adapters/claude-cli.adapter';
 import * as cliRunner from '../../src/integrations/ai/adapters/claude-cli-runner';
 import { createReporter, summarise } from './support/reporter';
@@ -140,7 +140,7 @@ function checkMetaLogs(lines: string[], noSessionLines: string[]): void {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\nCLI diagnostic logging smoke test\n'));
+  console.log(colors.bold('\nCLI diagnostic logging smoke test\n'));
   const lines = await runWithMessages(diagnosticMessages);
   const noSessionLines = await runWithMessages([{ type: 'result', result: 'done', num_turns: 1, total_cost_usd: 0.01 }]);
   const splitLines = await runWithMessages([splitCostMessage]);

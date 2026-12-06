@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import * as logFileWriter from '../common/logger/log-file-writer';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { AiService } from '../integrations/ai/ai.service';
 import type { StageAgentService } from '../integrations/ai/stage-agent.service';
 import { UiDesignScreenshotsStageService } from '../review/ui-design-screenshots-stage.service';
@@ -160,6 +161,35 @@ describe('UiDesignScreenshotConformanceService', () => {
     expect(logged).toContain('verdict=passed screenshot=a.png');
     expect(logged).toContain('verdict=failed screenshot=b.png deviations=1');
     expect(logged).toContain('deviation screenshot=b.png area=header detail=padding differs');
+    expect(logged.filter(message => message.includes('passed a.png'))).toHaveLength(0);
+    expect(logged.filter(message => message.includes('failed b.png'))).toHaveLength(0);
+    expect(logged.filter(message => message.includes('padding differs'))).toHaveLength(1);
+    expect(logged.filter(message => message.includes('verdict=passed'))).toHaveLength(1);
+    expect(logged.filter(message => message.includes('verdict=failed'))).toHaveLength(1);
+  });
+
+  it('keeps verdict and deviation presenter lines out of the log file', async () => {
+    jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+    const taggedSpy = jest.spyOn(CliPresenter.prototype, 'tagged').mockImplementation(() => undefined);
+    const noteSpy = jest.spyOn(CliPresenter.prototype, 'note').mockImplementation(() => undefined);
+    const { service, aiService } = createService();
+    aiService.execute
+      .mockResolvedValueOnce({ content: JSON.stringify({ findings: [] }) })
+      .mockResolvedValueOnce({
+        content: JSON.stringify({ findings: [{ area: 'header', deviation: 'padding differs' }] }),
+      });
+
+    await service.check({ paths: ['/d/a.png', '/d/b.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
+
+    expect(taggedSpy).toHaveBeenCalledWith(
+      'design-check', 'success', '✔ passed a.png', { indent: 2, logToFile: false },
+    );
+    expect(taggedSpy).toHaveBeenCalledWith(
+      'design-check', 'warning', '✖ failed b.png (1 deviation(s))', { indent: 2, logToFile: false },
+    );
+    expect(noteSpy).toHaveBeenCalledWith(
+      'warning', '- header: padding differs', { indent: 4, logToFile: false },
+    );
   });
 
   it('returns the passed paths and leaves out failed and errored screenshots', async () => {

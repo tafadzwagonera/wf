@@ -7,7 +7,7 @@
  * for the anthropic-agent and openai-agent dispatch branches. Private dispatch methods are
  * monkey-patched to return immediately without network calls.
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { StageAgentService } from '../../src/integrations/ai/stage-agent.service';
 import type { AgentChatSession } from '../../src/integrations/ai/stage-agent.service';
 import type { ConfigService } from '@nestjs/config';
@@ -97,7 +97,7 @@ async function runOpenAiBranch(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\nStageAgentService chatTurn resolved target smoke test\n'));
+  console.log(colors.bold('\nStageAgentService chatTurn resolved target smoke test\n'));
   await runAnthropicBranch();
   await runOpenAiBranch();
   summarise(counts);

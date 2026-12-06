@@ -16,7 +16,7 @@
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 import { createFakeHome, isSymlink, removeFakeHome, repoRoot } from './support/skills-sync-harness';
 
@@ -60,13 +60,13 @@ const findEntryCommand = (entries: HookEntry[] | undefined, matcher: string): st
   entries?.find(entry => entry.matcher === matcher)?.hooks[0]?.command;
 
 const checkScriptDefinition = (): void => {
-  console.log(chalk.bold('Test 1: package.json script'));
+  console.log(colors.bold('Test 1: package.json script'));
   const packageJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   assert('sync:hooks script matches spawned command', packageJson.scripts['sync:hooks'] === expectedScriptCommand);
 };
 
 const checkClaudeSettings = (home: string): void => {
-  console.log(chalk.bold('\nTest 3: Claude Code settings wiring'));
+  console.log(colors.bold('\nTest 3: Claude Code settings wiring'));
   const settingsPath = path.join(home, '.claude', 'settings.json');
   const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8')) as { model?: string; hooks?: HooksConfig };
   const checkCommand = findEntryCommand(settings.hooks?.PreToolUse, 'Edit|Write|MultiEdit|NotebookEdit');
@@ -77,7 +77,7 @@ const checkClaudeSettings = (home: string): void => {
 };
 
 const checkCodexSymlink = (hooksPath: string): void => {
-  console.log(chalk.bold('\nTest 4: Codex hooks wiring'));
+  console.log(colors.bold('\nTest 4: Codex hooks wiring'));
   assert('hooks.json is a symlink', isSymlink(hooksPath));
   assert(
     'symlink resolves to repo codex-hooks.json',
@@ -100,7 +100,7 @@ const checkCodexStopChain = (hooksPath: string): void => {
 const runChecks = (home: string): void => {
   seedFakeHome(home);
   checkScriptDefinition();
-  console.log(chalk.bold('\nTest 2: sync run'));
+  console.log(colors.bold('\nTest 2: sync run'));
   const result = runHooksSync(home);
   assert('sync:hooks exits 0', result.status === 0, result.stderr);
   checkClaudeSettings(home);
@@ -110,7 +110,7 @@ const runChecks = (home: string): void => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  skill-gate hook registration smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  skill-gate hook registration smoke test\n')));
   const home = createFakeHome();
   try {
     runChecks(home);

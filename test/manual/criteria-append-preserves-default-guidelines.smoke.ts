@@ -47,7 +47,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 
 type SpawnResult = {
@@ -249,7 +249,7 @@ async function runBothReviews(tempRootA: string, tempRootB: string): Promise<voi
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\ncriteria-append-preserves-default-guidelines smoke test\n'));
+  console.log(colors.bold(colors.cyan('\ncriteria-append-preserves-default-guidelines smoke test\n')));
   checkDistExists();
   const tempRootA = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-criteria-append-'));
   const tempRootB = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-criteria-replace-'));

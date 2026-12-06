@@ -10,7 +10,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 
 const repoRoot = path.join(__dirname, '..', '..');
@@ -68,10 +68,10 @@ function checkSourceDecoratorsAlphabetical(): void {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n🧪 CLI options alphabetical order smoke test\n'));
-  console.log(chalk.bold('Test 1: help catalog options are alphabetically ordered'));
+  console.log(colors.bold(colors.cyan('\n🧪 CLI options alphabetical order smoke test\n')));
+  console.log(colors.bold('Test 1: help catalog options are alphabetically ordered'));
   checkCatalogOptionsAlphabetical();
-  console.log(chalk.bold('Test 2: source @Option() decorators are alphabetically ordered'));
+  console.log(colors.bold('Test 2: source @Option() decorators are alphabetically ordered'));
   checkSourceDecoratorsAlphabetical();
   summarise(counts);
 }

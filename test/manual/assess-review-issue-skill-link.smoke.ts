@@ -13,7 +13,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { skillTaxonomy } from '../../src/skills/skill-taxonomy';
 import { createReporter, summarise } from './support/reporter';
 import {
@@ -35,13 +35,13 @@ const EXPECTED_SCRIPT_COMMAND = 'ts-node -r tsconfig-paths/register scripts/sync
 const clis = ['claude', 'codex'] as const;
 
 const checkScriptDefinition = (): void => {
-  console.log(chalk.bold('Test 1: package.json script'));
+  console.log(colors.bold('Test 1: package.json script'));
   const packageJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   assert('sync:skills script matches spawned command', packageJson.scripts['sync:skills'] === EXPECTED_SCRIPT_COMMAND);
 };
 
 const checkSyncRun = (home: string): void => {
-  console.log(chalk.bold('\nTest 2: sync links the skill into both CLIs'));
+  console.log(colors.bold('\nTest 2: sync links the skill into both CLIs'));
   const result = runSkillsSync(home);
   assert('exits 0', result.status === 0, result.stderr);
   for (const cli of clis) {
@@ -50,7 +50,7 @@ const checkSyncRun = (home: string): void => {
 };
 
 const checkLinks = (home: string): void => {
-  console.log(chalk.bold('\nTest 3: links resolve to repo content'));
+  console.log(colors.bold('\nTest 3: links resolve to repo content'));
   for (const cli of clis) {
     const destination = path.join(home, `.${cli}`, 'skills', SKILL_ID);
     const target = isSymlink(destination) ? fs.readlinkSync(destination) : undefined;
@@ -68,7 +68,7 @@ const readFrontmatter = (content: string): Record<string, string> => {
 };
 
 const checkFrontmatter = (home: string): void => {
-  console.log(chalk.bold('\nTest 4: SKILL.md frontmatter through each link'));
+  console.log(colors.bold('\nTest 4: SKILL.md frontmatter through each link'));
   for (const cli of clis) {
     const content = fs.readFileSync(path.join(home, `.${cli}`, 'skills', SKILL_ID, 'SKILL.md'), 'utf8');
     const frontmatter = readFrontmatter(content);
@@ -80,7 +80,7 @@ const checkFrontmatter = (home: string): void => {
 };
 
 const checkTaxonomyKeyMatchesName = (): void => {
-  console.log(chalk.bold('\nTest 5: taxonomy key equals frontmatter name'));
+  console.log(colors.bold('\nTest 5: taxonomy key equals frontmatter name'));
   const content = fs.readFileSync(path.join(contentDir, SKILL_ID, 'SKILL.md'), 'utf8');
   const audience = skillTaxonomy[SKILL_ID]?.interactive;
   assert('taxonomy declares the skill', SKILL_ID in skillTaxonomy);
@@ -95,7 +95,7 @@ const createHomeWithSkillsDirs = (): string => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  assess-review-issue skill link smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  assess-review-issue skill link smoke test\n')));
   const home = createHomeWithSkillsDirs();
   try {
     checkScriptDefinition();

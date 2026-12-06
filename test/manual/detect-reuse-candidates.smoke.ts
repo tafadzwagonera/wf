@@ -12,7 +12,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   detectReuseCandidates,
   formatReuseCandidatesPromptSection,
@@ -58,7 +58,7 @@ function checkTest1Paths(ctx: ReuseCandidateContext | undefined): void {
 }
 
 function runTest1(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nTest 1: matching filenames in app/components and app/composables are surfaced'));
+  console.log(colors.bold(colors.cyan('\nTest 1: matching filenames in app/components and app/composables are surfaced')));
   const dir = makeRepo();
   repos.push(dir);
   writeFile(dir, 'app/components/NewsFeed.vue');
@@ -74,7 +74,7 @@ function runTest1(repos: string[]): void {
 }
 
 function runTest2(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nTest 2: ticket content with no vocabulary overlap returns undefined'));
+  console.log(colors.bold(colors.cyan('\nTest 2: ticket content with no vocabulary overlap returns undefined')));
   const dir = makeRepo();
   repos.push(dir);
   writeFile(dir, 'app/components/NewsFeed.vue');
@@ -87,7 +87,7 @@ function runTest2(repos: string[]): void {
 }
 
 function runTest3(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nTest 3: components under src/components (not app/) return undefined'));
+  console.log(colors.bold(colors.cyan('\nTest 3: components under src/components (not app/) return undefined')));
   const dir = makeRepo();
   repos.push(dir);
   writeFile(dir, 'src/components/NewsFeed.vue');
@@ -100,7 +100,7 @@ function runTest3(repos: string[]): void {
 }
 
 function runTest4(): void {
-  console.log(chalk.bold.cyan('\nTest 4: formatReuseCandidatesPromptSection(undefined) returns empty string'));
+  console.log(colors.bold(colors.cyan('\nTest 4: formatReuseCandidatesPromptSection(undefined) returns empty string')));
   const result = formatReuseCandidatesPromptSection(undefined);
   if (result === '') {
     pass('formatter returns empty string for undefined context');
@@ -119,7 +119,7 @@ function makeTest5Result(): string {
 }
 
 function runTest5(): void {
-  console.log(chalk.bold.cyan('\nTest 5: formatter truncates at newline boundary, not mid-path'));
+  console.log(colors.bold(colors.cyan('\nTest 5: formatter truncates at newline boundary, not mid-path')));
   const result = makeTest5Result();
   const lastChar = result.at(-1);
   if (lastChar !== '`' && lastChar !== '(' && lastChar !== '.') {
@@ -144,7 +144,7 @@ function setupTest6(repos: string[]): string {
 }
 
 function runTest6(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nTest 6: prompt section includes heading and backtick-wrapped relative paths'));
+  console.log(colors.bold(colors.cyan('\nTest 6: prompt section includes heading and backtick-wrapped relative paths')));
   const section = setupTest6(repos);
   if (section.includes('Existing components that may be reusable for this ticket')) {
     pass('prompt section includes reuse-candidates heading');

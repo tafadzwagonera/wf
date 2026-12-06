@@ -125,7 +125,7 @@ describe('parseVerificationManifest', () => {
   });
 
   it('warns when a baseline step uses terraform fmt -recursive', () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = jest.spyOn(console, 'error').mockImplementation(() => {});
     parseVerificationManifest(
       JSON.stringify({
         version: 1,
@@ -138,7 +138,7 @@ describe('parseVerificationManifest', () => {
   });
 
   it('warns when a baseline step uses terraform fmt --recursive', () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = jest.spyOn(console, 'error').mockImplementation(() => {});
     parseVerificationManifest(
       JSON.stringify({
         version: 1,
@@ -150,7 +150,7 @@ describe('parseVerificationManifest', () => {
   });
 
   it('does not warn for a scoped terraform fmt -check step', () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = jest.spyOn(console, 'error').mockImplementation(() => {});
     parseVerificationManifest(
       JSON.stringify({
         version: 1,

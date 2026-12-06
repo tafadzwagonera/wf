@@ -30,7 +30,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupHarness, distMainPath, runImplement, setupImplementHarness,
   type ImplementHarness, type RunResult,
@@ -108,7 +108,7 @@ const runAllTiersAndAssert = (): void => {
 };
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n  Plan-step verification skip decision vs. commit policy — smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Plan-step verification skip decision vs. commit policy — smoke test\n')));
 
   if (!fs.existsSync(distMainPath)) {
     fail('dist/main.js must exist', 'Run `nest build` first.');

@@ -8,7 +8,7 @@
  * Run: nr test:manual figma-token-env-var-ignored.smoke.ts
  */
 
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { FigmaRestClient } from '../../src/integrations/figma/figma-rest.client';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';
 import { createReporter } from './support/reporter';
@@ -122,9 +122,9 @@ async function main(): Promise<void> {
   console.log('Manual smoke: FigmaRestClient ignores FIGMA_TOKEN env var; uses figma.token config only\n');
   const origFetch = global.fetch;
   try {
-    console.log(chalk.bold.cyan(TEST1_LABEL));
+    console.log(colors.bold(colors.cyan(TEST1_LABEL)));
     await runEnvVarIgnoredCase();
-    console.log(chalk.bold.cyan(TEST2_LABEL));
+    console.log(colors.bold(colors.cyan(TEST2_LABEL)));
     await runConfigTokenCase();
   } finally {
     restoreGlobals(origFetch);

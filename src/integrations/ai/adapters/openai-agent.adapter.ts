@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AiProviderError, ConfigurationError, ExecutionError, ValidationError } from '../../../common/utils/errors';
 import { isWithinRoot, resolveWritablePath as resolveWritableAbsolutePath } from '../../../common/utils/path-within-root';
@@ -21,7 +21,8 @@ import {
 } from '@openai/agents';
 import type { StreamedRunResult, RunState } from '@openai/agents';
 import { OpenAIResponsesCompactionSession } from '@openai/agents-openai';
-import chalk from 'chalk';
+import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
+import { colors } from '../../../common/presentation/theme';
 import { estimateLlmCostUsd, formatLlmCostLine } from '../llm-cost';
 import { appendToLogFile } from '../../../common/logger/log-file-writer';
 import * as fs from 'node:fs/promises';
@@ -482,12 +483,12 @@ type AccumulateUsageParams = {
   fileChangeStatus: Map<string, string>;
 };
 
-const accumulateUsage = (p: AccumulateUsageParams): number => {
+const accumulateUsage = (p: AccumulateUsageParams, presenter: CliPresenter): number => {
   addTokenCounts(p.usage, p.summary);
   let observed = p.usage.compacted ? 0 : p.usage.inputTokens;
   const pruned = pruneStateIfNeeded(p.runState, observed, p.fileChangeStatus);
   if (pruned > 0) {
-    console.log(chalk.yellow(`  [openai-agent] State pruned: removed ${pruned} items (input was ${observed} tokens)`));
+    presenter.agentLine(OPENAI_AGENT_LABEL, `State pruned: removed ${pruned} items (input was ${observed} tokens)`, 'warning');
     observed = 0;
   }
   return observed;
@@ -495,9 +496,9 @@ const accumulateUsage = (p: AccumulateUsageParams): number => {
 
 const formatRawModelEvent = (event: unknown): { message: string; isWarning?: boolean } | null => {
   const usage = extractUsageFromEvent(event);
-  if (usage?.compacted) return { message: '  [openai-agent] Context compacted', isWarning: true };
+  if (usage?.compacted) return { message: `  [${OPENAI_AGENT_LABEL}] Context compacted`, isWarning: true };
   if (usage && usage.totalTokens > 0) {
-    return { message: `  [openai-agent] Response: ${usage.inputTokens} in / ${usage.outputTokens} out tokens` };
+    return { message: `  [${OPENAI_AGENT_LABEL}] Response: ${usage.inputTokens} in / ${usage.outputTokens} out tokens` };
   }
   return null;
 };
@@ -507,13 +508,13 @@ const formatRunItemByName = (
   item: { name?: string } | undefined
 ): { message: string } | null => {
   switch (name) {
-    case 'message_output_created': return { message: '  [openai-agent] Message output started' };
-    case 'handoff_requested': return { message: '  [openai-agent] Handoff requested' };
-    case 'handoff_occurred': return { message: '  [openai-agent] Handoff occurred' };
-    case 'tool_search_called': return { message: '  [openai-agent] Tool search called' };
-    case 'tool_search_output_created': return { message: '  [openai-agent] Tool search completed' };
+    case 'message_output_created': return { message: `  [${OPENAI_AGENT_LABEL}] Message output started` };
+    case 'handoff_requested': return { message: `  [${OPENAI_AGENT_LABEL}] Handoff requested` };
+    case 'handoff_occurred': return { message: `  [${OPENAI_AGENT_LABEL}] Handoff occurred` };
+    case 'tool_search_called': return { message: `  [${OPENAI_AGENT_LABEL}] Tool search called` };
+    case 'tool_search_output_created': return { message: `  [${OPENAI_AGENT_LABEL}] Tool search completed` };
     case 'tool_approval_requested':
-      return { message: `  [openai-agent] Tool approval requested: ${item?.name ?? 'unknown'}` };
+      return { message: `  [${OPENAI_AGENT_LABEL}] Tool approval requested: ${item?.name ?? 'unknown'}` };
     default: return null;
   }
 };
@@ -583,7 +584,7 @@ export const formatProgressMessage = (event: unknown): { message: string; isWarn
   }
   if (eventType === 'agent_updated_stream_event') {
     const agentEvt = event as { agent?: { name?: string } };
-    return { message: `  [openai-agent] Agent updated: ${agentEvt.agent?.name ?? 'unknown'}` };
+    return { message: `  [${OPENAI_AGENT_LABEL}] Agent updated: ${agentEvt.agent?.name ?? 'unknown'}` };
   }
   if (eventType !== 'run_item_stream_event') return null;
   const re = event as { name?: string; item?: RunItemShape };
@@ -625,24 +626,28 @@ const fileExists = (filePath: string): Promise<boolean> =>
 const readTextOrEmpty = (abs: string): Promise<string> =>
   fs.readFile(abs, 'utf-8').catch(() => '');
 
+const printDiffLines = (lines: readonly string[], presenter: CliPresenter): void => {
+  for (const line of lines) presenter.printValue(line, { logToFile: false });
+};
+
 const recordFileChange = (
   { rel, status, mutable, diff }: {
     rel: string;
     status: 'created' | 'updated' | 'deleted';
     mutable: ToolMutableState;
     diff?: EditDiffText;
-  }
-): void => {
+  },
+  presenter: CliPresenter): void => {
   mutable.fileChangeStatus.set(rel, status);
   mutable.changedFilesSinceLastVerification.add(rel);
   mutable.fileChangeEvents++;
-  console.log(chalk.gray(`  [openai-agent] File ${status}: ${rel}`));
-  if (diff) for (const line of formatEditDiffLines({ ...diff, maxLines: DIFF_LINE_CAP })) console.log(line);
+  presenter.agentLine(OPENAI_AGENT_LABEL, `File ${status}: ${rel}`, 'muted');
+  if (diff) printDiffLines(formatEditDiffLines({ ...diff, maxLines: DIFF_LINE_CAP }), presenter);
 };
 
 const executeWriteFile = async (
-  input: { path: string; content: string }, runContext: RunContext<unknown> | undefined, mutable: ToolMutableState
-): Promise<string> => {
+  input: { path: string; content: string }, runContext: RunContext<unknown> | undefined, mutable: ToolMutableState,
+  presenter: CliPresenter): Promise<string> => {
   const ctx = getToolContext(runContext);
   const abs = resolveWritablePath(input.path, ctx);
   await fs.mkdir(path.dirname(abs), { recursive: true });
@@ -651,7 +656,7 @@ const executeWriteFile = async (
   const oldText = existed ? await readTextOrEmpty(abs) : '';
   await fs.writeFile(abs, input.content, 'utf-8');
   const rel = path.relative(ctx.repoDir, abs);
-  recordFileChange({ rel, status, mutable, diff: { oldText, newText: input.content, startLine: 1 } });
+  recordFileChange({ rel, status, mutable, diff: { oldText, newText: input.content, startLine: 1 } }, presenter);
   return JSON.stringify({ path: rel, status });
 };
 
@@ -659,15 +664,15 @@ const buildMissingFileResult = (repoDir: string, abs: string): string =>
   JSON.stringify({ path: path.relative(repoDir, abs), status: 'missing', message: 'File does not exist.' }, null, 2);
 
 const executeDeleteFile = async (
-  input: { path: string }, runContext: RunContext<unknown> | undefined, mutable: ToolMutableState
-): Promise<string> => {
+  input: { path: string }, runContext: RunContext<unknown> | undefined, mutable: ToolMutableState,
+  presenter: CliPresenter): Promise<string> => {
   const ctx = getToolContext(runContext);
   const abs = resolveWritablePath(input.path, ctx);
   if (!(await fileExists(abs))) return buildMissingFileResult(ctx.repoDir, abs);
   const oldText = await readTextOrEmpty(abs);
   await fs.unlink(abs);
   const rel = path.relative(ctx.repoDir, abs);
-  recordFileChange({ rel, status: 'deleted', mutable, diff: { oldText, newText: '', startLine: 1 } });
+  recordFileChange({ rel, status: 'deleted', mutable, diff: { oldText, newText: '', startLine: 1 } }, presenter);
   return JSON.stringify({ path: rel, status: 'deleted' });
 };
 
@@ -696,21 +701,23 @@ const buildDenial = (command: string, allowed: string[], message: string): strin
   JSON.stringify({ command, allowed: false, message, allowedCommands: allowed }, null, 2);
 
 const handleVerifySuccess = (
-  command: string, idx: number, stdout: string, stderr: string, vs: VerifyCommandState
-): string => {
+  command: string, idx: number, stdout: string, stderr: string, vs: VerifyCommandState,
+  presenter: CliPresenter): string => {
   const progress = buildSnapshot(command, idx, 0, stdout, stderr, vs);
-  console.log(chalk.cyan(`  [openai-agent] Verification passed: ${command}`));
+  presenter.agentLine(OPENAI_AGENT_LABEL, `Verification passed: ${command}`, 'accent');
   const script = vs.verificationScripts.find(s => command.includes(s.command) || s.command.includes(command));
   vs.verificationOutcomes.push({ id: script?.id ?? 'unknown', command, policy: script?.policy ?? 'best_effort', status: 'passed' });
   return JSON.stringify({ command, allowed: true, exitCode: 0, progress });
 };
 
-const handleVerifyFailure = (command: string, idx: number, err: ExecError, vs: VerifyCommandState): string => {
+const handleVerifyFailure = (
+  command: string, idx: number, err: ExecError, vs: VerifyCommandState, presenter: CliPresenter,
+): string => {
   const stdout = err.stdout?.trim?.() ?? '';
   const stderr = err.stderr?.trim?.() ?? err.message ?? '';
   const exitCode = err.code ?? 1;
   const progress = buildSnapshot(command, idx, exitCode, stdout, stderr, vs);
-  console.log(chalk.red(`  [openai-agent] Verification failed: ${command}`));
+  presenter.agentLine(OPENAI_AGENT_LABEL, `Verification failed: ${command}`, 'error');
   const script = vs.verificationScripts.find(s => command.includes(s.command) || s.command.includes(command));
   vs.verificationOutcomes.push({ id: script?.id ?? 'unknown', command, policy: script?.policy ?? 'best_effort', status: 'failed' });
   return JSON.stringify({
@@ -722,33 +729,33 @@ const handleVerifyFailure = (command: string, idx: number, err: ExecError, vs: V
 };
 
 const runVerificationCommand = async (
-  command: string, ctx: OpenAiImplementerContext, vs: VerifyCommandState
-): Promise<string> => {
-  console.log(chalk.cyan(`  [openai-agent] Verification running: ${command}`));
+  command: string, ctx: OpenAiImplementerContext, vs: VerifyCommandState,
+  presenter: CliPresenter): Promise<string> => {
+  presenter.agentLine(OPENAI_AGENT_LABEL, `Verification running: ${command}`, 'accent');
   const idx = vs.verificationCommandOrder.get(command) ?? -1;
   try {
     const { stdout, stderr } = await execAsync(command, { cwd: ctx.repoDir, maxBuffer: MAX_BUFFER_IN_BYTES });
-    return handleVerifySuccess(command, idx, stdout, stderr, vs);
+    return handleVerifySuccess(command, idx, stdout, stderr, vs, presenter);
   } catch (error: unknown) {
-    return handleVerifyFailure(command, idx, error as ExecError, vs);
+    return handleVerifyFailure(command, idx, error as ExecError, vs, presenter);
   }
 };
 
-const buildWhitelistDenial = (command: string, allowed: string[]): string => {
-  console.log(chalk.red(`  [openai-agent] Verification denied: ${command}`));
+const buildWhitelistDenial = (command: string, allowed: string[], presenter: CliPresenter): string => {
+  presenter.agentLine(OPENAI_AGENT_LABEL, `Verification denied: ${command}`, 'error');
   const msg = `Command "${command}" is not in the verification whitelist. Allowed commands: ${allowed.join(', ') || '(none configured)'}.`;
   return buildDenial(command, allowed, msg);
 };
 
 const executeVerifyCommand = async (
-  input: { command: string }, runContext: RunContext<unknown> | undefined, vs: VerifyCommandState
-): Promise<string> => {
+  input: { command: string }, runContext: RunContext<unknown> | undefined, vs: VerifyCommandState,
+  presenter: CliPresenter): Promise<string> => {
   const ctx = getToolContext(runContext);
   const command = normalizeCommand(input.command);
   const allowed = [...ctx.allowedVerificationCommands];
   if (!command) return buildDenial(command, allowed, 'Verification command missing a command string.');
-  if (!ctx.allowedVerificationCommands.has(command)) return buildWhitelistDenial(command, allowed);
-  return runVerificationCommand(command, ctx, vs);
+  if (!ctx.allowedVerificationCommands.has(command)) return buildWhitelistDenial(command, allowed, presenter);
+  return runVerificationCommand(command, ctx, vs, presenter);
 };
 
 const parseGrepLine = (
@@ -769,9 +776,11 @@ const parseGrepMatches = (
 ): Array<{ file: string; line: number; content: string }> =>
   stdout.split('\n').filter(Boolean).slice(0, max).map(line => parseGrepLine(line, repoDir));
 
-const handleGrepSuccess = (stdout: string, repoDir: string, pattern: string, max: number): string => {
+const handleGrepSuccess = (
+  stdout: string, repoDir: string, pattern: string, max: number, presenter: CliPresenter,
+): string => {
   const matches = parseGrepMatches(stdout, repoDir, max);
-  console.log(chalk.cyan(`  [openai-agent] Search: ${matches.length} match(es) for "${pattern}"`));
+  presenter.agentLine(OPENAI_AGENT_LABEL, `Search: ${matches.length} match(es) for "${pattern}"`, 'accent');
   return JSON.stringify({ pattern, matches, truncated: matches.length >= max });
 };
 
@@ -787,15 +796,15 @@ export const buildGrepCommand = (pattern: string, root: string, globArg: string,
 
 const executeSearchFiles = async (
   input: { pattern: string; path: string; file_glob: string; max_results: number },
-  runContext: RunContext<unknown> | undefined
-): Promise<string> => {
+  runContext: RunContext<unknown> | undefined,
+  presenter: CliPresenter): Promise<string> => {
   const ctx = getToolContext(runContext);
   const root = input.path ? resolveReadablePath(input.path, ctx) : ctx.repoDir;
   const globArg = input.file_glob ? `--include=${shellEscape(input.file_glob)}` : '';
   const cmd = buildGrepCommand(input.pattern, root, globArg, input.max_results);
   try {
     const { stdout } = await execAsync(cmd, { maxBuffer: MAX_BUFFER_IN_BYTES });
-    return handleGrepSuccess(stdout, ctx.repoDir, input.pattern, input.max_results);
+    return handleGrepSuccess(stdout, ctx.repoDir, input.pattern, input.max_results, presenter);
   } catch (error: unknown) {
     return handleGrepError(error as { code?: number; message?: string }, input.pattern);
   }
@@ -803,14 +812,14 @@ const executeSearchFiles = async (
 
 const executeFindFiles = async (
   input: { pattern: string; path: string; max_results: number },
-  runContext: RunContext<unknown> | undefined
-): Promise<string> => {
+  runContext: RunContext<unknown> | undefined,
+  presenter: CliPresenter): Promise<string> => {
   const ctx = getToolContext(runContext);
   const root = input.path ? resolveReadablePath(input.path, ctx) : ctx.repoDir;
   const matches = await glob(input.pattern, { cwd: root, nodir: true });
   const truncated = matches.length > input.max_results;
   const files = matches.slice(0, input.max_results);
-  console.log(chalk.cyan(`  [openai-agent] Find: ${files.length} file(s) for "${input.pattern}"`));
+  presenter.agentLine(OPENAI_AGENT_LABEL, `Find: ${files.length} file(s) for "${input.pattern}"`, 'accent');
   return JSON.stringify({ pattern: input.pattern, files, truncated });
 };
 
@@ -822,11 +831,11 @@ const buildEditContextSnippet = (content: string, line: number): string => {
 };
 
 const recordValidationFailure = (
-  content: string, rel: string, valErr: string, line: number | undefined, failures: ValidationFailure[]
-): string => {
+  content: string, rel: string, valErr: string, line: number | undefined, failures: ValidationFailure[],
+  presenter: CliPresenter): string => {
   failures.push({ path: rel, error: valErr, line });
   const location = line ? rel + ':' + line : rel;
-  console.log(chalk.yellow('  [openai-agent] Edit validation failed: ' + location));
+  presenter.note('warning', `  [${OPENAI_AGENT_LABEL}] Edit validation failed: ` + location, 0);
   if (!line) return JSON.stringify({ error: valErr });
   return JSON.stringify({
     error: valErr,
@@ -836,11 +845,11 @@ const recordValidationFailure = (
 };
 
 const handleEditValidationError = (
-  content: string, oldString: string, rel: string, valErr: string, failures: ValidationFailure[]
-): string => {
+  content: string, oldString: string, rel: string, valErr: string, failures: ValidationFailure[],
+  presenter: CliPresenter): string => {
   const idx = content.indexOf(oldString);
   const line = idx >= 0 ? content.substring(0, idx).split('\n').length : undefined;
-  return recordValidationFailure(content, rel, valErr, line, failures);
+  return recordValidationFailure(content, rel, valErr, line, failures, presenter);
 };
 
 const clearStaleFailures = (failures: ValidationFailure[], rel: string): void => {
@@ -865,10 +874,10 @@ const applyValidEdit = async (
     rel: string;
     mutable: ToolMutableState;
     diff: EditDiffText;
-  }
-): Promise<string> => {
+  },
+  presenter: CliPresenter): Promise<string> => {
   await fs.writeFile(abs, updated, 'utf-8');
-  recordFileChange({ rel, status: 'updated', mutable, diff });
+  recordFileChange({ rel, status: 'updated', mutable, diff }, presenter);
   clearStaleFailures(mutable.validationFailures, rel);
   return JSON.stringify({ path: rel, status: 'updated' });
 };
@@ -882,8 +891,8 @@ const buildEditDiff = (content: string, input: EditFileInput): EditDiffText => (
 });
 
 const executeEditFile = async (
-  input: EditFileInput, runContext: RunContext<unknown> | undefined, mutable: ToolMutableState
-): Promise<string> => {
+  input: EditFileInput, runContext: RunContext<unknown> | undefined, mutable: ToolMutableState,
+  presenter: CliPresenter): Promise<string> => {
   const ctx = getToolContext(runContext);
   const abs = resolveWritablePath(input.path, ctx);
   const content = await fs.readFile(abs, 'utf-8');
@@ -892,9 +901,10 @@ const executeEditFile = async (
   const updated = content.replace(input.old_string, input.new_string);
   const rel = path.relative(ctx.repoDir, abs);
   const valErr = validateTypeScriptEdit(abs, updated);
-  if (valErr) return handleEditValidationError(content, input.old_string, rel, valErr, mutable.validationFailures);
+  if (valErr) return handleEditValidationError(content, input.old_string, rel, valErr, mutable.validationFailures,
+    presenter);
   const diff = buildEditDiff(content, input);
-  return applyValidEdit({ abs, updated, rel, mutable, diff });
+  return applyValidEdit({ abs, updated, rel, mutable, diff }, presenter);
 };
 
 const createReadFileTool = () => tool({
@@ -904,68 +914,72 @@ const createReadFileTool = () => tool({
   execute: executeReadFile,
 });
 
-const createWriteFileTool = (m: ToolMutableState) => tool({
+const createWriteFileTool = (m: ToolMutableState, presenter: CliPresenter) => tool({
   name: 'write_file',
   description: 'Write a full file into the primary repository workspace.',
   parameters: z.object({ path: z.string().min(1), content: z.string() }),
-  execute: (input, ctx) => executeWriteFile(input, ctx, m),
+  execute: (input, ctx) => executeWriteFile(input, ctx, m, presenter),
 });
 
-const createDeleteFileTool = (m: ToolMutableState) => tool({
+const createDeleteFileTool = (m: ToolMutableState, presenter: CliPresenter) => tool({
   name: 'delete_file',
   description: 'Delete a file from the primary repository workspace.',
   parameters: z.object({ path: z.string().min(1) }),
-  execute: (input, ctx) => executeDeleteFile(input, ctx, m),
+  execute: (input, ctx) => executeDeleteFile(input, ctx, m, presenter),
 });
 
-const createVerifyCommandTool = (vs: VerifyCommandState) => tool({
+const createVerifyCommandTool = (vs: VerifyCommandState, presenter: CliPresenter) => tool({
   name: 'verify_command',
   description: 'Run an exact verification command only when it appears in the whitelist.',
   parameters: z.object({ command: z.string().min(1) }),
-  execute: (input, ctx) => executeVerifyCommand(input, ctx, vs),
+  execute: (input, ctx) => executeVerifyCommand(input, ctx, vs, presenter),
 });
 
-const createSearchFilesTool = () => tool({
+const createSearchFilesTool = (presenter: CliPresenter) => tool({
   name: 'search_files',
   description: 'Search file contents by regex pattern across the workspace.',
   parameters: z.object({
     pattern: z.string().min(1), path: z.string().default(''),
     file_glob: z.string().default(''), max_results: z.number().default(50),
   }),
-  execute: executeSearchFiles,
+  execute: (input, ctx) => executeSearchFiles(input, ctx, presenter),
 });
 
-const createFindFilesTool = () => tool({
+const createFindFilesTool = (presenter: CliPresenter) => tool({
   name: 'find_files',
   description: 'Find files by glob pattern across the workspace.',
   parameters: z.object({ pattern: z.string().min(1), path: z.string().default(''), max_results: z.number().default(200) }),
-  execute: executeFindFiles,
+  execute: (input, ctx) => executeFindFiles(input, ctx, presenter),
 });
 
-const createEditFileTool = (m: ToolMutableState) => tool({
+const createEditFileTool = (m: ToolMutableState, presenter: CliPresenter) => tool({
   name: 'edit_file',
   description: 'Replace a unique string in a file. old_string must appear exactly once.',
   parameters: z.object({ path: z.string().min(1), old_string: z.string().min(1), new_string: z.string() }),
-  execute: (input, ctx) => executeEditFile(input, ctx, m),
+  execute: (input, ctx) => executeEditFile(input, ctx, m, presenter),
 });
 
-const processStreamEvent = (event: unknown, run: OaiStreamedRun, loop: StreamLoopState): void => {
+const processStreamEvent = (
+  event: unknown, run: OaiStreamedRun, loop: StreamLoopState, presenter: CliPresenter,
+): void => {
   const usage = extractUsageFromEvent(event);
   if (usage) {
     loop.lastObservedInputTokens = accumulateUsage({
       usage, summary: loop.usageSummary, runState: run.state,
       lastObservedInputTokens: loop.lastObservedInputTokens, fileChangeStatus: loop.fileChangeStatus,
-    });
+    }, presenter);
   }
   const fmt = formatProgressMessage(event);
-  if (fmt) console.log(fmt.isWarning ? chalk.yellow(fmt.message) : chalk.cyan(fmt.message));
+  if (fmt) presenter.printValue(fmt.isWarning ? colors.yellow(fmt.message) : colors.cyan(fmt.message));
 };
 
-const drainStreamEvents = async (run: OaiStreamedRun, loop: StreamLoopState): Promise<void> => {
+const drainStreamEvents = async (
+  run: OaiStreamedRun, loop: StreamLoopState, presenter: CliPresenter,
+): Promise<void> => {
   loop.eventsInSegment = 0;
   for await (const event of run) {
     loop.eventsInSegment++;
-    processStreamEvent(event, run, loop);
+    processStreamEvent(event, run, loop, presenter);
   }
 };
 
@@ -981,84 +995,86 @@ const resumeAfterRateLimit = async (
   });
 };
 
-const throwAgentError = (cls: AgentClassification, label: string): never => {
-  console.log(chalk.red(`  [openai-agent] ${label}${cls.label}: ${cls.detail}`));
+const throwAgentError = (cls: AgentClassification, label: string, presenter: CliPresenter): never => {
+  presenter.agentLine(OPENAI_AGENT_LABEL, `${label}${cls.label}: ${cls.detail}`, 'error');
   throw new AiProviderError(`OpenAI agent run failed (${cls.label}): ${cls.detail}`);
 };
 
-const guardRateLimitRetry = (cls: AgentClassification, loop: StreamLoopState, label: string): void => {
-  if (!cls.recoverable || cls.label !== 'Rate limited') throwAgentError(cls, label);
+const guardRateLimitRetry = (
+  cls: AgentClassification, loop: StreamLoopState, label: string, presenter: CliPresenter,
+): void => {
+  if (!cls.recoverable || cls.label !== 'Rate limited') throwAgentError(cls, label, presenter);
   if (loop.eventsInSegment > 0) loop.consecutiveRateLimitAttempts = 0;
   loop.consecutiveRateLimitAttempts++;
-  if (loop.consecutiveRateLimitAttempts > MAX_CONSECUTIVE_RATE_LIMIT_RETRIES) throwAgentError(cls, label);
+  if (loop.consecutiveRateLimitAttempts > MAX_CONSECUTIVE_RATE_LIMIT_RETRIES) throwAgentError(cls, label, presenter);
 };
 
 const handleStreamRateLimitError = async (
-  error: unknown, current: OaiStreamedRun, config: StreamRunConfig, loop: StreamLoopState, label: string
-): Promise<OaiStreamedRun> => {
-  guardRateLimitRetry(classifyAgentError(error), loop, label);
+  error: unknown, current: OaiStreamedRun, config: StreamRunConfig, loop: StreamLoopState, label: string,
+  presenter: CliPresenter): Promise<OaiStreamedRun> => {
+  guardRateLimitRetry(classifyAgentError(error), loop, label, presenter);
   const ms = parseRetryDelayMs(error);
-  const retryMsg = `  [openai-agent] ${label}Rate limited — retrying in ${Math.ceil(ms / 1000)}s`
+  const retryMsg = `  [${OPENAI_AGENT_LABEL}] ${label}Rate limited — retrying in ${Math.ceil(ms / 1000)}s`
     + ` (attempt ${loop.consecutiveRateLimitAttempts}/${MAX_CONSECUTIVE_RATE_LIMIT_RETRIES})`;
-  console.log(chalk.yellow(retryMsg));
+  presenter.note('warning', retryMsg, 0);
   return resumeAfterRateLimit(error, current, config);
 };
 
 const runStreamWithRetry = async (
-  run: OaiStreamedRun, config: StreamRunConfig, loop: StreamLoopState, label: string
-): Promise<OaiStreamedRun> => {
+  run: OaiStreamedRun, config: StreamRunConfig, loop: StreamLoopState, label: string,
+  presenter: CliPresenter): Promise<OaiStreamedRun> => {
   let current = run;
   while (true) {
     try {
-      await drainStreamEvents(current, loop);
+      await drainStreamEvents(current, loop, presenter);
       if (loop.eventsInSegment > 0) loop.consecutiveRateLimitAttempts = 0;
       return current;
     } catch (error) {
-      current = await handleStreamRateLimitError(error, current, config, loop, label);
+      current = await handleStreamRateLimitError(error, current, config, loop, label, presenter);
     }
   }
 };
 
 const throwOnRunError = (
   run: OaiStreamedRun,
-  label: string
-): void => {
+  label: string,
+  presenter: CliPresenter): void => {
   if (!run.error) return;
-  throwAgentError(classifyAgentError(run.error), label);
+  throwAgentError(classifyAgentError(run.error), label, presenter);
 };
 
-const logUsageSummary = (summary: OpenAiUsageSummary, model: string): void => {
+const logUsageSummary = (summary: OpenAiUsageSummary, model: string, presenter: CliPresenter): void => {
   if (summary.totalTokens <= 0) return;
   const cached = summary.cachedInputTokens > 0 ? ` (${summary.cachedInputTokens} cached)` : '';
-  console.log(chalk.cyan(`  [${OPENAI_AGENT_LABEL}] Usage: ${summary.inputTokens} input${cached} / ${summary.outputTokens} output tokens`));
+  presenter.agentLine(OPENAI_AGENT_LABEL, `Usage: ${summary.inputTokens} input${cached} / ${summary.outputTokens} output tokens`, 'accent');
   const estimate = estimateLlmCostUsd('openai', model, {
     uncachedInputTokens: Math.max(0, summary.inputTokens - summary.cachedInputTokens),
     cachedInputTokens: summary.cachedInputTokens,
     outputTokens: summary.outputTokens,
   });
   if (estimate && estimate.totalUsd > 0) {
-    console.log(chalk.cyan(formatLlmCostLine({ label: OPENAI_AGENT_LABEL, heading: 'Cost', estimate })));
+    presenter.accent(formatLlmCostLine({ label: OPENAI_AGENT_LABEL, heading: 'Cost', estimate }));
   }
 };
 
-const logFinalOutput = (finalOutput: string): void => {
+const logFinalOutput = (finalOutput: string, presenter: CliPresenter): void => {
   if (!finalOutput) return;
-  console.log(chalk.bold('\n  Summary:'));
+  presenter.section('\n  Summary:');
   for (const line of finalOutput.split('\n')) {
-    if (line.trim()) console.log(chalk.cyan(`    ${line}`));
+    if (line.trim()) presenter.accent(`    ${line}`);
   }
 };
 
 const logCompletion = (
   run: OaiStreamedRun,
   summary: OpenAiUsageSummary,
-  model: string
-): void => {
-  console.log(chalk.green(`  [openai-agent] Agent completed in ${run.currentTurn} turn(s).`));
-  logUsageSummary(summary, model);
-  if (summary.compacted) console.log(chalk.cyan('  [openai-agent] Context compaction triggered during run'));
-  console.log(chalk.green('\n✔ OpenAI agent implementation complete'));
-  logFinalOutput(typeof run.finalOutput === 'string' ? run.finalOutput.trim() : '');
+  model: string,
+  presenter: CliPresenter): void => {
+  presenter.agentLine(OPENAI_AGENT_LABEL, `Agent completed in ${run.currentTurn} turn(s).`, 'success');
+  logUsageSummary(summary, model, presenter);
+  if (summary.compacted) presenter.accent(`  [${OPENAI_AGENT_LABEL}] Context compaction triggered during run`);
+  presenter.note('success', '\n✔ OpenAI agent implementation complete', 0);
+  logFinalOutput(typeof run.finalOutput === 'string' ? run.finalOutput.trim() : '', presenter);
 };
 
 export const computeWorkload = (
@@ -1121,12 +1137,14 @@ export const buildContinuationPrompt = (p: OaiContinuationPromptParams): string 
 const computeStallThreshold = (concreteFileCount: number, configOverride?: number): number =>
   configOverride ?? Math.max(STALL_THRESHOLD, Math.ceil(concreteFileCount / 5));
 
-const logStalledWorkload = (unvisited: string[], failureCount: number, threshold: number): void => {
+const logStalledWorkload = (
+  unvisited: string[], failureCount: number, threshold: number, presenter: CliPresenter,
+): void => {
   const parts: string[] = [];
   if (failureCount > 0) parts.push(`${failureCount} unresolved edit validation failure(s)`);
   if (unvisited.length > 0) parts.push(`${unvisited.length} planned file(s) not touched: ${unvisited.join(', ')}`);
-  console.log(chalk.yellow(`\n  [openai-agent] Workload not decreasing after ${threshold} passes — stopping`));
-  console.log(chalk.yellow(`  [openai-agent] Remaining: ${parts.join('; ')}`));
+  presenter.note('warning', `\n  [${OPENAI_AGENT_LABEL}] Workload not decreasing after ${threshold} passes — stopping`, 0);
+  presenter.agentLine(OPENAI_AGENT_LABEL, `Remaining: ${parts.join('; ')}`, 'warning');
 };
 
 const appendContinuationMessage = (state: unknown, prompt: string): void => {
@@ -1148,31 +1166,31 @@ const startContinuationRun = async (
     { stream: true, context: config.context, maxTurns: config.maxTurns, session: config.compaction }
   );
 
-const logOaiIdleDiagnostic = (run: OaiStreamedRun, passNumber: number): void => {
+const logOaiIdleDiagnostic = (run: OaiStreamedRun, passNumber: number, presenter: CliPresenter): void => {
   if (run.currentTurn > 1) return;
   const text = typeof run.finalOutput === 'string' ? run.finalOutput.slice(0, 200) : '';
-  console.log(chalk.yellow(`  [openai-agent] Pass ${passNumber + 1} produced no tool calls (idle). AI response: ${text || '(none)'}`));
+  presenter.agentLine(OPENAI_AGENT_LABEL, `Pass ${passNumber + 1} produced no tool calls (idle). AI response: ${text || '(none)'}`, 'warning');
 };
 
 const runContinuationPass = async (
-  passNumber: number, currentRun: OaiStreamedRun, prompt: string, config: StreamRunConfig, loop: StreamLoopState
-): Promise<OaiStreamedRun> => {
+  passNumber: number, currentRun: OaiStreamedRun, prompt: string, config: StreamRunConfig, loop: StreamLoopState,
+  presenter: CliPresenter): Promise<OaiStreamedRun> => {
   appendContinuationMessage(currentRun.state, prompt);
   loop.consecutiveRateLimitAttempts = 0;
   const label = `Pass ${passNumber} `;
   const initial = await startContinuationRun(currentRun.state, prompt, config);
-  const run = await runStreamWithRetry(initial, config, loop, label);
-  throwOnRunError(run, label);
-  console.log(chalk.green(`  [openai-agent] Pass ${passNumber + 1} completed in ${run.currentTurn} turn(s).`));
-  logOaiIdleDiagnostic(run, passNumber);
+  const run = await runStreamWithRetry(initial, config, loop, label, presenter);
+  throwOnRunError(run, label, presenter);
+  presenter.agentLine(OPENAI_AGENT_LABEL, `Pass ${passNumber + 1} completed in ${run.currentTurn} turn(s).`, 'success');
+  logOaiIdleDiagnostic(run, passNumber, presenter);
   return run;
 };
 
-const logPassStart = (passNumber: number, unvisited: string[], failureCount: number): void => {
+const logPassStart = (passNumber: number, unvisited: string[], failureCount: number, presenter: CliPresenter): void => {
   const reasons: string[] = [];
   if (failureCount > 0) reasons.push(`${failureCount} edit validation failure(s)`);
   if (unvisited.length > 0) reasons.push(`${unvisited.length} planned file(s) not touched`);
-  console.log(chalk.yellow(`\n  [openai-agent] Pass ${passNumber}: ${reasons.join(', ')} — continuing`));
+  presenter.note('warning', `\n  [${OPENAI_AGENT_LABEL}] Pass ${passNumber}: ${reasons.join(', ')} — continuing`, 0);
 };
 
 const updateStallCounter = (total: number, previous: number, stalled: number): number =>
@@ -1204,43 +1222,43 @@ type ContinuationState = {
   threshold: number;
 };
 
-const handleOaiIdlePass = (state: ContinuationState): boolean => {
+const handleOaiIdlePass = (state: ContinuationState, presenter: CliPresenter): boolean => {
   state.idleCount++;
   if (state.idleCount < MAX_CONSECUTIVE_IDLE_PASSES) return false;
-  console.log(chalk.yellow(`\n  [openai-agent] Stopping after ${MAX_CONSECUTIVE_IDLE_PASSES} consecutive idle passes`));
+  presenter.note('warning', `\n  [${OPENAI_AGENT_LABEL}] Stopping after ${MAX_CONSECUTIVE_IDLE_PASSES} consecutive idle passes`, 0);
   return true;
 };
 
-const handleOaiNoWritePasses = (state: ContinuationState): boolean => {
+const handleOaiNoWritePasses = (state: ContinuationState, presenter: CliPresenter): boolean => {
   state.noWriteCount = state.lastPassMadeChanges === false ? state.noWriteCount + 1 : 0;
   if (state.noWriteCount < STALL_THRESHOLD) return false;
-  console.log(chalk.yellow(`\n  [openai-agent] No file changes across ${STALL_THRESHOLD} passes — stopping`));
+  presenter.note('warning', `\n  [${OPENAI_AGENT_LABEL}] No file changes across ${STALL_THRESHOLD} passes — stopping`, 0);
   return true;
 };
 
 const handleOaiActivePass = (
-  wl: { total: number; unvisited: string[]; failureCount: number }, state: ContinuationState
-): boolean => {
+  wl: { total: number; unvisited: string[]; failureCount: number }, state: ContinuationState,
+  presenter: CliPresenter): boolean => {
   state.idleCount = 0;
-  if (handleOaiNoWritePasses(state)) return true;
+  if (handleOaiNoWritePasses(state, presenter)) return true;
   state.stalled = updateStallCounter(wl.total, state.prev, state.stalled);
   state.prev = wl.total;
   if (state.stalled < state.threshold) return false;
-  logStalledWorkload(wl.unvisited, wl.failureCount, state.threshold);
+  logStalledWorkload(wl.unvisited, wl.failureCount, state.threshold, presenter);
   return true;
 };
 
 const shouldStopContinuation = (
-  wl: { total: number; unvisited: string[]; failureCount: number }, state: ContinuationState
-): boolean => {
+  wl: { total: number; unvisited: string[]; failureCount: number }, state: ContinuationState,
+  presenter: CliPresenter): boolean => {
   if (wl.total === 0) return true;
   const isIdle = state.lastPassTurns !== undefined && state.lastPassTurns <= 1;
-  return isIdle ? handleOaiIdlePass(state) : handleOaiActivePass(wl, state);
+  return isIdle ? handleOaiIdlePass(state, presenter) : handleOaiActivePass(wl, state, presenter);
 };
 
-const hasReachedOaiHardCap = (passNum: number): boolean => {
+const hasReachedOaiHardCap = (passNum: number, presenter: CliPresenter): boolean => {
   if (passNum < MAX_CONTINUATION_PASSES) return false;
-  console.log(chalk.yellow(`\n  [openai-agent] Reached hard cap of ${MAX_CONTINUATION_PASSES} continuation passes — stopping`));
+  presenter.note('warning', `\n  [${OPENAI_AGENT_LABEL}] Reached hard cap of ${MAX_CONTINUATION_PASSES} continuation passes — stopping`, 0);
   return true;
 };
 
@@ -1270,16 +1288,17 @@ const acceptPassDeclarations = (p: ContinuationLoopParams, run: OaiStreamedRun):
   });
 };
 
-const runContinuationLoop = async (p: ContinuationLoopParams): Promise<void> => {
+const runContinuationLoop = async (p: ContinuationLoopParams, presenter: CliPresenter): Promise<void> => {
   const fileCount = p.repoFiles.filter(f => !isGlobPattern(f)).length;
   const s = initOaiContinuationState(p, fileCount);
-  while (!hasReachedOaiHardCap(s.passNum)) {
+  while (!hasReachedOaiHardCap(s.passNum, presenter)) {
     const wl = computeWorkload(p.loop.fileChangeStatus, p.repoFiles, p.repoName, p.failures, p.notApplicableFiles);
-    if (shouldStopContinuation(wl, s)) break;
+    if (shouldStopContinuation(wl, s, presenter)) break;
     s.passNum++;
-    logPassStart(s.passNum, wl.unvisited, wl.failureCount);
+    logPassStart(s.passNum, wl.unvisited, wl.failureCount, presenter);
     const eventsBefore = p.loop.fileChangeEvents;
-    s.cur = await runContinuationPass(s.passNum, s.cur, buildIterationPrompt(p, s, wl, fileCount), p.config, p.loop);
+    s.cur = await runContinuationPass(s.passNum, s.cur, buildIterationPrompt(p, s, wl, fileCount), p.config, p.loop,
+      presenter);
     s.lastPassTurns = s.cur.currentTurn;
     const accepted = acceptPassDeclarations(p, s.cur);
     s.lastPassMadeChanges = p.loop.fileChangeEvents > eventsBefore || accepted > 0;
@@ -1304,16 +1323,16 @@ const buildNotApplicableLines = (status: Map<string, string>, notApplicableFiles
 
 const logFileSummary = (
   status: Map<string, string>, notApplicableFiles: Set<string>, scripts: VerificationScript[], allowed: Set<string>,
-): void => {
+  presenter: CliPresenter): void => {
   const lines = [...buildFileSummaryLines(status), ...buildNotApplicableLines(status, notApplicableFiles)];
   if (lines.length > 0) {
-    console.log(chalk.bold('\n  File summary:'));
-    for (const l of lines) console.log(chalk.cyan(l));
+    presenter.section('\n  File summary:');
+    for (const l of lines) presenter.accent(l);
   } else {
-    console.log(chalk.gray('\n  File summary: no file changes were made.'));
+    presenter.progress('\n  File summary: no file changes were made.');
   }
   if (scripts.length > 0) {
-    console.log(chalk.gray(`  Verification whitelist respected: ${[...allowed].join(', ') || '(none)'}`));
+    presenter.progress(`  Verification whitelist respected: ${[...allowed].join(', ') || '(none)'}`);
   }
 };
 
@@ -1346,10 +1365,10 @@ const resolveCompactionThreshold = (stepCount: number): number => {
 const buildSystemPromptFromParams = (p: GenerateAndVerifyParams, repoDir: string): string =>
   buildSystemPrompt({ repoDir, conventionsSection: p.conventionsSection });
 
-const createAllTools = (mutable: ToolMutableState, vs: VerifyCommandState) => [
-  createReadFileTool(), createWriteFileTool(mutable), createEditFileTool(mutable),
-  createDeleteFileTool(mutable), createSearchFilesTool(), createFindFilesTool(),
-  createVerifyCommandTool(vs),
+const createAllTools = (mutable: ToolMutableState, vs: VerifyCommandState, presenter: CliPresenter) => [
+  createReadFileTool(), createWriteFileTool(mutable, presenter), createEditFileTool(mutable, presenter),
+  createDeleteFileTool(mutable, presenter), createSearchFilesTool(presenter), createFindFilesTool(presenter),
+  createVerifyCommandTool(vs, presenter),
 ];
 
 const resolveModel = (
@@ -1412,7 +1431,10 @@ type OpenAiRunResult = {
 
 @Injectable()
 export class OpenAIAgentAdapter implements ImplementerBackend {
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter(),
+  ) {}
 
   async generateAndVerify(
     params: GenerateAndVerifyParams & { options: ImplementerOptions }
@@ -1430,9 +1452,9 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
   ): OpenAiRunResult {
     logFileSummary(
       c.mutable.fileChangeStatus, notApplicableFiles, verificationScripts, buildAllowedCommands(verificationScripts),
-    );
+      this.presenter);
     const verificationOutcomes = resolveSkippedSteps(verificationScripts, c.vs.verificationOutcomes);
-    printVerificationReport(verificationOutcomes);
+    printVerificationReport(verificationOutcomes, this.presenter);
     return { sessionId: undefined, verificationOutcomes, modelsUsed: [c.model], planProblems };
   }
 
@@ -1440,13 +1462,14 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     params: GenerateAndVerifyParams & { options: ImplementerOptions },
     c: Awaited<ReturnType<OpenAIAgentAdapter['buildRunComponents']>>
   ): Promise<OpenAiRunResult> {
-    const run = await runStreamWithRetry(await this.startInitialRun(c), c.config, c.loop, '');
-    throwOnRunError(run, '');
-    logCompletion(run, c.loop.usageSummary, c.model);
+    const run = await runStreamWithRetry(await this.startInitialRun(c), c.config, c.loop, '', this.presenter);
+    throwOnRunError(run, '', this.presenter);
+    logCompletion(run, c.loop.usageSummary, c.model, this.presenter);
     const notApplicableFiles = new Set<string>();
     const planProblems: PlanProblem[] = [];
     collectPlanProblems(planProblems, finalOutputText(run), params.planArtifact.plan.steps.length);
-    await runContinuationLoop(this.buildContinuationLoopParams(params, c, { run, notApplicableFiles, planProblems }));
+    await runContinuationLoop(this.buildContinuationLoopParams(params, c, { run, notApplicableFiles, planProblems }),
+      this.presenter);
     return this.buildRunResult(c, params.verificationScripts, notApplicableFiles, planProblems);
   }
 
@@ -1475,7 +1498,7 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     if (!apiKey) throw new ConfigurationError('OpenAI agent backend requires `ai.openaiApiKey` to be configured.');
     const { client, provider } = initOpenAiClient(apiKey);
     const { model, logMessage } = resolveModel(this.configService, options.modelRouting, plan);
-    console.log(chalk.cyan(`  ${logMessage}`));
+    this.presenter.accent(`  ${logMessage}`);
     return { apiKey, client, provider, model };
   }
 
@@ -1546,22 +1569,22 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     if (options.resumeProviderSessionId) {
       const message = 'Session resumption is not yet supported for the OpenAI agent backend, '
         + `ignoring session ${options.resumeProviderSessionId} and starting fresh.`;
-      console.log(chalk.yellow(`  [openai-agent] ${message}`));
-      appendToLogFile('WARN', message, 'openai-agent');
+      this.presenter.agentLine(OPENAI_AGENT_LABEL, message, 'warning', { logToFile: false });
+      appendToLogFile('WARN', message, OPENAI_AGENT_LABEL);
     }
-    return buildAgent(model, `${preamble}${sysPrompt}${skillFragment}`, createAllTools(mutable, vs));
+    return buildAgent(model, `${preamble}${sysPrompt}${skillFragment}`, createAllTools(mutable, vs, this.presenter));
   }
 
   private warnUnsupportedScreenshots(uiDesignScreenshotPaths: string[] | undefined): void {
     if (!uiDesignScreenshotPaths?.length) return;
     const message = 'UI design screenshots are not supported on the OpenAI agent backend; '
       + `${uiDesignScreenshotPaths.length} screenshot(s) will not be visible to the agent.`;
-    console.log(chalk.yellow(`  [openai-agent] ${message}`));
-    appendToLogFile('WARN', message, 'openai-agent');
+    this.presenter.agentLine(OPENAI_AGENT_LABEL, message, 'warning', { logToFile: false });
+    appendToLogFile('WARN', message, OPENAI_AGENT_LABEL);
   }
 
   private async buildSkillFragment(params: GenerateAndVerifyParams): Promise<string> {
-    const skillPart = params.skillNames?.length ? await buildSkillPromptFragment(params.skillNames, OPENAI_AGENT_LABEL, chalk.cyan) : '';
+    const skillPart = params.skillNames?.length ? await buildSkillPromptFragment(params.skillNames, OPENAI_AGENT_LABEL, colors.cyan) : '';
     const figmaPart = params.figmaContextSection ? `\n\n${params.figmaContextSection}` : '';
     return `${skillPart}${figmaPart}`;
   }

@@ -8,7 +8,7 @@
  * Run: nr test:manual figma-url-missing-node-id-skipped.smoke.ts
  */
 
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { FigmaRestClient } from '../../src/integrations/figma/figma-rest.client';
 import { createReporter } from './support/reporter';
 
@@ -52,7 +52,7 @@ function captureConsoleOutput() {
 }
 
 async function runTest1WarnEmittedToConsole(): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 1: WARN containing ValidationError message emitted to console'));
+  console.log(colors.bold(colors.cyan('\nTest 1: WARN containing ValidationError message emitted to console')));
   (global as any).fetch = async () => {
     throw new Error('fetch must not be called');
   };
@@ -66,7 +66,7 @@ async function runTest1WarnEmittedToConsole(): Promise<void> {
 }
 
 async function runTest2MixedBatchGuard(): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 2: mixed batch — URL without node-id skipped, URL with node-id attempted'));
+  console.log(colors.bold(colors.cyan('\nTest 2: mixed batch — URL without node-id skipped, URL with node-id attempted')));
   const attempted: string[] = [];
   (global as any).fetch = async (url: string) => {
     attempted.push(String(url));

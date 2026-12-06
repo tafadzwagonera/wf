@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { PlanStepVerificationService } from '../../src/agents/plan-step-verification.service';
@@ -73,7 +73,7 @@ const runWithEvidence = async (repoDir: string): Promise<void> => {
 };
 
 const main = async (): Promise<void> => {
-  console.log(chalk.bold.cyan('\n  plan-step-verification command step resolved via outcome smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  plan-step-verification command step resolved via outcome smoke test\n')));
   const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-cmd-outcome-'));
   try {
     initRepo(repoDir);

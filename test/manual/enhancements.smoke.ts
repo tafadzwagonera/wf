@@ -1,5 +1,5 @@
 // test/manual/test-enhancements.ts
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { execSync } from 'node:child_process';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
@@ -10,10 +10,10 @@ let failed = 0;
 
 const assert = (label: string, condition: boolean) => {
   if (condition) {
-    console.log(chalk.green(`  ✓ ${label}`));
+    console.log(colors.green(`  ✓ ${label}`));
     passed++;
   } else {
-    console.log(chalk.red(`  ✗ ${label}`));
+    console.log(colors.red(`  ✗ ${label}`));
     failed++;
   }
 };
@@ -60,8 +60,8 @@ const run = (cmd: string): { output: string; exitCode: number } => executeComman
 const CLI = 'npx ts-node -r tsconfig-paths/register src/main.ts';
 
 function testE2ArtifactPath(): void {
-  console.log(chalk.bold.cyan('\n🧪 E2: Artifact Path (.wf/)'));
-  console.log(chalk.gray('─'.repeat(60)));
+  console.log(colors.bold(colors.cyan('\n🧪 E2: Artifact Path (.wf/)')));
+  console.log(colors.gray('─'.repeat(60)));
   const { output: planDryRun } = run(`${CLI} issue:plan -k PROJ-0001 --action feature --repos test-repo --dry-run`);
   assert('issue:plan dry-run output mentions .wf/ path', planDryRun.includes('.wf/'));
 }
@@ -91,8 +91,8 @@ function testE4MissingAction(): void {
 }
 
 function testE4CustomForIssuePlan(): void {
-  console.log(chalk.bold.cyan('\n🧪 E4: issue:plan --custom'));
-  console.log(chalk.gray('─'.repeat(60)));
+  console.log(colors.bold(colors.cyan('\n🧪 E4: issue:plan --custom')));
+  console.log(colors.gray('─'.repeat(60)));
   testE4HappyPath();
   testE4MutualExclusion();
   testE4MissingAction();
@@ -133,8 +133,8 @@ function testE5DryRun(tmpPlan: string): void {
 }
 
 function testE5CustomArtifactExecution(): void {
-  console.log(chalk.bold.cyan('\n🧪 E5: issue:implement custom artifact'));
-  console.log(chalk.gray('─'.repeat(60)));
+  console.log(colors.bold(colors.cyan('\n🧪 E5: issue:implement custom artifact')));
+  console.log(colors.gray('─'.repeat(60)));
   testE5ValidationErrors();
   const tmpPlan = createTestPlanFile();
   testE5DryRun(tmpPlan);
@@ -182,18 +182,18 @@ function testE6Case2(): void {
 }
 
 function testE6InvestigationFindings(): void {
-  console.log(chalk.bold.cyan('\n§ E6 — Investigation findings flow\n'));
+  console.log(colors.bold(colors.cyan('\n§ E6 — Investigation findings flow\n')));
   testE6Case1();
   testE6Case2();
 }
 
 function printSummary(): void {
   fs.rmSync(sandboxRoot, { recursive: true, force: true });
-  console.log(chalk.gray('\n' + '─'.repeat(60)));
+  console.log(colors.gray('\n' + '─'.repeat(60)));
   if (failed === 0) {
-    console.log(chalk.bold.green(`\n✓ All ${passed} tests passed\n`));
+    console.log(colors.bold(colors.green(`\n✓ All ${passed} tests passed\n`)));
   } else {
-    console.log(chalk.bold.red(`\n✗ ${failed} of ${passed + failed} tests failed\n`));
+    console.log(colors.bold(colors.red(`\n✗ ${failed} of ${passed + failed} tests failed\n`)));
     process.exit(1);
   }
 }

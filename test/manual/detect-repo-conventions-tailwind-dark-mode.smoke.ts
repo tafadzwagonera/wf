@@ -18,7 +18,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   detectRepoConventions,
   formatRepoConventionsPromptSection,
@@ -74,7 +74,7 @@ function checkVariantADarkMode(ctx: ReturnType<typeof detectRepoConventions>): v
 }
 
 function runVariantA(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nVariant A: tailwind.config.ts with darkMode: "class" → legacy-file + tailwind-dark'));
+  console.log(colors.bold(colors.cyan('\nVariant A: tailwind.config.ts with darkMode: "class" → legacy-file + tailwind-dark')));
   const ctx = setupVariantA(repos);
   checkVariantATailwindConfig(ctx);
   checkVariantADarkMode(ctx);
@@ -106,7 +106,7 @@ function checkVariantBConfig(ctx: ReturnType<typeof detectRepoConventions>): voi
 }
 
 function runVariantB(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nVariant B: global CSS with @theme → inline-theme, no dark mode'));
+  console.log(colors.bold(colors.cyan('\nVariant B: global CSS with @theme → inline-theme, no dark mode')));
   const ctx = setupVariantB(repos);
   checkVariantBConfig(ctx);
 }
@@ -136,7 +136,7 @@ function checkVariantCConfig(ctx: ReturnType<typeof detectRepoConventions>): voi
 }
 
 function runVariantC(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nVariant C: global CSS with [data-theme → css-variables + data-theme-attr'));
+  console.log(colors.bold(colors.cyan('\nVariant C: global CSS with [data-theme → css-variables + data-theme-attr')));
   const ctx = setupVariantC(repos);
   checkVariantCConfig(ctx);
 }
@@ -164,7 +164,7 @@ function checkVariantDNull(ctx: ReturnType<typeof detectRepoConventions>): void 
 }
 
 function runVariantD(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nVariant D: no Tailwind at all → both fields null'));
+  console.log(colors.bold(colors.cyan('\nVariant D: no Tailwind at all → both fields null')));
   const ctx = detectRepoConventions(makeVariantDRepo(repos));
   checkVariantDNull(ctx);
 }

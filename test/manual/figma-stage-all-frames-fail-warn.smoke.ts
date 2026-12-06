@@ -11,7 +11,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { FigmaStageService } from '../../src/review/figma-stage.service';
 import { LoggerService } from '../../src/common/logger/logger.service';
 import { getWfLogDir } from '../../src/common/utils/wf-paths';
@@ -63,7 +63,7 @@ function teardownSmokeEnv(wfHome: string, repoDir: string): void {
 }
 
 async function runTest1AllFramesFail(repoDir: string, fakeLinks: string[]): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 1: all frame fetches fail → WARN written to disk'));
+  console.log(colors.bold(colors.cyan('\nTest 1: all frame fetches fail → WARN written to disk')));
   const configService = makeConfigService({ 'logging.level': 'warn' });
   const logger = new LoggerService(configService);
   const fakeFigmaClient = { fetchFrames: async (_: string[]) => [] } as any;
@@ -76,7 +76,7 @@ async function runTest1AllFramesFail(repoDir: string, fakeLinks: string[]): Prom
 }
 
 async function runTest2PartialSuccessNoWarn(repoDir: string, fakeLinks: string[]): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 2: at least one frame succeeds → no WARN written'));
+  console.log(colors.bold(colors.cyan('\nTest 2: at least one frame succeeds → no WARN written')));
   const configService = makeConfigService({ 'logging.level': 'warn' });
   const logger = new LoggerService(configService);
   const successFrame = { url: fakeLinks[0], screenshotUrl: '', name: 'Frame', width: 100, height: 100 };
@@ -90,7 +90,7 @@ async function runTest2PartialSuccessNoWarn(repoDir: string, fakeLinks: string[]
 }
 
 async function runTest3WarnDegenerateGuard(repoDir: string, fakeLinks: string[]): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 3: warnIfFramesDegenerate — all-fail triggers WARN'));
+  console.log(colors.bold(colors.cyan('\nTest 3: warnIfFramesDegenerate — all-fail triggers WARN')));
   const configService = makeConfigService({ 'logging.level': 'warn' });
   const logger = new LoggerService(configService);
   const fakeFigmaClient = { fetchFrames: async (_: string[]) => [] } as any;

@@ -1,4 +1,5 @@
 import { Test } from '@nestjs/testing';
+import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 import { ConfigService } from '@nestjs/config';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -128,6 +129,40 @@ describe('ClaudeCliAdapter', () => {
     const lines = logSpy.mock.calls.map(([message]) => String(message));
     expect(lines).toContain('  [claude-cli] Agent completed in 1 turn(s).');
     logSpy.mockRestore();
+  });
+
+  it('prints completion through the presenter passed as the second constructor argument', async () => {
+    mockSpawnCli.mockReturnValue(
+      (async function* () {
+        yield { type: 'result', result: 'done', session_id: 's1', num_turns: 1, total_cost_usd: 0.01 };
+      })()
+    );
+    const mockPresenter = {
+      agentLine: jest.fn(), accent: jest.fn(), section: jest.fn(), note: jest.fn(),
+      progress: jest.fn(), printValue: jest.fn(), blank: jest.fn(), outcome: jest.fn(),
+    };
+    const adapter = new ClaudeCliAdapter(
+      createMockConfigService() as unknown as ConfigService, mockPresenter as unknown as CliPresenter,
+    );
+
+    await adapter.generateAndVerify({
+      ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
+      planArtifact: {
+        plan: {
+          action: 'feature', summary: 'test', steps: [{ description: 'step 1' }], estimatedComplexity: 'low',
+          affectedFiles: [], affectedRepositories: [], risks: [],
+        },
+        action: 'feature',
+        path: '/tmp/p.json',
+      },
+      options: { trackerName: 'jira', repoDir: '/repo' },
+      verificationScripts: [],
+      repoFiles: [],
+      repoName: 'repo',
+      trackedFilePaths: [],
+    });
+
+    expect(mockPresenter.agentLine.mock.calls).toContainEqual(['claude-cli', 'Agent completed in 1 turn(s).', 'success']);
   });
 
   it('renders object plan risks with severity prefixes in the task brief', async () => {

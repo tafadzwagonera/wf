@@ -1,4 +1,4 @@
-import { Inject } from '@nestjs/common';
+import { Inject, Optional } from '@nestjs/common';
 import { Command, CommandRunner, Option } from 'nest-commander';
 import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
 import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
@@ -15,7 +15,6 @@ import { withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
 import { resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath } from '../agents/utils';
 import { resolveExistingRepoDir } from '../common/utils/repo-resolution';
 import { parseReposOption } from './utils/repos-option';
-import { printCommandHeader } from '../common/utils/command-header.helper';
 import {
   buildGeneratedTicketArtifactFilename,
   buildGeneratedTicketManifestFilename,
@@ -26,7 +25,9 @@ import {
 import { UniversalTicket, TicketType, TicketPriority } from '../common/dto/universal-ticket.dto';
 import { generateTicketSchema } from '../common/types/generate-ticket.schema';
 import { appendToLogFile } from '../common/logger/log-file-writer';
-import chalk from 'chalk';
+import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
+import { colors } from '../common/presentation/theme';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import axios from 'axios';
@@ -207,6 +208,10 @@ class UnresolvedSourceError extends Error {}
   options: { isDefault: false },
 })
 export class IssueGenerateCommand extends CommandRunner {
+  @Optional()
+  @Inject(CliPresenter)
+  private readonly presenter: CliPresenter = new CliPresenter();
+
   constructor(
     private readonly issueTrackerService: IssueTrackerService,
     private readonly formatConverterService: FormatConverterService,
@@ -233,7 +238,7 @@ export class IssueGenerateCommand extends CommandRunner {
   async run(passedParams: string[], options?: IssueGenerateOptions): Promise<void> {
     setJiraApiModeOverride(options?.jiraApiMode);
     if (!options?.silent) {
-      printCommandHeader('issue:generate');
+      this.presenter.commandHeader(COMMAND_DOCS['issue:generate']);
     }
     await ensureWfHome(this.promptService);
 
@@ -336,9 +341,9 @@ export class IssueGenerateCommand extends CommandRunner {
 
   private async executeGenerate(sources: string[], options?: IssueGenerateOptions): Promise<void> {
     const silent = options?.silent ?? false;
-    const onProgress = silent ? undefined : (line: string) => console.log(chalk.gray(line));
+    const onProgress = silent ? undefined : (line: string) => this.presenter.progress(line);
 
-    if (!silent) console.log(chalk.bold.cyan(`\n📝 Generating Ticket from ${sources.length} source(s)\n`));
+    if (!silent) this.presenter.accent(colors.bold(`\n📝 Generating Ticket from ${sources.length} source(s)\n`));
 
     const sourceContents = await this.fetchAllSources(sources, options?.tracker, options?.repos, silent);
     this.assertSourcesAvailable(sourceContents, sources);
@@ -391,16 +396,25 @@ export class IssueGenerateCommand extends CommandRunner {
     if (options?.output) {
       const outputPath = path.resolve(options.output);
       fs.writeFileSync(outputPath, output);
-      console.log(silent ? outputPath : `${chalk.green('\n✔ Ticket also saved to:')} ${chalk.cyan(outputPath)}`);
+      this.printSavedPath('\n✔ Ticket also saved to:', outputPath, silent);
     }
-    if (!options?.save && !options?.output) {
-      if (!silent) console.log(chalk.green('\n✔ Generated Ticket:\n'));
-      console.log(output);
-    }
+    if (!options?.save && !options?.output) this.printGeneratedTicket(output, silent);
+    if (!silent) this.printOutputTip();
+  }
 
-    if (!silent) {
-      console.log(chalk.gray('\n💡 Tip: Use --save to save to tracker directory, --output to save to file, or --format to change output format\n'));
-    }
+  private printGeneratedTicket(output: string, silent: boolean): void {
+    if (!silent) this.presenter.note('success', '\n✔ Generated Ticket:\n', 0);
+    this.presenter.printValue(output);
+  }
+
+  private printOutputTip(): void {
+    this.presenter.progress(
+      '\n💡 Tip: Use --save to save to tracker directory, --output to save to file, or --format to change output format\n',
+    );
+  }
+
+  private printSavedPath(label: string, savedPath: string, silent: boolean): void {
+    this.presenter.printValue(silent ? savedPath : `${colors.green(label)} ${colors.cyan(savedPath)}`);
   }
 
   private async saveGeneratedTicket(
@@ -412,7 +426,7 @@ export class IssueGenerateCommand extends CommandRunner {
 
     for (const targetRepo of targetRepos) {
       const savedPath = await this.saveTicketLocally(ticket, trackerName, format, sources, targetRepo);
-      console.log(silent ? savedPath : `${chalk.green('\n✔ Ticket saved to:')} ${chalk.cyan(savedPath)}`);
+      this.printSavedPath('\n✔ Ticket saved to:', savedPath, silent);
     }
   }
 
@@ -513,7 +527,7 @@ export class IssueGenerateCommand extends CommandRunner {
   ): Promise<SourceContent[]> {
     const contents: SourceContent[] = [];
     for (const source of sources) {
-      if (!silent) console.log(chalk.gray('  Fetching: ' + source));
+      if (!silent) this.presenter.progress('  Fetching: ' + source);
       const fetched = await this.fetchSingleSource(source, tracker, repos, silent);
       contents.push(...fetched);
     }
@@ -527,13 +541,13 @@ export class IssueGenerateCommand extends CommandRunner {
       const resolved = await this.resolveSourceInputs(source, repos, silent);
       this.assertResolvableSourceSelection(source, resolved, repos);
       if (resolved.length === 0) {
-        if (!silent) console.log(chalk.yellow('    ⚠ Skipped: no sources selected'));
+        if (!silent) this.presenter.note('warning', '    ⚠ Skipped: no sources selected', 0);
         return [];
       }
       return this.fetchResolvedSources(resolved, tracker, repos?.[0], silent);
     } catch (error) {
       if (error instanceof UnresolvedSourceError) throw error;
-      if (!silent) console.log(chalk.yellow('    ⚠ Failed: ' + error.message));
+      if (!silent) this.presenter.note('warning', '    ⚠ Failed: ' + error.message, 0);
       return [];
     }
   }
@@ -545,7 +559,7 @@ export class IssueGenerateCommand extends CommandRunner {
     for (const resolvedSource of resolved) {
       const content = await this.fetchSource(resolvedSource, tracker, repo);
       contents.push(content);
-      if (!silent) console.log(chalk.green('    ✔ Fetched (' + content.type + ')'));
+      if (!silent) this.presenter.note('success', '    ✔ Fetched (' + content.type + ')', 0);
     }
     return contents;
   }
@@ -833,7 +847,7 @@ export class IssueGenerateCommand extends CommandRunner {
     await fs.promises.mkdir(artifactDir, { recursive: true });
     const artifactPath = path.join(artifactDir, fileName);
     await fs.promises.writeFile(artifactPath, content, 'utf-8');
-    console.log(chalk.gray(`  Artifact: ${artifactPath}`));
+    this.presenter.progress(`  Artifact: ${artifactPath}`);
   }
 
   /**
@@ -1147,8 +1161,8 @@ export class IssueGenerateCommand extends CommandRunner {
     return repos.flatMap(repo => {
       const resolvedRepo = this.resolveRepoDirectory(repo);
       if (!resolvedRepo) {
-        console.log(
-          chalk.yellow(`⚠ Repository '${repo}' not found as a path, sibling directory, or under any repos directory.`)
+        this.presenter.note(
+          'warning', `⚠ Repository '${repo}' not found as a path, sibling directory, or under any repos directory.`, 0,
         );
         return [];
       }
@@ -1205,10 +1219,12 @@ export class IssueGenerateCommand extends CommandRunner {
 
   private warnOversizedSource(index: number, source: string, lengthInChars: number, silent: boolean): void {
     if (silent) return;
-    console.log(chalk.yellow(
+    this.presenter.note(
+      'warning',
       '\n    Warning: Source ' + (index + 1) + ' (' + source + ') exceeds '
-      + MAX_SOURCE_CONTENT_LENGTH + ' characters (' + lengthInChars + '). Summarising...\n'
-    ));
+      + MAX_SOURCE_CONTENT_LENGTH + ' characters (' + lengthInChars + '). Summarising...\n',
+      0,
+    );
   }
 
   /**
@@ -1256,12 +1272,12 @@ export class IssueGenerateCommand extends CommandRunner {
     const bullets = this.parseBullets(summary);
     const raw = typeof source.content === 'string' ? source.content : JSON.stringify(source.content);
 
-    console.log(chalk.cyan('\n  Review the summarised key points:\n'));
+    this.presenter.accent('\n  Review the summarised key points:\n');
     const approved = await this.promptBulletApproval(bullets);
     await this.collectFollowUpBullets(approved, raw);
 
     if (approved.length === 0) {
-      console.log(chalk.yellow('  No bullets approved — using the full AI summary.\n'));
+      this.presenter.note('warning', '  No bullets approved — using the full AI summary.\n', 0);
       return summary;
     }
     return approved.join('\n');
@@ -1274,7 +1290,7 @@ export class IssueGenerateCommand extends CommandRunner {
   private async promptBulletApproval(bullets: string[]): Promise<string[]> {
     const approved: string[] = [];
     for (const bullet of bullets) {
-      console.log(chalk.cyan('  ' + bullet));
+      this.presenter.accent('  ' + bullet);
       const accept = await this.promptService.confirm({ message: 'Include this point?', default: true });
       if (accept) approved.push(bullet);
     }
@@ -1282,19 +1298,19 @@ export class IssueGenerateCommand extends CommandRunner {
   }
 
   private async collectFollowUpBullets(approved: string[], raw: string): Promise<void> {
-    console.log(chalk.yellow(
-      '\n  Type a message to ask the AI to summarise specific content, or "done" to continue.\n'
-    ));
+    this.presenter.note(
+      'warning', '\n  Type a message to ask the AI to summarise specific content, or "done" to continue.\n', 0,
+    );
 
     while (true) {
-      const input = await this.promptService.input({ message: chalk.cyan('message') });
+      const input = await this.promptService.input({ message: colors.cyan('message') });
       const trimmed = input.trim();
       if (!trimmed || trimmed.toLowerCase() === 'done') break;
 
       const extraBullets = await this.requestAdditionalBullets(trimmed, raw);
       const accepted = await this.promptBulletApproval(extraBullets);
       approved.push(...accepted);
-      console.log(chalk.yellow('  💬 Type another message or "done" to continue.\n'));
+      this.presenter.note('warning', '  💬 Type another message or "done" to continue.\n', 0);
     }
   }
 
@@ -1404,7 +1420,7 @@ export class IssueGenerateCommand extends CommandRunner {
     sources: SourceContent[], silent = false,
     repoContext?: RepoDiscoveryContext, onProgress?: (line: string) => void, resumeSessionId?: string
   ): Promise<UniversalTicket> {
-    if (!silent) console.log(chalk.cyan('\n🤖 Using AI to synthesize content...\n'));
+    if (!silent) this.presenter.accent('\n🤖 Using AI to synthesize content...\n');
     const prompt = this.buildSynthesisPrompt(sources, repoContext);
     const { content } = await this.generateStageContent(prompt, 4096, 'empty ticket synthesis response', onProgress, resumeSessionId);
     appendToLogFile('DEBUG', content, 'generate');

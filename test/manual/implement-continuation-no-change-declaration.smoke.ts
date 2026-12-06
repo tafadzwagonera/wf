@@ -20,7 +20,7 @@
  * Teardown: the temp roots are removed.
  */
 import * as fs from 'node:fs';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupHarness, countSpawns, distMainPath, readPrompt, runImplement, setupImplementHarness,
   type FakeClaudeMode,
@@ -83,7 +83,7 @@ const failMissingDist = (): never => {
 };
 
 function main(): void {
-  console.log(chalk.bold.cyan('\n  Implement NO-CHANGE declaration — live smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Implement NO-CHANGE declaration — live smoke test\n')));
   const run = fs.existsSync(distMainPath) ? runChecks : failMissingDist;
   run();
 }

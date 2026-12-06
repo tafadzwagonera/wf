@@ -19,7 +19,7 @@
  *
  * @returns Promise that resolves when the smoke test completes
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createReporter, summarise } from './support/reporter';
@@ -88,7 +88,7 @@ function checkAnthropicAdapter(src: string): void {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\nSmoke test: State pruning and cost optimizations\n'));
+  console.log(colors.bold('\nSmoke test: State pruning and cost optimizations\n'));
   const srcRoot = path.join(__dirname, '..', '..', 'src');
   const { openaiSrc, anthropicSrc, sharedSrc } = loadSources(srcRoot);
   checkPruneDefinitions(openaiSrc);

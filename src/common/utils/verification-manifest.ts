@@ -1,3 +1,4 @@
+import { CliPresenter } from '../presentation/cli-presenter.service';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { isValidRegexPattern, verificationPolicySchema } from '../types/verification.schema';
@@ -46,10 +47,12 @@ const validateEarlyExitPattern = (pattern: string | undefined, filePath: string)
 
 const warnTerraformFmtRecursive = (run: string, id: string, filePath: string): void => {
   if (!run.includes('terraform fmt') || !/\s--?recursive\b/.test(run)) return;
-  console.warn(
+  new CliPresenter().note(
+    'warning',
     `[wf] ${path.basename(filePath)} step "${id}": `
     + '"terraform fmt -recursive" checks the entire repository. '
-    + 'Use "terraform fmt -check <file.tf ...>" scoped to affected files.'
+    + 'Use "terraform fmt -check <file.tf ...>" scoped to affected files.',
+    { indent: 0, stream: 'stderr', logToFile: false },
   );
 };
 

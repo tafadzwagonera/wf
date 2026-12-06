@@ -1,13 +1,13 @@
-jest.mock('chalk', () => {
+jest.mock('../presentation/theme', () => {
   const wrap = (label: string) => (value: string): string => `<${label}>${value}</${label}>`;
   return {
-    __esModule: true,
-    default: {
+    ...jest.requireActual('../presentation/theme'),
+    colors: {
       cyan: wrap('cyan'),
       yellow: wrap('yellow'),
       green: wrap('green'),
       gray: wrap('gray'),
-      bold: { cyan: wrap('bold-cyan') },
+      bold: wrap('bold'),
     },
   };
 });
@@ -36,7 +36,7 @@ describe('getVisibleLength', () => {
   });
 
   it('strips mock style tags before counting', () => {
-    expect(getVisibleLength('<bold-cyan>Examples:</bold-cyan>')).toBe('Examples:'.length);
+    expect(getVisibleLength('<bold><cyan>Examples:</cyan></bold>')).toBe('Examples:'.length);
     expect(getVisibleLength('<cyan>wf</cyan>')).toBe(2);
   });
 
@@ -97,7 +97,7 @@ describe('renderExamplesSection', () => {
 
   it('puts the Examples: heading as the first element', () => {
     const lines = renderExamplesSection(examples.slice(0, 1));
-    expect(lines[0]).toBe('<bold-cyan>Examples:</bold-cyan>');
+    expect(lines[0]).toBe('<bold><cyan>Examples:</cyan></bold>');
   });
 
   it('renders all examples when no limit is provided', () => {
@@ -133,6 +133,6 @@ describe('renderExamplesSection', () => {
   it('returns only the heading for an empty examples array', () => {
     const lines = renderExamplesSection([]);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toBe('<bold-cyan>Examples:</bold-cyan>');
+    expect(lines[0]).toBe('<bold><cyan>Examples:</cyan></bold>');
   });
 });

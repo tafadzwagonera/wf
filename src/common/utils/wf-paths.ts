@@ -59,10 +59,9 @@ export const resetWfReposDirWarning = (): void => {
 const warnRelativeReposDirOnce = (value: string): void => {
   if (hasWarnedRelativeReposDir) return;
   hasWarnedRelativeReposDir = true;
-  console.warn(
-    `WF_REPOS_DIR is set to a relative path ('${value}') and will be ignored; `
-    + 'falling back to default repo directories. Set an absolute path.'
-  );
+  const message = `WF_REPOS_DIR is set to a relative path ('${value}') and will be ignored; `
+    + 'falling back to default repo directories. Set an absolute path.';
+  process.stderr.write(`${message}\n`);
 };
 
 /**

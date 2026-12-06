@@ -23,7 +23,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { GitService } from '../../src/integrations/git/git.service';
 import { GitError } from '../../src/common/errors/app.error';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
@@ -79,12 +79,12 @@ function checkStageAllResult(
   } else {
     const porcelainAfter = git('git status --porcelain');
     pass('stageAll resolved without throwing');
-    console.log(chalk.gray(`    → resulting git status --porcelain:\n${porcelainAfter}`));
+    console.log(colors.gray(`    → resulting git status --porcelain:\n${porcelainAfter}`));
   }
 }
 
 async function runDDConflictScenario(gitService: GitService, dirs: string[]): Promise<void> {
-  console.log(chalk.bold.cyan('\nSmoke test: GitService.stageAll on an unresolved delete/delete conflict\n'));
+  console.log(colors.bold(colors.cyan('\nSmoke test: GitService.stageAll on an unresolved delete/delete conflict\n')));
   const { dir, git } = makeRepo();
   dirs.push(dir);
   const porcelainBefore = injectDDConflict(dir, git);

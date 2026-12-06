@@ -48,7 +48,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 
 type SpawnResult = {
@@ -260,7 +260,7 @@ function runTestInDir(tempRoot: string): void {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\ncriteria-heading-bullet-reconstruction smoke test\n'));
+  console.log(colors.bold(colors.cyan('\ncriteria-heading-bullet-reconstruction smoke test\n')));
   assertDistExists();
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-criteria-heading-'));
   try {

@@ -12,7 +12,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { FigmaStageService } from '../../src/review/figma-stage.service';
 import { LoggerService } from '../../src/common/logger/logger.service';
 import { buildPlanArtifactManifestPath } from '../../src/common/utils/plan-artifact';
@@ -91,7 +91,7 @@ function makeGitServiceReturningBranchInfo() {
 }
 
 async function runTest1FigmaLinksFromManifest(tempDir: string, artifactPath: string): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 1: result contains figmaLinks from manifest'));
+  console.log(colors.bold(colors.cyan('\nTest 1: result contains figmaLinks from manifest')));
   const configService = makeConfigService();
   const { service: gitService, tracker } = makeFakeGitServiceWithTracker();
   const logger = new LoggerService(configService);
@@ -104,7 +104,7 @@ async function runTest1FigmaLinksFromManifest(tempDir: string, artifactPath: str
 }
 
 async function runTest2FallbackToBranchLookup(tempDir: string): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 2: falls back to branch-name lookup when artifactPath is absent'));
+  console.log(colors.bold(colors.cyan('\nTest 2: falls back to branch-name lookup when artifactPath is absent')));
   const configService = makeConfigService();
   const { service: gitService, tracker } = makeGitServiceReturningBranchInfo();
   const logger = new LoggerService(configService);
@@ -126,7 +126,7 @@ async function runTest3UndefinedForEmptyLinks(
   tempDir: string,
   manifest: ReturnType<typeof buildTestManifest>,
 ): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 3: returns undefined when plan artifact has no figmaLinks'));
+  console.log(colors.bold(colors.cyan('\nTest 3: returns undefined when plan artifact has no figmaLinks')));
   const emptyArtifactPath = setupEmptyLinksFixture(tempDir, manifest);
   const configService = makeConfigService();
   const logger = new LoggerService(configService);

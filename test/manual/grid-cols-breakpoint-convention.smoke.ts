@@ -13,7 +13,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   detectRepoConventions,
   formatRepoConventionsPromptSection,
@@ -66,7 +66,7 @@ function checkVariantAPrompt(ctx: any): void {
 }
 
 function checkVariantA(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nVariant A: 3 files with 3 grid-cols-* tokens each → high-confidence grid-cols convention'));
+  console.log(colors.bold(colors.cyan('\nVariant A: 3 files with 3 grid-cols-* tokens each → high-confidence grid-cols convention')));
   const dir = makeRepo();
   repos.push(dir);
   for (const n of ['A', 'B', 'C']) {
@@ -79,7 +79,7 @@ function checkVariantA(repos: string[]): void {
 }
 
 function checkVariantB(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nVariant B: source order scrambled → modalClasses still breakpoint-sorted'));
+  console.log(colors.bold(colors.cyan('\nVariant B: source order scrambled → modalClasses still breakpoint-sorted')));
   const dir = makeRepo();
   repos.push(dir);
   writeVue(dir, 'A', '<template><div class="sm:grid-cols-2 grid-cols-1 lg:grid-cols-3">A</div></template>');
@@ -95,7 +95,7 @@ function checkVariantB(repos: string[]): void {
 }
 
 function checkVariantC(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nVariant C: only 2 grid-cols-* tokens per file → no grid-cols entry emitted'));
+  console.log(colors.bold(colors.cyan('\nVariant C: only 2 grid-cols-* tokens per file → no grid-cols entry emitted')));
   const dir = makeRepo();
   repos.push(dir);
   for (const n of ['A', 'B', 'C']) {
@@ -111,7 +111,7 @@ function checkVariantC(repos: string[]): void {
 }
 
 function checkVariantD(repos: string[]): void {
-  console.log(chalk.bold.cyan('\nVariant D: gap-* and bare grid tokens do not produce a grid-cols entry'));
+  console.log(colors.bold(colors.cyan('\nVariant D: gap-* and bare grid tokens do not produce a grid-cols entry')));
   const dir = makeRepo();
   repos.push(dir);
   for (const n of ['A', 'B', 'C']) {

@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 
 /**
  * Reads a single config file and returns a labelled section string, or null if unreadable.
@@ -42,10 +42,12 @@ const readConfigSections = async (globalPath: string | null, projectPath: string
  */
 const warnMissingContextConfig = (providerName: string, globalPath: string | null, projectFileName: string): void => {
   const lookedFor = [globalPath, `./${projectFileName}`].filter(Boolean).join(' and ');
-  console.warn(chalk.yellow(
-    `⚠ No ${providerName} context file found (looked for ${lookedFor}); `
-    + `prompts will not include this context. This does not affect provider credentials or routing.`
-  ));
+  new CliPresenter().outcome(
+    'warning',
+    `No ${providerName} context file found (looked for ${lookedFor}); `
+    + 'prompts will not include this context. This does not affect provider credentials or routing.',
+    { stream: 'stderr', logToFile: false },
+  );
 };
 
 export const loadAiContextConfig = async (

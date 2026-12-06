@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createTempDir } from '../../../common/testing/temp-dir';
-import { diffSnapshots, readHeadContent, snapshotChangedFiles } from './bash-file-changes';
+import * as logFileWriter from '../../../common/logger/log-file-writer';
+import { diffSnapshots, logFileChange, readHeadContent, snapshotChangedFiles } from './bash-file-changes';
 
 const git = (cwd: string, args: string[]): void => {
   execFileSync('git', args, { cwd, stdio: 'pipe' });
@@ -109,5 +110,25 @@ describe('readHeadContent', () => {
 
     expect(readHeadContent(repoDir, 'a.ts')).toBe('committed\n');
     expect(readHeadContent(repoDir, 'missing.ts')).toBeNull();
+  });
+});
+
+describe('logFileChange', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('prints diff lines to the terminal but logs only the file-change line', () => {
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+    logFileChange({ relativePath: 'a.ts', action: 'updated', oldText: 'old line', newText: 'new line' }, 'x');
+
+    const printed = logSpy.mock.calls.map(call => String(call[0]));
+    expect(printed.some(line => line.includes('File updated: a.ts'))).toBe(true);
+    expect(printed.some(line => line.includes('new line'))).toBe(true);
+    const logged = appendSpy.mock.calls.map(call => String(call[1]));
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain('File updated: a.ts');
   });
 });

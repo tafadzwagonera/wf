@@ -20,7 +20,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupCommitScenario, createCommitScenario, GENERATED_SUBJECT, runIssueAsync, startCommitStub, stopCommitStub,
   type CommitScenario,
@@ -106,7 +106,7 @@ const runScenario = async (stubBaseUrl: string): Promise<void> => {
 };
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n  Review plan risks ordering — smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Review plan risks ordering — smoke test\n')));
   if (!fs.existsSync(distMainPath)) {
     fail('dist/main.js must exist', 'Run `nest build` first.');
   } else {

@@ -4,10 +4,6 @@ import * as os from 'os';
 import * as path from 'path';
 
 jest.mock('fs/promises');
-jest.mock('chalk', () => ({
-  yellow: (s: string) => s,
-}));
-
 const mockReadFile = fs.readFile as jest.MockedFunction<typeof fs.readFile>;
 
 describe('loadAiContextConfig', () => {
@@ -90,9 +86,9 @@ describe('loadAiContextConfig', () => {
       expect(result).toBe('');
     });
 
-    it('logs a chalk.yellow warning naming the looked-for paths', async () => {
+    it('logs a warning naming the looked-for paths', async () => {
       mockReadFile.mockRejectedValue(new Error('ENOENT'));
-      const warnSpy = jest.spyOn(console, 'warn').mockImplementation();
+      const warnSpy = jest.spyOn(console, 'error').mockImplementation();
 
       await loadAiContextConfig(path.join(os.homedir(), '.claude', 'CLAUDE.md'), 'CLAUDE.md', 'anthropic', true);
 
@@ -109,7 +105,7 @@ describe('loadAiContextConfig', () => {
   describe('when warning is disabled', () => {
     it('returns empty string without logging a warning', async () => {
       mockReadFile.mockRejectedValue(new Error('ENOENT'));
-      const warnSpy = jest.spyOn(console, 'warn').mockImplementation();
+      const warnSpy = jest.spyOn(console, 'error').mockImplementation();
 
       const result = await loadAiContextConfig(
         path.join(os.homedir(), '.claude', 'CLAUDE.md'),

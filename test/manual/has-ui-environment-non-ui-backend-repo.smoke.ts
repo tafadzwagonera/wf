@@ -14,7 +14,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { detectRepoConventions } from '../../src/common/utils/detect-repo-conventions';
 import { PromptService } from '../../src/common/presentation/prompt.service';
 import { resolvePostParseFigmaLinks } from '../../src/common/utils/extract-figma-links';
@@ -78,13 +78,13 @@ async function runAllTests(dir: string): Promise<void> {
   const ctx = detectRepoConventions(dir);
   const ds = ctx.designSystem;
   const ticketContent = '# Fix database connection timeout in the auth service';
-  console.log(chalk.bold.cyan('\nTest 1: hasUiEnvironment is false'));
+  console.log(colors.bold(colors.cyan('\nTest 1: hasUiEnvironment is false')));
   checkHasUiEnvironmentFalse(ds);
-  console.log(chalk.bold.cyan('\nTest 2: interactionPatterns still emits all 4 signature entries with found: false'));
+  console.log(colors.bold(colors.cyan('\nTest 2: interactionPatterns still emits all 4 signature entries with found: false')));
   checkInteractionPatterns(ds);
-  console.log(chalk.bold.cyan('\nTest 3: resolvePostParseFigmaLinks returns [] (allowPrompt: false)'));
+  console.log(colors.bold(colors.cyan('\nTest 3: resolvePostParseFigmaLinks returns [] (allowPrompt: false)')));
   await checkFigmaLinksNoPrompt(ticketContent, ctx);
-  console.log(chalk.bold.cyan('\nTest 4: resolvePostParseFigmaLinks returns [] (allowPrompt: true) — prompt never reached'));
+  console.log(colors.bold(colors.cyan('\nTest 4: resolvePostParseFigmaLinks returns [] (allowPrompt: true) — prompt never reached')));
   await checkFigmaLinksAllowPrompt(ticketContent, ctx);
 }
 

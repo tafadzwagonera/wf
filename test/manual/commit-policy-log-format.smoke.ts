@@ -16,7 +16,7 @@ import { AppModule } from '../../src/app.module';
 import { ImplementerAgent } from '../../src/agents/implementer.agent';
 import { resolveCommitPolicy, type CommitComplexity } from '../../src/common/utils/implement-commit-policy';
 import type { PlanArtifact } from '../../src/common/types/agent.schema';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 
 const ANSI_ESCAPE_PATTERN = new RegExp(String.fromCharCode(27) + '\\[[0-9;]*m', 'g');

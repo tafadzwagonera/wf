@@ -20,7 +20,7 @@
  * Teardown: the temp root (repo, bin, home, prompts) is removed.
  */
 import * as fs from 'node:fs';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupHarness, countSpawns, distMainPath, readPrompt, runImplement, setupImplementHarness, type ImplementHarness,
 } from './support/implement-cli-harness';
@@ -60,7 +60,7 @@ const failMissingDist = (): never => {
 };
 
 function main(): void {
-  console.log(chalk.bold.cyan('\n  Implement continuation no-op cutoff — live smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Implement continuation no-op cutoff — live smoke test\n')));
   const run = fs.existsSync(distMainPath) ? verifyNoOpCutoffRun : failMissingDist;
   run();
 }

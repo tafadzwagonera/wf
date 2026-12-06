@@ -221,7 +221,7 @@ async function runTestSuite(cmd: any, fmt: any, mdConv: any, app: any, aiExec: a
 }
 
 async function main(): Promise<void> {
-  console.log(chalkHeader('\n\ud83e\uddea issue:generate formal writing conventions smoke test\n'));
+  console.log(formatHeader('\n\ud83e\uddea issue:generate formal writing conventions smoke test\n'));
   const app = await createAppServices();
   const [cmd, fmt, mdConv] = setupTestEnv(app);
   const aiExec = AiService.prototype.execute;
@@ -237,7 +237,7 @@ async function main(): Promise<void> {
  * @param message Header text to print
  * @returns Unchanged header text
  */
-const chalkHeader = (message: string): string => message;
+const formatHeader = (message: string): string => message;
 
 /**
  * Temporarily replace an object property and expose a restore function.

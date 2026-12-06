@@ -23,7 +23,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupPlanHarness, distMainPath, readPlanPrompt, runPlan, setupPlanHarness, type PlanHarness,
 } from './support/plan-cli-harness';
@@ -105,7 +105,7 @@ function verifyPrompts(): void {
 }
 
 function main(): void {
-  console.log(chalk.bold.cyan('\n  Plan test call-assertion prompt — live smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Plan test call-assertion prompt — live smoke test\n')));
   const run = fs.existsSync(distMainPath) ? verifyPrompts : failMissingDist;
   run();
 }

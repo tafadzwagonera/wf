@@ -1,39 +1,7 @@
-// Mock chalk before any imports
 jest.mock('../common/utils/ensure-package-manager-available', () => ({
   ensurePackageManagerAvailable: jest.fn().mockResolvedValue({ status: 'not-applicable' }),
   createPackageManagerPrompts: jest.fn(),
 }));
-jest.mock('chalk', () => {
-  const identity = (s: any) => s;
-  const makeChain = () => {
-    const chain: any = identity;
-    for (const name of [
-      'bold',
-      'dim',
-      'italic',
-      'underline',
-      'inverse',
-      'strikethrough',
-      'black',
-      'red',
-      'green',
-      'yellow',
-      'blue',
-      'magenta',
-      'cyan',
-      'white',
-      'gray',
-      'grey',
-    ]) {
-      chain[name] = identity;
-    }
-    return chain;
-  };
-  const chalk = makeChain();
-  chalk.bold = makeChain();
-  return { default: chalk, ...chalk };
-});
-
 jest.mock('../common/utils/ensure-wf-home', () => ({
   ensureWfHome: jest.fn(),
 }));
@@ -858,7 +826,9 @@ describe('IssueImplementCommand', () => {
       await command.run([customPlanName], { repos: ['repo-a'], silent });
 
       expect(mockEnsure.mock.calls).toHaveLength(1);
-      expect(mockEnsure.mock.calls[0][0]).toEqual({ repoDir: '/tmp/consumer-app/repo-a', silent });
+      expect(mockEnsure.mock.calls[0][0]).toEqual({
+        repoDir: '/tmp/consumer-app/repo-a', silent, presenter: expect.anything(),
+      });
     });
   });
 

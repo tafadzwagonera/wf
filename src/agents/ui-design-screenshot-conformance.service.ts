@@ -1,11 +1,11 @@
 import * as path from 'node:path';
 import { ConfigService } from '@nestjs/config';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import chalk from 'chalk';
 import { AiService, parseJsonResponse } from '../integrations/ai/ai.service';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import { UiDesignScreenshotsStageService } from '../review/ui-design-screenshots-stage.service';
 import { appendToLogFile } from '../common/logger/log-file-writer';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import {
   designConformanceResponseJsonSchema,
   designConformanceResponseSchema,
@@ -127,6 +127,7 @@ export class UiDesignScreenshotConformanceService {
     private readonly configService: ConfigService,
     private readonly screenshotsStage: UiDesignScreenshotsStageService,
     @Optional() @Inject(StageAgentService) private readonly stageAgentService?: StageAgentService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter(),
   ) {}
 
   async check(params: CheckParams): Promise<ConformanceCheckResult> {
@@ -197,7 +198,9 @@ export class UiDesignScreenshotConformanceService {
     const findings: DesignConformanceFinding[] = [];
     const passedPaths: string[] = [];
     for (const [index, screenshot] of screenshots.entries()) {
-      console.log(chalk.gray(`  [design-check] ${index + 1}/${screenshots.length} ${path.basename(screenshot.path)}`));
+      this.presenter.tagged(
+        LOG_CONTEXT, 'muted', `${index + 1}/${screenshots.length} ${path.basename(screenshot.path)}`, { indent: 2 },
+      );
       const verdict = await this.checkOne(screenshot, run);
       findings.push(...verdict.findings);
       if (verdict.passed) passedPaths.push(screenshot.path);
@@ -235,25 +238,27 @@ export class UiDesignScreenshotConformanceService {
   private reportVerdict(screenshotPath: string, findings: DesignConformanceFinding[]): void {
     const name = path.basename(screenshotPath);
     if (findings.length === 0) {
-      console.log(chalk.green(`  [design-check] ✔ passed ${name}`));
+      this.presenter.tagged(LOG_CONTEXT, 'success', `✔ passed ${name}`, { indent: 2, logToFile: false });
       appendToLogFile('INFO', `verdict=passed screenshot=${name}`, LOG_CONTEXT);
       return;
     }
-    console.log(chalk.yellow(`  [design-check] ✖ failed ${name} (${findings.length} deviation(s))`));
+    this.presenter.tagged(
+      LOG_CONTEXT, 'warning', `✖ failed ${name} (${findings.length} deviation(s))`, { indent: 2, logToFile: false },
+    );
     appendToLogFile('INFO', `verdict=failed screenshot=${name} deviations=${findings.length}`, LOG_CONTEXT);
-    for (const finding of findings) {
-      console.log(chalk.yellow(`    - ${finding.area}: ${finding.deviation}`));
-      appendToLogFile('INFO', `deviation screenshot=${name} area=${finding.area} detail=${finding.deviation}`, LOG_CONTEXT);
-    }
+    for (const finding of findings) this.reportDeviation(name, finding);
+  }
+
+  private reportDeviation(name: string, finding: DesignConformanceFinding): void {
+    this.presenter.note('warning', `- ${finding.area}: ${finding.deviation}`, { indent: 4, logToFile: false });
+    appendToLogFile('INFO', `deviation screenshot=${name} area=${finding.area} detail=${finding.deviation}`, LOG_CONTEXT);
   }
 
   private info(message: string): void {
-    console.log(chalk.gray(`  [design-check] ${message}`));
-    appendToLogFile('INFO', message, LOG_CONTEXT);
+    this.presenter.tagged(LOG_CONTEXT, 'muted', message, { indent: 2, context: LOG_CONTEXT });
   }
 
   private warn(message: string): void {
-    console.log(chalk.yellow(`  [design-check] ${message}`));
-    appendToLogFile('WARN', message, LOG_CONTEXT);
+    this.presenter.tagged(LOG_CONTEXT, 'warning', message, { indent: 2, context: LOG_CONTEXT });
   }
 }

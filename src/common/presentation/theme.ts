@@ -1,4 +1,3 @@
-import chalk from 'chalk';
 import { colors as consolaColors } from 'consola/utils';
 
 const preserveLines = (color: (text: string | number) => string) => (value: string | number): string => {
@@ -16,6 +15,8 @@ export const colors: typeof consolaColors = Object.fromEntries(
     name, ['0', 'false'].includes(process.env.FORCE_COLOR ?? '') ? String : preserveLines(color),
   ]),
 ) as typeof consolaColors;
+
+const COLOR_ENABLED = colors.red('x') !== 'x';
 
 export type OutcomeType = 'success' | 'warning' | 'skip' | 'error' | 'info';
 
@@ -41,7 +42,18 @@ export const provenanceColors = {
   unavailable: colors.gray,
 };
 
+const supportsTrueColor = (): boolean => ['truecolor', '24bit'].includes(process.env.COLORTERM ?? '');
+
+const supports256Colors = (): boolean => (process.env.TERM ?? '').endsWith('256color');
+
+const darkGreen = (text: string): string => {
+  if (!COLOR_ENABLED) return text;
+  if (supportsTrueColor()) return `\u001B[38;2;46;125;50m${text}\u001B[39m`;
+  if (supports256Colors()) return `\u001B[38;5;28m${text}\u001B[39m`;
+  return colors.green(text);
+};
+
 export const diffColors = {
-  added: (text: string): string => chalk.hex('#2e7d32').dim(text),
-  removed: (text: string): string => chalk.red.dim(text),
+  added: (text: string): string => darkGreen(colors.dim(text)),
+  removed: (text: string): string => colors.red(colors.dim(text)),
 };

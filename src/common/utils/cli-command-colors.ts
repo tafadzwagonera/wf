@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { colors } from '../presentation/theme';
 
 const COMMAND_TOKEN_PATTERN = /"[^"]*"|'[^']*'|[^\s]+/g;
 
@@ -11,9 +11,9 @@ const COMMAND_TOKEN_PATTERN = /"[^"]*"|'[^']*'|[^\s]+/g;
 export const tokenizeCliCommand = (command: string): string[] => command.match(COMMAND_TOKEN_PATTERN) ?? [];
 
 const colorizeToken = (token: string, index: number, previousWasFlag: boolean): { text: string; nextFlag: boolean } => {
-  if (index === 0 && token === 'wf') return { text: chalk.cyan(token), nextFlag: false };
-  if (token.startsWith('-')) return { text: chalk.yellow(token), nextFlag: true };
-  if (previousWasFlag) return { text: chalk.green(token), nextFlag: false };
+  if (index === 0 && token === 'wf') return { text: colors.cyan(token), nextFlag: false };
+  if (token.startsWith('-')) return { text: colors.yellow(token), nextFlag: true };
+  if (previousWasFlag) return { text: colors.green(token), nextFlag: false };
   return { text: token, nextFlag: false };
 };
 

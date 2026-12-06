@@ -103,7 +103,7 @@ describe('wf path resolution', () => {
     });
 
     it('ignores a relative WF_REPOS_DIR and warns exactly once across repeated calls', () => {
-      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const stderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
       withEnv({ WF_REPOS_DIR: 'relative/repos' });
 
       const first = getWfReposDirs();
@@ -111,21 +111,22 @@ describe('wf path resolution', () => {
 
       expect(first).toEqual(defaultReposDirs);
       expect(second).toEqual(defaultReposDirs);
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      const message = String(warnSpy.mock.calls[0][0]);
+      expect(stderrSpy).toHaveBeenCalledTimes(1);
+      const message = String(stderrSpy.mock.calls[0][0]);
       expect(message).toContain('WF_REPOS_DIR is set to a relative path');
       expect(message).toContain('relative/repos');
+      expect(message.endsWith('\n')).toBe(true);
     });
 
     it('warns again after the warning state is reset', () => {
-      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      const stderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
       withEnv({ WF_REPOS_DIR: 'relative/repos' });
 
       getWfReposDirs();
       resetWfReposDirWarning();
       getWfReposDirs();
 
-      expect(warnSpy).toHaveBeenCalledTimes(2);
+      expect(stderrSpy).toHaveBeenCalledTimes(2);
     });
   });
 });

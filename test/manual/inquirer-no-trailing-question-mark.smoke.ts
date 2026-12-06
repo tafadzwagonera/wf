@@ -9,7 +9,7 @@
  *   Every PromptService method must send a blank prefix unless the caller passes one,
  *   and `inquirer` must be imported nowhere in src/ except PromptService.
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import inquirer from 'inquirer';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -72,7 +72,7 @@ function checkInquirerImportedOnlyByService(): void {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\nSmoke test: PromptService suppresses the default `?` prefix\n'));
+  console.log(colors.bold('\nSmoke test: PromptService suppresses the default `?` prefix\n'));
   await checkDefaultPrefixes();
   checkInquirerImportedOnlyByService();
   summarise(counts);

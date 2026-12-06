@@ -5,6 +5,7 @@ import { Injectable, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AiService, normalizeFileEntries } from '../integrations/ai/ai.service';
 import { LoggerService } from '../common/logger/logger.service';
+import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
 import { buildTicketMarkdownPreview } from '../common/preview/preview.helpers';
@@ -31,7 +32,6 @@ import {
   isStructuredFormat, parsePlanDetectKinds, resolveSavedDetectPath, runPlanDetection, validateDetectOutputOptions,
   writeDetectFile,
 } from './issue-plan-detect';
-import { printCommandHeader } from '../common/utils/command-header.helper';
 import type { ResolutionAction } from '../agents/interfaces';
 import { FetchStageService } from '../workflows/stages/fetch-stage.service';
 import { PlanStageService } from '../workflows/stages/plan-stage.service';
@@ -48,7 +48,7 @@ import type { PlanArtifactFormat as OutputFormat } from '../common/types/plan-ar
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as YAML from 'yaml';
-import chalk from 'chalk';
+import { colors } from '../common/presentation/theme';
 import { PromptService } from '../common/presentation/prompt.service';
 
 interface IssuePlanOptions {
@@ -366,7 +366,7 @@ export class IssuePlanCommand extends CommandRunner {
   async run(_: string[], options?: IssuePlanOptions): Promise<void> {
     setJiraApiModeOverride(options?.jiraApiMode);
     const structuredDetect = Boolean(options?.detect) && isStructuredFormat(options?.format);
-    if (!options?.silent && !structuredDetect) printCommandHeader('issue:plan');
+    if (!options?.silent && !structuredDetect) this.presenter.commandHeader(COMMAND_DOCS['issue:plan']);
 
     if (options?.detect) {
       await executeAsyncWithCatch({ fn: () => this.runDetect(options) });
@@ -397,7 +397,7 @@ export class IssuePlanCommand extends CommandRunner {
     const quiet = options.silent || isStructuredFormat(options.format);
     const result = runPlanDetection({
       kinds, repoDir, format, ticketText: this.readDetectTicketText(options, repoDir),
-      onProgress: quiet ? undefined : line => console.log(chalk.gray(line)),
+      onProgress: quiet ? undefined : line => this.presenter.progress(line),
     });
     this.emitDetectResult(result.rendered, { options, repoDir, format });
     if (result.succeeded === 0 && result.failed > 0) throw new ExecutionError('Every requested detector failed');
@@ -412,11 +412,13 @@ export class IssuePlanCommand extends CommandRunner {
       return;
     }
     if (!options.save) {
-      console.log(rendered);
+      this.presenter.printValue(rendered);
       return;
     }
     const savedPath = writeDetectFile(resolveSavedDetectPath(repoDir, format), rendered);
-    console.log(options.silent ? savedPath : `${chalk.green('✔ Detection saved to:')} ${chalk.cyan(savedPath)}`);
+    this.presenter.printValue(
+      options.silent ? savedPath : `${colors.green('✔ Detection saved to:')} ${colors.cyan(savedPath)}`,
+    );
   }
 
   private assertDetectOnlyOptions(options?: IssuePlanOptions): void {
@@ -546,7 +548,7 @@ export class IssuePlanCommand extends CommandRunner {
     }
     await this.planStageService.validateCachedPlan(planPath, baseDir);
     if (options?.silent) {
-      console.log(planPath);
+      this.presenter.printValue(planPath);
       return true;
     }
     this.logger.info('Using existing plan: ' + planPath);
@@ -899,7 +901,7 @@ export class IssuePlanCommand extends CommandRunner {
    */
   private printPlanSummary(planPath: string, plan: any, silent?: boolean): void {
     if (silent) {
-      console.log(planPath);
+      this.presenter.printValue(planPath);
       return;
     }
     this.logger.success(`✔ Plan saved to: ${planPath}`);
@@ -1052,11 +1054,11 @@ export class IssuePlanCommand extends CommandRunner {
     const fullPath = path.join(repoBaseDir, repoPrefix, ...rest);
     const exists = fs.existsSync(fullPath);
     if (exists && entry.status === 'to-create') {
-      console.log(chalk.yellow(`  ⚠ ${entry.filePath}: status "to-create" but file already exists — correcting to "found"`));
+      this.presenter.note('warning', `⚠ ${entry.filePath}: status "to-create" but file already exists — correcting to "found"`);
       entry.status = 'found';
     }
     if (!exists && (entry.status === 'found' || entry.status === 'to-delete')) {
-      console.log(chalk.yellow(`  ⚠ ${entry.filePath}: status "${entry.status}" but file does not exist — correcting to "not-found"`));
+      this.presenter.note('warning', `⚠ ${entry.filePath}: status "${entry.status}" but file does not exist — correcting to "not-found"`);
       entry.status = 'not-found';
     }
   }
@@ -1064,7 +1066,7 @@ export class IssuePlanCommand extends CommandRunner {
   private warnIfManyUnresolvable(entries: any[]): void {
     const notFound = entries.filter(e => e.status === 'not-found').length;
     if (entries.length > 0 && notFound / entries.length > 0.5) {
-      console.log(chalk.yellow(`  ⚠ More than 50% of file entries are unresolvable (${notFound}/${entries.length}) — the plan may contain hallucinated paths.`));
+      this.presenter.note('warning', `⚠ More than 50% of file entries are unresolvable (${notFound}/${entries.length}) — the plan may contain hallucinated paths.`);
     }
   }
 
@@ -1072,10 +1074,10 @@ export class IssuePlanCommand extends CommandRunner {
     const cleanAffected = affected.filter(e => e.status !== 'not-found');
     const cleanContext = context.filter(e => e.status !== 'not-found');
     if (cleanAffected.length < affected.length) {
-      console.log(chalk.yellow(`  ⚠ Removed ${affected.length - cleanAffected.length} unresolvable path(s) from affectedFiles`));
+      this.presenter.note('warning', `⚠ Removed ${affected.length - cleanAffected.length} unresolvable path(s) from affectedFiles`);
     }
     if (cleanContext.length < context.length) {
-      console.log(chalk.yellow(`  ⚠ Removed ${context.length - cleanContext.length} unresolvable path(s) from affectedFilesContext`));
+      this.presenter.note('warning', `⚠ Removed ${context.length - cleanContext.length} unresolvable path(s) from affectedFilesContext`);
     }
     plan.affectedFiles = cleanAffected;
     plan.affectedFilesContext = cleanContext;
@@ -1122,7 +1124,7 @@ export class IssuePlanCommand extends CommandRunner {
     for (const rule of rules) {
       if (!rule.match || !rule.ecosystem) continue;
       if (check.policy === 'enforced') throw createPlanValidationError(`verification command "${cmd}" ${rule.label}.`);
-      console.log(chalk.yellow(`  ⚠ verification command "${cmd}" ${rule.label}`));
+      this.presenter.note('warning', `⚠ verification command "${cmd}" ${rule.label}`);
       return;
     }
   }

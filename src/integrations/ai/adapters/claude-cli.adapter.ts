@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import chalk from 'chalk';
+import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
+import { colors } from '../../../common/presentation/theme';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { PlanProblem } from '../../../common/types/agent.schema';
@@ -58,6 +59,10 @@ import {
 } from './claude-cli-runner';
 import { estimateAnthropicModelUsageCost, formatLlmCostLine } from '../llm-cost';
 import { buildSkillPromptFragment } from '../../../skills';
+
+const printLines = (lines: readonly string[], presenter: CliPresenter): void => {
+  for (const line of lines) presenter.printValue(line, { logToFile: false });
+};
 
 const CLI_ADAPTER_LABEL = 'claude-cli';
 const implementTools = ['Read', 'Write', 'Edit', 'Bash', 'Glob', 'Grep', 'Skill'];
@@ -180,12 +185,12 @@ const collectTouchedFiles = (message: ClaudeCliMessage, repoDir: string, touched
   }
 };
 
-const logCliResultSummary = (message: ClaudeCliMessage): void => {
+const logCliResultSummary = (message: ClaudeCliMessage, presenter: CliPresenter): void => {
   const summary = message.result?.trim();
   if (!summary) return;
-  console.log(chalk.bold('\n  Summary:'));
+  presenter.section('\n  Summary:');
   for (const line of summary.split('\n')) {
-    if (line.trim()) console.log(chalk.cyan(`    ${line}`));
+    if (line.trim()) presenter.accent(`    ${line}`);
   }
 };
 
@@ -209,26 +214,26 @@ const describeCliFailure = (message: ClaudeCliMessage): string => {
   return parts.length ? parts.join(' | ') : 'unknown error';
 };
 
-const logCliCost = (message: ClaudeCliMessage, heading: string): void => {
+const logCliCost = (message: ClaudeCliMessage, heading: string, presenter: CliPresenter): void => {
   const estimate = estimateAnthropicModelUsageCost(message.modelUsage);
   if (estimate && estimate.totalUsd > 0) {
-    console.log(chalk.cyan(formatLlmCostLine({ label: CLI_ADAPTER_LABEL, heading, estimate })));
+    presenter.accent(formatLlmCostLine({ label: CLI_ADAPTER_LABEL, heading, estimate }));
     return;
   }
   if (message.total_cost_usd && message.total_cost_usd > 0) {
-    console.log(chalk.cyan(`  [${CLI_ADAPTER_LABEL}] ${heading}: $${message.total_cost_usd.toFixed(4)} USD`));
+    presenter.agentLine(CLI_ADAPTER_LABEL, `${heading}: $${message.total_cost_usd.toFixed(4)} USD`, 'accent');
   }
 };
 
-const logCliResult = (message: ClaudeCliMessage, sessionId: string | undefined): void => {
+const logCliResult = (message: ClaudeCliMessage, sessionId: string | undefined, presenter: CliPresenter): void => {
   if (message.is_error) throw new AiProviderError(`Claude CLI failed: ${describeCliFailure(message)}`);
-  logCliResultSummary(message);
+  logCliResultSummary(message, presenter);
   if (message.num_turns) {
-    console.log(chalk.green(`  [${CLI_ADAPTER_LABEL}] Agent completed in ${message.num_turns} turn(s).`));
+    presenter.agentLine(CLI_ADAPTER_LABEL, `Agent completed in ${message.num_turns} turn(s).`, 'success');
   }
-  logCliCost(message, 'Cost');
+  logCliCost(message, 'Cost', presenter);
   if (sessionId) {
-    console.log(chalk.gray(`  [${CLI_ADAPTER_LABEL}] Provider session: ${sessionId}`));
+    presenter.agentLine(CLI_ADAPTER_LABEL, `Provider session: ${sessionId}`, 'muted');
   }
 };
 
@@ -236,11 +241,11 @@ const processCliStream = (
   message: ClaudeCliMessage,
   repoDir: string,
   sessionId: string | undefined,
-  touchedFiles: Set<string>
-): string | undefined => {
+  touchedFiles: Set<string>,
+  presenter: CliPresenter): string | undefined => {
   const updatedSession = message.session_id ?? sessionId;
   collectTouchedFiles(message, repoDir, touchedFiles);
-  if (message.type === 'result') logCliResult(message, updatedSession);
+  if (message.type === 'result') logCliResult(message, updatedSession, presenter);
   return updatedSession;
 };
 
@@ -266,13 +271,13 @@ const buildContinuationPrompt = (p: CliContinuationPromptParams): string => {
   ].join('\n');
 };
 
-const logContinuationPassResult = (passNumber: number, message: ClaudeCliMessage): void => {
+const logContinuationPassResult = (passNumber: number, message: ClaudeCliMessage, presenter: CliPresenter): void => {
   if (message.type !== 'result') return;
   const outcome = message.is_error
-    ? chalk.yellow(`  [${CLI_ADAPTER_LABEL}] Pass ${passNumber} completed with errors — continuing`)
-    : chalk.green(`  [${CLI_ADAPTER_LABEL}] Pass ${passNumber} completed in ${message.num_turns ?? '?'} turn(s).`);
-  console.log(outcome);
-  logCliCost(message, `Pass ${passNumber} cost`);
+    ? colors.yellow(`  [${CLI_ADAPTER_LABEL}] Pass ${passNumber} completed with errors — continuing`)
+    : colors.green(`  [${CLI_ADAPTER_LABEL}] Pass ${passNumber} completed in ${message.num_turns ?? '?'} turn(s).`);
+  presenter.printValue(outcome);
+  logCliCost(message, `Pass ${passNumber} cost`, presenter);
 };
 
 type StallCheckParams = {
@@ -283,13 +288,13 @@ type StallCheckParams = {
 };
 
 const checkStallCondition = (
-  { previousWorkload, stalledPasses, currentUnvisited, threshold }: StallCheckParams
-): number => {
+  { previousWorkload, stalledPasses, currentUnvisited, threshold }: StallCheckParams,
+  presenter: CliPresenter): number => {
   const updated = currentUnvisited.length < previousWorkload ? 0 : stalledPasses + 1;
   if (updated < threshold) return updated;
-  console.log(chalk.yellow(`\n  [${CLI_ADAPTER_LABEL}] Workload not decreasing after ${threshold} passes — stopping`));
+  presenter.note('warning', `\n  [${CLI_ADAPTER_LABEL}] Workload not decreasing after ${threshold} passes — stopping`, 0);
   const remaining = `  [${CLI_ADAPTER_LABEL}] Remaining: ${currentUnvisited.length} planned file(s) not touched: ${currentUnvisited.join(', ')}`;
-  console.log(chalk.yellow(remaining));
+  presenter.note('warning', remaining, 0);
   return -1;
 };
 
@@ -299,9 +304,9 @@ type ContinuationPassOutcome = { sessionId: string | undefined; madeProgress: bo
 
 type SinglePassResult = { sessionId: string | undefined; wrote: boolean; resultText: string };
 
-const hasReachedNoOpCutoff = (noOpPasses: number): boolean => {
+const hasReachedNoOpCutoff = (noOpPasses: number, presenter: CliPresenter): boolean => {
   if (noOpPasses < STALL_THRESHOLD) return false;
-  console.log(chalk.yellow(`  [${CLI_ADAPTER_LABEL}] No file changes across ${STALL_THRESHOLD} passes — stopping`));
+  presenter.agentLine(CLI_ADAPTER_LABEL, `No file changes across ${STALL_THRESHOLD} passes — stopping`, 'warning');
   return true;
 };
 
@@ -325,28 +330,30 @@ const acceptPassDeclarations = (p: ContinuationLoopParams, resultText: string): 
     notApplicableFiles: p.notApplicableFiles,
   });
 
-const logSdkProgressEvent = (message: ClaudeCliMessage, repoDir: string, activityState: ActivityState): boolean => {
+const logSdkProgressEvent = (
+  message: ClaudeCliMessage, repoDir: string, activityState: ActivityState, presenter: CliPresenter): boolean => {
   const progressLine = formatProgressMessage(message as never);
   if (!progressLine) return false;
   const label = progressLine.replace(`[${ANTHROPIC_AGENT_LABEL}]`, `[${CLI_ADAPTER_LABEL}]`);
-  console.log(resolveProgressColor(message as never)(label));
+  presenter.printValue(resolveProgressColor(message as never)(label));
   for (const line of formatActivityMessages(message as never, repoDir, activityState)) {
-    console.log(chalk.cyan(line.replace(`[${ANTHROPIC_AGENT_LABEL}]`, `[${CLI_ADAPTER_LABEL}]`)));
+    presenter.accent(line.replace(`[${ANTHROPIC_AGENT_LABEL}]`, `[${CLI_ADAPTER_LABEL}]`));
   }
   return true;
 };
 
-const logCliProgressEvent = (message: ClaudeCliMessage, repoDir: string, activityState: ActivityState): boolean => {
+const logCliProgressEvent = (
+  message: ClaudeCliMessage, repoDir: string, activityState: ActivityState, presenter: CliPresenter): boolean => {
   if (message.type === 'system' && message.subtype === 'task_progress' && message.last_tool_name === 'Skill') {
     const raw = message.summary ?? message.description;
     const summary = (typeof raw === 'string' ? raw : '').trim();
-    if (summary) console.log(chalk.gray(`  [${CLI_ADAPTER_LABEL}] Skill: ${summary}`));
+    if (summary) presenter.agentLine(CLI_ADAPTER_LABEL, `Skill: ${summary}`, 'muted');
     return true;
   }
-  if (logSdkProgressEvent(message, repoDir, activityState)) return true;
+  if (logSdkProgressEvent(message, repoDir, activityState, presenter)) return true;
   const activityLines = formatActivityMessages(message as never, repoDir, activityState);
   for (const line of activityLines) {
-    console.log(chalk.cyan(line.replace(`[${ANTHROPIC_AGENT_LABEL}]`, `[${CLI_ADAPTER_LABEL}]`)));
+    presenter.accent(line.replace(`[${ANTHROPIC_AGENT_LABEL}]`, `[${CLI_ADAPTER_LABEL}]`));
   }
   return activityLines.length > 0;
 };
@@ -374,14 +381,14 @@ const logWriteEditEvent = (
   toolName: string,
   input: Record<string, unknown>,
   repoDir: string,
-  touchedFiles: Set<string> | undefined
-): boolean => {
+  touchedFiles: Set<string> | undefined,
+  presenter: CliPresenter): boolean => {
   const filePath = typeof input['file_path'] === 'string' ? input['file_path'] : '';
   if (!filePath) return false;
   const relativePath = path.isAbsolute(filePath) ? path.relative(repoDir, filePath) : filePath;
   const action = toolName === 'Write' ? 'created' : 'updated';
-  console.log(chalk.gray(`  [${CLI_ADAPTER_LABEL}] File ${action}: ${relativePath}`));
-  for (const line of buildWriteEditDiffLines(toolName, input, path.resolve(repoDir, filePath))) console.log(line);
+  presenter.agentLine(CLI_ADAPTER_LABEL, `File ${action}: ${relativePath}`, 'muted');
+  printLines(buildWriteEditDiffLines(toolName, input, path.resolve(repoDir, filePath)), presenter);
   touchedFiles?.add(relativePath);
   return true;
 };
@@ -392,26 +399,26 @@ const trackToolUse = (ids: 'bashToolUseIds' | 'fileToolUseIds', block: ToolBlock
   activityState[ids].add(block.id);
 };
 
-const captureChangeBaseline = (repoDir: string, activityState: ActivityState): void => {
+const captureChangeBaseline = (repoDir: string, activityState: ActivityState, presenter: CliPresenter): void => {
   if (activityState.changeBaseline !== undefined) return;
-  activityState.changeBaseline = trySnapshotChangedFiles(repoDir, CLI_ADAPTER_LABEL);
+  activityState.changeBaseline = trySnapshotChangedFiles(repoDir, CLI_ADAPTER_LABEL, presenter);
 };
 
-const refreshChangeBaseline = (repoDir: string, activityState: ActivityState): void => {
-  activityState.changeBaseline &&= trySnapshotChangedFiles(repoDir, CLI_ADAPTER_LABEL);
+const refreshChangeBaseline = (repoDir: string, activityState: ActivityState, presenter: CliPresenter): void => {
+  activityState.changeBaseline &&= trySnapshotChangedFiles(repoDir, CLI_ADAPTER_LABEL, presenter);
 };
 
-const logBashFileChanges = (repoDir: string, activityState: ActivityState): void => {
+const logBashFileChanges = (repoDir: string, activityState: ActivityState, presenter: CliPresenter): void => {
   const before = activityState.changeBaseline;
   if (!before) return;
-  const after = trySnapshotChangedFiles(repoDir, CLI_ADAPTER_LABEL);
+  const after = trySnapshotChangedFiles(repoDir, CLI_ADAPTER_LABEL, presenter);
   activityState.changeBaseline = after;
   if (!after) return;
   const readHead = (relativePath: string): string | null => readHeadContent(repoDir, relativePath);
-  for (const change of diffSnapshots({ before, after, readHead })) logFileChange(change, CLI_ADAPTER_LABEL);
+  for (const change of diffSnapshots({ before, after, readHead })) logFileChange(change, CLI_ADAPTER_LABEL, presenter);
 };
 
-const logBashEvent = (block: ToolBlock, activityState: ActivityState): void => {
+const logBashEvent = (block: ToolBlock, activityState: ActivityState, presenter: CliPresenter): void => {
   const input = block.input ?? {};
   const command = typeof input['command'] === 'string' ? input['command'].trim() : '';
   if (!command) return;
@@ -420,7 +427,7 @@ const logBashEvent = (block: ToolBlock, activityState: ActivityState): void => {
     activityState.verificationCommandsByToolUseId ??= new Map();
     activityState.verificationCommandsByToolUseId.set(block.id, command);
   }
-  console.log(chalk.cyan(`  [${CLI_ADAPTER_LABEL}] Verification running: ${command}`));
+  presenter.agentLine(CLI_ADAPTER_LABEL, `Verification running: ${command}`, 'accent');
 };
 
 const resolveReadTarget = (input: Record<string, unknown>): string => {
@@ -429,11 +436,11 @@ const resolveReadTarget = (input: Record<string, unknown>): string => {
   return '';
 };
 
-const logReadEvent = (toolName: string, input: Record<string, unknown>): void => {
+const logReadEvent = (toolName: string, input: Record<string, unknown>, presenter: CliPresenter): void => {
   const target = resolveReadTarget(input);
   if (!target) return;
   const short = target.length > 60 ? `${target.slice(0, 57)}...` : target;
-  console.log(chalk.cyan(`  [${CLI_ADAPTER_LABEL}] ${toolName}: ${short}`));
+  presenter.agentLine(CLI_ADAPTER_LABEL, `${toolName}: ${short}`, 'accent');
 };
 
 const resolveResultCommand = (block: ResultBlock, activityState: ActivityState): string | undefined => {
@@ -450,15 +457,15 @@ const resolveResultCommand = (block: ResultBlock, activityState: ActivityState):
 const logToolResultVerification = (
   block: ResultBlock,
   activityState: ActivityState,
-): void => {
+  presenter: CliPresenter): void => {
   const content = typeof block.content === 'string' ? block.content : '';
   if (!content) return;
   const status = detectVerificationStatus(content, block.is_error);
   if (!status) return;
   const command = resolveResultCommand(block, activityState);
   if (!command) return;
-  const color = status === 'failed' ? chalk.red : chalk.green;
-  console.log(color(`  [${CLI_ADAPTER_LABEL}] Verification ${status}: ${command}`));
+  const color = status === 'failed' ? colors.red : colors.green;
+  presenter.printValue(color(`  [${CLI_ADAPTER_LABEL}] Verification ${status}: ${command}`));
 };
 
 const computeUnvisitedFiles = (
@@ -502,10 +509,12 @@ const buildCliSystemPromptParams = (params: GenerateAndVerifyParams): Parameters
   conventionsSection: params.conventionsSection,
 });
 
-const buildAppendSystemPrompt = async (params: GenerateAndVerifyParams, repoDir: string): Promise<string> =>
+const buildAppendSystemPrompt = async (
+  params: GenerateAndVerifyParams, repoDir: string, presenter: CliPresenter,
+): Promise<string> =>
   buildCliSystemPrompt(
     params.options.priorStageSummary,
-    await loadClaudeContext(repoDir),
+    await loadClaudeContext(repoDir, presenter),
     buildSystemPrompt(buildCliSystemPromptParams(params)),
   );
 
@@ -529,7 +538,7 @@ const buildCliTaskBriefParams = (
 });
 
 const buildInitialSkillFragment = async (params: GenerateAndVerifyParams): Promise<string> =>
-  params.skillNames?.length ? await buildSkillPromptFragment(params.skillNames, CLI_ADAPTER_LABEL, chalk.gray) : '';
+  params.skillNames?.length ? await buildSkillPromptFragment(params.skillNames, CLI_ADAPTER_LABEL, colors.gray) : '';
 
 const createCliSessionParams = async (
   params: GenerateAndVerifyParams, repoDir: string, model: string, appendSystemPrompt: string,
@@ -580,7 +589,10 @@ interface VerificationFixState {
  */
 @Injectable()
 export class ClaudeCliAdapter implements ImplementerBackend {
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter(),
+  ) {}
 
   async generateAndVerify(
     params: GenerateAndVerifyParams,
@@ -600,8 +612,8 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     const { options } = params;
     const repoDir = options.repoDir ?? process.cwd();
     const modelRoutingResult = this.resolveCliModelRouting(options, params.planArtifact);
-    console.log(chalk.cyan(`  ${modelRoutingResult.logMessage}`));
-    const appendSystemPrompt = await buildAppendSystemPrompt(params, repoDir);
+    this.presenter.accent(`  ${modelRoutingResult.logMessage}`);
+    const appendSystemPrompt = await buildAppendSystemPrompt(params, repoDir, this.presenter);
     return {
       ...await createCliSessionParams(params, repoDir, modelRoutingResult.model, appendSystemPrompt),
       verificationPassOffset: params.verificationPassOffset,
@@ -646,7 +658,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     sessionId?: string; verificationOutcomes: VerificationOutcome[]; passCount: number; verificationPassCount: number;
     planProblems: PlanProblem[];
   }> {
-    await discoverChangedFiles(p.repoDir, touchedFiles);
+    await discoverChangedFiles(p.repoDir, touchedFiles, this.presenter);
     const notApplicableFiles = new Set<string>();
     return this.finalizeCliSession({ ...p, sessionId, touchedFiles, notApplicableFiles, activityState });
   }
@@ -667,7 +679,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     let resultText = '';
     for await (const message of this.openImplementStream(p)) {
       this.logCliMessage(message, p.repoDir, activityState, touchedFiles);
-      sessionId = processCliStream(message, p.repoDir, sessionId, touchedFiles);
+      sessionId = processCliStream(message, p.repoDir, sessionId, touchedFiles, this.presenter);
       if (message.type === 'result' && !message.is_error) resultText = message.result ?? '';
     }
     return { sessionId, resultText };
@@ -679,7 +691,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     sessionId?: string; verificationOutcomes: VerificationOutcome[]; passCount: number; verificationPassCount: number;
     planProblems: PlanProblem[];
   }> {
-    console.log(chalk.bold.cyan(`\n  [${CLI_ADAPTER_LABEL}] Running CLI agent in ${p.repoDir}...`));
+    this.presenter.accent(colors.bold(`\n  [${CLI_ADAPTER_LABEL}] Running CLI agent in ${p.repoDir}...`));
     const touchedFiles = new Set<string>();
     const activityState: ActivityState = { verificationOutcomes: [], planProblems: [] };
     const { sessionId, resultText } = await this.readImplementStream(p, activityState, touchedFiles);
@@ -694,9 +706,9 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     planProblems: PlanProblem[];
   }> {
     const { sessionId, passCount } = await this.runContinuationLoop(p);
-    logFileSummary(p.touchedFiles, p.notApplicableFiles);
+    logFileSummary(p.touchedFiles, p.notApplicableFiles, this.presenter);
     const { outcomes, verificationPassCount } = await this.runProgrammaticVerificationLoop(p, sessionId);
-    printVerificationReport(outcomes);
+    printVerificationReport(outcomes, this.presenter);
     return {
       sessionId, verificationOutcomes: outcomes, passCount, verificationPassCount,
       planProblems: p.activityState.planProblems,
@@ -714,27 +726,25 @@ export class ClaudeCliAdapter implements ImplementerBackend {
       touchedFiles: p.touchedFiles, activityState: p.activityState,
     });
     collectPlanProblems(p.activityState.planProblems, result.resultText, p.planStepCount);
-    if (result.sessionId) await discoverChangedFiles(p.repoDir, p.touchedFiles);
+    if (result.sessionId) await discoverChangedFiles(p.repoDir, p.touchedFiles, this.presenter);
     return result;
   }
 
   private async evaluateVerificationPass(
     scripts: VerificationScript[], repoDir: string, passNumber: number,
   ): Promise<{ outcomes: VerificationOutcome[]; codeFailures: VerificationOutcome[] }> {
-    console.log(chalk.bold(`\n  Running verification (pass ${passNumber})...`));
-    const outcomes = await runProgrammaticVerification(scripts, repoDir);
+    this.presenter.section(`\n  Running verification (pass ${passNumber})...`);
+    const outcomes = await runProgrammaticVerification(scripts, repoDir, this.presenter);
     const { codeFailures, commandFailures } = partitionFailures(getEnforcedFailures(outcomes));
     for (const cf of commandFailures) {
-      console.log(chalk.gray(`    [${CLI_ADAPTER_LABEL}] Skipping unfixable command: ${cf.command}`));
+      this.presenter.progress(`    [${CLI_ADAPTER_LABEL}] Skipping unfixable command: ${cf.command}`);
     }
     return { outcomes, codeFailures };
   }
 
   private logFixPassStart(passNumber: number, failureCount: number): void {
-    console.log(chalk.yellow(
-      `\n  [${CLI_ADAPTER_LABEL}] Fix pass ${passNumber}: `
-      + `${failureCount} enforced verification(s) failed — sending back for resolution`,
-    ));
+    this.presenter.note('warning', `\n  [${CLI_ADAPTER_LABEL}] Fix pass ${passNumber}: `
+    + `${failureCount} enforced verification(s) failed — sending back for resolution`, 0);
   }
 
   private async attemptVerificationFix(
@@ -742,7 +752,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
   ): Promise<{ sessionId: string | undefined; wrote: boolean }> {
     this.logFixPassStart(passNumber, codeFailures.length);
     const fix = await this.runVerificationFixPass(p, passNumber, sessionId, codeFailures);
-    if (!fix.wrote) console.log(chalk.gray(`  [${CLI_ADAPTER_LABEL}] No files written during fix pass — skipping re-verification`));
+    if (!fix.wrote) this.presenter.agentLine(CLI_ADAPTER_LABEL, `No files written during fix pass — skipping re-verification`, 'muted');
     return fix;
   }
 
@@ -782,7 +792,8 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     state.outcomes = next.outcomes;
     state.codeFailures = next.codeFailures;
     state.stalled = checkVerificationStall(
-      state.codeFailures.length, state.prevFails, state.stalled, CLI_ADAPTER_LABEL, this.resolveStallThreshold()
+      state.codeFailures.length, state.prevFails, state.stalled, CLI_ADAPTER_LABEL, this.resolveStallThreshold(),
+      this.presenter,
     );
     if (state.stalled < 0) state.exhausted = true;
     state.prevFails = state.codeFailures.length;
@@ -816,13 +827,14 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     const threshold = computeStallThreshold(p.repoFiles.filter(f => !isGlobPattern(f)).length);
     while (sessionId) {
       const currentUnvisited = computeUnvisitedFiles(p.repoFiles, p.repoName, p.touchedFiles, p.notApplicableFiles);
-      stalledPasses = checkStallCondition({ previousWorkload, stalledPasses, currentUnvisited, threshold });
+      stalledPasses = checkStallCondition({ previousWorkload, stalledPasses, currentUnvisited, threshold },
+        this.presenter);
       if (currentUnvisited.length === 0 || stalledPasses === -1) break;
       previousWorkload = currentUnvisited.length;
       const pass = await this.executePassAndDiscover(p, ++passNumber, sessionId, currentUnvisited);
       sessionId = pass.sessionId;
       noOpPasses = pass.madeProgress ? 0 : noOpPasses + 1;
-      if (hasReachedNoOpCutoff(noOpPasses)) break;
+      if (hasReachedNoOpCutoff(noOpPasses, this.presenter)) break;
     }
     return { sessionId, passCount: passNumber };
   }
@@ -830,10 +842,10 @@ export class ClaudeCliAdapter implements ImplementerBackend {
   private async executePassAndDiscover(
     p: ContinuationLoopParams, passNumber: number, sessionId: string, currentUnvisited: string[],
   ): Promise<ContinuationPassOutcome> {
-    console.log(chalk.yellow(`\n  [${CLI_ADAPTER_LABEL}] Pass ${passNumber}: ${currentUnvisited.length} planned file(s) not touched — continuing`));
+    this.presenter.note('warning', `\n  [${CLI_ADAPTER_LABEL}] Pass ${passNumber}: ${currentUnvisited.length} planned file(s) not touched — continuing`, 0);
     const touchedBefore = p.touchedFiles.size;
     const pass = await this.runSinglePass(buildContinuationPassParams(p, { passNumber, sessionId, currentUnvisited }));
-    await discoverChangedFiles(p.repoDir, p.touchedFiles);
+    await discoverChangedFiles(p.repoDir, p.touchedFiles, this.presenter);
     const accepted = acceptPassDeclarations(p, pass.resultText);
     collectPlanProblems(p.activityState.planProblems, pass.resultText, p.planStepCount);
     const madeProgress = pass.wrote || p.touchedFiles.size > touchedBefore || accepted > 0;
@@ -861,8 +873,8 @@ export class ClaudeCliAdapter implements ImplementerBackend {
 
   private applyPassMessage(p: SinglePassParams, message: ClaudeCliMessage, result: SinglePassResult): void {
     if (this.logCliMessage(message, p.repoDir, p.activityState, p.touchedFiles)) result.wrote = true;
-    result.sessionId = processCliStream(message, p.repoDir, result.sessionId, p.touchedFiles);
-    logContinuationPassResult(p.passNumber, message);
+    result.sessionId = processCliStream(message, p.repoDir, result.sessionId, p.touchedFiles, this.presenter);
+    logContinuationPassResult(p.passNumber, message, this.presenter);
     if (message.type === 'result' && !message.is_error) result.resultText = message.result ?? '';
   }
 
@@ -872,8 +884,8 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     activityState: ActivityState,
     touchedFiles?: Set<string>,
   ): boolean {
-    captureChangeBaseline(repoDir, activityState);
-    if (logCliProgressEvent(message, repoDir, activityState)) return false;
+    captureChangeBaseline(repoDir, activityState, this.presenter);
+    if (logCliProgressEvent(message, repoDir, activityState, this.presenter)) return false;
     if (message.type === 'assistant') return this.logCliAssistantMessage(message, repoDir, activityState, touchedFiles);
     if (message.type === 'user') this.logCliToolResult(message, repoDir, activityState);
     return false;
@@ -900,22 +912,22 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     const input = block.input ?? {};
     if (block.name === 'Write' || block.name === 'Edit') {
       trackToolUse('fileToolUseIds', block, activityState);
-      return logWriteEditEvent(block.name, input, repoDir, touchedFiles);
+      return logWriteEditEvent(block.name, input, repoDir, touchedFiles, this.presenter);
     }
     if (block.name === 'Bash') this.logBashStart(block, activityState);
-    if (block.name === 'Read' || block.name === 'Glob' || block.name === 'Grep') logReadEvent(block.name, input);
+    if (block.name === 'Read' || block.name === 'Glob' || block.name === 'Grep') logReadEvent(block.name, input, this.presenter);
     if (block.name === 'Skill') this.logSkillBlock(input);
     return false;
   }
 
   private logBashStart(block: ToolBlock, activityState: ActivityState): void {
-    logBashEvent(block, activityState);
+    logBashEvent(block, activityState, this.presenter);
     trackToolUse('bashToolUseIds', block, activityState);
   }
 
   private logSkillBlock(input: Record<string, unknown>): void {
     const skillName = typeof input['skill'] === 'string' ? input['skill'] : '';
-    if (skillName) console.log(chalk.gray(`  [${CLI_ADAPTER_LABEL}] Skill: ${skillName}`));
+    if (skillName) this.presenter.agentLine(CLI_ADAPTER_LABEL, `Skill: ${skillName}`, 'muted');
   }
 
   private logCliToolResult(
@@ -928,13 +940,16 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     for (const block of contentBlocks) {
       if (block.type !== 'tool_result') continue;
       this.reportFileChangesFor(block, repoDir, activityState);
-      logToolResultVerification(block, activityState);
+      logToolResultVerification(block, activityState, this.presenter);
     }
   }
 
   private reportFileChangesFor(block: ResultBlock, repoDir: string, activityState: ActivityState): void {
     if (!block.tool_use_id) return;
-    if (activityState.bashToolUseIds?.delete(block.tool_use_id)) logBashFileChanges(repoDir, activityState);
-    else if (activityState.fileToolUseIds?.delete(block.tool_use_id)) refreshChangeBaseline(repoDir, activityState);
+    if (activityState.bashToolUseIds?.delete(block.tool_use_id)) {
+      logBashFileChanges(repoDir, activityState, this.presenter);
+    } else if (activityState.fileToolUseIds?.delete(block.tool_use_id)) {
+      refreshChangeBaseline(repoDir, activityState, this.presenter);
+    }
   }
 }

@@ -8,7 +8,7 @@
  * Run: nr test:manual figma-layout-in-prompt.smoke.ts
  */
 
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { buildFigmaContextSection } from '../../src/integrations/ai/prompt-fragments';
 import { FigmaFrameContext } from '../../src/integrations/figma/figma-rest.client';
 import { createReporter } from './support/reporter';
@@ -67,7 +67,7 @@ function checkContains(out: string, needle: string, passMsg: string, failMsg: st
 }
 
 function runTest1FrameHeaderFields(): void {
-  console.log(chalk.bold.cyan('\nTest 1: frame header fields present'));
+  console.log(colors.bold(colors.cyan('\nTest 1: frame header fields present')));
   const out = buildFigmaContextSection([heroFrame]);
   checkContains(out, `Frame: ${HERO_URL}`, 'output includes Frame URL', 'Frame URL missing');
   checkContains(out, 'Name: Hero (1440×900px)', 'output includes Name line with dimensions', 'Name line missing or wrong');
@@ -76,7 +76,7 @@ function runTest1FrameHeaderFields(): void {
 }
 
 function runTest2LayoutAnnotations(): void {
-  console.log(chalk.bold.cyan('\nTest 2: layout annotations — layoutMode, padding, gap, fill'));
+  console.log(colors.bold(colors.cyan('\nTest 2: layout annotations — layoutMode, padding, gap, fill')));
   const out = buildFigmaContextSection([heroFrame]);
   checkCondition(
     /hero.*horizontal/i.test(out),
@@ -90,7 +90,7 @@ function runTest2LayoutAnnotations(): void {
 }
 
 function runTest3ChildNodeTypography(): void {
-  console.log(chalk.bold.cyan('\nTest 3: child node with typography and text annotation'));
+  console.log(colors.bold(colors.cyan('\nTest 3: child node with typography and text annotation')));
   const out = buildFigmaContextSection([heroFrame]);
   checkContains(out, 'Headline (600×80px)', 'child "Headline" with dimensions emitted', 'child "Headline" missing', 500);
   checkContains(out, '[font:48px w700 lh:56px]', '[font:48px w700 lh:56px] present', '[font:...] annotation wrong', 500);
@@ -104,7 +104,7 @@ function runTest3ChildNodeTypography(): void {
 }
 
 function runTest4MultiFrameSeparator(): void {
-  console.log(chalk.bold.cyan('\nTest 4: multi-frame output separated by "---"'));
+  console.log(colors.bold(colors.cyan('\nTest 4: multi-frame output separated by "---"')));
   const out = buildFigmaContextSection([heroFrame, mobileFrame]);
   checkContains(out, '---', '"---" separator present between frames', '"---" separator missing');
   checkContains(out, `Frame: ${MOBILE_URL}`, 'second frame URL present', 'second frame URL missing', 400);
@@ -112,7 +112,7 @@ function runTest4MultiFrameSeparator(): void {
 }
 
 function runTest5AsymmetricPadding(): void {
-  console.log(chalk.bold.cyan('\nTest 5: asymmetric padding uses full four-value form'));
+  console.log(colors.bold(colors.cyan('\nTest 5: asymmetric padding uses full four-value form')));
   const asymFrame: FigmaFrameContext = {
     ...heroFrame,
     layout: { name: 'Asymmetric', paddingTop: 8, paddingRight: 16, paddingBottom: 24, paddingLeft: 32 },
@@ -122,7 +122,7 @@ function runTest5AsymmetricPadding(): void {
 }
 
 function runTest6EmptyFrames(): void {
-  console.log(chalk.bold.cyan('\nTest 6: empty frames array returns empty string'));
+  console.log(colors.bold(colors.cyan('\nTest 6: empty frames array returns empty string')));
   const out = buildFigmaContextSection([]);
   checkCondition(
     out === '',

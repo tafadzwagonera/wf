@@ -16,6 +16,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { UiDesignScreenshotsStageService } from './ui-design-screenshots-stage.service';
 import { readUiDesignScreenshotsFromPlanArtifact } from '../common/utils/plan-artifact';
 import { appendToLogFile } from '../common/logger/log-file-writer';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 
 const mockExistsSync = fs.existsSync as jest.MockedFunction<typeof fs.existsSync>;
 const mockReadFileSync = fs.readFileSync as jest.MockedFunction<typeof fs.readFileSync>;
@@ -26,9 +27,11 @@ const mockAppendToLogFile = appendToLogFile as jest.MockedFunction<typeof append
 const pngBuffer = Buffer.from('fakepng');
 const PNG_BASE64 = pngBuffer.toString('base64');
 
-async function buildService(): Promise<UiDesignScreenshotsStageService> {
+const createMockPresenter = () => ({ note: jest.fn() });
+
+async function buildService(mockPresenter = createMockPresenter()): Promise<UiDesignScreenshotsStageService> {
   const module: TestingModule = await Test.createTestingModule({
-    providers: [UiDesignScreenshotsStageService],
+    providers: [UiDesignScreenshotsStageService, { provide: CliPresenter, useValue: mockPresenter }],
   }).compile();
   return module.get(UiDesignScreenshotsStageService);
 }
@@ -73,26 +76,33 @@ describe('UiDesignScreenshotsStageService', () => {
       expect(result.screenshots[0].mediaType).toBe('image/jpeg');
     });
 
-    it('tells the user on the console which screenshot file was skipped', () => {
-      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    it('tells the user through the presenter which screenshot file was skipped', async () => {
+      const mockPresenter = createMockPresenter();
+      service = await buildService(mockPresenter);
       mockExistsSync.mockImplementation(p => p !== '/tmp/gone.png');
       mockReadFileSync.mockReturnValue(pngBuffer);
 
       const result = service.encodeFromPaths(['/tmp/a.png', '/tmp/gone.png']);
 
       expect(result.paths).toEqual(['/tmp/a.png']);
-      const lines = logSpy.mock.calls.map(call => String(call[0]));
-      expect(lines.filter(line => line.includes('file not found, skipped: /tmp/gone.png'))).toHaveLength(1);
+      expect(mockPresenter.note.mock.calls).toEqual([
+        [
+          'warning',
+          '  [ui-design-screenshots] file not found, skipped: /tmp/gone.png',
+          { indent: 0, context: 'ui-design-screenshots' },
+        ],
+      ]);
     });
 
-    it('prints nothing when every file exists', () => {
-      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    it('prints nothing when every file exists', async () => {
+      const mockPresenter = createMockPresenter();
+      service = await buildService(mockPresenter);
       mockExistsSync.mockReturnValue(true);
       mockReadFileSync.mockReturnValue(pngBuffer);
 
       service.encodeFromPaths(['/tmp/a.png']);
 
-      expect(logSpy).not.toHaveBeenCalled();
+      expect(mockPresenter.note).not.toHaveBeenCalled();
     });
 
     it('WARNs and skips a file that does not exist', () => {

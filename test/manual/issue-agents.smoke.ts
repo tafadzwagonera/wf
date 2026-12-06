@@ -7,7 +7,7 @@ import { PlannerAgent } from '../../src/agents/planner.agent';
 import { ImplementerAgent } from '../../src/agents/implementer.agent';
 import { ReviewerAgent } from '../../src/agents/reviewer.agent';
 import { CommitterAgent } from '../../src/agents/committer.agent';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { execSync } from 'node:child_process';
 import { createReporter, summarise } from './support/reporter';
 
@@ -89,26 +89,26 @@ function checkActionGuard(ticketKey: string): void {
 }
 
 async function runParts1to4(orchestrator: AgentOrchestrator): Promise<void> {
-  console.log(chalk.bold.cyan('\n🧪 Part 1: DI Resolution'));
-  console.log(chalk.gray('─'.repeat(60)));
+  console.log(colors.bold(colors.cyan('\n🧪 Part 1: DI Resolution')));
+  console.log(colors.gray('─'.repeat(60)));
   checkDiResolution(orchestrator);
-  console.log(chalk.bold.cyan('\n🧪 Part 2: Agent Method Contracts'));
-  console.log(chalk.gray('─'.repeat(60)));
+  console.log(colors.bold(colors.cyan('\n🧪 Part 2: Agent Method Contracts')));
+  console.log(colors.gray('─'.repeat(60)));
   checkAgentMethodContracts(orchestrator);
-  console.log(chalk.bold.cyan('\n🧪 Part 3: FetcherAgent error on missing ticket'));
-  console.log(chalk.gray('─'.repeat(60)));
+  console.log(colors.bold(colors.cyan('\n🧪 Part 3: FetcherAgent error on missing ticket')));
+  console.log(colors.gray('─'.repeat(60)));
   checkFetcherError(orchestrator);
-  console.log(chalk.bold.cyan('\n🧪 Part 4: PlannerAgent error on missing plan'));
-  console.log(chalk.gray('─'.repeat(60)));
+  console.log(colors.bold(colors.cyan('\n🧪 Part 4: PlannerAgent error on missing plan')));
+  console.log(colors.gray('─'.repeat(60)));
   await checkPlannerError(orchestrator);
 }
 
 function runParts5and6(ticketKey: string): void {
-  console.log(chalk.bold.cyan('\n🧪 Part 5: Dry-run end-to-end via CLI'));
-  console.log(chalk.gray('─'.repeat(60)));
+  console.log(colors.bold(colors.cyan('\n🧪 Part 5: Dry-run end-to-end via CLI')));
+  console.log(colors.gray('─'.repeat(60)));
   checkDryRunEndToEnd(ticketKey);
-  console.log(chalk.bold.cyan('\n🧪 Part 6: --action guard'));
-  console.log(chalk.gray('─'.repeat(60)));
+  console.log(colors.bold(colors.cyan('\n🧪 Part 6: --action guard')));
+  console.log(colors.gray('─'.repeat(60)));
   checkActionGuard(ticketKey);
 }
 

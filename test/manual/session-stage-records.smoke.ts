@@ -21,7 +21,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupHarness, distMainPath, setupImplementHarness, type ImplementHarness,
 } from './support/implement-cli-harness';
@@ -120,7 +120,7 @@ const verifyScenario = (): void => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  Session stage records — live smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Session stage records — live smoke test\n')));
   if (!fs.existsSync(distMainPath)) failMissingDist();
   verifyScenario();
   summarise(counts);

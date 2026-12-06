@@ -1,35 +1,3 @@
-// Mock chalk before any imports
-jest.mock('chalk', () => {
-  const identity = (s: any) => s;
-  const makeChain = () => {
-    const chain: any = identity;
-    for (const name of [
-      'bold',
-      'dim',
-      'italic',
-      'underline',
-      'inverse',
-      'strikethrough',
-      'black',
-      'red',
-      'green',
-      'yellow',
-      'blue',
-      'magenta',
-      'cyan',
-      'white',
-      'gray',
-      'grey',
-    ]) {
-      chain[name] = identity;
-    }
-    return chain;
-  };
-  const chalk = makeChain();
-  chalk.bold = makeChain();
-  return { default: chalk, ...chalk };
-});
-
 jest.mock('../agents/utils', () => {
   const actual = jest.requireActual('../agents/utils');
   return {
@@ -57,6 +25,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
+import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { IssueCommitCommand } from './issue-commit.command';
 import { GitService } from '../integrations/git/git.service';
 import { AiService } from '../integrations/ai/ai.service';
@@ -97,6 +67,21 @@ const mockAiService = {
   getProviderEndpoint: jest.fn().mockReturnValue('/chat/completions'),
 };
 
+const createMockPresenter = () => ({
+  accent: jest.fn(),
+  blank: jest.fn(),
+  commandHeader: jest.fn(),
+  heading: jest.fn(),
+  note: jest.fn(),
+  printValue: jest.fn(),
+  progress: jest.fn(),
+  section: jest.fn(),
+  separator: jest.fn(),
+  warnOnIgnoredRepos: jest.fn(),
+});
+
+let mockPresenter = createMockPresenter();
+
 async function buildCommand(): Promise<{
   command: IssueCommitCommand;
   commitStageService: jest.Mocked<CommitStageService>;
@@ -106,6 +91,7 @@ async function buildCommand(): Promise<{
     providers: [
       { provide: PromptService, useValue: mockPromptService },
       IssueCommitCommand,
+      { provide: CliPresenter, useValue: mockPresenter },
       { provide: GitService, useValue: mockGitService },
       { provide: AiService, useValue: mockAiService },
       {
@@ -154,6 +140,7 @@ async function buildCommand(): Promise<{
 describe('IssueCommitCommand', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPresenter = createMockPresenter();
     jest.spyOn(process, 'cwd').mockReturnValue('/tmp/current-app');
     resetMockPromptService(mockPromptService);
   });
@@ -173,22 +160,17 @@ describe('IssueCommitCommand', () => {
 
     it('does not warn or prompt when --ticket-key matches the branch ticket key', async () => {
       const { command } = await buildCommand();
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await command.run([], { ticketKey: 'PROJ-123', message: 'ship it' });
 
       expect(mockPromptService.select).not.toHaveBeenCalled();
-      const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
-      expect(allOutput).not.toContain('does not match');
+      expect(mockPresenter.note).not.toHaveBeenCalledWith('warning', expect.stringContaining('does not match'), 0);
       expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-123: ship it', cwd: '/tmp/current-app' });
-
-      consoleSpy.mockRestore();
     });
 
     it('throws a ValidationError on mismatch when the session is non-interactive', async () => {
       setInteractiveSession(false);
       const { command } = await buildCommand();
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
       jest.spyOn(process, 'exit').mockImplementation(() => {
         throw new Error('process.exit');
       });
@@ -197,89 +179,65 @@ describe('IssueCommitCommand', () => {
         command.run([], { ticketKey: 'PROJ-999', message: 'ship it' })
       ).rejects.toThrow('process.exit');
 
-      const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
-      expect(allOutput).toContain("'PROJ-999'");
-      expect(allOutput).toContain("'PROJ-123'");
+      expect(mockPresenter.note).toHaveBeenCalledWith('warning', expect.stringContaining("--ticket-key 'PROJ-999' does not match the branch's ticket key 'PROJ-123'."), 0);
       expect(mockGitService.commit).not.toHaveBeenCalled();
-
-      consoleSpy.mockRestore();
     });
 
     it('prompts and uses the branch ticket key when the user selects it interactively', async () => {
       setInteractiveSession(true);
       mockPromptService.select.mockResolvedValueOnce('PROJ-123');
       const { command } = await buildCommand();
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await command.run([], { ticketKey: 'PROJ-999', message: 'ship it' });
 
       expect(mockPromptService.select).toHaveBeenCalledTimes(1);
       expect(mockPromptService.select.mock.calls[0][0].choices.map(choice => choice.value)).toEqual(['PROJ-999', 'PROJ-123']);
       expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-123: ship it', cwd: '/tmp/current-app' });
-
-      consoleSpy.mockRestore();
     });
 
     it('prompts and keeps the explicit --ticket-key when the user selects it interactively', async () => {
       setInteractiveSession(true);
       mockPromptService.select.mockResolvedValueOnce('PROJ-999');
       const { command } = await buildCommand();
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await command.run([], { ticketKey: 'PROJ-999', message: 'ship it' });
 
       expect(mockPromptService.select).toHaveBeenCalledTimes(1);
       expect(mockPromptService.select.mock.calls[0][0].default).toBe('PROJ-999');
       expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-999: ship it', cwd: '/tmp/current-app' });
-
-      consoleSpy.mockRestore();
     });
 
     it('does not compare or warn when the branch has no parseable ticket key', async () => {
       mockGitService.getBranchInfo.mockResolvedValueOnce({ current: 'master' });
       const { command } = await buildCommand();
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await command.run([], { ticketKey: 'PROJ-999', message: 'ship it' });
 
       expect(mockPromptService.select).not.toHaveBeenCalled();
-      const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
-      expect(allOutput).not.toContain('does not match');
+      expect(mockPresenter.note).not.toHaveBeenCalledWith('warning', expect.stringContaining('does not match'), 0);
       expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-999: ship it', cwd: '/tmp/current-app' });
-
-      consoleSpy.mockRestore();
     });
 
     it('does not treat a lowercase-prefixed branch as a mismatch when the embedded key matches -k', async () => {
       mockGitService.getBranchInfo.mockResolvedValueOnce({ current: 'fixPROJ-4061-show-review-title' });
       setInteractiveSession(false);
       const { command } = await buildCommand();
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await command.run([], { ticketKey: 'PROJ-4061', message: 'ship it' });
 
       expect(mockPromptService.select).not.toHaveBeenCalled();
-      const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
-      expect(allOutput).not.toContain('does not match');
+      expect(mockPresenter.note).not.toHaveBeenCalledWith('warning', expect.stringContaining('does not match'), 0);
       expect(mockGitService.commit).toHaveBeenCalledWith({ message: 'PROJ-4061: ship it', cwd: '/tmp/current-app' });
-
-      consoleSpy.mockRestore();
     });
 
     it('warns without prompting or throwing during --dry-run on mismatch', async () => {
       setInteractiveSession(false);
       const { command } = await buildCommand();
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await command.run([], { ticketKey: 'PROJ-999', dryRun: true });
 
       expect(mockPromptService.select).not.toHaveBeenCalled();
-      const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
-      expect(allOutput).toContain("'PROJ-999'");
-      expect(allOutput).toContain("'PROJ-123'");
-      expect(allOutput).toContain('dry-run');
-
-      consoleSpy.mockRestore();
+      expect(mockPresenter.note).toHaveBeenCalledWith('warning', expect.stringContaining("--ticket-key 'PROJ-999' does not match branch ticket key 'PROJ-123' (dry-run"), 0);
     });
   });
 
@@ -307,7 +265,6 @@ describe('IssueCommitCommand', () => {
 
   it('uses only the first resolved repo and warns when multiple repos are provided', async () => {
     const { command } = await buildCommand();
-    const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
     await command.run([], {
       ticketKey: 'PROJ-123',
@@ -321,9 +278,7 @@ describe('IssueCommitCommand', () => {
       message: 'PROJ-123: ship it',
       cwd: '/tmp/repos/repo-a',
     });
-    expect(consoleSpy.mock.calls.some(call => String(call[0]).includes('Only the first repository'))).toBe(true);
-
-    consoleSpy.mockRestore();
+    expect(mockPresenter.warnOnIgnoredRepos).toHaveBeenCalledWith('issue:commit', ['repo-a', 'repo-b']);
   });
 
   it('delegates AI commit message generation to CommitStageService', async () => {
@@ -344,18 +299,21 @@ describe('IssueCommitCommand', () => {
 
   it('suppresses the header when --silent is passed', async () => {
     const { command } = await buildCommand();
-    const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
     jest.spyOn(process, 'exit').mockImplementation(() => {
       throw new Error('process.exit');
     });
 
     await command.run([], { ticketKey: 'PROJ-123', message: 'ship it', silent: true });
 
-    const allOutput = consoleSpy.mock.calls.map(call => String(call[0])).join('\n');
-    expect(allOutput).not.toContain('Create a git commit with an AI-generated message.');
-    expect(allOutput).not.toContain('Examples:');
+    expect(mockPresenter.commandHeader).not.toHaveBeenCalled();
+  });
 
-    consoleSpy.mockRestore();
+  it('prints the command header from COMMAND_DOCS when not silent', async () => {
+    const { command } = await buildCommand();
+
+    await command.run([], { ticketKey: 'PROJ-123', message: 'ship it' });
+
+    expect(mockPresenter.commandHeader.mock.calls).toEqual([[COMMAND_DOCS['issue:commit']]]);
   });
 
   describe('--source artifact locator', () => {
@@ -466,28 +424,26 @@ describe('IssueCommitCommand', () => {
     it('uses the newest of several date-prefixed matches and warns naming both paths', async () => {
       const older = touchReview(appDir, '2026-10-18-plan-review.md', 1000);
       const newer = touchReview(trackerDir, '2026-10-20-plan-review.md', 2000);
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
       const { command } = await buildCommand();
 
       await command.run([], { source: 'plan', tracker: 'jira' });
 
       expect(resolveCommitScopeSummary).toHaveBeenCalledWith(expect.objectContaining({ reviewArtifactPath: newer }));
-      const warning = consoleSpy.mock.calls.map(call => String(call[0]))
-        .find(line => line.includes('matched 2 review artifacts'));
-      expect(warning).toContain(newer);
-      expect(warning).toContain(older);
+      const warning = mockPresenter.note.mock.calls.find(call => String(call[1]).includes('matched 2 review artifacts'));
+      expect(warning?.[0]).toBe('warning');
+      expect(warning?.[1]).toContain(newer);
+      expect(warning?.[1]).toContain(older);
       expect(appendToLogFile).toHaveBeenCalledWith('WARN', expect.any(String), 'issue-commit');
     });
 
     it('suppresses the ambiguity console line under --silent but still logs', async () => {
       touchReview(appDir, '2026-10-18-plan-review.md', 1000);
       touchReview(trackerDir, '2026-10-20-plan-review.md', 2000);
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
       const { command } = await buildCommand();
 
       await command.run([], { source: 'plan', tracker: 'jira', silent: true });
 
-      expect(consoleSpy.mock.calls.some(call => String(call[0]).includes('matched 2'))).toBe(false);
+      expect(mockPresenter.note.mock.calls.filter(call => call[0] === 'warning')).toHaveLength(0);
       expect(appendToLogFile).toHaveBeenCalledWith('WARN', expect.any(String), 'issue-commit');
     });
 
@@ -538,7 +494,6 @@ describe('IssueCommitCommand', () => {
         writeCustomManifest(`2026-10-18-${sourceName}.md`, 'shared-name');
         writeCustomManifest(`2026-10-19-${sourceName}-v2.md`, 'shared-name');
         const dated = touchReview(appDir, '2026-10-20-shared-name-review.md', 1000);
-        const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
         const { command } = await buildCommand();
 
         await command.run([], { source: 'shared-name', tracker: 'jira' });
@@ -546,21 +501,18 @@ describe('IssueCommitCommand', () => {
         expect(appendToLogFile).toHaveBeenCalledWith(
           'WARN', expect.stringContaining('Multiple plan artifacts found'), 'issue-commit'
         );
-        expect(consoleSpy.mock.calls.some(call => String(call[0]).includes('Multiple plan artifacts found')))
-          .toBe(true);
+        expect(mockPresenter.note).toHaveBeenCalledWith('warning', expect.stringContaining('Multiple plan artifacts found'), 0);
         expect(resolveCommitScopeSummary).toHaveBeenCalledWith(expect.objectContaining({ reviewArtifactPath: dated }));
       });
 
       it('suppresses the manifest ambiguity console line under --silent but still logs', async () => {
         writeCustomManifest(`2026-10-18-${sourceName}.md`, 'shared-name');
         writeCustomManifest(`2026-10-19-${sourceName}-v2.md`, 'shared-name');
-        const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
         const { command } = await buildCommand();
 
         await command.run([], { source: 'shared-name', tracker: 'jira', silent: true });
 
-        expect(consoleSpy.mock.calls.some(call => String(call[0]).includes('Multiple plan artifacts found')))
-          .toBe(false);
+        expect(mockPresenter.note.mock.calls.filter(call => call[0] === 'warning')).toHaveLength(0);
         expect(appendToLogFile).toHaveBeenCalledWith(
           'WARN', expect.stringContaining('Multiple plan artifacts found'), 'issue-commit'
         );
@@ -569,12 +521,11 @@ describe('IssueCommitCommand', () => {
 
     it('warns, logs, and still generates inline when no review artifact exists', async () => {
       mockExistingFiles();
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
       const { command, commitDescriptionStageService } = await buildCommand();
 
       await command.run([], { source: 'plan.md', tracker: 'jira' });
 
-      expect(consoleSpy.mock.calls.some(call => String(call[0]).includes('plan.md'))).toBe(true);
+      expect(mockPresenter.note).toHaveBeenCalledWith('warning', expect.stringContaining('plan.md'), 0);
       expect(appendToLogFile).toHaveBeenCalledWith('WARN', expect.stringContaining('plan.md'), 'issue-commit');
       expect(commitDescriptionStageService.generate).toHaveBeenCalledWith(
         expect.objectContaining({ diff: stagedDiff })
@@ -583,12 +534,11 @@ describe('IssueCommitCommand', () => {
 
     it('suppresses the missing-artifact console line under --silent but still logs', async () => {
       mockExistingFiles();
-      const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
       const { command } = await buildCommand();
 
       await command.run([], { source: 'plan.md', tracker: 'jira', silent: true });
 
-      expect(consoleSpy.mock.calls.some(call => String(call[0]).includes('plan.md'))).toBe(false);
+      expect(mockPresenter.note.mock.calls.filter(call => call[0] === 'warning')).toHaveLength(0);
       expect(appendToLogFile).toHaveBeenCalledWith('WARN', expect.stringContaining('plan.md'), 'issue-commit');
     });
   });

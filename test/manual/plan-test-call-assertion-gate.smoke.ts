@@ -24,7 +24,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupPlanHarness, countPlanSpawns, distMainPath, readPlanPrompt, runPlan, setupPlanHarness,
   type PlanHarness, type PlanRunResult,
@@ -105,7 +105,7 @@ const failMissingDist = (): never => {
 };
 
 function main(): void {
-  console.log(chalk.bold.cyan('\n  Test call-assertion plan gate — live smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Test call-assertion plan gate — live smoke test\n')));
   const run = fs.existsSync(distMainPath) ? verifyCallGate : failMissingDist;
   run();
 }

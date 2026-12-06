@@ -1,35 +1,3 @@
-// Mock chalk before any imports
-jest.mock('chalk', () => {
-  const identity = (s: any) => s;
-  const makeChain = () => {
-    const chain: any = identity;
-    for (const name of [
-      'bold',
-      'dim',
-      'italic',
-      'underline',
-      'inverse',
-      'strikethrough',
-      'black',
-      'red',
-      'green',
-      'yellow',
-      'blue',
-      'magenta',
-      'cyan',
-      'white',
-      'gray',
-      'grey',
-    ]) {
-      chain[name] = identity;
-    }
-    return chain;
-  };
-  const chalk = makeChain();
-  chalk.bold = makeChain();
-  return { default: chalk, ...chalk };
-});
-
 jest.mock('../common/utils/ensure-wf-home', () => ({
   ensureWfHome: jest.fn(),
 }));
@@ -57,20 +25,37 @@ import { getWfHomeDir } from '../common/utils/wf-paths';
 import { getJiraApiModeOverride, resetJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
 import { ValidationError } from '../common/utils/errors';
 import { PromptService } from '../common/presentation/prompt.service';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { createMockPromptService } from '../common/testing/prompt-service';
 
 const mockPromptService = createMockPromptService();
 
 const mockCwd = '/tmp/consumer-app';
 
+const createMockPresenter = () => ({
+  accent: jest.fn(),
+  blank: jest.fn(),
+  commandHeader: jest.fn(),
+  heading: jest.fn(),
+  note: jest.fn(),
+  printValue: jest.fn(),
+  progress: jest.fn(),
+  section: jest.fn(),
+  separator: jest.fn(),
+  warnOnIgnoredRepos: jest.fn(),
+});
+
 async function buildCommand(): Promise<{
   command: IssueFetchCommand;
   fetchStageService: jest.Mocked<FetchStageService>;
+  presenter: ReturnType<typeof createMockPresenter>;
 }> {
+  const presenter = createMockPresenter();
   const module = await Test.createTestingModule({
     providers: [
       { provide: PromptService, useValue: mockPromptService },
       IssueFetchCommand,
+      { provide: CliPresenter, useValue: presenter },
       { provide: IssueTrackerService, useValue: {} },
       {
         provide: FetchStageService,
@@ -113,6 +98,7 @@ async function buildCommand(): Promise<{
   return {
     command: module.get(IssueFetchCommand),
     fetchStageService: module.get(FetchStageService),
+    presenter,
   };
 }
 
@@ -219,18 +205,16 @@ describe('IssueFetchCommand', () => {
   });
 
   it('prints no ignored-repos warning and fetches once when the same repo is repeated', async () => {
-    const { command, fetchStageService } = await buildCommand();
+    const { command, fetchStageService, presenter } = await buildCommand();
     fetchStageService.fetchTicket.mockResolvedValue({
       key: 'PROJ-1', title: 'Fix auth flow', description: 'Restore auth flow', status: 'todo',
     } as any);
     jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
-    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
     await command.run(['PROJ-1'], { repos: ['repo-a', 'repo-a'] });
 
     expect(fetchStageService.fetchTicket).toHaveBeenCalledTimes(1);
     expect(fetchStageService.fetchTicket.mock.calls[0][1]).toEqual({ trackerName: 'jira', repo: 'repo-a' });
-    const printed = logSpy.mock.calls.map(call => String(call[0]));
-    expect(printed.some(line => line.includes('Ignoring'))).toBe(false);
+    expect(presenter.warnOnIgnoredRepos.mock.calls).toEqual([['issue:fetch', ['repo-a']]]);
   });
 });

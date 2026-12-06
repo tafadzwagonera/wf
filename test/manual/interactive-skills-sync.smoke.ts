@@ -16,7 +16,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { skillTaxonomy } from '../../src/skills/skill-taxonomy';
 import { createReporter, summarise } from './support/reporter';
 import {
@@ -43,13 +43,13 @@ const excludedLinks = Object.entries(skillTaxonomy).flatMap(([id, audience]) =>
 const linkCount = interactiveLinks.length;
 
 const checkScriptDefinition = (): void => {
-  console.log(chalk.bold('Test 1: package.json script'));
+  console.log(colors.bold('Test 1: package.json script'));
   const packageJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   assert('sync:skills script matches spawned command', packageJson.scripts['sync:skills'] === expectedScriptCommand);
 };
 
 const checkFirstRun = (home: string): void => {
-  console.log(chalk.bold('\nTest 2: first run links everything'));
+  console.log(colors.bold('\nTest 2: first run links everything'));
   const result = runSkillsSync(home);
   assert('exits 0', result.status === 0, result.stderr);
   assert(`summary reports ${linkCount} linked`, result.stdout.includes(`linked ${linkCount}, relinked 0, ok 0`), result.stdout);
@@ -67,14 +67,14 @@ const checkFirstRun = (home: string): void => {
 };
 
 const checkAudienceBoundaries = (home: string): void => {
-  console.log(chalk.bold('\nTest 3: audience boundaries'));
+  console.log(colors.bold('\nTest 3: audience boundaries'));
   for (const { id, cli } of excludedLinks) {
     assert(`${id} absent from ${cli}`, isAbsent(path.join(home, `.${cli}`, 'skills', id)));
   }
 };
 
 const checkForeignEntriesUntouched = (home: string): void => {
-  console.log(chalk.bold('\nTest 4: foreign entries untouched'));
+  console.log(colors.bold('\nTest 4: foreign entries untouched'));
   const marker = path.join(home, '.codex', 'skills', '.system', 'marker.txt');
   const ownSkill = path.join(home, '.claude', 'skills', 'my-own-skill', 'SKILL.md');
   assert('.system marker intact', fs.readFileSync(marker, 'utf8') === 'system');
@@ -82,14 +82,14 @@ const checkForeignEntriesUntouched = (home: string): void => {
 };
 
 const checkIdempotentSecondRun = (home: string): void => {
-  console.log(chalk.bold('\nTest 5: idempotent second run'));
+  console.log(colors.bold('\nTest 5: idempotent second run'));
   const second = runSkillsSync(home);
   assert('second run exits 0', second.status === 0, second.stderr);
   assert(`second run reports ${linkCount} ok`, second.stdout.includes(`linked 0, relinked 0, ok ${linkCount}`), second.stdout);
 };
 
 const checkStaleSymlinkRelinked = (home: string): void => {
-  console.log(chalk.bold('\nTest 6: stale symlink is relinked'));
+  console.log(colors.bold('\nTest 6: stale symlink is relinked'));
   const lintLink = path.join(home, '.claude', 'skills', 'lint');
   const otherDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-skills-other-'));
   fs.unlinkSync(lintLink);
@@ -117,7 +117,7 @@ const seedForeignEntries = (home: string): void => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  Interactive skills sync smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Interactive skills sync smoke test\n')));
   const home = createFakeHome();
   try {
     seedForeignEntries(home);

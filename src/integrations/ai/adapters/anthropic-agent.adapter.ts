@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AiProviderError, ConfigurationError } from '../../../common/utils/errors';
 import { AppError, ERROR_CODE } from '../../../common/errors/app.error';
@@ -12,7 +12,8 @@ import {
   type SettingSource,
   SDKMessage
 } from '@anthropic-ai/claude-agent-sdk';
-import chalk from 'chalk';
+import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
+import { colors } from '../../../common/presentation/theme';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { z } from 'zod';
@@ -80,8 +81,8 @@ const isAlwaysAllowedTool = (toolName: string): boolean => toolName !== 'Bash';
 const isAllowedCommand = (command: string, allowedCommands: Set<string>): boolean =>
   allowedCommands.has(command);
 
-const denyUnallowedCommand = (command: string, allowedCommands: Set<string>) => {
-  console.log(chalk.red(`  [${ANTHROPIC_AGENT_LABEL}] Verification denied: ${command}`));
+const denyUnallowedCommand = (command: string, allowedCommands: Set<string>, presenter: CliPresenter) => {
+  presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Verification denied: ${command}`, 'error');
   const allowed = [...allowedCommands].join(', ') || '(none configured)';
   return {
     behavior: 'deny' as const,
@@ -90,14 +91,16 @@ const denyUnallowedCommand = (command: string, allowedCommands: Set<string>) => 
   };
 };
 
-export const buildCanUseTool = (allowedCommands: Set<string>, activityState: ActivityState): CanUseTool =>
+export const buildCanUseTool = (
+  allowedCommands: Set<string>, activityState: ActivityState, presenter: CliPresenter,
+): CanUseTool =>
   async (toolName, input) => {
     if (isAlwaysAllowedTool(toolName)) return { behavior: 'allow' };
     const command = normalizeCommand(input['command']);
     if (!command) return { behavior: 'deny', message: 'Bash command missing a command string.', interrupt: true };
-    if (!isAllowedCommand(command, allowedCommands)) return denyUnallowedCommand(command, allowedCommands);
+    if (!isAllowedCommand(command, allowedCommands)) return denyUnallowedCommand(command, allowedCommands, presenter);
     activityState.lastVerificationCommand = command;
-    console.log(chalk.cyan(`  [${ANTHROPIC_AGENT_LABEL}] Verification running: ${command}`));
+    presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Verification running: ${command}`, 'accent');
     return { behavior: 'allow' };
   };
 
@@ -117,20 +120,22 @@ const findDeletionRefusal = async (repoDir: string, absolutePath: string, rawPat
 
 export const deleteRepoFile = async (
   repoDir: string, rawPath: string, touchedFiles: Set<string>,
-): Promise<DeleteFileResult> => {
+  presenter: CliPresenter): Promise<DeleteFileResult> => {
   const absolutePath = path.resolve(resolveRepoPath(repoDir, rawPath));
   const refusal = await findDeletionRefusal(repoDir, absolutePath, rawPath);
   if (refusal) return { deleted: false, message: refusal };
   await fs.unlink(absolutePath);
   const relativePath = path.relative(repoDir, absolutePath);
   touchedFiles.add(relativePath);
-  console.log(chalk.gray(`  [${ANTHROPIC_AGENT_LABEL}] File deleted: ${relativePath}`));
+  presenter.agentLine(ANTHROPIC_AGENT_LABEL, `File deleted: ${relativePath}`, 'muted');
   return { deleted: true, message: `Deleted ${relativePath}` };
 };
 
 type AnthropicSdkModule = Awaited<ReturnType<typeof loadAnthropicAgentSdk>>;
 
-const buildDeleteFileMcpServer = (sdk: AnthropicSdkModule, repoDir: string, touchedFiles: Set<string>) =>
+const buildDeleteFileMcpServer = (
+  sdk: AnthropicSdkModule, repoDir: string, touchedFiles: Set<string>, presenter: CliPresenter,
+) =>
   sdk.createSdkMcpServer({
     name: DELETE_FILE_SERVER_NAME,
     tools: [
@@ -139,7 +144,7 @@ const buildDeleteFileMcpServer = (sdk: AnthropicSdkModule, repoDir: string, touc
         'Delete one file inside the primary repository. Refuses paths outside the repository root.',
         { path: z.string().min(1) },
         async args => {
-          const result = await deleteRepoFile(repoDir, args.path, touchedFiles);
+          const result = await deleteRepoFile(repoDir, args.path, touchedFiles, presenter);
           return { content: [{ type: 'text' as const, text: result.message }], isError: !result.deleted };
         },
       ),
@@ -252,16 +257,16 @@ const isWarningMessage = (message: SDKMessage): boolean =>
 const isTaskProgressMessage = (message: SDKMessage): boolean =>
   message.type === 'system' && message.subtype === 'task_progress';
 
-export const resolveProgressColor = (message: SDKMessage): typeof chalk.cyan => {
-  if (isWarningMessage(message)) return chalk.yellow;
-  if (isTaskProgressMessage(message)) return chalk.gray;
-  return chalk.cyan;
+export const resolveProgressColor = (message: SDKMessage): typeof colors.cyan => {
+  if (isWarningMessage(message)) return colors.yellow;
+  if (isTaskProgressMessage(message)) return colors.gray;
+  return colors.cyan;
 };
 
-const logProgressMessage = (message: SDKMessage): boolean => {
+const logProgressMessage = (message: SDKMessage, presenter: CliPresenter): boolean => {
   const formattedMessage = formatProgressMessage(message);
   if (!formattedMessage) return false;
-  console.log(resolveProgressColor(message)(formattedMessage));
+  presenter.printValue(resolveProgressColor(message)(formattedMessage));
   return true;
 };
 
@@ -344,15 +349,17 @@ const buildSystemPromptAppend = (
   ].join('');
 };
 
-const resolveScreenshotReadDirs = (uiDesignScreenshotPaths: string[]): string[] => {
+const resolveScreenshotReadDirs = (uiDesignScreenshotPaths: string[], presenter: CliPresenter): string[] => {
   const dirs = [...new Set(uiDesignScreenshotPaths.map(screenshotPath => path.dirname(screenshotPath)))];
   if (dirs.length > 0) {
-    console.log(chalk.cyan(`  [${ANTHROPIC_AGENT_LABEL}] Granting read access to design screenshot directories: ${dirs.join(', ')}`));
+    presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Granting read access to design screenshot directories: ${dirs.join(', ')}`, 'accent');
   }
   return dirs;
 };
 
-const buildSandboxConfig = (repoDir: string, additionalRepoDirs: string[], uiDesignScreenshotPaths: string[]) => ({
+const buildSandboxConfig = (
+  repoDir: string, additionalRepoDirs: string[], uiDesignScreenshotPaths: string[], presenter: CliPresenter,
+) => ({
   enabled: true,
   failIfUnavailable: true,
   allowUnsandboxedCommands: false,
@@ -361,7 +368,7 @@ const buildSandboxConfig = (repoDir: string, additionalRepoDirs: string[], uiDes
     allowRead: [
       resolveRepoPath(repoDir, '.'),
       ...additionalRepoDirs.map(dir => resolveRepoPath(repoDir, dir)),
-      ...resolveScreenshotReadDirs(uiDesignScreenshotPaths),
+      ...resolveScreenshotReadDirs(uiDesignScreenshotPaths, presenter),
     ],
     allowWrite: [resolveRepoPath(repoDir, '.')],
   },
@@ -406,7 +413,7 @@ const resolveSeaClaudeExecutable = (): string => {
   return executable;
 };
 
-export const buildSdkOptions = (params: SdkOptionsParams) => {
+export const buildSdkOptions = (params: SdkOptionsParams, presenter: CliPresenter) => {
   const { repoDir, additionalRepoDirs, model, apiKey, claudeContext, priorStageSummary, systemPromptBody } = params;
   return {
     cwd: repoDir, model,
@@ -415,10 +422,10 @@ export const buildSdkOptions = (params: SdkOptionsParams) => {
     permissionMode: 'acceptEdits' as const, agentProgressSummaries: true,
     settingSources: ['project'] as SettingSource[], settings: buildClaudeCodeSettings(repoDir),
     systemPrompt: buildSdkSystemPrompt(priorStageSummary, claudeContext, systemPromptBody),
-    canUseTool: buildCanUseTool(params.allowedCommands, params.activityState),
+    canUseTool: buildCanUseTool(params.allowedCommands, params.activityState, presenter),
     env: { ...process.env, ANTHROPIC_API_KEY: apiKey },
     ...(isSeaRuntime() && { pathToClaudeCodeExecutable: resolveSeaClaudeExecutable() }),
-    sandbox: buildSandboxConfig(repoDir, additionalRepoDirs, params.uiDesignScreenshotPaths),
+    sandbox: buildSandboxConfig(repoDir, additionalRepoDirs, params.uiDesignScreenshotPaths, presenter),
   };
 };
 
@@ -442,13 +449,13 @@ const handleSdkMessage = (
   message: SDKMessage,
   repoDir: string,
   touchedFiles: Set<string>,
-  activityState: ActivityState
-): SDKResultMessage | undefined => {
-  if (logProgressMessage(message)) return undefined;
+  activityState: ActivityState,
+  presenter: CliPresenter): SDKResultMessage | undefined => {
+  if (logProgressMessage(message, presenter)) return undefined;
   collectPersistedFiles(message, repoDir, touchedFiles);
   const isFilesPersisted = message.type === 'system' && message.subtype === 'files_persisted';
-  const activityColor = isFilesPersisted ? chalk.gray : chalk.cyan;
-  for (const m of formatActivityMessages(message, repoDir, activityState)) console.log(activityColor(m));
+  const activityColor = isFilesPersisted ? colors.gray : colors.cyan;
+  for (const m of formatActivityMessages(message, repoDir, activityState)) presenter.printValue(activityColor(m));
   trackVerificationOutcome(message, activityState);
   return message.type === 'result' ? message : undefined;
 };
@@ -457,10 +464,10 @@ const drainSdkMessages = async (
   session: AsyncIterable<SDKMessage>,
   repoDir: string,
   touchedFiles: Set<string>,
-  activityState: ActivityState
-): Promise<SDKResultMessage | undefined> => {
+  activityState: ActivityState,
+  presenter: CliPresenter): Promise<SDKResultMessage | undefined> => {
   for await (const message of session) {
-    const result = handleSdkMessage(message, repoDir, touchedFiles, activityState);
+    const result = handleSdkMessage(message, repoDir, touchedFiles, activityState, presenter);
     if (result) return result;
   }
   return undefined;
@@ -470,49 +477,49 @@ const runSdkSession = async (
   session: AsyncIterable<SDKMessage> & { close(): void },
   repoDir: string,
   touchedFiles: Set<string>,
-  activityState: ActivityState
-): Promise<SDKResultMessage | undefined> => {
+  activityState: ActivityState,
+  presenter: CliPresenter): Promise<SDKResultMessage | undefined> => {
   try {
-    return await drainSdkMessages(session, repoDir, touchedFiles, activityState);
+    return await drainSdkMessages(session, repoDir, touchedFiles, activityState, presenter);
   } finally {
     session.close();
   }
 };
 
-const logSdkCost = (result: SDKResultMessage, heading: string): void => {
+const logSdkCost = (result: SDKResultMessage, heading: string, presenter: CliPresenter): void => {
   const estimate = estimateAnthropicModelUsageCost(result.modelUsage);
   if (estimate && estimate.totalUsd > 0) {
-    console.log(chalk.cyan(formatLlmCostLine({ label: ANTHROPIC_AGENT_LABEL, heading, estimate })));
+    presenter.accent(formatLlmCostLine({ label: ANTHROPIC_AGENT_LABEL, heading, estimate }));
     return;
   }
   if (result.total_cost_usd > 0) {
-    console.log(chalk.cyan(`  [${ANTHROPIC_AGENT_LABEL}] ${heading}: $${result.total_cost_usd.toFixed(4)} USD`));
+    presenter.agentLine(ANTHROPIC_AGENT_LABEL, `${heading}: $${result.total_cost_usd.toFixed(4)} USD`, 'accent');
   }
 };
 
-const logSdkUsage = (result: SDKResultMessage): void => {
+const logSdkUsage = (result: SDKResultMessage, presenter: CliPresenter): void => {
   const usage = result.usage;
   if (usage) {
     const cachedLabel = usage.cache_read_input_tokens == null ? '' : ` (${usage.cache_read_input_tokens} cached)`;
-    console.log(chalk.cyan(`  [${ANTHROPIC_AGENT_LABEL}] Usage: ${usage.input_tokens} input${cachedLabel} / ${usage.output_tokens} output tokens`));
+    presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Usage: ${usage.input_tokens} input${cachedLabel} / ${usage.output_tokens} output tokens`, 'accent');
   }
-  logSdkCost(result, 'Cost');
+  logSdkCost(result, 'Cost', presenter);
 };
 
-const logSdkSummary = (result: SDKResultMessage): void => {
+const logSdkSummary = (result: SDKResultMessage, presenter: CliPresenter): void => {
   const summary = result.subtype === 'success' ? result.result.trim() : '';
   if (summary) {
-    console.log(chalk.bold('\n  Summary:'));
+    presenter.section('\n  Summary:');
     for (const line of summary.split('\n')) {
-      if (line.trim()) console.log(chalk.cyan(`    ${line}`));
+      if (line.trim()) presenter.accent(`    ${line}`);
     }
   }
 };
 
-const logSdkCompletion = (result: SDKResultMessage): void => {
-  console.log(chalk.green(`  [${ANTHROPIC_AGENT_LABEL}] Agent completed in ${result.num_turns} turn(s).`));
-  logSdkUsage(result);
-  logSdkSummary(result);
+const logSdkCompletion = (result: SDKResultMessage, presenter: CliPresenter): void => {
+  presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Agent completed in ${result.num_turns} turn(s).`, 'success');
+  logSdkUsage(result, presenter);
+  logSdkSummary(result, presenter);
 };
 
 const assertPassSuccess = (result: SDKResultMessage, passLabel: string): void => {
@@ -522,14 +529,16 @@ const assertPassSuccess = (result: SDKResultMessage, passLabel: string): void =>
   }
 };
 
-const validateAndLogPassResult = (iterationResult: SDKResultMessage, passNumber: number): string => {
+const validateAndLogPassResult = (
+  iterationResult: SDKResultMessage, passNumber: number, presenter: CliPresenter,
+): string => {
   const label = `pass ${passNumber + 1}`;
   assertPassSuccess(iterationResult, label);
   if (iterationResult.is_error) {
-    console.log(chalk.yellow(`  [${ANTHROPIC_AGENT_LABEL}] Pass ${passNumber + 1} completed with errors — continuing to next pass`));
+    presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Pass ${passNumber + 1} completed with errors — continuing to next pass`, 'warning');
   }
-  console.log(chalk.green(`  [${ANTHROPIC_AGENT_LABEL}] Pass ${passNumber + 1} completed in ${iterationResult.num_turns} turn(s).`));
-  logSdkCost(iterationResult, `Pass ${passNumber + 1} cost`);
+  presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Pass ${passNumber + 1} completed in ${iterationResult.num_turns} turn(s).`, 'success');
+  logSdkCost(iterationResult, `Pass ${passNumber + 1} cost`, presenter);
   return iterationResult.session_id;
 };
 
@@ -557,9 +566,9 @@ const buildContinuationPrompt = (p: ContinuationPromptParams): string => {
   ].join('\n');
 };
 
-const logIdlePassDiagnostic = (result: SDKResultMessage, passNumber: number): void => {
+const logIdlePassDiagnostic = (result: SDKResultMessage, passNumber: number, presenter: CliPresenter): void => {
   const text = result.subtype === 'success' ? result.result?.slice(0, 200) : '';
-  console.log(chalk.yellow(`  [${ANTHROPIC_AGENT_LABEL}] Pass ${passNumber} produced no tool calls (idle). AI response: ${text || '(none)'}`));
+  presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Pass ${passNumber} produced no tool calls (idle). AI response: ${text || '(none)'}`, 'warning');
 };
 
 type ContinuationPassResult = { sessionId: string; numTurns: number; madeChanges: boolean };
@@ -588,10 +597,11 @@ const buildPassPromptParams = (p: ContinuationPassParams): ContinuationPromptPar
 
 const finalizeContinuationResult = (
   result: SDKResultMessage | undefined, passNumber: number, madeChanges: boolean,
-): ContinuationPassResult => {
+  presenter: CliPresenter): ContinuationPassResult => {
   if (!result) throw new AiProviderError(`Claude Agent SDK pass ${passNumber} finished without returning a result.`);
-  if (result.num_turns !== undefined && result.num_turns <= 1) logIdlePassDiagnostic(result, passNumber);
-  return { sessionId: validateAndLogPassResult(result, passNumber - 1), numTurns: result.num_turns ?? 2, madeChanges };
+  if (result.num_turns !== undefined && result.num_turns <= 1) logIdlePassDiagnostic(result, passNumber, presenter);
+  return { sessionId: validateAndLogPassResult(result, passNumber - 1,
+    presenter), numTurns: result.num_turns ?? 2, madeChanges };
 };
 
 const successResultText = (result: SDKResultMessage | undefined): string =>
@@ -613,19 +623,22 @@ const acceptPassDeclarations = (p: ContinuationPassParams, result: SDKResultMess
     notApplicableFiles: p.notApplicableFiles,
   });
 
-const runContinuationPass = async (p: ContinuationPassParams): Promise<ContinuationPassResult> => {
+const runContinuationPass = async (
+  p: ContinuationPassParams, presenter: CliPresenter,
+): Promise<ContinuationPassResult> => {
   const repoDir = p.sdkOptions['cwd'] as string;
-  console.log(chalk.yellow(`\n  [${ANTHROPIC_AGENT_LABEL}] Pass ${p.passNumber}: ${p.currentUnvisited.length} planned file(s) not touched — continuing`));
+  presenter.note('warning', `\n  [${ANTHROPIC_AGENT_LABEL}] Pass ${p.passNumber}: ${p.currentUnvisited.length} planned file(s) not touched — continuing`, 0);
   const session = p.query({
     prompt: buildContinuationPrompt(buildPassPromptParams(p)),
     options: { ...p.sdkOptions, resume: p.sessionId },
   });
   const touchedBefore = p.touchedFiles.size;
-  const result = await runSdkSession(session, repoDir, p.touchedFiles, p.activityState);
-  await discoverChangedFiles(repoDir, p.touchedFiles);
+  const result = await runSdkSession(session, repoDir, p.touchedFiles, p.activityState, presenter);
+  await discoverChangedFiles(repoDir, p.touchedFiles, presenter);
   const accepted = acceptPassDeclarations(p, result);
   collectResultPlanProblems(p.activityState, result, p.planStepCount);
-  return finalizeContinuationResult(result, p.passNumber, p.touchedFiles.size > touchedBefore || accepted > 0);
+  return finalizeContinuationResult(result, p.passNumber, p.touchedFiles.size > touchedBefore || accepted > 0,
+    presenter);
 };
 
 export const computeUnvisited = (
@@ -638,10 +651,10 @@ export const computeUnvisited = (
 export const computeStallThreshold = (concreteFileCount: number, configOverride?: number): number =>
   configOverride ?? Math.max(STALL_THRESHOLD, Math.ceil(concreteFileCount / 5));
 
-const logStallWarning = (currentUnvisited: string[], threshold: number): void => {
-  console.log(chalk.yellow(`\n  [${ANTHROPIC_AGENT_LABEL}] Workload not decreasing after ${threshold} passes — stopping`));
+const logStallWarning = (currentUnvisited: string[], threshold: number, presenter: CliPresenter): void => {
+  presenter.note('warning', `\n  [${ANTHROPIC_AGENT_LABEL}] Workload not decreasing after ${threshold} passes — stopping`, 0);
   const remaining = currentUnvisited.join(', ');
-  console.log(chalk.yellow(`  [${ANTHROPIC_AGENT_LABEL}] Remaining: ${currentUnvisited.length} planned file(s) not touched: ${remaining}`));
+  presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Remaining: ${currentUnvisited.length} planned file(s) not touched: ${remaining}`, 'warning');
 };
 
 type ContinuationLoopState = {
@@ -656,34 +669,41 @@ type ContinuationLoopState = {
   stallThreshold: number;
 };
 
-const handleIdlePass = (state: ContinuationLoopState): boolean => {
+const handleIdlePass = (state: ContinuationLoopState, presenter: CliPresenter): boolean => {
   state.consecutiveIdlePasses++;
   if (state.consecutiveIdlePasses < MAX_CONSECUTIVE_IDLE_PASSES) return true;
-  console.log(chalk.yellow(`\n  [${ANTHROPIC_AGENT_LABEL}] Stopping after ${MAX_CONSECUTIVE_IDLE_PASSES} consecutive idle passes`));
+  presenter.note('warning', `\n  [${ANTHROPIC_AGENT_LABEL}] Stopping after ${MAX_CONSECUTIVE_IDLE_PASSES} consecutive idle passes`, 0);
   return false;
 };
 
-const handleNoWritePasses = (state: ContinuationLoopState): boolean => {
+const handleNoWritePasses = (state: ContinuationLoopState, presenter: CliPresenter): boolean => {
   state.consecutiveNoWritePasses = state.lastPassMadeChanges === false ? state.consecutiveNoWritePasses + 1 : 0;
   if (state.consecutiveNoWritePasses < STALL_THRESHOLD) return true;
-  console.log(chalk.yellow(`\n  [${ANTHROPIC_AGENT_LABEL}] No file changes across ${STALL_THRESHOLD} passes — stopping`));
+  presenter.note('warning', `\n  [${ANTHROPIC_AGENT_LABEL}] No file changes across ${STALL_THRESHOLD} passes — stopping`, 0);
   return false;
 };
 
-const handleActivePass = (state: ContinuationLoopState, currentUnvisited: string[]): boolean => {
+const handleActivePass = (
+  state: ContinuationLoopState, currentUnvisited: string[], presenter: CliPresenter,
+): boolean => {
   state.consecutiveIdlePasses = 0;
-  if (!handleNoWritePasses(state)) return false;
+  if (!handleNoWritePasses(state, presenter)) return false;
   state.stalledPasses = currentUnvisited.length < state.previousWorkload ? 0 : state.stalledPasses + 1;
   state.previousWorkload = currentUnvisited.length;
   if (state.stalledPasses < state.stallThreshold) return true;
-  logStallWarning(currentUnvisited, state.stallThreshold);
+  logStallWarning(currentUnvisited, state.stallThreshold, presenter);
   return false;
 };
 
-const advanceContinuationState = (state: ContinuationLoopState, currentUnvisited: string[]): boolean => {
+const advanceContinuationState = (
+  state: ContinuationLoopState, currentUnvisited: string[], presenter: CliPresenter,
+): boolean => {
   if (currentUnvisited.length === 0) return false;
   const isIdle = state.lastPassNumTurns !== undefined && state.lastPassNumTurns <= 1;
-  const shouldContinue = isIdle ? handleIdlePass(state) : handleActivePass(state, currentUnvisited);
+  const shouldContinue = isIdle
+    ? handleIdlePass(state,
+        presenter)
+    : handleActivePass(state, currentUnvisited, presenter);
   if (!shouldContinue) return false;
   state.passNumber++;
   return true;
@@ -704,9 +724,9 @@ type ContinuationLoopParams = {
   stallThresholdOverride?: number;
 };
 
-const hasReachedHardCap = (passNumber: number): boolean => {
+const hasReachedHardCap = (passNumber: number, presenter: CliPresenter): boolean => {
   if (passNumber < MAX_CONTINUATION_PASSES) return false;
-  console.log(chalk.yellow(`\n  [${ANTHROPIC_AGENT_LABEL}] Reached hard cap of ${MAX_CONTINUATION_PASSES} continuation passes — stopping`));
+  presenter.note('warning', `\n  [${ANTHROPIC_AGENT_LABEL}] Reached hard cap of ${MAX_CONTINUATION_PASSES} continuation passes — stopping`, 0);
   return true;
 };
 
@@ -733,17 +753,17 @@ const buildContinuationPassParams = (
   taskBriefParams: p.taskBriefParams, conventionsSection: p.conventionsSection,
 });
 
-const runSdkContinuationLoop = async (p: ContinuationLoopParams): Promise<string> => {
+const runSdkContinuationLoop = async (p: ContinuationLoopParams, presenter: CliPresenter): Promise<string> => {
   const fileCount = p.repoFiles.filter(f => !isGlobPattern(f)).length;
   const stallThreshold = computeStallThreshold(fileCount, p.stallThresholdOverride);
   const state = initContinuationState(p, stallThreshold);
-  while (!hasReachedHardCap(state.passNumber)) {
+  while (!hasReachedHardCap(state.passNumber, presenter)) {
     const unvisited = computeUnvisited(p.repoFiles, p.repoName, p.touchedFiles, p.notApplicableFiles);
-    if (!advanceContinuationState(state, unvisited)) break;
+    if (!advanceContinuationState(state, unvisited, presenter)) break;
     const passParams = buildContinuationPassParams(p, state, unvisited, fileCount);
-    applyContinuationPassResult(state, await runContinuationPass(passParams));
+    applyContinuationPassResult(state, await runContinuationPass(passParams, presenter));
   }
-  logFileSummary(p.touchedFiles, p.notApplicableFiles);
+  logFileSummary(p.touchedFiles, p.notApplicableFiles, presenter);
   return state.sessionId;
 };
 
@@ -789,9 +809,9 @@ const buildAgentSystemPrompt = (params: GenerateAndVerifyParams, repoDir: string
 
 const resolveModelAndPrompt = (
   params: GenerateAndVerifyParams, configService: ConfigService, repoDir: string,
-): { model: string; systemPromptBody: string } => {
+  presenter: CliPresenter): { model: string; systemPromptBody: string } => {
   const modelRoutingResult = resolveRoutedModel(params, configService);
-  console.log(chalk.cyan(`  ${modelRoutingResult.logMessage}`));
+  presenter.accent(`  ${modelRoutingResult.logMessage}`);
   return { model: modelRoutingResult.model, systemPromptBody: buildAgentSystemPrompt(params, repoDir) };
 };
 
@@ -805,19 +825,19 @@ type SessionOptionsInput = {
   sdk: AnthropicSdkModule;
 };
 
-const resolveSessionOptions = async (input: SessionOptionsInput) => {
+const resolveSessionOptions = async (input: SessionOptionsInput, presenter: CliPresenter) => {
   const { params, configService, allowedCommands, activityState, apiKey, touchedFiles, sdk } = input;
   const repoDir = params.options.repoDir ?? process.cwd();
-  const claudeContext = await loadClaudeContext(repoDir);
-  const { model, systemPromptBody } = resolveModelAndPrompt(params, configService, repoDir);
+  const claudeContext = await loadClaudeContext(repoDir, presenter);
+  const { model, systemPromptBody } = resolveModelAndPrompt(params, configService, repoDir, presenter);
   return {
     model, repoDir,
     sdkOptions: buildSdkOptions({
       repoDir, additionalRepoDirs: params.options.additionalRepoDirs ?? [], model, apiKey, claudeContext,
       priorStageSummary: params.options.priorStageSummary, systemPromptBody, allowedCommands, activityState,
       uiDesignScreenshotPaths: params.uiDesignScreenshotPaths ?? [],
-      deleteFileServer: buildDeleteFileMcpServer(sdk, repoDir, touchedFiles),
-    }),
+      deleteFileServer: buildDeleteFileMcpServer(sdk, repoDir, touchedFiles, presenter),
+    }, presenter),
   };
 };
 
@@ -838,16 +858,16 @@ const assertNoAgentError = (result: SDKResultMessage): void => {
   throw new AiProviderError(`Claude Agent SDK failed: ${errorSummary}`);
 };
 
-const runInitialSdkSession = async (p: InitialSessionParams): Promise<SDKResultMessage> => {
+const runInitialSdkSession = async (p: InitialSessionParams, presenter: CliPresenter): Promise<SDKResultMessage> => {
   const resumeOption = p.resumeSessionId ? { resume: p.resumeSessionId } : {};
-  console.log(chalk.bold.cyan(`\n  [${ANTHROPIC_AGENT_LABEL}] Running agent loop in ${p.repoDir}...`));
+  presenter.accent(colors.bold(`\n  [${ANTHROPIC_AGENT_LABEL}] Running agent loop in ${p.repoDir}...`));
   const sessionOptions = { ...p.sdkOptions, ...resumeOption };
   const prompt = resolveInitialUserPrompt(p.promptOverride, p.taskBriefParams);
   const session = p.query({ prompt, options: sessionOptions });
-  const finalResult = await runSdkSession(session, p.repoDir, p.touchedFiles, p.activityState);
+  const finalResult = await runSdkSession(session, p.repoDir, p.touchedFiles, p.activityState, presenter);
   // Supplement files_persisted tracking with git-based discovery since
   // the SDK may not emit files_persisted for all writes in acceptEdits mode.
-  await discoverChangedFiles(p.repoDir, p.touchedFiles);
+  await discoverChangedFiles(p.repoDir, p.touchedFiles, presenter);
   if (!finalResult) throw new AiProviderError('Claude Agent SDK finished without returning a result.');
   assertPassSuccess(finalResult, 'initial session');
   assertNoAgentError(finalResult);
@@ -898,9 +918,9 @@ const buildSdkContinuationParams = (
   taskBriefParams, conventionsSection: s.params.conventionsSection,
 });
 
-const executeAgentSession = async (s: AgentSessionParams): Promise<string> => {
+const executeAgentSession = async (s: AgentSessionParams, presenter: CliPresenter): Promise<string> => {
   const skillFragment = s.params.skillNames?.length
-    ? await buildSkillPromptFragment(s.params.skillNames, ANTHROPIC_AGENT_LABEL, chalk.cyan)
+    ? await buildSkillPromptFragment(s.params.skillNames, ANTHROPIC_AGENT_LABEL, colors.cyan)
     : '';
   const continuationSkillFragment = await buildContinuationSkillFragment(s.params.allSkillNames, skillFragment);
   const taskBriefParams = buildAgentSessionTaskBriefParams(s, skillFragment, continuationSkillFragment);
@@ -908,10 +928,10 @@ const executeAgentSession = async (s: AgentSessionParams): Promise<string> => {
     query: s.query, sdkOptions: s.sdkOptions, resumeSessionId: s.params.options.resumeProviderSessionId,
     repoDir: s.repoDir, touchedFiles: s.touchedFiles, activityState: s.activityState, taskBriefParams,
     promptOverride: s.params.options.initialPromptOverride,
-  });
-  logSdkCompletion(finalResult);
+  }, presenter);
+  logSdkCompletion(finalResult, presenter);
   collectResultPlanProblems(s.activityState, finalResult, s.planStepCount);
-  return runSdkContinuationLoop(buildSdkContinuationParams(s, finalResult, taskBriefParams));
+  return runSdkContinuationLoop(buildSdkContinuationParams(s, finalResult, taskBriefParams), presenter);
 };
 
 /**
@@ -922,7 +942,10 @@ const executeAgentSession = async (s: AgentSessionParams): Promise<string> => {
  */
 @Injectable()
 export class AnthropicAgentAdapter implements ImplementerBackend {
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly presenter: CliPresenter = new CliPresenter(),
+  ) {}
 
   private resolveApiKey(): string {
     const apiKey = this.configService.get<string>('ai.anthropicApiKey');
@@ -941,7 +964,7 @@ export class AnthropicAgentAdapter implements ImplementerBackend {
       params, configService: this.configService, activityState,
       allowedCommands: buildAllowedCommands(params.verificationScripts),
       apiKey: this.resolveApiKey(), touchedFiles, sdk,
-    });
+    }, this.presenter);
     return { ...resolved, query: sdk.query as SdkQueryFn, touchedFiles };
   }
 
@@ -954,7 +977,7 @@ export class AnthropicAgentAdapter implements ImplementerBackend {
       query, sdkOptions: sdkOptions as Record<string, unknown>,
       params, repoDir, touchedFiles, notApplicableFiles: new Set<string>(), activityState,
       planStepCount: params.planArtifact.plan.steps.length,
-    });
+    }, this.presenter);
     return { sessionId, activityState, model };
   }
 
@@ -968,7 +991,7 @@ export class AnthropicAgentAdapter implements ImplementerBackend {
     const verificationOutcomes = resolveSkippedSteps(
       params.verificationScripts, activityState.verificationOutcomes ?? []
     );
-    printVerificationReport(verificationOutcomes);
+    printVerificationReport(verificationOutcomes, this.presenter);
     return { sessionId, verificationOutcomes, modelsUsed: [model], planProblems: activityState.planProblems ?? [] };
   }
 }

@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { colors } from '../presentation/theme';
 import { formatCliCommandTokens } from './cli-command-colors';
 import type { CommandHelpExample } from '../types/bootstrap.schema';
 
@@ -6,12 +6,12 @@ export const MAX_HELP_WIDTH = 80;
 
 const ANSI_ESCAPE = String.fromCodePoint(27);
 const ANSI_PATTERN = new RegExp(`${ANSI_ESCAPE}\\[[0-9;]*m`, 'g');
-const MOCK_STYLE_TAG_PATTERN = /<\/?(?:cyan|yellow|green|gray|bold-cyan)>/g;
+const MOCK_STYLE_TAG_PATTERN = /<\/?(?:cyan|yellow|green|gray|bold)>/g;
 
 /**
  * Strip styling from rendered help text, leaving only the characters a reader sees.
- * Removes real chalk ANSI escapes and the `<cyan>`-style tags emitted by the chalk
- * mock the help specs install, so callers match on text regardless of colour support.
+ * Removes ANSI escapes and the `<cyan>`-style tags emitted by the theme mock the help specs
+ * install, so callers match on text regardless of colour support.
  *
  * @param value - Rendered line, possibly styled
  * @returns The same line with all style markers removed
@@ -93,7 +93,7 @@ export function wrapStyledTokens(tokens: string[], initialIndent = '', subsequen
 
 function renderExampleCommentLines(comment: string): string[] {
   const words = comment.split(/\s+/).filter(word => word.length > 0);
-  return buildWrappedLines(words, '  #', '    ').map(line => chalk.gray(line));
+  return buildWrappedLines(words, '  #', '    ').map(line => colors.gray(line));
 }
 
 /**
@@ -107,7 +107,7 @@ function renderExampleCommentLines(comment: string): string[] {
 export function renderExamplesSection(examples: CommandHelpExample[], limit?: number): string[] {
   const capped = limit === undefined ? examples : examples.slice(0, limit);
   return [
-    chalk.bold.cyan('Examples:'),
+    colors.bold(colors.cyan('Examples:')),
     ...capped.flatMap(example => [
       ...(example.comment ? renderExampleCommentLines(example.comment) : []),
       ...wrapStyledTokens(formatCliCommandTokens(example.command), '  ', '  '),

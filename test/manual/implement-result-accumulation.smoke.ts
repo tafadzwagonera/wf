@@ -11,7 +11,7 @@
  * Run: nr test:manual implement-result-accumulation.smoke.ts
  */
 
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { IssueCommand } from '../../src/commands/issue.command';
@@ -56,7 +56,7 @@ async function bootstrapCommand(): Promise<{
 }
 
 function checkChangesRepoSetsAccumulator(merge: MergeFn): void {
-  console.log(chalk.bold('  1. changes repo sets accumulator'));
+  console.log(colors.bold('  1. changes repo sets accumulator'));
   const m1 = merge(makeResult(true), false);
   assert('anyHasChanges becomes true', m1.anyHasChanges === true);
   assert(
@@ -66,13 +66,13 @@ function checkChangesRepoSetsAccumulator(merge: MergeFn): void {
 }
 
 function checkNoChangesDoesNotResetAccumulator(merge: MergeFn): void {
-  console.log(chalk.bold('\n  2. no-changes repo does not reset accumulator'));
+  console.log(colors.bold('\n  2. no-changes repo does not reset accumulator'));
   const m2 = merge(makeResult(false), true);
   assert('anyHasChanges remains true', m2.anyHasChanges === true);
 }
 
 function checkFinalizeStampsAccumulatedFlag(finalize: FinalizeFn): void {
-  console.log(chalk.bold('\n  3. finalize stamps accumulated hasChanges'));
+  console.log(colors.bold('\n  3. finalize stamps accumulated hasChanges'));
   const finalized = finalize(makeResult(false), true);
   assert(
     'hasChanges stamped as true',
@@ -82,7 +82,7 @@ function checkFinalizeStampsAccumulatedFlag(finalize: FinalizeFn): void {
 }
 
 function checkAllNoChangesYieldsFalse(merge: MergeFn, finalize: FinalizeFn): void {
-  console.log(chalk.bold('\n  4. all repos no-changes → final false'));
+  console.log(colors.bold('\n  4. all repos no-changes → final false'));
   const mNone1 = merge(makeResult(false), false);
   const mNone2 = merge(makeResult(false), mNone1.anyHasChanges);
   const finalizedNone = finalize(mNone2.implementerResult, mNone2.anyHasChanges);
@@ -93,14 +93,14 @@ function checkAllNoChangesYieldsFalse(merge: MergeFn, finalize: FinalizeFn): voi
 }
 
 function checkUndefinedResultPassesThrough(finalize: FinalizeFn): void {
-  console.log(chalk.bold('\n  5. undefined result passes through'));
+  console.log(colors.bold('\n  5. undefined result passes through'));
   const finalizedUndef = finalize(undefined, false);
   assert('implementerResult is undefined', finalizedUndef.implementerResult === undefined);
   assert('earlyReturn is false', finalizedUndef.earlyReturn === false);
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\nSmoke test: mergeImplementResult / finalizeImplementResult accumulation\n'));
+  console.log(colors.bold(colors.cyan('\nSmoke test: mergeImplementResult / finalizeImplementResult accumulation\n')));
   const { app, mergeImplementResult, finalizeImplementResult } = await bootstrapCommand();
   try {
     checkChangesRepoSetsAccumulator(mergeImplementResult);
@@ -115,6 +115,6 @@ async function main(): Promise<void> {
 }
 
 main().catch(error => {
-  console.error(chalk.red(`\nFAILED: ${error.message}\n`));
+  console.error(colors.red(`\nFAILED: ${error.message}\n`));
   process.exit(1);
 });

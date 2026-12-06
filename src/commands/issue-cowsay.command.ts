@@ -1,7 +1,7 @@
 import { Command, CommandRunner } from 'nest-commander';
 import { Injectable } from '@nestjs/common';
 import * as path from 'path';
-import chalk from 'chalk';
+import { colors } from '../common/presentation/theme';
 import { readRuntimeAsset } from '../common/utils/runtime-assets';
 
 @Injectable()
@@ -25,9 +25,9 @@ export class IssueCowsayCommand extends CommandRunner {
 
   private printBanner(message: string): void {
     const line = '-'.repeat(message.length + 4);
-    console.log(chalk.green(line));
-    console.log(chalk.green(`| ${chalk.bold.white(message)} |`));
-    console.log(chalk.green(line));
+    console.log(colors.green(line));
+    console.log(colors.green(`| ${colors.bold(colors.white(message))} |`));
+    console.log(colors.green(line));
   }
 
   private printCow(): void {

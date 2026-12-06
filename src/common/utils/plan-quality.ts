@@ -7,7 +7,8 @@ import { formatRunnerInvocation, parseRunnerInvocation } from './verification-co
 import { buildPlannedPathSet } from './planned-paths';
 import { planStepDescriptions } from './plan-steps';
 import { detectDuplicateResolverViolations } from './plan-quality-duplicate-resolver';
-import chalk from 'chalk';
+import { CliPresenter } from '../presentation/cli-presenter.service';
+import { colors } from '../presentation/theme';
 import { appendToLogFile } from '../logger/log-file-writer';
 
 export interface PlanQualityViolation {
@@ -549,7 +550,7 @@ const wrapWords = (text: string, width: number, indent: string): string => {
 // eslint-disable-next-line max-lines-per-function
 const formatPlanQualityViolations = (violations: string[], header: string): string => {
   const width = Math.min((process.stdout.columns ?? 100) - 8, 100);
-  const headerLine = chalk.bold.yellow(`⚠ ${header}:`);
+  const headerLine = colors.bold(colors.yellow(`⚠ ${header}:`));
 
   const formattedViolations = violations.map(violation => {
     const match = TAG_PARSE_PATTERN.exec(violation);
@@ -564,7 +565,7 @@ const formatPlanQualityViolations = (violations: string[], header: string): stri
       .map(segment => wrapWords(segment, availableWidth, indent))
       .join('\n' + indent);
 
-    const tagPart = tag ? chalk.bold.red(`[${tag}]`) + ' ' : '';
+    const tagPart = tag ? colors.bold(colors.red(`[${tag}]`)) + ' ' : '';
     return tagPart + wrappedBody;
   });
 
@@ -574,7 +575,7 @@ const formatPlanQualityViolations = (violations: string[], header: string): stri
 const PLAN_QUALITY_LOG_CONTEXT = 'plan-quality';
 
 const reportPlanQualityViolations = (violations: string[], header: string): void => {
-  console.log(formatPlanQualityViolations(violations, header));
+  new CliPresenter().printValue(formatPlanQualityViolations(violations, header), { level: 'WARN', logToFile: false });
   appendToLogFile('WARN', `⚠ ${header}:`, PLAN_QUALITY_LOG_CONTEXT);
   for (const violation of violations) appendToLogFile('WARN', `  ${violation}`, PLAN_QUALITY_LOG_CONTEXT);
 };

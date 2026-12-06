@@ -14,7 +14,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import {
   cleanupHarness, countSpawns, readPrompt, runImplement, setupImplementHarness, type ImplementHarness,
 } from './support/implement-cli-harness';
@@ -73,7 +73,7 @@ const runScenario = (): void => {
 };
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\n implement: plan-step verification fix rounds do not reload skills\n'));
+  console.log(colors.bold('\n implement: plan-step verification fix rounds do not reload skills\n'));
   runScenario();
   summarise(counts);
 }

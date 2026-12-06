@@ -1,4 +1,4 @@
-import chalk from 'chalk';
+import { CliPresenter } from '../presentation/cli-presenter.service';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { UserCancelledError, ValidationError } from '../errors/app.error';
@@ -25,6 +25,7 @@ export interface EnsurePackageManagerParams {
   repoDir: string;
   silent?: boolean;
   prompts: PackageManagerPrompts;
+  presenter?: CliPresenter;
 }
 
 export type EnsurePackageManagerOutcome
@@ -123,14 +124,15 @@ interface InstallRun {
   detected: PackageManager;
   source: PackageManagerSource;
   silent?: boolean;
+  presenter: CliPresenter;
   canPin: boolean;
   prompts: PackageManagerPrompts;
   isCancelled: () => boolean;
   setKill: (kill: () => void) => void;
 }
 
-const announce = (silent: boolean | undefined, line: string): void => {
-  if (!silent) console.log(chalk.gray(`  ${line}`));
+const announce = (run: Pick<InstallRun, 'silent' | 'presenter'>, line: string): void => {
+  if (!run.silent) run.presenter.progress(`  ${line}`);
 };
 
 const maybePin = async (run: InstallRun, version: string): Promise<void> => {
@@ -153,14 +155,14 @@ const runInstaller = (run: InstallRun): ReturnType<typeof installPackageManager>
   installPackageManager({
     packageManager: run.chosen,
     version: readDeclaredVersion(run.projectRoot, run.chosen),
-    onCommand: commandLine => announce(run.silent, `Running: ${commandLine}`),
+    onCommand: commandLine => announce(run, `Running: ${commandLine}`),
     onSpawn: run.setKill,
   });
 
 const verifyInstalled = async (run: InstallRun): Promise<EnsurePackageManagerOutcome> => {
   const verified = verifyPackageManager({ packageManager: run.chosen, projectRoot: run.projectRoot });
   if (!verified.ok) return failInstall(run, `${run.chosen} was installed but still fails: ${verified.detail}`);
-  announce(run.silent, `${run.chosen} ${verified.version} at ${findExecutableOnPath(run.chosen) ?? 'PATH'}`);
+  announce(run, `${run.chosen} ${verified.version} at ${findExecutableOnPath(run.chosen) ?? 'PATH'}`);
   await maybePin(run, verified.version);
   return recordInstalled(run, verified.version);
 };
@@ -169,7 +171,7 @@ const installAndVerify = async (run: InstallRun): Promise<EnsurePackageManagerOu
   const outcome = await runInstaller(run);
   if (run.isCancelled()) throw new UserCancelledError();
   if (!outcome.ok) {
-    announce(run.silent, outcome.detail);
+    announce(run, outcome.detail);
     return failInstall(run, `${run.chosen} install failed: ${outcome.detail}`);
   }
   refreshPathAfterInstall({ packageManager: run.chosen, nodeBinDir: outcome.nodeBinDir });
@@ -274,6 +276,7 @@ const declineInstall = (missing: MissingPackageManager): EnsurePackageManagerOut
 interface MissingContext {
   silent?: boolean;
   prompts: PackageManagerPrompts;
+  presenter: CliPresenter;
   guard: SigintGuard;
 }
 
@@ -290,17 +293,17 @@ const chooseTarget = async (missing: MissingPackageManager, context: MissingCont
 const installChosen = async (
   missing: MissingPackageManager, chosen: PackageManager, context: MissingContext,
 ): Promise<EnsurePackageManagerOutcome> => {
-  const { silent, prompts, guard } = context;
+  const { silent, prompts, presenter, guard } = context;
   const canPin = !hasPackageManagerEvidence(missing.pinRoot) && isInteractive(silent) && !process.env[INSTALL_ENV_NAME];
-  const result = await runInstall({ ...missing, chosen, silent, prompts, canPin, ...guard });
+  const result = await runInstall({ ...missing, chosen, silent, prompts, presenter, canPin, ...guard });
   throwIfCancelled(guard);
   return result;
 };
 
 const handleMissing = async (
-  missing: MissingPackageManager, params: EnsurePackageManagerParams,
+  missing: MissingPackageManager, params: EnsurePackageManagerParams & { presenter: CliPresenter },
 ): Promise<EnsurePackageManagerOutcome> => {
-  const context = { silent: params.silent, prompts: params.prompts, guard: guardSigint() };
+  const context = { silent: params.silent, prompts: params.prompts, presenter: params.presenter, guard: guardSigint() };
   try {
     const choice = await chooseTarget(missing, context);
     return choice === NONE_CHOICE ? declineInstall(missing) : await installChosen(missing, choice, context);
@@ -312,14 +315,15 @@ const handleMissing = async (
 /**
  * Offer to install a missing package manager once per run, before a stage runs its commands.
  *
- * @param params - The repository directory and whether output and prompts are suppressed
+ * @param params - Repository directory, silent flag, prompts and an optional presenter for install lines
  * @returns What happened; a declined or failed install is recorded so later stages skip package manager commands
  */
 export const ensurePackageManagerAvailable = async (
   params: EnsurePackageManagerParams,
 ): Promise<EnsurePackageManagerOutcome> => {
+  const presenter = params.presenter ?? new CliPresenter();
   const recorded = getPackageManagerChoice(params.repoDir);
   if (recorded) return outcomeFromChoice(recorded);
   const found = await findMissingPackageManager(params.repoDir);
-  return 'outcome' in found ? found.outcome : handleMissing(found.missing, params);
+  return 'outcome' in found ? found.outcome : handleMissing(found.missing, { ...params, presenter });
 };

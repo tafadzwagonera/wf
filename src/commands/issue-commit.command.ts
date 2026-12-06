@@ -1,3 +1,4 @@
+import { Inject, Optional } from '@nestjs/common';
 import { Command, CommandRunner, Option } from 'nest-commander';
 import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/jira-api-mode-override';
 import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
@@ -9,7 +10,8 @@ import { ConfigService } from '@nestjs/config';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
 import { AmbiguousPlanArtifactError, GitError, ValidationError } from '../common/utils/errors';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
-import { printCommandHeader } from '../common/utils/command-header.helper';
+import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { parseReposOption } from './utils/repos-option';
 import { resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath } from '../agents/utils';
 import { resolveCommitScopeSummary, resolveFreshCommitDescription } from '../common/utils/resolve-commit-scope-summary';
@@ -29,7 +31,7 @@ import type { CommitDescriptionResponse } from '../common/types/commit-descripti
 import { CommitDescriptionStageService } from '../workflows/stages/commit-description-stage.service';
 import { CommitStageService } from '../workflows/stages/commit-stage.service';
 import { withRepoLock } from '../common/utils/repo-lock';
-import chalk from 'chalk';
+import { colors } from '../common/presentation/theme';
 import { PromptService } from '../common/presentation/prompt.service';
 
 interface IssueCommitOptions {
@@ -45,16 +47,6 @@ interface IssueCommitOptions {
   source?: string;
 }
 const RECENT_COMMITS_FOR_SCOPE_SURFACE = 30;
-const warnOnIgnoredRepos = (repos?: string[]): void => {
-  if ((repos?.length ?? 0) > 1) {
-    console.log(
-      chalk.yellow(
-        `⚠ Only the first repository will be used for issue:commit. Ignoring: ${(repos ?? []).slice(1).join(', ')}`
-      )
-    );
-  }
-};
-
 @Command({
   name: 'issue:commit',
   description:
@@ -79,6 +71,10 @@ const warnOnIgnoredRepos = (repos?: string[]): void => {
   options: { isDefault: false },
 })
 export class IssueCommitCommand extends CommandRunner {
+  @Optional()
+  @Inject(CliPresenter)
+  private readonly presenter: CliPresenter = new CliPresenter();
+
   constructor(
     private readonly gitService: GitService,
     private readonly aiService: AiService,
@@ -101,11 +97,11 @@ export class IssueCommitCommand extends CommandRunner {
 
   async run(_passedParams: string[], options?: IssueCommitOptions): Promise<void> {
     setJiraApiModeOverride(options?.jiraApiMode);
-    if (!options?.silent) printCommandHeader('issue:commit');
+    if (!options?.silent) this.presenter.commandHeader(COMMAND_DOCS['issue:commit']);
 
     await executeAsyncWithCatch({ fn: async () => {
       const repoBaseDir = resolveRepoBasePath(options?.repos?.[0]);
-      warnOnIgnoredRepos(options?.repos);
+      this.presenter.warnOnIgnoredRepos('issue:commit', options?.repos);
 
       if (options?.dryRun) return this.previewDryRun(await this.resolveDryRunTicketKey(options, repoBaseDir), options);
 
@@ -116,10 +112,8 @@ export class IssueCommitCommand extends CommandRunner {
   private async resolveDryRunTicketKey(options: IssueCommitOptions, repoBaseDir: string): Promise<string | null> {
     const branchTicketKey = await this.detectTicketFromBranch(repoBaseDir);
     if (options?.ticketKey && branchTicketKey && branchTicketKey.toUpperCase() !== options.ticketKey.toUpperCase()) {
-      console.log(chalk.yellow(
-        `  ⚠  --ticket-key '${options.ticketKey}' does not match branch ticket key '${branchTicketKey}' `
-        + '(dry-run — no changes made).'
-      ));
+      this.presenter.note('warning', `  ⚠  --ticket-key '${options.ticketKey}' does not match branch ticket key '${branchTicketKey}' `
+      + '(dry-run — no changes made).', 0);
     }
     return options?.ticketKey ?? branchTicketKey;
   }
@@ -204,9 +198,7 @@ export class IssueCommitCommand extends CommandRunner {
    * @throws ValidationError when the session is non-interactive
    */
   private async resolveTicketKeyMismatch(explicitKey: string, branchKey: string): Promise<string> {
-    console.log(chalk.yellow(
-      `  ⚠  --ticket-key '${explicitKey}' does not match the branch's ticket key '${branchKey}'.`
-    ));
+    this.presenter.note('warning', `  ⚠  --ticket-key '${explicitKey}' does not match the branch's ticket key '${branchKey}'.`, 0);
     if (!this.isInteractiveSession()) {
       throw new ValidationError(
         `Ticket key mismatch: --ticket-key '${explicitKey}' does not match branch ticket key `
@@ -236,22 +228,24 @@ export class IssueCommitCommand extends CommandRunner {
   }
 
   private async createAndPrintCommit(commitMessage: string, repoBaseDir: string): Promise<void> {
-    console.log(chalk.cyan('📦 Creating commit...\n'));
+    this.presenter.accent('📦 Creating commit...\n');
     const commitHash = await this.gitService.commit({ message: commitMessage, cwd: repoBaseDir });
-    console.log(chalk.green('✔ Commit created successfully!\n'));
-    console.log(chalk.bold('Commit hash:'), chalk.cyan(commitHash));
-    console.log(chalk.bold('Message:'), chalk.bold.cyan(commitMessage.split('\n')[0]));
-    console.log(chalk.gray('\n💡 Tip: Use "git push" to push your commit to remote\n'));
+    this.presenter.note('success', '✔ Commit created successfully!\n', 0);
+    this.presenter.printValue(`${colors.bold('Commit hash:')} ${colors.cyan(commitHash)}`);
+    this.presenter.printValue(
+      `${colors.bold('Message:')} ${colors.bold(colors.cyan(commitMessage.split('\n')[0]))}`,
+    );
+    this.presenter.progress('\n💡 Tip: Use "git push" to push your commit to remote\n');
   }
 
   private printCommitHeader(ticketKey: string | null, autoDetected: boolean, options?: IssueCommitOptions): void {
     const trackerName = options?.tracker || this.configService.get<string>('tracker', 'jira');
-    console.log(chalk.bold.cyan('\n📝 Commit'));
-    console.log(chalk.gray('─'.repeat(70)));
-    if (ticketKey) console.log(chalk.gray(`Ticket: ${ticketKey}${autoDetected ? ' (auto-detected)' : ''}`));
-    console.log(chalk.gray(`Platform: ${trackerName}`));
-    if (options?.repos?.length) console.log(chalk.gray(`Repository: ${options.repos[0]}`));
-    console.log();
+    this.presenter.accent(colors.bold('\n📝 Commit'));
+    this.presenter.separator();
+    if (ticketKey) this.presenter.progress(`Ticket: ${ticketKey}${autoDetected ? ' (auto-detected)' : ''}`);
+    this.presenter.progress(`Platform: ${trackerName}`);
+    if (options?.repos?.length) this.presenter.progress(`Repository: ${options.repos[0]}`);
+    this.presenter.blank();
   }
 
   private async getStagedDiff(repoBaseDir: string): Promise<string> {
@@ -259,7 +253,7 @@ export class IssueCommitCommand extends CommandRunner {
     if (!diff || diff.trim().length === 0) {
       throw new GitError('No staged changes to commit. Stage files with git add before running this command.');
     }
-    console.log(chalk.gray(`  Staged changes: ${this.countChangedFiles(diff)} file(s)\n`));
+    this.presenter.progress(`  Staged changes: ${this.countChangedFiles(diff)} file(s)\n`);
     return diff;
   }
 
@@ -267,10 +261,10 @@ export class IssueCommitCommand extends CommandRunner {
     diff: string, ticketKey: string | null, repoBaseDir: string, options?: IssueCommitOptions
   ): Promise<string> {
     if (options?.message) {
-      console.log(chalk.gray('  Using provided commit message\n'));
+      this.presenter.progress('  Using provided commit message\n');
       return options.message;
     }
-    console.log(chalk.cyan('🤖 Generating commit message with AI...\n'));
+    this.presenter.accent('🤖 Generating commit message with AI...\n');
 
     const scopeSummary = await this.resolveScopeSummary({ diff, ticketKey, repoBaseDir, options });
     const recentCommitMessages = options?.conventional
@@ -279,9 +273,9 @@ export class IssueCommitCommand extends CommandRunner {
     const msg = await this.commitStageService.generateCommitMessage({
       diff, ticketKey: ticketKey || undefined, conventional: options?.conventional, scopeSummary, recentCommitMessages,
     });
-    console.log(chalk.green('✔ Generated commit message:\n'));
-    console.log(chalk.bold.cyan(this.indentMessage(msg)));
-    console.log();
+    this.presenter.note('success', '✔ Generated commit message:\n', 0);
+    this.presenter.accent(colors.bold(this.indentMessage(msg)));
+    this.presenter.blank();
     return msg;
   }
 
@@ -319,13 +313,13 @@ export class IssueCommitCommand extends CommandRunner {
   }
 
   private printScopeSummarySource(options?: IssueCommitOptions): void {
-    if (!options?.silent) console.log(chalk.gray('  Using scope summary from prior review/plan'));
+    if (!options?.silent) this.presenter.progress('  Using scope summary from prior review/plan');
   }
 
   private async generateDescription(
     diff: string, options?: IssueCommitOptions
   ): Promise<CommitDescriptionResponse | null> {
-    if (!options?.silent) console.log(chalk.gray('  Generating commit description from staged diff...'));
+    if (!options?.silent) this.presenter.progress('  Generating commit description from staged diff...');
     return this.commitDescriptionStageService.generate({ diff, stage: 'commit' });
   }
 
@@ -346,7 +340,7 @@ export class IssueCommitCommand extends CommandRunner {
     if (fallback) return fallback;
     const message = `--source '${options.source}' matched no review artifact (searched: ${candidates.join(', ')})`;
     appendToLogFile('WARN', message, 'issue-commit');
-    if (!options?.silent) console.log(chalk.yellow(`  ⚠  ${message}`));
+    if (!options?.silent) this.presenter.note('warning', `  ⚠  ${message}`, 0);
     return undefined;
   }
 
@@ -378,7 +372,7 @@ export class IssueCommitCommand extends CommandRunner {
       if (!(error instanceof AmbiguousPlanArtifactError)) throw error;
       const message = `--source '${stem}' skipped manifest lookup: ${error.message}`;
       appendToLogFile('WARN', message, 'issue-commit');
-      if (!silent) console.log(chalk.yellow(`  ⚠  ${message}`));
+      if (!silent) this.presenter.note('warning', `  ⚠  ${message}`, 0);
       return 'ambiguous';
     }
   }
@@ -397,7 +391,7 @@ export class IssueCommitCommand extends CommandRunner {
     const message = `--source '${stem}' matched ${alternates.length + 1} review artifacts; `
       + `using newest '${artifactPath}' (also matched: ${alternates.join(', ')})`;
     appendToLogFile('WARN', message, 'issue-commit');
-    if (!silent) console.log(chalk.yellow(`  ⚠  ${message}`));
+    if (!silent) this.presenter.note('warning', `  ⚠  ${message}`, 0);
     return artifactPath;
   }
 

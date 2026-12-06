@@ -1,5 +1,5 @@
 // test/manual/chat-ui-description-styling.smoke.ts
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import type { AiService } from '../../src/integrations/ai/ai.service';
 import { ChatUIService } from '../../src/integrations/ai/conversation/chat-ui.service';
 import type { ConversationMessage } from '../../src/integrations/ai/conversation/interfaces';
@@ -34,12 +34,12 @@ function main(): void {
   const service = buildChatUIService();
   const mockMessage = buildMockMessage();
 
-  console.log(chalk.bold('\n─── Test: text block styling in Claude response ───\n'));
-  console.log(chalk.dim('Expected: all non-empty text lines (bullets, numbered lists, plain text) appear in CYAN.\n'));
+  console.log(colors.bold('\n─── Test: text block styling in Claude response ───\n'));
+  console.log(colors.dim('Expected: all non-empty text lines (bullets, numbered lists, plain text) appear in CYAN.\n'));
 
   service.displayAssistantResponse(mockMessage, 'review');
 
-  console.log(chalk.bold('─── End of test. Verify cyan lines above. ───\n'));
+  console.log(colors.bold('─── End of test. Verify cyan lines above. ───\n'));
 }
 
 main();

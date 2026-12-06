@@ -1,35 +1,3 @@
-// Mock chalk before any imports
-jest.mock('chalk', () => {
-  const identity = (s: any) => s;
-  const makeChain = () => {
-    const chain: any = identity;
-    for (const name of [
-      'bold',
-      'dim',
-      'italic',
-      'underline',
-      'inverse',
-      'strikethrough',
-      'black',
-      'red',
-      'green',
-      'yellow',
-      'blue',
-      'magenta',
-      'cyan',
-      'white',
-      'gray',
-      'grey',
-    ]) {
-      chain[name] = identity;
-    }
-    return chain;
-  };
-  const chalk = makeChain();
-  chalk.bold = makeChain();
-  return { default: chalk, ...chalk };
-});
-
 jest.mock('../common/utils/ensure-wf-home', () => ({
   ensureWfHome: jest.fn(),
 }));
@@ -84,7 +52,6 @@ import * as priorPlansModule from '../common/utils/detect-prior-plans';
 import * as conventionsModule from '../common/utils/detect-repo-conventions';
 import * as testInfraModule from '../common/utils/detect-test-infra';
 import * as verifyModule from '../common/utils/verify-package-manager';
-import * as headerModule from '../common/utils/command-header.helper';
 import * as YAML from 'yaml';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -163,6 +130,9 @@ async function buildCommand(): Promise<{
           outcome: jest.fn(),
           detail: jest.fn(),
           summaryBlock: jest.fn(),
+          note: jest.fn(),
+          commandHeader: jest.fn(),
+          printValue: jest.fn(),
         },
       },
       {
@@ -1735,6 +1705,7 @@ describe('IssuePlanCommand', () => {
           useValue: {
             stageHeader: jest.fn(), separator: jest.fn(), progress: jest.fn(),
             outcome: jest.fn(), detail: jest.fn(), summaryBlock: jest.fn(),
+            note: jest.fn(), commandHeader: jest.fn(), printValue: jest.fn(),
           },
         },
         {
@@ -1858,7 +1829,11 @@ describe('IssuePlanCommand --detect', () => {
   let verifySpy: jest.SpyInstance;
   let correlationSpy: jest.SpyInstance;
 
-  const outputOf = (): string => logSpy.mock.calls.map(call => String(call[0])).join('\n');
+  const printedLines = (presenter: jest.Mocked<CliPresenter>): string[] =>
+    [...(presenter.printValue as jest.Mock).mock.calls, ...(presenter.progress as jest.Mock).mock.calls]
+      .map(call => String(call[0]));
+
+  const outputOf = (presenter: jest.Mocked<CliPresenter>): string => printedLines(presenter).join('\n');
 
   beforeEach(() => {
     (resolveRepoBasePath as jest.Mock).mockImplementation((repo?: string) =>
@@ -1889,7 +1864,7 @@ describe('IssuePlanCommand --detect', () => {
   });
 
   it('runs every detector when no kind is given, without a ticket fetch, an AI call or a plan artifact', async () => {
-    const { command, fetchStageService, planStageService } = await buildCommand();
+    const { command, fetchStageService, planStageService, presenter } = await buildCommand();
 
     await command.run([], { detect: true, silent: true } as never);
 
@@ -1898,9 +1873,9 @@ describe('IssuePlanCommand --detect', () => {
     expect(correlationSpy.mock.calls.map(call => call[1])).toEqual([anchorDir]);
     expect(verifySpy.mock.calls[0][0]).toEqual({ packageManager: 'yarn', projectRoot: anchorDir });
     for (const heading of ['## prior-plans', '## repo-conventions', '## pm', '## test-infra', '## ui']) {
-      expect(outputOf()).toContain(heading);
+      expect(outputOf(presenter)).toContain(heading);
     }
-    expect(outputOf()).toContain('ticket text is needed');
+    expect(outputOf(presenter)).toContain('ticket text is needed');
     expect(fetchStageService.fetchArtifact).not.toHaveBeenCalled();
     expect(fetchStageService.loadArtifact).not.toHaveBeenCalled();
     expect(planStageService.generatePlan).not.toHaveBeenCalled();
@@ -1908,7 +1883,7 @@ describe('IssuePlanCommand --detect', () => {
   });
 
   it('rejects an unknown kind with a ValidationError naming the valid kinds', async () => {
-    const { command } = await buildCommand();
+    const { command, presenter } = await buildCommand();
 
     await command.run([], { detect: ['bogus'], silent: true } as never);
 
@@ -1920,40 +1895,40 @@ describe('IssuePlanCommand --detect', () => {
   });
 
   it('reports one line saying ticket text is needed for ui without -k or -c', async () => {
-    const { command } = await buildCommand();
+    const { command, presenter } = await buildCommand();
 
     await command.run([], { detect: ['ui'], silent: true } as never);
 
-    expect(outputOf()).toBe('## ui\nticket text is needed for ui detection; pass -k <key> or -c <plan.md>');
+    expect(outputOf(presenter)).toBe('## ui\nticket text is needed for ui detection; pass -k <key> or -c <plan.md>');
     expect(conventionsSpy).not.toHaveBeenCalled();
   });
 
   it('reports the matched terms for ui when a custom plan source supplies the ticket text', async () => {
-    const { command } = await buildCommand();
+    const { command, presenter } = await buildCommand();
     const sourcePath = path.join(createManagedTempDir('detect-ui'), 'source.md');
     fs.writeFileSync(sourcePath, 'Fix the button spacing on the hero');
 
     await command.run([], { detect: ['ui'], customPlan: sourcePath, silent: true } as never);
 
-    expect(outputOf()).toBe('## ui\nUI-relevant. Matched terms: button, spacing, hero');
+    expect(outputOf(presenter)).toBe('## ui\nUI-relevant. Matched terms: button, spacing, hero');
   });
 
   it('reports a throwing detector under its kind while the others still print', async () => {
-    const { command } = await buildCommand();
+    const { command, presenter } = await buildCommand();
     conventionsSpy.mockImplementation(() => {
       throw new Error('boom');
     });
 
     await command.run([], { detect: ['repo-conventions', 'test-infra'], format: 'json', silent: true } as never);
 
-    const parsed = JSON.parse(outputOf());
+    const parsed = JSON.parse(outputOf(presenter));
     expect(parsed.repoConventions).toEqual({ error: 'boom' });
     expect(parsed.testInfra).toEqual({ ecosystems: [], primary: null });
     expect(handleSpy).not.toHaveBeenCalled();
   });
 
   it('fails with an ExecutionError when every requested kind failed', async () => {
-    const { command } = await buildCommand();
+    const { command, presenter } = await buildCommand();
     conventionsSpy.mockImplementation(() => {
       throw new Error('boom');
     });
@@ -1965,7 +1940,7 @@ describe('IssuePlanCommand --detect', () => {
   });
 
   it('writes only the requested key to --output as json', async () => {
-    const { command } = await buildCommand();
+    const { command, presenter } = await buildCommand();
     const outputPath = path.join(createManagedTempDir('detect-output'), 'pm.json');
 
     await command.run([], { detect: ['pm'], format: 'json', output: outputPath, silent: true } as never);
@@ -1973,7 +1948,7 @@ describe('IssuePlanCommand --detect', () => {
     const written = JSON.parse(fs.readFileSync(outputPath, 'utf-8'));
     expect(Object.keys(written)).toEqual(['pm']);
     expect(written.pm).toMatchObject({ packageManager: 'yarn', installedVersion: '1.22.22', toolchainWarnings: ['Node 22 vs 24'] });
-    expect(logSpy).not.toHaveBeenCalled();
+    expect(printedLines(presenter)).toHaveLength(0);
     expect(packageManagerSpy).toHaveBeenCalled();
   });
 
@@ -1993,16 +1968,16 @@ describe('IssuePlanCommand --detect', () => {
       path.join(wfHome, 'consumer-app', `${new Date().toISOString().slice(0, 10)}-detect.${extension}`);
 
     it('saves markdown by default under the wf home repo folder and prints only the path when silent', async () => {
-      const { command } = await buildCommand();
+      const { command, presenter } = await buildCommand();
 
       await command.run([], { detect: ['pm'], save: true, silent: true } as never);
 
       expect(fs.readFileSync(savedFile('md'), 'utf-8')).toContain('## pm');
-      expect(logSpy.mock.calls).toEqual([[savedFile('md')]]);
+      expect((presenter.printValue as jest.Mock).mock.calls).toEqual([[savedFile('md')]]);
     });
 
     it('follows -f for the saved file extension and content', async () => {
-      const { command } = await buildCommand();
+      const { command, presenter } = await buildCommand();
 
       await command.run([], { detect: ['pm'], save: true, format: 'json', silent: true } as never);
 
@@ -2011,16 +1986,16 @@ describe('IssuePlanCommand --detect', () => {
     });
 
     it('does not print the rendered result to stdout when saving', async () => {
-      const { command } = await buildCommand();
+      const { command, presenter } = await buildCommand();
 
       await command.run([], { detect: ['pm'], save: true } as never);
 
-      expect(outputOf()).not.toContain('- Package manager:');
-      expect(outputOf()).toContain('Detection saved to:');
+      expect(outputOf(presenter)).not.toContain('- Package manager:');
+      expect(outputOf(presenter)).toContain('Detection saved to:');
     });
 
     it('rejects --save together with --output before running any detector', async () => {
-      const { command } = await buildCommand();
+      const { command, presenter } = await buildCommand();
 
       await command.run([], { detect: ['pm'], save: true, output: path.join(wfHome, 'x.md'), silent: true } as never);
 
@@ -2031,7 +2006,7 @@ describe('IssuePlanCommand --detect', () => {
     });
 
     it('rejects --save without --detect', async () => {
-      const { command } = await buildCommand();
+      const { command, presenter } = await buildCommand();
 
       await command.run([], { save: true, action: 'fix', ticketKey: 'PROJ-1', silent: true } as never);
 
@@ -2048,7 +2023,7 @@ describe('IssuePlanCommand --detect', () => {
         return path.join(file, 'out.md');
       }, 'is not a directory'],
     ])('throws a ValidationError for --output as %s', async (_label, buildPath, fragment) => {
-      const { command } = await buildCommand();
+      const { command, presenter } = await buildCommand();
 
       await command.run([], { detect: ['pm'], output: buildPath(), silent: true } as never);
 
@@ -2059,7 +2034,7 @@ describe('IssuePlanCommand --detect', () => {
     });
 
     it('still honours --output as an explicit override and creates missing parent folders', async () => {
-      const { command } = await buildCommand();
+      const { command, presenter } = await buildCommand();
       const target = path.join(wfHome, 'nested', 'deep', 'custom.md');
 
       await command.run([], { detect: ['pm'], output: target, silent: true } as never);
@@ -2070,50 +2045,48 @@ describe('IssuePlanCommand --detect', () => {
   });
 
   it('prints [detect] progress lines unless silent', async () => {
-    const { command } = await buildCommand();
+    const { command, presenter } = await buildCommand();
 
     await command.run([], { detect: ['pm'] } as never);
 
-    expect(logSpy.mock.calls.map(call => String(call[0]))).toContain('[detect] pm');
+    expect(printedLines(presenter)).toContain('[detect] pm');
   });
 
   describe('structured output stays clean without -s', () => {
-    let headerSpy: jest.SpyInstance;
     let stdoutSpy: jest.SpyInstance;
 
     beforeEach(() => {
-      headerSpy = jest.spyOn(headerModule, 'printCommandHeader').mockImplementation(() => undefined);
       stdoutSpy = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
     });
 
-    const capturedStdout = (): string =>
-      [...logSpy.mock.calls, ...stdoutSpy.mock.calls].map(call => String(call[0])).join('\n');
+    const capturedStdout = (presenter: jest.Mocked<CliPresenter>): string =>
+      [...printedLines(presenter).map(line => [line]), ...stdoutSpy.mock.calls].map(call => String(call[0])).join('\n');
 
     it('prints parseable json with no header or progress lines', async () => {
-      const { command } = await buildCommand();
+      const { command, presenter } = await buildCommand();
 
       await command.run([], { detect: ['pm'], format: 'json' } as never);
 
-      expect(JSON.parse(capturedStdout()).pm.packageManager).toBe('yarn');
-      expect(headerSpy.mock.calls).toHaveLength(0);
+      expect(JSON.parse(capturedStdout(presenter)).pm.packageManager).toBe('yarn');
+      expect((presenter.commandHeader as jest.Mock).mock.calls).toHaveLength(0);
     });
 
     it('prints parseable yaml with no header or progress lines', async () => {
-      const { command } = await buildCommand();
+      const { command, presenter } = await buildCommand();
 
       await command.run([], { detect: ['pm'], format: 'yaml' } as never);
 
-      expect(YAML.parse(capturedStdout()).pm.packageManager).toBe('yarn');
-      expect(headerSpy.mock.calls).toHaveLength(0);
+      expect(YAML.parse(capturedStdout(presenter)).pm.packageManager).toBe('yarn');
+      expect((presenter.commandHeader as jest.Mock).mock.calls).toHaveLength(0);
     });
 
     it('keeps the header and progress line for md', async () => {
-      const { command } = await buildCommand();
+      const { command, presenter } = await buildCommand();
 
       await command.run([], { detect: ['pm'], format: 'md' } as never);
 
-      expect(headerSpy.mock.calls).toHaveLength(1);
-      expect(logSpy.mock.calls.map(call => String(call[0]))).toContain('[detect] pm');
+      expect((presenter.commandHeader as jest.Mock).mock.calls).toHaveLength(1);
+      expect(printedLines(presenter)).toContain('[detect] pm');
     });
   });
 });

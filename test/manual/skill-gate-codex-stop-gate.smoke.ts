@@ -19,7 +19,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 import { isSilentPass, runGate, stopInput } from './support/skill-gate-harness';
 
@@ -68,14 +68,14 @@ const blockReason = (stdout: string): string | undefined => {
 const appendLine = (transcript: string, line: string): void => fs.appendFileSync(transcript, `${line}\n`);
 
 const checkMessageOnlyTranscript = (transcript: string): void => {
-  console.log(chalk.bold('Test 1: message-only transcript passes'));
+  console.log(colors.bold('Test 1: message-only transcript passes'));
   appendLine(transcript, messageLine('hi'));
   const result = runGate('check-stop', { input: stopInput(transcript) });
   assert('no edits passes silently', isSilentPass(result), result.stdout + result.stderr);
 };
 
 const checkProseMentionDoesNotTrigger = (workDir: string): void => {
-  console.log(chalk.bold('\nTest 2: apply_patch in prose does not trigger'));
+  console.log(colors.bold('\nTest 2: apply_patch in prose does not trigger'));
   const proseTranscript = path.join(workDir, 'prose.jsonl');
   appendLine(proseTranscript, messageLine('we could use apply_patch here'));
   const result = runGate('check-stop', { input: stopInput(proseTranscript) });
@@ -83,7 +83,7 @@ const checkProseMentionDoesNotTrigger = (workDir: string): void => {
 };
 
 const checkEditsWithoutSkillsBlock = (transcript: string): void => {
-  console.log(chalk.bold('\nTest 3: edits without skills block'));
+  console.log(colors.bold('\nTest 3: edits without skills block'));
   appendLine(transcript, applyPatchLine);
   const result = runGate('check-stop', { input: stopInput(transcript) });
   const reason = blockReason(result.stdout);
@@ -93,7 +93,7 @@ const checkEditsWithoutSkillsBlock = (transcript: string): void => {
 };
 
 const checkHeadlessBypass = (transcript: string): void => {
-  console.log(chalk.bold('\nTest 4: headless bypass'));
+  console.log(colors.bold('\nTest 4: headless bypass'));
   const result = runGate('check-stop', { input: stopInput(transcript), env: { WF_MANAGED_SESSION: '1' } });
   assert('WF_MANAGED_SESSION=1 passes silently', isSilentPass(result), result.stdout + result.stderr);
 };
@@ -113,7 +113,7 @@ const gateSkills = [
 ];
 
 const checkLoadPrintsSentinelsAndContent = (): void => {
-  console.log(chalk.bold('\nTest 5: load prints sentinels and skill content'));
+  console.log(colors.bold('\nTest 5: load prints sentinels and skill content'));
   const result = runGate('load');
   assert('load exits 0', result.status === 0, result.stderr);
   for (const skill of gateSkills) {
@@ -124,7 +124,7 @@ const checkLoadPrintsSentinelsAndContent = (): void => {
 };
 
 const checkSentinelsUnlock = (transcript: string): void => {
-  console.log(chalk.bold('\nTest 6: sentinels unlock the session'));
+  console.log(colors.bold('\nTest 6: sentinels unlock the session'));
   appendLine(transcript, sentinelLine('coding-style'));
   const partial = runGate('check-stop', { input: stopInput(transcript) });
   assert('one sentinel still blocks', blockReason(partial.stdout) !== undefined, partial.stdout + partial.stderr);
@@ -134,7 +134,7 @@ const checkSentinelsUnlock = (transcript: string): void => {
 };
 
 const checkMissingTranscriptPasses = (workDir: string): void => {
-  console.log(chalk.bold('\nTest 7: missing transcript passes'));
+  console.log(colors.bold('\nTest 7: missing transcript passes'));
   const absentPath = runGate('check-stop', { input: stopInput(path.join(workDir, 'nope.jsonl')) });
   assert('nonexistent transcript_path passes silently', isSilentPass(absentPath), absentPath.stdout + absentPath.stderr);
   const absentField = runGate('check-stop', { input: stopInput() });
@@ -197,7 +197,7 @@ const checkNonFrontendPatchesPass = (workDir: string): void => {
 };
 
 const checkFrontendPatchNeedsFrontendSentinel = (workDir: string): void => {
-  console.log(chalk.bold('\nTest 8: frontend patches need their stack skill sentinel'));
+  console.log(colors.bold('\nTest 8: frontend patches need their stack skill sentinel'));
   checkFrontendHeaderNeedsSentinel(workDir, 'Update src/a.vue', patchLine(patchFor('src/a.vue')));
   for (const verb of ['Add', 'Delete']) {
     checkFrontendHeaderNeedsSentinel(workDir, `${verb} src/b.vue`, patchLine(patchFor('src/b.vue', verb)));
@@ -229,7 +229,7 @@ const checkStackPatchNeedsSentinel = (workDir: string, file: string, skill: stri
 };
 
 const checkStackPatchesNeedStackSentinels = (workDir: string): void => {
-  console.log(chalk.bold('\nTest 9: stack patches need their stack skill sentinel'));
+  console.log(colors.bold('\nTest 9: stack patches need their stack skill sentinel'));
   checkStackPatchNeedsSentinel(workDir, 'Dockerfile', 'ecs', '/x');
   checkStackPatchNeedsSentinel(workDir, 'serverless.yml', 'serverless', '/x');
   checkStackPatchNeedsSentinel(workDir, 'src/a.service.ts', 'nestjs', writeNestPackage(workDir));
@@ -249,7 +249,7 @@ const runChecks = (workDir: string): void => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  skill-gate Codex stop gate smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  skill-gate Codex stop gate smoke test\n')));
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-skill-gate-'));
   try {
     runChecks(workDir);

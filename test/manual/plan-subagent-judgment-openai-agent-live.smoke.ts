@@ -31,7 +31,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { cleanupPlanHarness, distMainPath, runPlanCli, setupPlanHarness } from './support/plan-cli-harness';
 import {
   asksForEvidence, asksForVerdict, collectSections, findVerdictInstruction,
@@ -181,13 +181,13 @@ const reportRule = (rule: Rule, runs: PlanRun[]): void => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  Plan sub-agent judgment stays with the main agent (live, OpenAI agent) — smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Plan sub-agent judgment stays with the main agent (live, OpenAI agent) — smoke test\n')));
   if (!fs.existsSync(distMainPath)) {
     fail('dist/main.js must exist', 'Run `yarn build` first.');
     return summarise(counts);
   }
   if (!process.env['OPENAI_API_KEY']) {
-    console.log(chalk.yellow('  SKIP  OPENAI_API_KEY is not set; nothing to verify.'));
+    console.log(colors.yellow('  SKIP  OPENAI_API_KEY is not set; nothing to verify.'));
     return;
   }
   const runs = Array.from({ length: RUNS }, planOnce);

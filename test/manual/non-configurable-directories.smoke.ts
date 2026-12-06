@@ -16,7 +16,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 
 const repoRoot = path.join(__dirname, '..', '..');
@@ -25,7 +25,7 @@ const readmePath = path.join(repoRoot, 'docs', 'configuration.md');
 const { counts, pass, fail } = createReporter();
 
 async function checkNormalizeWfConfigHasNoDefaultStateDirectory(): Promise<void> {
-  console.log(chalk.bold('Test 1: normalizeWfConfig sets no default state directory'));
+  console.log(colors.bold('Test 1: normalizeWfConfig sets no default state directory'));
   try {
     const { normalizeWfConfig } = require('../../src/config/wf-config-loader');
     const config = normalizeWfConfig({});
@@ -37,7 +37,7 @@ async function checkNormalizeWfConfigHasNoDefaultStateDirectory(): Promise<void>
 }
 
 async function checkLoggingHasNoDefaultDirectory(): Promise<void> {
-  console.log(chalk.bold('Test 2: logging/log set no default directory'));
+  console.log(colors.bold('Test 2: logging/log set no default directory'));
   try {
     const { normalizeWfConfig } = require('../../src/config/wf-config-loader');
     const config = normalizeWfConfig({});
@@ -49,7 +49,7 @@ async function checkLoggingHasNoDefaultDirectory(): Promise<void> {
 }
 
 function checkPathOverridesAcceptOnlyAbsoluteDirectories(): void {
-  console.log(chalk.bold('Test 2b: absolute overrides apply and relative overrides are ignored'));
+  console.log(colors.bold('Test 2b: absolute overrides apply and relative overrides are ignored'));
   const wfPaths = require('../../src/common/utils/wf-paths');
   try {
     checkAbsoluteOverrides(wfPaths);
@@ -76,7 +76,7 @@ function checkRelativeOverrides(wfPaths: any): void {
 }
 
 function checkResolveWfPathRemoved(): void {
-  console.log(chalk.bold('Test 3: resolveWfPath is removed'));
+  console.log(colors.bold('Test 3: resolveWfPath is removed'));
   try {
     const wfPaths = require('../../src/common/utils/wf-paths');
     if ('resolveWfPath' in wfPaths) fail('resolveWfPath is still exported from wf-paths');
@@ -87,7 +87,7 @@ function checkResolveWfPathRemoved(): void {
 }
 
 function checkReadmeOmitsDirectoryConfig(): void {
-  console.log(chalk.bold('Test 4: docs/configuration.md omits directory config'));
+  console.log(colors.bold('Test 4: docs/configuration.md omits directory config'));
   try {
     const readme = fs.readFileSync(readmePath, 'utf8');
     if (readme.includes('directory: \'.wf/state\'')) fail('docs/configuration.md still mentions state directory: \'.wf/state\'');
@@ -100,7 +100,7 @@ function checkReadmeOmitsDirectoryConfig(): void {
 }
 
 async function checkEnsureWfHomeIsNoOp(): Promise<void> {
-  console.log(chalk.bold('Test 5: ensureWfHome no-op when ~/.wf exists'));
+  console.log(colors.bold('Test 5: ensureWfHome no-op when ~/.wf exists'));
   try {
     const wfHome = path.join(os.homedir(), '.wf');
     if (fs.existsSync(wfHome)) {
@@ -116,7 +116,7 @@ async function checkEnsureWfHomeIsNoOp(): Promise<void> {
 }
 
 function checkWfPathHelpers(): void {
-  console.log(chalk.bold('Test 6: wf-paths helpers return correct paths'));
+  console.log(colors.bold('Test 6: wf-paths helpers return correct paths'));
   try {
     const { getWfStateDir, getWfLogDir } = require('../../src/common/utils/wf-paths');
     const expectedState = path.join(os.homedir(), '.wf', 'state');
@@ -129,7 +129,7 @@ function checkWfPathHelpers(): void {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n🧪 non-configurable log/state directories smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n🧪 non-configurable log/state directories smoke test\n')));
   await checkNormalizeWfConfigHasNoDefaultStateDirectory();
   await checkLoggingHasNoDefaultDirectory();
   checkPathOverridesAcceptOnlyAbsoluteDirectories();
@@ -141,6 +141,6 @@ async function main(): Promise<void> {
 }
 
 main().catch(err => {
-  console.error(chalk.red(err));
+  console.error(colors.red(err));
   process.exit(1);
 });

@@ -27,7 +27,7 @@ import { SonarStageService } from '../../src/review/sonar-stage.service';
 import { ReviewerAgent } from '../../src/agents/reviewer.agent';
 import { ConfigService } from '@nestjs/config';
 import * as sonarScannerModule from '../../src/review/sonar-scanner';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();
@@ -113,7 +113,7 @@ function checkCmdSecretPaths(calls: Array<{ secretPaths?: string[] }>): void {
 async function testIssueReviewCommandDoesNotStageUntracked(
   sonarStageService: SonarStageService,
 ): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 1: resolveSonarOutputForTarget forwards only pre-staged files'));
+  console.log(colors.bold(colors.cyan('\nTest 1: resolveSonarOutputForTarget forwards only pre-staged files')));
   const tempDir = setupCmdTestRepo();
   const calls: Array<{ secretPaths?: string[] }> = [];
   try {
@@ -184,7 +184,7 @@ async function testReviewerAgentStagesEverythingFirst(
   agent: ReviewerAgent,
   configService: ConfigService,
 ): Promise<void> {
-  console.log(chalk.bold.cyan('\nTest 2: ReviewerAgent.execute forwards the post-stage-all staged list to sonar'));
+  console.log(colors.bold(colors.cyan('\nTest 2: ReviewerAgent.execute forwards the post-stage-all staged list to sonar')));
   const tempDir = setupAgentTestRepo();
   try {
     const calls = await runAgentScan(agent, configService, tempDir);

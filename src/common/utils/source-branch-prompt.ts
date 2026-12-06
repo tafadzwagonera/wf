@@ -1,5 +1,5 @@
 import type { PromptService } from '../presentation/prompt.service';
-import chalk from 'chalk';
+import { colors } from '../presentation/theme';
 
 /**
  * True when `branch` names a remote-tracking ref (e.g. `origin/develop`, `remotes/origin/develop`)
@@ -13,7 +13,7 @@ export const isRemoteBranch = (branch: string): boolean =>
   branch.startsWith('remotes/') || branch.startsWith('origin/');
 
 const formatSourceBranchChoice = (branch: string): { name: string; value: string } => ({
-  name: isRemoteBranch(branch) ? chalk.gray(branch) : chalk.cyan(branch),
+  name: isRemoteBranch(branch) ? colors.gray(branch) : colors.cyan(branch),
   value: branch,
 });
 

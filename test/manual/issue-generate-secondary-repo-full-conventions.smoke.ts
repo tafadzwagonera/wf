@@ -17,7 +17,7 @@ import { NestFactory } from '@nestjs/core';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
 import { IssueGenerateCommand } from '../../src/commands/issue-generate.command';
 import { AiService } from '../../src/integrations/ai/ai.service';
@@ -179,7 +179,7 @@ async function runIdenticalConventionsChecks(
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n🧪 Manual Test: issue:generate secondary repo full conventions\n'));
+  console.log(colors.bold(colors.cyan('\n🧪 Manual Test: issue:generate secondary repo full conventions\n')));
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-manual-secondary-conventions-'));
   const { primaryRepo, secondaryBiome, secondaryTwin } = setupRepos(tempRoot);
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });

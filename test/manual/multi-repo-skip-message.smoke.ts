@@ -11,7 +11,7 @@
  * Run: nr test:manual multi-repo-skip-message.smoke.ts
  */
 
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { IssueImplementCommand } from '../../src/commands/issue-implement.command';
@@ -90,15 +90,15 @@ function checkNewRepositoryIsKept(result: string[], plain: string): void {
 }
 
 async function runTests(filterActiveRepos: (...args: unknown[]) => unknown): Promise<void> {
-  console.log(chalk.bold('  1. skip message for repo absent from affected + new'));
+  console.log(colors.bold('  1. skip message for repo absent from affected + new'));
   checkSkipMessageContent(captureSkipLog(filterActiveRepos));
-  console.log(chalk.bold('\n  2. repo in newRepositories is NOT skipped'));
+  console.log(colors.bold('\n  2. repo in newRepositories is NOT skipped'));
   const { result, plain } = captureNewRepoLog(filterActiveRepos);
   checkNewRepositoryIsKept(result, plain);
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\nSmoke test: filterActiveRepos skip log message\n'));
+  console.log(colors.bold(colors.cyan('\nSmoke test: filterActiveRepos skip log message\n')));
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
   try {
     const command = app.get(IssueImplementCommand);
@@ -111,6 +111,6 @@ async function main(): Promise<void> {
 }
 
 main().catch(err => {
-  console.error(chalk.red(`\nFAILED: ${err.message}\n`));
+  console.error(colors.red(`\nFAILED: ${err.message}\n`));
   process.exit(1);
 });

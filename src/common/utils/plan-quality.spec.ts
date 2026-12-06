@@ -1,15 +1,3 @@
-jest.mock('chalk', () => {
-  const makeChain = (): any => {
-    const fn = (s: string) => s;
-    Object.defineProperty(fn, 'bold', { get: () => makeChain() });
-    Object.defineProperty(fn, 'yellow', { get: () => makeChain() });
-    Object.defineProperty(fn, 'red', { get: () => makeChain() });
-    return new Proxy(fn, { get: (t, k) => k in t ? t[k as keyof typeof t] : makeChain() });
-  };
-  const chalk = makeChain();
-  return { default: chalk, __esModule: true };
-});
-
 import {
   createPlanQualityError,
   formatPlanQualityViolations,

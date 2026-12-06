@@ -1,6 +1,6 @@
 import { Injectable, Inject, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import chalk from 'chalk';
+import { colors } from '../common/presentation/theme';
 import { violatesUppercaseDescription } from '../common/utils/commit-subject-case';
 import { GitService } from '../integrations/git/git.service';
 import { safeBranchNamePattern, sanitizeBranchNameInput, validateBranchNameInput } from '../integrations/git/branch-name';
@@ -351,7 +351,7 @@ export class ImplementerAgent {
       this.reportDesignConformance([...findings, ...regressions]);
     } catch (error) {
       const cause = error instanceof Error ? error.message : String(error);
-      console.log(chalk.yellow(`  [design-check] check failed: ${cause}`));
+      this.presenter.agentLine('design-check', `check failed: ${cause}`, 'warning');
       appendToLogFile('WARN', `design-check.unexpected cause=${cause}`, 'design-check');
     }
   }
@@ -418,7 +418,7 @@ export class ImplementerAgent {
 
   private logConformanceRoundFailure(round: number, error: unknown): void {
     const cause = error instanceof Error ? error.message : String(error);
-    console.log(chalk.yellow(`  [design-check] round ${round} failed: ${cause}`));
+    this.presenter.agentLine('design-check', `round ${round} failed: ${cause}`, 'warning');
     appendToLogFile('WARN', `design-check.round.failed round=${round} cause=${cause}`, 'design-check');
   }
 
@@ -428,13 +428,13 @@ export class ImplementerAgent {
     const service = this.designConformanceService;
     if (!service || skipped.length === 0) return [];
     const message = `final recheck of ${skipped.length} screenshot(s) that passed in an earlier round`;
-    console.log(chalk.gray(`  [design-check] ${message}`));
+    this.presenter.agentLine('design-check', `${message}`, 'muted');
     appendToLogFile('INFO', `design-check.final-recheck count=${skipped.length}`, 'design-check');
     try {
       return (await this.requestConformanceCheck(service, args, { paths: skipped, passedPaths: [] })).findings;
     } catch (error) {
       const cause = error instanceof Error ? error.message : String(error);
-      console.log(chalk.yellow(`  [design-check] final recheck failed: ${cause}`));
+      this.presenter.agentLine('design-check', `final recheck failed: ${cause}`, 'warning');
       appendToLogFile('WARN', `design-check.final-recheck.failed cause=${cause}`, 'design-check');
       return [];
     }
@@ -465,7 +465,7 @@ export class ImplementerAgent {
   }
 
   private logDesignConformanceSkipped(reason: string): void {
-    console.log(chalk.gray(`  [design-check] design conformance check skipped: ${reason}.`));
+    this.presenter.agentLine('design-check', `design conformance check skipped: ${reason}.`, 'muted');
     appendToLogFile('INFO', `design-check.skipped reason=${reason}`, 'design-check');
   }
 
@@ -480,9 +480,9 @@ export class ImplementerAgent {
 
   private reportDesignConformance(findings: DesignConformanceFinding[]): void {
     if (findings.length === 0) return;
-    console.log(chalk.bold('\n  Design conformance (advisory):'));
+    this.presenter.section('\n  Design conformance (advisory):');
     for (const finding of findings) {
-      console.log(chalk.yellow(`    ${path.basename(finding.screenshot)} — ${finding.area}: ${finding.deviation}`));
+      this.presenter.note('warning', `    ${path.basename(finding.screenshot)} — ${finding.area}: ${finding.deviation}`, 0);
     }
     if (!this.latestRunArtifactPath) {
       appendToLogFile('WARN', 'design-check.persist.skipped cause=no-run-artifact-path', 'design-check');
@@ -520,9 +520,7 @@ export class ImplementerAgent {
 
   private printPlanProblemNotices(planProblems: PlanProblem[]): void {
     for (const problem of planProblems) {
-      console.log(chalk.yellow(
-        `  Plan problem reported for step ${problem.step}: ${problem.reason} (instead: ${problem.instead})`,
-      ));
+      this.presenter.note('warning', `  Plan problem reported for step ${problem.step}: ${problem.reason} (instead: ${problem.instead})`, 0);
       appendToLogFile('INFO', `plan-problem.reported step=${problem.step}`, 'plan-problem');
     }
   }
@@ -549,10 +547,7 @@ export class ImplementerAgent {
   }
 
   private logPlanSteps(steps: string[]): void {
-    console.log(chalk.bold('\n  Steps:'));
-    for (const [i, step] of steps.entries()) {
-      console.log(chalk.cyan(`    ${i + 1}. ${step}`));
-    }
+    this.presenter.list('\n  Steps:', steps.map((step, i) => `${i + 1}. ${step}`), { indent: 3, bullet: '' });
   }
 
   private resolveFiles(planArtifact: PlanArtifact, options: ImplementerOptions): FileResolution {
@@ -601,7 +596,7 @@ export class ImplementerAgent {
   private skipLoadedSkills(skillIds: string[], options: ImplementerOptions): string[] | undefined {
     const loadedSkills = options.resumeProviderSessionId ? options.loadedSkills ?? [] : [];
     const { toLoad, alreadyLoaded } = splitSkillsByLoaded(skillIds, loadedSkills);
-    for (const id of alreadyLoaded) logSkippedSkill(id, 'implementer', chalk.cyan);
+    for (const id of alreadyLoaded) logSkippedSkill(id, 'implementer', colors.cyan);
     return toLoad.length ? toLoad : undefined;
   }
 
@@ -690,8 +685,8 @@ export class ImplementerAgent {
 
   private logVerificationHeading(): void {
     this.planStepVerificationPassCount += 1;
-    console.log(chalk.bold(`\n  Plan-step fidelity verification (pass ${this.planStepVerificationPassCount})...`));
-    console.log();
+    this.presenter.section(`\n  Plan-step fidelity verification (pass ${this.planStepVerificationPassCount})...`);
+    this.presenter.blank();
   }
 
   private createFidelityRefresher(
@@ -935,7 +930,7 @@ export class ImplementerAgent {
         return { sha: commits[0].hash, branch };
       },
       onError: () => {
-        console.log(chalk.yellow('  Could not read HEAD baseline; commit policy enforcement skipped'));
+        this.presenter.note('warning', '  Could not read HEAD baseline; commit policy enforcement skipped', 0);
         return null;
       },
     });
@@ -963,7 +958,7 @@ export class ImplementerAgent {
     if (!policy.allowsCommit) {
       const skipReason = await this.resolveRewindSkipReason(baseline, repoDir);
       if (skipReason) {
-        console.log(chalk.yellow(`  Commit policy: ${skipReason}`));
+        this.presenter.note('warning', `  Commit policy: ${skipReason}`, 0);
         return;
       }
       await this.rewindDisallowedCommits(baseline, repoDir);
@@ -1017,10 +1012,8 @@ export class ImplementerAgent {
   private async rewindDisallowedCommits(baseline: { sha: string; branch: string }, repoDir?: string): Promise<void> {
     const commitsToRevert = await this.gitService.listCommitsInRange({ from: baseline.sha, to: 'HEAD' }, repoDir);
     await this.gitService.resetSoftToCommit(baseline.sha, repoDir);
-    console.log(chalk.yellow(
-      `  Commit policy: reverted ${commitsToRevert.length} commit(s) — work is staged and recoverable via \`git reflog\`:`
-    ));
-    for (const c of commitsToRevert) console.log(chalk.yellow(`      - ${c.subject}`));
+    this.presenter.note('warning', `  Commit policy: reverted ${commitsToRevert.length} commit(s) — work is staged and recoverable via \`git reflog\`:`, 0);
+    for (const c of commitsToRevert) this.presenter.note('warning', `      - ${c.subject}`, 0);
   }
 
   private async enforceCommitSubjectRule(
@@ -1033,7 +1026,7 @@ export class ImplementerAgent {
       if (violating.length === 0) return;
       await this.rewindLowercaseSubjectCommits(baseline, violating, repoDir);
     } catch {
-      console.log(chalk.yellow('  Commit subject rule: git safety check failed; leaving commits in place'));
+      this.presenter.note('warning', '  Commit subject rule: git safety check failed; leaving commits in place', 0);
     }
   }
 
@@ -1044,14 +1037,12 @@ export class ImplementerAgent {
   ): Promise<void> {
     const skipReason = await this.resolveRewindSkipReason(baseline, repoDir);
     if (skipReason) {
-      console.log(chalk.yellow(`  Commit subject rule: ${skipReason}`));
+      this.presenter.note('warning', `  Commit subject rule: ${skipReason}`, 0);
       return;
     }
     await this.gitService.resetSoftToCommit(baseline.sha, repoDir);
-    console.log(chalk.yellow(
-      `  Commit subject rule: reverted ${violating.length} commit(s) with lowercase commit description(s) — work is staged and recoverable via \`git reflog\`:`
-    ));
-    for (const c of violating) console.log(chalk.yellow(`      - ${c.subject}`));
+    this.presenter.note('warning', `  Commit subject rule: reverted ${violating.length} commit(s) with lowercase commit description(s) — work is staged and recoverable via \`git reflog\`:`, 0);
+    for (const c of violating) this.presenter.note('warning', `      - ${c.subject}`, 0);
   }
 
   private async resolveSkillParams(
@@ -1092,7 +1083,7 @@ export class ImplementerAgent {
     const tracked = await this.alignTrackedFiles(resolved.repoFiles, repoName, options.repoDir);
     const conventionsSection = this.buildConventionsSection(options.repoDir, repoName, planArtifact, ticket.ticketKey);
     const backendSelection = this.resolveImplementBackendSelection();
-    console.log(chalk.cyan(`  ${formatBackendSelection(backendSelection)}`));
+    this.presenter.accent(`  ${formatBackendSelection(backendSelection)}`);
     this.latestRunArtifactPath = this.writeRunArtifact(ticket, options, backendSelection, verificationScripts);
     const skillParams = await this.resolveSkillParams(ticket, options, planArtifact.path);
     this.stageAgentService.logResolvedStageTarget('implement');
@@ -1110,9 +1101,7 @@ export class ImplementerAgent {
   ): string {
     const conventions = detectRepoConventions(repoDir ?? process.cwd());
     const policy = resolveCommitPolicy(planArtifact.plan.estimatedComplexity);
-    console.log(chalk.cyan(
-      `  Commit policy: ${policy.allowsCommit ? 'allowed' : 'blocked'}`
-    ));
+    this.presenter.accent(`  Commit policy: ${policy.allowsCommit ? 'allowed' : 'blocked'}`);
     return [
       formatRepoConventionsPromptSection(conventions, repoName),
       formatCommitPolicyPromptSection(policy, ticketKey),
@@ -1134,9 +1123,9 @@ export class ImplementerAgent {
 
   private logCompletionStatus(planArtifact: PlanArtifact): void {
     if ((planArtifact.plan.affectedRepositories?.length ?? 0) > 0) {
-      console.log(chalk.bold('\n  Affected repositories:'));
+      this.presenter.section('\n  Affected repositories:');
       for (const repo of planArtifact.plan.affectedRepositories ?? []) {
-        console.log(chalk.gray(`    - ${repo}`));
+        this.presenter.progress(`    - ${repo}`);
       }
     }
   }
@@ -1149,9 +1138,7 @@ export class ImplementerAgent {
     repoFiles = this.applyUnprefixedFallback(repoFiles, allFiles, planArtifact, repoName);
     repoFiles = this.filterPhantomRepoFiles(repoFiles, normalizedAffected, repoName, repoDir);
     if (repoFiles.length === 0) {
-      console.log(chalk.yellow(
-        '  ⚠ No planned files to implement — the agent will be fully self-directed with no continuation passes.'
-      ));
+      this.presenter.note('warning', '  ⚠ No planned files to implement — the agent will be fully self-directed with no continuation passes.', 0);
     }
     return repoFiles;
   }
@@ -1169,9 +1156,7 @@ export class ImplementerAgent {
     if (hasAnyRepoPrefix || (planRepos.length > 0 && !planRepos.includes(repoName))) return repoFiles;
 
     if (repoName) {
-      console.log(chalk.yellow(
-        `  ⚠ affectedFiles lacks "${repoName}/" prefix — treating all paths as relative to ${repoName}`
-      ));
+      this.presenter.note('warning', `  ⚠ affectedFiles lacks "${repoName}/" prefix — treating all paths as relative to ${repoName}`, 0);
     }
     return allFiles;
   }
@@ -1244,9 +1229,9 @@ export class ImplementerAgent {
 
   private logPhantomPaths(phantomPaths: string[], label: string): void {
     if (phantomPaths.length === 0) return;
-    console.log(chalk.yellow(`  ⚠ Removed ${phantomPaths.length} nonexistent ${label}:`));
+    this.presenter.note('warning', `  ⚠ Removed ${phantomPaths.length} nonexistent ${label}:`, 0);
     for (const p of phantomPaths) {
-      console.log(chalk.yellow(`      - ${p}`));
+      this.presenter.note('warning', `      - ${p}`, 0);
     }
   }
 
@@ -1268,7 +1253,7 @@ export class ImplementerAgent {
     const unresolvedRepos = allRepos.filter(repo => !localRepos.includes(repo));
     if (unresolvedRepos.length > 0) {
       const msg = `  Plan references repositories not found locally: ${unresolvedRepos.join(', ')}. Only locally resolvable repositories are validated.`;
-      console.log(chalk.yellow(msg));
+      this.presenter.note('warning', msg, 0);
     }
     this.assertSingleRepoCount(localRepos, allowMultiRepoScope);
     if (allowMultiRepoScope) return;
@@ -1374,14 +1359,14 @@ export class ImplementerAgent {
 
   private logTrackedPathDiagnostics(kept: string[], ignored: string[]): void {
     if (ignored.length > 0) {
-      console.log(chalk.yellow(`  ⚠ Dropped ${ignored.length} gitignored path(s) from tracked files:`));
-      for (const p of ignored) console.log(chalk.yellow(`      - ${p}`));
+      this.presenter.note('warning', `  ⚠ Dropped ${ignored.length} gitignored path(s) from tracked files:`, 0);
+      for (const p of ignored) this.presenter.note('warning', `      - ${p}`, 0);
     }
 
     const existingCount = kept.filter(p => fs.existsSync(p)).length;
     const createdCount = kept.length - existingCount;
     if (existingCount > 0 || createdCount > 0) {
-      console.log(chalk.gray(`  Tracked files: ${existingCount} existing, ${createdCount} new`));
+      this.presenter.progress(`  Tracked files: ${existingCount} existing, ${createdCount} new`);
     }
   }
 
@@ -1397,7 +1382,7 @@ export class ImplementerAgent {
     const [scripts] = executeWithCatch({
       fn: () => (JSON.parse(fs.readFileSync(packageJsonPath, 'utf-8')) as { scripts?: Record<string, string> }).scripts ?? {},
       onError: () => {
-        console.log(chalk.yellow(`  ⚠ Unable to parse ${packageJsonPath}; continuing without package.json alias discovery.`));
+        this.presenter.note('warning', `  ⚠ Unable to parse ${packageJsonPath}; continuing without package.json alias discovery.`, 0);
         return {};
       },
     });
@@ -1424,10 +1409,8 @@ export class ImplementerAgent {
     const repoName = repoDir ? path.basename(repoDir) : undefined;
     const { kept, dropped } = filterVerificationStepsForRepo(targeted, repoName, affectedRepositories);
     if (dropped.length > 0) {
-      console.log(chalk.yellow(
-        `  ⚠ Dropped ${dropped.length} verification step(s) not scoped to ${repoName ?? '(unknown repo)'}: `
-        + dropped.map(s => s.id).join(', '),
-      ));
+      this.presenter.note('warning', `  ⚠ Dropped ${dropped.length} verification step(s) not scoped to ${repoName ?? '(unknown repo)'}: `
+      + dropped.map(s => s.id).join(', '), 0);
     }
     return planVerification ? { ...planVerification, targeted: kept } : planVerification;
   }
@@ -1585,10 +1568,10 @@ export class ImplementerAgent {
 
   private createAdapter(backendSelection: ImplementBackendSelection): ImplementerBackend {
     switch (backendSelection.selected) {
-      case 'claude-cli': return new ClaudeCliAdapter(this.configService);
-      case 'codex-cli': return new CodexCliAdapter(this.configService);
-      case 'openai-agent': return new OpenAIAgentAdapter(this.configService);
-      default: return new AnthropicAgentAdapter(this.configService);
+      case 'claude-cli': return new ClaudeCliAdapter(this.configService, this.presenter);
+      case 'codex-cli': return new CodexCliAdapter(this.configService, this.presenter);
+      case 'openai-agent': return new OpenAIAgentAdapter(this.configService, this.presenter);
+      default: return new AnthropicAgentAdapter(this.configService, this.presenter);
     }
   }
 
@@ -1627,9 +1610,9 @@ export class ImplementerAgent {
   }
 
   private async executeInvestigation(ticket: TicketArtifact, planArtifact: PlanArtifact): Promise<ImplementerResult> {
-    console.log(chalk.bold.yellow('\n🔍 STAGE 3: Investigation Findings'));
-    console.log(chalk.gray('─'.repeat(70)));
-    console.log(chalk.gray('  Generating findings and recommendations...'));
+    this.presenter.stageHeader(3, 'Investigation Findings', { icon: '🔍' });
+    this.presenter.progress('─'.repeat(70));
+    this.presenter.progress('  Generating findings and recommendations...');
 
     const backend = this.configService.get<string>('stages.implement.backend', 'cli');
     const findings = backend === 'cli'
@@ -1654,21 +1637,21 @@ export class ImplementerAgent {
   }
 
   private logInvestigationResults(artifact: FindingsArtifact, findingsPath: string): void {
-    console.log(chalk.green('\n✔ Investigation complete'));
-    console.log(chalk.bold('  Summary:'), chalk.bold.cyan(artifact.summary));
+    this.presenter.note('success', '\n✔ Investigation complete', 0);
+    this.presenter.printValue(`${colors.bold('  Summary:')} ${colors.bold(colors.cyan(artifact.summary))}`);
 
     if (artifact.findings.length > 0) {
-      console.log(chalk.bold('\n  Findings:'));
-      for (const [i, f] of artifact.findings.entries()) console.log(chalk.cyan(`    ${i + 1}. ${f}`));
+      this.presenter.section('\n  Findings:');
+      for (const [i, f] of artifact.findings.entries()) this.presenter.accent(`    ${i + 1}. ${f}`);
     }
     if (artifact.recommendations.length > 0) {
-      console.log(chalk.bold('\n  Recommendations:'));
-      for (const [i, r] of artifact.recommendations.entries()) console.log(chalk.cyan(`    ${i + 1}. ${r}`));
+      this.presenter.section('\n  Recommendations:');
+      for (const [i, r] of artifact.recommendations.entries()) this.presenter.accent(`    ${i + 1}. ${r}`);
     }
 
-    console.log(chalk.bold('\n  Conclusion:'));
-    console.log(chalk.cyan(`    ${artifact.conclusion}`));
-    console.log(chalk.gray(`\n  Saved to: ${findingsPath}`));
+    this.presenter.section('\n  Conclusion:');
+    this.presenter.accent(`    ${artifact.conclusion}`);
+    this.presenter.progress(`\n  Saved to: ${findingsPath}`);
   }
 
   /**
@@ -1700,7 +1683,7 @@ export class ImplementerAgent {
 
   private skipBranchWorkflow(current: string, options: ImplementerOptions): string {
     const reason = options.isNewRepo ? 'Skip (newly scaffolded)' : 'Stay (review resolution)';
-    if (!options.silent) console.log(chalk.cyan(`  Branch workflow: ${reason}`));
+    if (!options.silent) this.presenter.accent(`  Branch workflow: ${reason}`);
     return current;
   }
 
@@ -1736,7 +1719,7 @@ export class ImplementerAgent {
     interactive: boolean,
     cwd: string | undefined
   ): Promise<{ name: string; current: string }> {
-    console.log(chalk.gray('  Detecting source branches...'));
+    this.presenter.progress('  Detecting source branches...');
     const branchInfo = await this.gitService.getBranchInfo(cwd);
     const devBranches = this.gitService.detectDevelopmentBranches(branchInfo.all);
     const mainBranch = this.gitService.detectMainBranch(branchInfo.all);
@@ -1781,7 +1764,7 @@ export class ImplementerAgent {
   private async isAlreadyOnBranch(branchName: string, cwd: string | undefined): Promise<boolean> {
     const currentBranch = await this.gitService.getCurrentBranch(cwd).catch(() => '');
     if (currentBranch !== branchName) return false;
-    console.log(chalk.green(`  Already on branch: ${branchName}`));
+    this.presenter.note('success', `  Already on branch: ${branchName}`, 0);
     return true;
   }
 
@@ -1792,11 +1775,11 @@ export class ImplementerAgent {
         cwd: params.cwd,
         patternOverride: params.patternOverride,
       });
-      console.log(chalk.green(`  Created branch: ${branchName} from ${params.sourceBranch}`));
+      this.presenter.note('success', `  Created branch: ${branchName} from ${params.sourceBranch}`, 0);
       return true;
     } catch (error) {
       if (!(error instanceof InvalidBranchNameError) || !params.interactive) throw error;
-      console.log(chalk.red(`  ${error.message}`));
+      this.presenter.note('error', `  ${error.message}`, 0);
       appendToLogFile('ERROR', error.message, 'implement');
       return false;
     }
@@ -1820,7 +1803,7 @@ export class ImplementerAgent {
   private recordFeatureBranchSource(planArtifact: PlanArtifact, sourceBranch: string, branchName: string): void {
     executeWithCatch({
       fn: () => updatePlanArtifactManifestSourceBranch(planArtifact.path, sourceBranch, branchName),
-      onError: error => { console.log(chalk.yellow(`  Could not record source branch on plan manifest: ${error}`)); },
+      onError: error => { this.presenter.note('warning', `  Could not record source branch on plan manifest: ${error}`, 0); },
     });
   }
 
@@ -1829,12 +1812,12 @@ export class ImplementerAgent {
     interactive: boolean,
     cwd: string | undefined
   ): Promise<{ didStash: boolean }> {
-    console.log(chalk.gray('  Checking working tree status...'));
+    this.presenter.progress('  Checking working tree status...');
     const status = await this.gitService.getStatus(cwd);
     this.assertNoConflicts(status.conflicted);
 
     if (!this.hasTrackedChanges(status)) {
-      console.log(chalk.green('  Working tree is clean'));
+      this.presenter.note('success', '  Working tree is clean', 0);
       return { didStash: false };
     }
     return this.promptOrAutoStash(planArtifact, interactive, cwd);
@@ -1870,12 +1853,12 @@ export class ImplementerAgent {
         throw new GitError('Aborted: working tree has uncommitted changes. Commit or stash them first.');
       }
       if (action === 'continue') {
-        console.log(chalk.yellow('  Continuing with uncommitted changes in working tree'));
+        this.presenter.note('warning', '  Continuing with uncommitted changes in working tree', 0);
         return { didStash: false };
       }
     }
 
-    console.log(chalk.yellow(`  Working tree has uncommitted changes — stashing (${stashMessage})...`));
+    this.presenter.note('warning', `  Working tree has uncommitted changes — stashing (${stashMessage})...`, 0);
     await this.gitService.stashChanges(stashMessage, cwd);
     return { didStash: true };
   }
@@ -1908,7 +1891,7 @@ export class ImplementerAgent {
     if (devBranches.length > 1) return this.logSourceBranch(devBranches[0], cwd);
     if (mainBranch) return this.logSourceBranch(mainBranch, cwd);
 
-    console.log(chalk.yellow(`  No dev or main branch detected — using current branch: ${branchInfo.current}`));
+    this.presenter.note('warning', `  No dev or main branch detected — using current branch: ${branchInfo.current}`, 0);
     return branchInfo.current;
   }
 
@@ -1936,7 +1919,7 @@ export class ImplementerAgent {
     sourceBranch: string, currentBranch: string, cwd: string | undefined, skipInstall?: boolean
   ): Promise<void> {
     if (sourceBranch.startsWith('remotes/') || sourceBranch.startsWith('origin/')) {
-      console.log(chalk.gray(`  Skipping pull — ${sourceBranch} is a remote tracking ref`));
+      this.presenter.progress(`  Skipping pull — ${sourceBranch} is a remote tracking ref`);
       return;
     }
     await this.ensureOnSourceBranch(sourceBranch, currentBranch, cwd);
@@ -1954,11 +1937,11 @@ export class ImplementerAgent {
   }
 
   private async pullSafe(branch: string, cwd: string | undefined): Promise<void> {
-    console.log(chalk.gray(`  Pulling latest from origin/${branch}...`));
+    this.presenter.progress(`  Pulling latest from origin/${branch}...`);
     await executeAsyncWithCatch({
       fn: () => this.gitService.pull('origin', branch, cwd),
       onError: () => {
-        console.log(chalk.yellow(`  Could not pull ${branch} (no upstream or network issue) — continuing with local state`));
+        this.presenter.note('warning', `  Could not pull ${branch} (no upstream or network issue) — continuing with local state`, 0);
       },
     });
   }
@@ -1968,9 +1951,7 @@ export class ImplementerAgent {
     await executeAsyncWithCatch({
       fn: () => this.gitService.stashPop(cwd),
       onError: () => {
-        console.log(chalk.yellow(
-          '  Stash pop encountered conflicts. Your changes are in stash@{0} — resolve manually after implementation.'
-        ));
+        this.presenter.note('warning', '  Stash pop encountered conflicts. Your changes are in stash@{0} — resolve manually after implementation.', 0);
       },
     });
   }
@@ -1999,7 +1980,7 @@ export class ImplementerAgent {
     }
 
     const label = options.noBranch ? `${branch} (--no-branch)` : branch;
-    console.log(chalk.cyan(`  Staying on ${label}`));
+    this.presenter.accent(`  Staying on ${label}`);
     return branch;
   }
 
@@ -2071,7 +2052,7 @@ export class ImplementerAgent {
     const slug = slugify(summary);
     const truncatedSlug = truncateSlug(slug, prefixPart.length);
     if (truncatedSlug !== slug) {
-      console.log(chalk.yellow(`  Branch name truncated to fit ${MAX_BRANCH_NAME_LENGTH} char limit`));
+      this.presenter.note('warning', `  Branch name truncated to fit ${MAX_BRANCH_NAME_LENGTH} char limit`, 0);
     }
 
     const branchName = `${prefixPart}${truncatedSlug}`;
@@ -2092,9 +2073,9 @@ export class ImplementerAgent {
     if (!pattern) return;
     const [matches] = executeWithCatch({
       fn: () => new RegExp(pattern).test(branchName),
-      onError: () => { console.log(chalk.yellow(`  Invalid branch pattern in config (git.branchNamePattern): ${pattern}`)); },
+      onError: () => { this.presenter.note('warning', `  Invalid branch pattern in config (git.branchNamePattern): ${pattern}`, 0); },
     });
-    if (matches === false) console.log(chalk.yellow(`  Generated branch name "${branchName}" does not match pattern: ${pattern}`));
+    if (matches === false) this.presenter.note('warning', `  Generated branch name "${branchName}" does not match pattern: ${pattern}`, 0);
   }
 
   private generateCustomBranchName(artifactStem: string, action: ResolutionAction): string {
@@ -2104,7 +2085,7 @@ export class ImplementerAgent {
     const truncatedSlug = truncateSlug(slug, prefixPart.length);
 
     if (truncatedSlug !== slug) {
-      console.log(chalk.yellow(`  Branch name truncated to fit ${MAX_BRANCH_NAME_LENGTH} char limit`));
+      this.presenter.note('warning', `  Branch name truncated to fit ${MAX_BRANCH_NAME_LENGTH} char limit`, 0);
     }
     return `${prefixPart}${truncatedSlug}`;
   }

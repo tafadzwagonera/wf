@@ -16,7 +16,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 import { createFakeHome, removeFakeHome } from './support/skills-sync-harness';
 import { editCheckInput, isSilentPass, runGate, skillMarkInput } from './support/skill-gate-harness';
@@ -64,7 +64,7 @@ const assertPasses = (label: string, gateEnv: NodeJS.ProcessEnv, filePath: strin
 };
 
 const checkNestGate = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
-  console.log(chalk.bold('Test 1: nest edits need nestjs'));
+  console.log(colors.bold('Test 1: nest edits need nestjs'));
   const file = path.join(root, 'nest-app', 'src', 'a.service.ts');
   assertDeniedNaming(gateEnv, file, 'nestjs');
   markSkill(gateEnv, 'nestjs');
@@ -72,7 +72,7 @@ const checkNestGate = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
 };
 
 const checkNearestManifest = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
-  console.log(chalk.bold('\nTest 2: lookup stops at the nearest package.json'));
+  console.log(colors.bold('\nTest 2: lookup stops at the nearest package.json'));
   const nested = path.join(root, 'nest-app', 'packages', 'plain');
   writeManifest(nested, {});
   assertPasses('nested package without @nestjs/core is not gated', gateEnv, path.join(nested, 'src', 'a.ts'));
@@ -95,7 +95,7 @@ const dependencyCases: Array<[string, Record<string, string>, string]> = [
 ];
 
 const checkFileKinds = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
-  console.log(chalk.bold('\nTest 3: file kinds and dependencies'));
+  console.log(colors.bold('\nTest 3: file kinds and dependencies'));
   for (const [relative, skill] of fileKindCases) {
     assertDeniedNaming(gateEnv, path.join(root, relative), skill);
   }
@@ -106,7 +106,7 @@ const checkFileKinds = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
 };
 
 const checkUnrelatedAndFailOpen = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
-  console.log(chalk.bold('\nTest 4: unrelated repos and unreadable manifests'));
+  console.log(colors.bold('\nTest 4: unrelated repos and unreadable manifests'));
   writeManifest(path.join(root, 'other'), { lodash: '^4.0.0' });
   assertPasses('Dockerfile.md is not gated', gateEnv, path.join(root, 'plain', 'Dockerfile.md'));
   assertPasses('repo without stack dependencies is not gated', gateEnv, path.join(root, 'other', 'src', 'a.ts'));
@@ -115,7 +115,7 @@ const checkUnrelatedAndFailOpen = (gateEnv: NodeJS.ProcessEnv, root: string): vo
 };
 
 const checkExemptions = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
-  console.log(chalk.bold('\nTest 7: exemptions'));
+  console.log(colors.bold('\nTest 7: exemptions'));
   assertPasses('/private/tmp Dockerfile passes silently', gateEnv, '/private/tmp/x/Dockerfile');
   const managed = runGate('check', {
     input: editCheckInput('other-session', path.join(root, 'plain', 'Dockerfile')),
@@ -125,7 +125,7 @@ const checkExemptions = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
 };
 
 const checkMixedJsTsChanges = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
-  console.log(chalk.bold('\nTest 6: a change set with both .js and .ts files needs express'));
+  console.log(colors.bold('\nTest 6: a change set with both .js and .ts files needs express'));
   const repo = path.join(root, 'mixed');
   writeManifest(repo, {});
   spawnSync('git', ['init', '-q'], { cwd: repo });
@@ -153,7 +153,7 @@ const runChecks = (gateEnv: NodeJS.ProcessEnv, root: string): void => {
 };
 
 const main = (): void => {
-  console.log(chalk.bold.cyan('\n  skill-gate stack gate smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  skill-gate stack gate smoke test\n')));
   const home = createFakeHome();
   const root = fs.mkdtempSync(path.join(os.homedir(), '.wf-stack-gate-'));
   try {

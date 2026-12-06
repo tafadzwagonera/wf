@@ -1,35 +1,3 @@
-// Mock chalk before any imports
-jest.mock('chalk', () => {
-  const identity = (value: any) => value;
-  const makeChain = () => {
-    const chain: any = identity;
-    for (const name of [
-      'bold',
-      'dim',
-      'italic',
-      'underline',
-      'inverse',
-      'strikethrough',
-      'black',
-      'red',
-      'green',
-      'yellow',
-      'blue',
-      'magenta',
-      'cyan',
-      'white',
-      'gray',
-      'grey',
-    ]) {
-      chain[name] = identity;
-    }
-    return chain;
-  };
-  const chalk = makeChain();
-  chalk.bold = makeChain();
-  return { default: chalk, ...chalk };
-});
-
 jest.mock('../agents/utils', () => {
   const actual = jest.requireActual('../agents/utils');
   return {
@@ -288,6 +256,21 @@ describe('IssueCreateCommand', () => {
 
     expect(mockReadFileSync).toHaveBeenCalledWith(artifactPath, 'utf-8');
     expect(consoleSpy.mock.calls.some(call => String(call[0]).includes('Only the first repository'))).toBe(true);
+
+    consoleSpy.mockRestore();
+  });
+
+  it('does not print the old empty Ignoring warning when a single repo is provided', async () => {
+    const command = await buildCommand();
+    const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const artifactPath = path.join(getWfHomeDir(), 'repo-a', 'jira', '2026-04-01-46ac9014-ticket-description.md');
+
+    mockExistsSync.mockImplementation(input => String(input) === artifactPath);
+
+    await command.run(['2026-04-01-46ac9014-ticket-description.md'], { repos: ['repo-a'], dryRun: true });
+
+    expect(mockReadFileSync).toHaveBeenCalledWith(artifactPath, 'utf-8');
+    expect(consoleSpy.mock.calls.some(call => String(call[0]).includes('Only the first repository'))).toBe(false);
 
     consoleSpy.mockRestore();
   });

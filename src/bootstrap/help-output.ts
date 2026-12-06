@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from '../common/presentation/theme';
 import { formatCliCommandTokens } from '../common/utils/cli-command-colors';
 import { CommandHelpEntry, CommandHelpOption } from './help-catalog-parser';
 import { FileSystemError } from '../common/utils/errors';
@@ -69,24 +69,24 @@ function formatGlobalHelp(commandHelp: Record<string, CommandHelpEntry>): string
   );
 
   return [
-    `${chalk.bold.cyan('Usage:')} ${chalk.cyan('wf')} <command> [options]`,
+    `${colors.bold(colors.cyan('Usage:'))} ${colors.cyan('wf')} <command> [options]`,
     '',
-    chalk.bold.cyan('Commands:'),
+    colors.bold(colors.cyan('Commands:')),
     ...commandLines,
     '',
-    `${chalk.gray('Use')} ${chalk.cyan('wf')} <command> ${chalk.yellow('--help')} ${chalk.gray('for command-specific details.')}`,
+    `${colors.gray('Use')} ${colors.cyan('wf')} <command> ${colors.yellow('--help')} ${colors.gray('for command-specific details.')}`,
   ].join('\n');
 }
 
 function formatCommandHelp(entry: CommandHelpEntry): string {
   const lines = [
-    ...wrapStyledTokens([chalk.bold.cyan('Usage:'), ...formatCliCommandTokens(entry.usage)], '', '       '),
+    ...wrapStyledTokens([colors.bold(colors.cyan('Usage:')), ...formatCliCommandTokens(entry.usage)], '', '       '),
     '',
     ...wrapText(entry.description),
   ];
 
   if (entry.options?.length) {
-    lines.push('', chalk.bold.cyan('Options:'), ...entry.options.flatMap(option => formatOptionLine(option)));
+    lines.push('', colors.bold(colors.cyan('Options:')), ...entry.options.flatMap(option => formatOptionLine(option)));
   }
 
   if (entry.examples?.length) {

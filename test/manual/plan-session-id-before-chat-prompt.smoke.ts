@@ -9,7 +9,7 @@
  */
 
 import * as crypto from 'node:crypto';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { IssueCommand } from '../../src/commands/issue.command';
@@ -139,7 +139,7 @@ function checkRecordedBeforeChat(): void {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\nSmoke test: plan providerSessionId recorded before chat prompt\n'));
+  console.log(colors.bold(colors.cyan('\nSmoke test: plan providerSessionId recorded before chat prompt\n')));
   const app = await NestFactory.createApplicationContext(AppModule, { logger: false });
   try {
     const command = app.get(IssueCommand);

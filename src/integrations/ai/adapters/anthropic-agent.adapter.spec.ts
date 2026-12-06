@@ -24,6 +24,10 @@ import { isSeaRuntime } from '../../../common/utils/runtime-assets';
 import type { VerificationScript } from '../../../agents/interfaces';
 import type { PlanStep } from '../../../common/types/ai.schema';
 import { createTempDir as createManagedTempDir } from '../../../common/testing/temp-dir';
+import type { CliPresenter } from '../../../common/presentation/cli-presenter.service';
+
+const createMockPresenter = () => ({ agentLine: jest.fn(), accent: jest.fn(), note: jest.fn(), printValue: jest.fn() });
+const mockPresenter = createMockPresenter() as unknown as CliPresenter & ReturnType<typeof createMockPresenter>;
 
 jest.mock('@anthropic-ai/claude-agent-sdk', () => ({
   __esModule: true,
@@ -542,6 +546,23 @@ describe('AnthropicAgentAdapter', () => {
       const costLines = consoleSpy.mock.calls.map(call => String(call[0])).filter(message => message.includes('Cost:'));
       expect(costLines).toHaveLength(1);
       expect(costLines[0]).toContain('Cost: $0.0234 USD');
+    });
+
+    it('prints through the presenter passed as the second constructor argument', async () => {
+      const resultWithCost = makeResultSuccess();
+      (resultWithCost as any).total_cost_usd = 0.0234;
+      mockSdkModule({ query: jest.fn().mockReturnValue(makeSdkSession([resultWithCost])) } as never);
+      const mockPresenter = {
+        agentLine: jest.fn(), accent: jest.fn(), section: jest.fn(), note: jest.fn(),
+        progress: jest.fn(), printValue: jest.fn(), blank: jest.fn(), outcome: jest.fn(),
+      };
+
+      const adapter = new AnthropicAgentAdapter(makeConfigService(), mockPresenter as unknown as CliPresenter);
+      await adapter.generateAndVerify(makeParams());
+
+      expect(mockPresenter.agentLine.mock.calls.map(call => call.slice(0, 2))).toContainEqual([
+        'claude-agent-sdk', 'Cost: $0.0234 USD',
+      ]);
     });
 
     it('prints no cost line when total cost is zero', async () => {
@@ -1534,16 +1555,17 @@ describe('orphan deletion support', () => {
   it('deletes a file inside the repo root and records it as touched', async () => {
     fs.writeFileSync(path.join(repoDir, 'orphan.ts'), 'x');
     const touched = new Set<string>();
-    const result = await deleteRepoFile(repoDir, 'orphan.ts', touched);
+    const result = await deleteRepoFile(repoDir, 'orphan.ts', touched, mockPresenter);
     expect(result.deleted).toBe(true);
     expect(fs.existsSync(path.join(repoDir, 'orphan.ts'))).toBe(false);
     expect([...touched]).toEqual(['orphan.ts']);
+    expect(mockPresenter.agentLine).toHaveBeenCalledWith('claude-agent-sdk', 'File deleted: orphan.ts', 'muted');
   });
 
   it('refuses an absolute path outside the repo root', async () => {
     const target = path.join(outsideDir, 'keep.txt');
     fs.writeFileSync(target, 'x');
-    const result = await deleteRepoFile(repoDir, target, new Set());
+    const result = await deleteRepoFile(repoDir, target, new Set(), mockPresenter);
     expect(result.deleted).toBe(false);
     expect(fs.existsSync(target)).toBe(true);
   });
@@ -1551,7 +1573,7 @@ describe('orphan deletion support', () => {
   it('refuses a ".." escape', async () => {
     const target = path.join(outsideDir, 'keep.txt');
     fs.writeFileSync(target, 'x');
-    const result = await deleteRepoFile(repoDir, '../outside/keep.txt', new Set());
+    const result = await deleteRepoFile(repoDir, '../outside/keep.txt', new Set(), mockPresenter);
     expect(result.deleted).toBe(false);
     expect(fs.existsSync(target)).toBe(true);
   });
@@ -1560,7 +1582,7 @@ describe('orphan deletion support', () => {
     const target = path.join(outsideDir, 'keep.txt');
     fs.writeFileSync(target, 'x');
     fs.symlinkSync(outsideDir, path.join(repoDir, 'link'));
-    const result = await deleteRepoFile(repoDir, 'link/keep.txt', new Set());
+    const result = await deleteRepoFile(repoDir, 'link/keep.txt', new Set(), mockPresenter);
     expect(result.deleted).toBe(false);
     expect(fs.existsSync(target)).toBe(true);
   });
@@ -1571,7 +1593,7 @@ describe('orphan deletion support', () => {
   });
 
   it('allows the DeleteFile tool through canUseTool', async () => {
-    const canUseTool = buildCanUseTool(new Set(), {});
+    const canUseTool = buildCanUseTool(new Set(), {}, mockPresenter);
     const decision = await canUseTool('mcp__wf__DeleteFile', { path: 'a.ts' }, {} as never);
     expect(decision?.behavior).toBe('allow');
   });
@@ -1610,7 +1632,7 @@ describe('buildSdkOptions executable resolution', () => {
     mockIsSeaRuntime.mockReturnValue(true);
     mockLocateClaude.mockReturnValue('/opt/claude/bin/claude');
 
-    const options = buildSdkOptions(createMockSdkOptionsParams());
+    const options = buildSdkOptions(createMockSdkOptionsParams(), mockPresenter);
 
     expect(options.pathToClaudeCodeExecutable).toBe('/opt/claude/bin/claude');
     expect(mockLocateClaude).toHaveBeenCalledTimes(1);
@@ -1621,7 +1643,7 @@ describe('buildSdkOptions executable resolution', () => {
     mockIsSeaRuntime.mockReturnValue(true);
     mockLocateClaude.mockReturnValue(undefined);
 
-    expect(() => buildSdkOptions(createMockSdkOptionsParams())).toThrow(/claude.*PATH/s);
+    expect(() => buildSdkOptions(createMockSdkOptionsParams(), mockPresenter)).toThrow(/claude.*PATH/s);
     expect(mockLocateClaude).toHaveBeenCalledTimes(1);
   });
 
@@ -1630,14 +1652,14 @@ describe('buildSdkOptions executable resolution', () => {
     mockLocateClaude.mockReturnValue('/opt/claude/cli.js');
     mockIsNodeOnPath.mockReturnValue(false);
 
-    expect(() => buildSdkOptions(createMockSdkOptionsParams())).toThrow(/node.*PATH/s);
+    expect(() => buildSdkOptions(createMockSdkOptionsParams(), mockPresenter)).toThrow(/node.*PATH/s);
     expect(mockIsNodeOnPath).toHaveBeenCalledTimes(1);
   });
 
   it('omits pathToClaudeCodeExecutable outside a SEA binary', () => {
     mockIsSeaRuntime.mockReturnValue(false);
 
-    const options = buildSdkOptions(createMockSdkOptionsParams());
+    const options = buildSdkOptions(createMockSdkOptionsParams(), mockPresenter);
 
     expect(options.pathToClaudeCodeExecutable).toBeUndefined();
     expect(mockLocateClaude).not.toHaveBeenCalled();

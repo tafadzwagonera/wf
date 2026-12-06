@@ -314,7 +314,12 @@ export const rewritePlan = (harness: ImplementHarness, plannedFiles: string[], o
   fs.writeFileSync(harness.planPath, buildPlanJson(path.basename(harness.repoDir), plannedFiles, overrides), 'utf-8');
 };
 
-const buildImplementEnv = (harness: ImplementHarness, extraEnv: Record<string, string>): NodeJS.ProcessEnv => ({
+const withoutUnsetKeys = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined));
+
+const buildImplementEnv = (
+  harness: ImplementHarness, extraEnv: Record<string, string | undefined>,
+): NodeJS.ProcessEnv => withoutUnsetKeys({
   ...process.env,
   ...extraEnv,
   HOME: harness.homeDir,
@@ -322,7 +327,7 @@ const buildImplementEnv = (harness: ImplementHarness, extraEnv: Record<string, s
 });
 
 export const runImplement = (
-  harness: ImplementHarness, timeoutMs = 60_000, extraEnv: Record<string, string> = {},
+  harness: ImplementHarness, timeoutMs = 60_000, extraEnv: Record<string, string | undefined> = {},
 ): RunResult => {
   const env = buildImplementEnv(harness, extraEnv);
   const result = spawnSync(

@@ -14,7 +14,7 @@
 import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 
 const repoRoot = path.join(__dirname, '..', '..');
@@ -119,7 +119,7 @@ function checkSourceErrorMessages(): void {
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n🧪 config-wording migration smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n🧪 config-wording migration smoke test\n')));
   checkGenerateHelp();
   checkCreateHelp();
   checkCatalogWording();

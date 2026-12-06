@@ -54,7 +54,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { StepSpecFidelityService } from '../../src/agents/step-spec-fidelity.service';
@@ -138,7 +138,7 @@ const runFidelityWithCliBackend = async (repoDir: string): Promise<void> => {
 };
 
 const main = async (): Promise<void> => {
-  console.log(chalk.bold.cyan('\n  planStepVerification backend fidelity routing smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  planStepVerification backend fidelity routing smoke test\n')));
   const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-fidelity-backend-'));
   try {
     initRepo(repoDir);

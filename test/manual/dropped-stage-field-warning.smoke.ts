@@ -11,7 +11,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { initializeWfConfig } from '../../src/config/wf-config-loader';
 import { createReporter, summarise } from './support/reporter';
 
@@ -67,7 +67,7 @@ async function loadAndObserve(dir: string): Promise<{ warnings: string[]; newLog
 }
 
 async function checkUnsupportedSkillsRejected(tempDirs: string[]): Promise<void> {
-  console.log(chalk.bold('\n  Scenario: stages.generate.skills is rejected at load\n'));
+  console.log(colors.bold('\n  Scenario: stages.generate.skills is rejected at load\n'));
   const dir = makeTempConfig('wf-rejected-field-', ["    generate: { provider: 'anthropic', skills: ['writing-plans'] },"]);
   tempDirs.push(dir);
   const error = await initializeWfConfig(dir).then(
@@ -83,7 +83,7 @@ async function checkUnsupportedSkillsRejected(tempDirs: string[]): Promise<void>
 }
 
 async function checkCarriedConfigStaysQuiet(tempDirs: string[]): Promise<void> {
-  console.log(chalk.bold('\n  Scenario: fully-carried config emits no warning\n'));
+  console.log(colors.bold('\n  Scenario: fully-carried config emits no warning\n'));
   const dir = makeTempConfig('wf-carried-field-', ["    implement: { provider: 'anthropic', skills: ['coding-style'], figma: true },"]);
   tempDirs.push(dir);
   const { warnings, newLogEntries } = await loadAndObserve(dir);
@@ -92,7 +92,7 @@ async function checkCarriedConfigStaysQuiet(tempDirs: string[]): Promise<void> {
 }
 
 async function checkIntentionalModelStripStaysQuiet(tempDirs: string[]): Promise<void> {
-  console.log(chalk.bold('\n  Scenario: intentional implement model strip emits no warning\n'));
+  console.log(colors.bold('\n  Scenario: intentional implement model strip emits no warning\n'));
   const dir = makeTempConfig('wf-intentional-drop-', [
     "    implement: { provider: 'anthropic', model: 'claude-sonnet-4-6', models: { mechanical: 'claude-haiku-4-5-20251001' } },",
   ]);
@@ -102,7 +102,7 @@ async function checkIntentionalModelStripStaysQuiet(tempDirs: string[]): Promise
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\n  Dropped stage field warning smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  Dropped stage field warning smoke test\n')));
   const tempDirs: string[] = [];
   try {
     await checkUnsupportedSkillsRejected(tempDirs);

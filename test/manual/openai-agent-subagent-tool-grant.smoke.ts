@@ -32,7 +32,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { cleanupReviewHarness, distMainPath, setupReviewHarness } from './support/review-cli-harness';
 import { cleanupPlanHarness, setupPlanHarness } from './support/plan-cli-harness';
 import {
@@ -202,7 +202,7 @@ const failMissingDist = (): never => {
 };
 
 const main = async (): Promise<void> => {
-  console.log(chalk.bold.cyan('\n  OpenAI agent sub-agent tool grant — smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  OpenAI agent sub-agent tool grant — smoke test\n')));
   if (!fs.existsSync(distMainPath)) failMissingDist();
   await verifyReviewScenario();
   await verifyPlanScenario();

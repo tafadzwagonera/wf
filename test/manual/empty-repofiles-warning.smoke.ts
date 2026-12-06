@@ -8,7 +8,7 @@
  *   2. buildPlanContext renders "(none listed)" for empty trackedFilePaths.
  *   3. ⚠ icon (U+26A0) is used consistently — no ⚠️ (U+26A0 U+FE0F) remains.
  */
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { buildPlanContext } from '../../src/integrations/ai/adapters/shared-routing';
@@ -19,10 +19,10 @@ let failed = 0;
 
 const assert = (label: string, condition: boolean): void => {
   if (condition) {
-    console.log(chalk.green(`  ✓ ${label}`));
+    console.log(colors.green(`  ✓ ${label}`));
     passed++;
   } else {
-    console.log(chalk.red(`  ✗ ${label}`));
+    console.log(colors.red(`  ✗ ${label}`));
     failed++;
   }
 };
@@ -76,17 +76,17 @@ function findEmojiWarnings(srcDir: string): string[] {
 function checkNoEmojiWarnings(warnings: string[]): void {
   assert('No ⚠️ (U+26A0 U+FE0F) in src/', warnings.length === 0);
   for (const loc of warnings) {
-    console.log(chalk.red(`    ⚠️ at ${loc}`));
+    console.log(colors.red(`    ⚠️ at ${loc}`));
   }
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold('\nSmoke test: empty repoFiles warning\n'));
+  console.log(colors.bold('\nSmoke test: empty repoFiles warning\n'));
   const ctx = buildTestContext();
   checkContextShowsNoneListed(ctx);
   const srcDir = path.resolve(__dirname, '../../src');
   checkNoEmojiWarnings(findEmojiWarnings(srcDir));
-  console.log(chalk.bold(`\n  ${passed} passed, ${failed} failed\n`));
+  console.log(colors.bold(`\n  ${passed} passed, ${failed} failed\n`));
   if (failed > 0) process.exit(1);
 }
 

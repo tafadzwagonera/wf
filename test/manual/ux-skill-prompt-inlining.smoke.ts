@@ -16,7 +16,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
 import { initializeWfConfig } from '../../src/config/wf-config-loader';
 import { buildSkillPromptFragment } from '../../src/skills';
@@ -50,7 +50,7 @@ const fragmentFor = async (skills: string[]): Promise<string> => {
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
   try {
     const ids = app.get(ConfigService).get<string[]>('stages.implement.skills') ?? [];
-    return await buildSkillPromptFragment(ids, backendLabel, chalk.gray);
+    return await buildSkillPromptFragment(ids, backendLabel, colors.gray);
   } finally {
     await app.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -58,7 +58,7 @@ const fragmentFor = async (skills: string[]): Promise<string> => {
 };
 
 const checkDistAsset = (): void => {
-  console.log(chalk.bold('Test 1: dist ships the ux skill'));
+  console.log(colors.bold('Test 1: dist ships the ux skill'));
   const distFile = path.join(repoRoot, 'dist', 'skills', 'content', 'ux', 'SKILL.md');
   const distContent = fs.existsSync(distFile) ? fs.readFileSync(distFile) : undefined;
   assert('dist ux SKILL.md exists', distContent !== undefined, distFile);
@@ -69,7 +69,7 @@ const checkDistAsset = (): void => {
 };
 
 const checkFragmentWithUx = async (): Promise<void> => {
-  console.log(chalk.bold('\nTest 2: ux configured'));
+  console.log(colors.bold('\nTest 2: ux configured'));
   const fragment = await fragmentFor(['ux']);
   assert(`fragment contains ${motionMarker}`, fragment.includes(motionMarker));
   assert('fragment omits RTK Query', !fragment.includes('RTK Query'));
@@ -77,13 +77,13 @@ const checkFragmentWithUx = async (): Promise<void> => {
 };
 
 const checkFragmentWithoutUx = async (): Promise<void> => {
-  console.log(chalk.bold('\nTest 3: ux not configured'));
+  console.log(colors.bold('\nTest 3: ux not configured'));
   const fragment = await fragmentFor(['typescript']);
   assert(`fragment omits ${motionMarker}`, !fragment.includes(motionMarker));
 };
 
 const main = async (): Promise<void> => {
-  console.log(chalk.bold.cyan('\n  ux skill prompt inlining smoke test\n'));
+  console.log(colors.bold(colors.cyan('\n  ux skill prompt inlining smoke test\n')));
   checkDistAsset();
   await checkFragmentWithUx();
   await checkFragmentWithoutUx();

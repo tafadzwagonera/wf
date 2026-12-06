@@ -16,7 +16,7 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { GitService } from '../../src/integrations/git/git.service';
-import chalk from 'chalk';
+import { colors } from './support/colors';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
@@ -122,7 +122,7 @@ async function runAllScenarios(gitService: GitService, dirs: string[]): Promise<
 }
 
 async function main(): Promise<void> {
-  console.log(chalk.bold.cyan('\nSmoke test: GitService.resetSoftToCommit\n'));
+  console.log(colors.bold(colors.cyan('\nSmoke test: GitService.resetSoftToCommit\n')));
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
   const gitService = app.get(GitService);
   const dirs: string[] = [];
