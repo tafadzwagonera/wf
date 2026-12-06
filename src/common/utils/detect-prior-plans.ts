@@ -88,6 +88,7 @@ type PlanDetailsResult = {
   risks?: string[];
   verification?: PlanCorrelationMatch['verification'];
   sourceSnippets: SourceSnippet[];
+  unreadablePaths?: string[];
   totalChars: number;
 };
 
@@ -253,33 +254,53 @@ export const formatPriorPlansPromptSection = (ctx: PriorPlanContext): string => 
   return lines.join('\n').slice(0, FORMAT_MAX_CHARS);
 };
 
-const readSourceFile = (filePath: string, repoDir: string, opts: LoadPlanOpts): SourceSnippet | null => {
-  const resolved = path.resolve(repoDir, filePath);
-  if (!resolved.startsWith(path.resolve(repoDir))) return null;
+const stripWorktreePrefix = (filePath: string, repoName: string): string => {
+  const [firstSegment, ...rest] = filePath.split('/');
+  const hasPrefix = firstSegment === repoName || firstSegment.startsWith(`${repoName}-`);
+  return hasPrefix && rest.length > 0 ? rest.join('/') : filePath;
+};
+
+const readSnippetContent = (resolved: string, opts: LoadPlanOpts): string | null => {
+  const raw = fs.readFileSync(resolved, 'utf-8');
+  if (raw.slice(0, 512).includes('\0')) return null;
+  const lines = raw.split('\n').slice(0, opts.maxLinesPerFile).join('\n');
+  return lines.slice(0, opts.maxTotalChars - opts.currentTotalChars);
+};
+
+const findReadableCandidate = (candidates: string[], repoDir: string): string | undefined => {
+  const root = path.resolve(repoDir);
+  return candidates.find(candidate => {
+    const resolved = path.resolve(repoDir, candidate);
+    return resolved.startsWith(root) && fs.existsSync(resolved);
+  });
+};
+
+const readSourceFile = (
+  filePath: string, repoDir: string, repoName: string, opts: LoadPlanOpts
+): SourceSnippet | null => {
+  const candidates = [...new Set([filePath, stripWorktreePrefix(filePath, repoName)])];
+  const candidate = findReadableCandidate(candidates, repoDir);
+  if (!candidate) return null;
   try {
-    if (!fs.existsSync(resolved)) return null;
-    const raw = fs.readFileSync(resolved, 'utf-8');
-    if (raw.slice(0, 512).includes('\0')) return null;
-    const lines = raw.split('\n').slice(0, opts.maxLinesPerFile).join('\n');
-    const capped = lines.slice(0, opts.maxTotalChars - opts.currentTotalChars);
-    return { filePath, content: capped };
+    const content = readSnippetContent(path.resolve(repoDir, candidate), opts);
+    return content === null ? null : { filePath: candidate, content };
   } catch { return null; }
 };
 
 const readSourceSnippets = (
-  affectedFiles: string[], repoDir: string, opts: LoadPlanOpts
-): { snippets: SourceSnippet[]; totalChars: number } => {
+  affectedFiles: string[], repoDir: string, repoName: string, opts: LoadPlanOpts
+): { snippets: SourceSnippet[]; unreadablePaths: string[]; totalChars: number } => {
   const snippets: SourceSnippet[] = [];
+  const unreadablePaths: string[] = [];
   let totalChars = opts.currentTotalChars;
   for (const filePath of affectedFiles.slice(0, opts.maxFiles)) {
     if (totalChars >= opts.maxTotalChars) break;
-    const snippet = readSourceFile(filePath, repoDir, { ...opts, currentTotalChars: totalChars });
-    if (snippet) {
-      snippets.push(snippet);
-      totalChars += snippet.content.length;
-    }
+    const snippet = readSourceFile(filePath, repoDir, repoName, { ...opts, currentTotalChars: totalChars });
+    if (!snippet) unreadablePaths.push(filePath);
+    if (snippet) snippets.push(snippet);
+    totalChars += snippet?.content.length ?? 0;
   }
-  return { snippets, totalChars };
+  return { snippets, unreadablePaths, totalChars };
 };
 
 /**
@@ -287,13 +308,14 @@ const readSourceSnippets = (
  */
 const loadPlanDetails = (plan: PriorPlanSummary, repoDir: string, opts: LoadPlanOpts): PlanDetailsResult => {
   try {
-    const raw = fs.readFileSync(plan.artifactPath, 'utf-8');
-    const parsed = parsePlanArtifact(raw, plan.artifactPath);
+    const parsed = parsePlanArtifact(fs.readFileSync(plan.artifactPath, 'utf-8'), plan.artifactPath);
     const affectedFiles = extractAffectedFilePaths(parsed.affectedFiles);
-    const { snippets, totalChars } = readSourceSnippets(affectedFiles, repoDir, opts);
+    const repoName = path.basename(repoDir);
+    const { snippets, unreadablePaths, totalChars } = readSourceSnippets(affectedFiles, repoDir, repoName, opts);
     return {
       affectedFiles, affectedFilesContext: parsed.affectedFilesContext as string[] | undefined,
-      risks: formatPlanRisks(parsed.risks), verification: parsed.verification, sourceSnippets: snippets, totalChars,
+      risks: formatPlanRisks(parsed.risks), verification: parsed.verification,
+      sourceSnippets: snippets, unreadablePaths, totalChars,
     };
   } catch {
     return { sourceSnippets: [], totalChars: opts.currentTotalChars };
@@ -379,6 +401,7 @@ const buildCorrelationMatch = (
   estimatedComplexity: plan.estimatedComplexity, overlapScore, sharedKeywords, sharedTopics, matchSource,
   affectedFiles: details.affectedFiles, affectedFilesContext: details.affectedFilesContext,
   risks: details.risks, verification: details.verification, sourceSnippets: details.sourceSnippets,
+  unreadablePaths: details.unreadablePaths,
 });
 
 const gatherCorrelationMatches = (
@@ -472,8 +495,10 @@ const matchedOnWording: Record<PlanCorrelationMatch['matchSource'], string> = {
 
 export const formatPlanCorrelationReport = (result: PlanCorrelationResult): string[] => {
   if (result.matches.length === 0) return [`No prior plans correlated (${result.repoName})`];
-  const matchLines = result.matches.map(
-    match => `  - ${match.filename} [${match.action}] overlap ${match.overlapScore.toFixed(2)} / 1 (${matchedOnWording[match.matchSource]})`
-  );
+  const matchLines = result.matches.flatMap(match => {
+    const line = `  - ${match.filename} [${match.action}] overlap ${match.overlapScore.toFixed(2)} / 1 (${matchedOnWording[match.matchSource]})`;
+    if (!match.unreadablePaths?.length) return [line];
+    return [line, `    unreadable source paths: ${match.unreadablePaths.join(', ')}`];
+  });
   return [`Correlated prior plans (${result.repoName}):`, ...matchLines];
 };

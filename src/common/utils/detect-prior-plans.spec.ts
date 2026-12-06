@@ -445,6 +445,74 @@ describe('correlatePlans', () => {
   });
 });
 
+describe('correlatePlans worktree-prefixed affected paths', () => {
+  const ARTIFACT_PATH = '/fake/plan.json';
+  const SOURCE_CONTENT = 'export const a = 1;';
+
+  const correlateWithAffectedFile = (affectedFile: string, repoDir: string, existingPaths: string[]) => {
+    const plans = createMockPriorPlanContext({
+      plans: [createMockPriorPlanSummary({ keywords: ['PricingService'], artifactPath: ARTIFACT_PATH })],
+    });
+    mockReadFileSync.mockImplementation((input: fs.PathOrFileDescriptor) =>
+      String(input) === ARTIFACT_PATH ? JSON.stringify(createMockPlanJson()) : SOURCE_CONTENT
+    );
+    mockParsePlanArtifact.mockReturnValue(createMockPlanJson({ affectedFiles: [affectedFile] }) as any);
+    mockExistsSync.mockImplementation((input: fs.PathLike) => existingPaths.includes(String(input)));
+    return correlatePlans('Fix PricingService timeout', plans, repoDir);
+  };
+
+  const readCalls = () => mockReadFileSync.mock.calls.map(([input]) => String(input));
+
+  beforeEach(() => {
+    mockReadFileSync.mockClear();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('loads the snippet from the repo-relative path when the affected path carries a worktree prefix', () => {
+    const result = correlateWithAffectedFile('wf-2026-12-04-abc/src/a.ts', '/repos/wf', ['/repos/wf/src/a.ts']);
+
+    expect(result.matches[0].sourceSnippets).toEqual([{ filePath: 'src/a.ts', content: SOURCE_CONTENT }]);
+    expect(readCalls()).toContain('/repos/wf/src/a.ts');
+  });
+
+  it('loads the snippet when run from inside the worktree directory', () => {
+    const result = correlateWithAffectedFile(
+      'wf-2026-12-04-abc/src/a.ts', '/repos/wf-2026-12-04-abc', ['/repos/wf-2026-12-04-abc/src/a.ts']
+    );
+
+    expect(result.matches[0].sourceSnippets).toEqual([{ filePath: 'src/a.ts', content: SOURCE_CONTENT }]);
+    expect(readCalls()).toContain('/repos/wf-2026-12-04-abc/src/a.ts');
+  });
+
+  it('loads an unprefixed affected path as written', () => {
+    const result = correlateWithAffectedFile('src/a.ts', '/repos/wf', ['/repos/wf/src/a.ts']);
+
+    expect(result.matches[0].sourceSnippets).toEqual([{ filePath: 'src/a.ts', content: SOURCE_CONTENT }]);
+    expect(readCalls()).toContain('/repos/wf/src/a.ts');
+  });
+
+  it('reads a real top-level folder that starts with the repo name as written', () => {
+    const result = correlateWithAffectedFile('wf-tools/x.ts', '/repos/wf', ['/repos/wf/wf-tools/x.ts']);
+
+    expect(result.matches[0].sourceSnippets).toEqual([{ filePath: 'wf-tools/x.ts', content: SOURCE_CONTENT }]);
+    expect(readCalls()).toContain('/repos/wf/wf-tools/x.ts');
+  });
+
+  it('reports a path that exists in neither form as unreadable and prints it in the report', () => {
+    const result = correlateWithAffectedFile('wf-2026-12-04-abc/src/a.ts', '/repos/wf', []);
+
+    expect(result.matches[0].sourceSnippets).toHaveLength(0);
+    expect(result.matches[0].unreadablePaths).toEqual(['wf-2026-12-04-abc/src/a.ts']);
+    expect(readCalls()).not.toContain('/repos/wf/src/a.ts');
+    expect(formatPlanCorrelationReport(result)).toContain(
+      '    unreadable source paths: wf-2026-12-04-abc/src/a.ts'
+    );
+  });
+});
+
 describe('correlatePlans short-content scoring', () => {
   afterEach(() => {
     jest.restoreAllMocks();

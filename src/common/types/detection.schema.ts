@@ -202,6 +202,7 @@ export const planCorrelationMatchSchema = z.object({
   risks: z.array(z.string()).optional(),
   verification: planVerificationConfigSchema.optional(),
   sourceSnippets: z.array(sourceSnippetSchema),
+  unreadablePaths: z.array(z.string()).optional(),
 });
 
 export const planCorrelationResultSchema = z.object({
