@@ -243,7 +243,9 @@ describe('StageAgentService', () => {
       item: { type: 'tool_call_output_item', rawItem: { type: 'function_call_result', callId, name }, output },
     });
 
-    const runNarration = async (events: unknown[]): Promise<string[][]> => {
+    let appendSpy: jest.SpyInstance;
+
+    const runNarration = async (events: unknown[], withProgress = true): Promise<string[][]> => {
       async function* stream() {
         for (const event of events) yield event;
       }
@@ -252,29 +254,51 @@ describe('StageAgentService', () => {
       };
       const service = new StageAgentService(createConfigService());
       const onProgress = jest.fn();
-      await (service as any).processOpenAiStageResult({}, fakeRunner, { repoDir: '/tmp/repo' }, 'input', 16, onProgress);
+      await (service as any).processOpenAiStageResult(
+        {}, fakeRunner, { repoDir: '/tmp/repo' }, 'input', 16, withProgress ? onProgress : undefined
+      );
       expect(fakeRunner.run).toHaveBeenCalledTimes(1);
       return onProgress.mock.calls;
     };
+
+    const subAgentLogs = (): string[][] =>
+      appendSpy.mock.calls.filter(call => call[2] === 'sub-agent');
+
+    beforeEach(() => {
+      appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+    });
 
     afterEach(() => {
       jest.restoreAllMocks();
     });
 
-    it('narrates the full sub-agent brief and report for Task tool calls', async () => {
+    it('logs the full sub-agent brief and report for Task tool calls instead of narrating them', async () => {
       const calls = await runNarration([
         toolCalled('c1', 'Task', { description: 'Trace callers', prompt: brief }),
         toolOutput('c1', 'Task', report),
       ]);
       expect(calls).toEqual([
         ['  [openai-agent] Running: Task(Trace callers)'],
-        [`  [openai-agent] Sub-agent brief (Trace callers):\n${brief}`],
         ['  [openai-agent] Tool completed: Task'],
-        [`  [openai-agent] Sub-agent report (Trace callers):\n${report}`],
+      ]);
+      expect(subAgentLogs()).toEqual([
+        ['INFO', `  [openai-agent] Sub-agent brief (Trace callers):\n${brief}`, 'sub-agent'],
+        ['INFO', `  [openai-agent] Sub-agent report (Trace callers):\n${report}`, 'sub-agent'],
       ]);
     });
 
-    it('emits no brief or report lines for ordinary tools or un-briefed call ids', async () => {
+    it('logs the brief and report when no progress callback is supplied', async () => {
+      await runNarration([
+        toolCalled('c1', 'Task', { description: 'Trace callers', prompt: brief }),
+        toolOutput('c1', 'Task', report),
+      ], false);
+      expect(subAgentLogs()).toEqual([
+        ['INFO', `  [openai-agent] Sub-agent brief (Trace callers):\n${brief}`, 'sub-agent'],
+        ['INFO', `  [openai-agent] Sub-agent report (Trace callers):\n${report}`, 'sub-agent'],
+      ]);
+    });
+
+    it('logs no brief or report for ordinary tools or un-briefed call ids', async () => {
       const calls = await runNarration([
         toolCalled('c2', 'read_file', { path: 'src/a.ts' }),
         toolOutput('c2', 'read_file', 'contents'),
@@ -285,17 +309,18 @@ describe('StageAgentService', () => {
         ['  [openai-agent] Tool completed: read_file'],
         ['  [openai-agent] Tool completed: Task'],
       ]);
+      expect(subAgentLogs()).toEqual([]);
     });
 
-    it('serializes a non-string Task output as JSON in the sub-agent report', async () => {
-      const calls = await runNarration([
+    it('serializes a non-string Task output as JSON in the logged sub-agent report', async () => {
+      await runNarration([
         toolCalled('c1', 'Task', { description: 'Trace callers', prompt: 'brief' }),
         toolOutput('c1', 'Task', { ok: true }),
       ]);
-      expect(calls.at(-1)).toEqual(['  [openai-agent] Sub-agent report (Trace callers):\n{"ok":true}']);
+      expect(subAgentLogs().at(-1)).toEqual(['INFO', '  [openai-agent] Sub-agent report (Trace callers):\n{"ok":true}', 'sub-agent']);
     });
 
-    it('emits no brief or report lines when the Task arguments are not valid JSON', async () => {
+    it('logs no brief or report when the Task arguments are not valid JSON', async () => {
       const unparsableCall = {
         type: 'run_item_stream_event',
         name: 'tool_called',
@@ -306,16 +331,15 @@ describe('StageAgentService', () => {
       };
       const lines = (await runNarration([unparsableCall, toolOutput('c1', 'Task', report)])).map(call => call[0]);
       expect(lines).toContain('  [openai-agent] Running: Task()');
-      expect(lines.some(line => line.includes('Sub-agent brief'))).toBe(false);
-      expect(lines.some(line => line.includes('Sub-agent report'))).toBe(false);
+      expect(subAgentLogs()).toEqual([]);
     });
 
-    it('reports an empty string as JSON when a briefed Task call has no output', async () => {
-      const calls = await runNarration([
+    it('logs an empty string as JSON when a briefed Task call has no output', async () => {
+      await runNarration([
         toolCalled('c1', 'Task', { description: 'Trace callers', prompt: 'brief' }),
         toolOutput('c1', 'Task', undefined),
       ]);
-      expect(calls.at(-1)).toEqual(['  [openai-agent] Sub-agent report (Trace callers):\n""']);
+      expect(subAgentLogs().at(-1)).toEqual(['INFO', '  [openai-agent] Sub-agent report (Trace callers):\n""', 'sub-agent']);
     });
   });
 
@@ -2645,7 +2669,8 @@ describe('StageAgentService', () => {
       expect(onProgress.mock.calls).toEqual([['  [claude-cli] Running: Bash(ls)']]);
     });
 
-    it('narrates the full sub-agent brief and report for Task tool calls', async () => {
+    it('logs the full sub-agent brief and report for Task tool calls instead of narrating them', async () => {
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       const brief = 'Trace callers of refund().\nCite file:line evidence only.';
       const report = 'refund() is called from src/api.js:12 behind an admin flag.';
       async function* taskStream() {
@@ -2665,14 +2690,33 @@ describe('StageAgentService', () => {
 
       expect(spawnCli).toHaveBeenCalledTimes(1);
       expect(spawnCli).toHaveBeenCalledWith([], expect.any(String), 'test', undefined, expect.any(Number), undefined);
-      expect(onProgress.mock.calls).toEqual([
-        ['  [claude-cli] Running: Task(Trace callers)'],
-        [`  [claude-cli] Sub-agent brief (Trace callers):\n${brief}`],
-        [`  [claude-cli] Sub-agent report (Trace callers):\n${report}`],
-      ]);
+      expect(onProgress.mock.calls).toEqual([['  [claude-cli] Running: Task(Trace callers)']]);
+      expect(appendSpy.mock.calls).toContainEqual(['INFO', `  [claude-cli] Sub-agent brief (Trace callers):\n${brief}`, 'sub-agent']);
+      expect(appendSpy.mock.calls).toContainEqual(['INFO', `  [claude-cli] Sub-agent report (Trace callers):\n${report}`, 'sub-agent']);
     });
 
-    it('narrates a background sub-agent report from its task notification', async () => {
+    it('logs the sub-agent brief and report when no progress callback is supplied', async () => {
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      async function* taskStream() {
+        yield {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 't1', name: 'Task', input: { description: 'Trace callers', prompt: 'Trace refund().' } }] },
+        };
+        yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'Report' }] } };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      spawnCli.mockReturnValue(taskStream());
+      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
+
+      expect(appendSpy.mock.calls).toContainEqual(['INFO', '  [claude-cli] Sub-agent brief (Trace callers):\nTrace refund().', 'sub-agent']);
+      expect(appendSpy.mock.calls).toContainEqual(['INFO', '  [claude-cli] Sub-agent report (Trace callers):\nReport', 'sub-agent']);
+    });
+
+    it('logs a background sub-agent report from its task notification', async () => {
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-subagent-output-'));
       const outputFile = path.join(outputDir, 'task.output');
       const transcript = [
@@ -2714,14 +2758,14 @@ describe('StageAgentService', () => {
 
       expect(spawnCli).toHaveBeenCalledTimes(1);
       expect(spawnCli).toHaveBeenCalledWith([], expect.any(String), 'test', undefined, expect.any(Number), undefined);
-      expect(onProgress.mock.calls).toEqual([
-        ['  [claude-cli] Running: Agent(Trace callers)'],
-        ['  [claude-cli] Sub-agent brief (Trace callers):\nTrace refund().'],
-        ['  [claude-cli] Sub-agent report (Trace callers):\nFull report: refund() is only reachable\nbehind the admin flag (src/api.js:12).'],
-      ]);
+      expect(onProgress.mock.calls).toEqual([['  [claude-cli] Running: Agent(Trace callers)']]);
+      expect(appendSpy.mock.calls).toContainEqual(['INFO', '  [claude-cli] Sub-agent brief (Trace callers):\nTrace refund().', 'sub-agent']);
+      expect(appendSpy.mock.calls).toContainEqual(['INFO', '  [claude-cli] Sub-agent report (Trace callers):\nFull report: refund() is only reachable\nbehind the admin flag (src/api.js:12).', 'sub-agent']);
+      expect(appendSpy.mock.calls.filter(call => call[2] === 'sub-agent')).toHaveLength(2);
     });
 
     it('falls back to the task notification summary when the output file is unreadable', async () => {
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       async function* backgroundTaskStream() {
         yield {
           type: 'assistant',
@@ -2743,7 +2787,59 @@ describe('StageAgentService', () => {
 
       expect(spawnCli).toHaveBeenCalledTimes(1);
       expect(spawnCli).toHaveBeenCalledWith([], expect.any(String), 'test', undefined, expect.any(Number), undefined);
-      expect(onProgress.mock.calls.at(-1)).toEqual(['  [claude-cli] Sub-agent report (Trace callers):\nOnly the summary survived.']);
+      expect(appendSpy.mock.calls).toContainEqual(['INFO', '  [claude-cli] Sub-agent report (Trace callers):\nOnly the summary survived.', 'sub-agent']);
+      expect(onProgress.mock.calls).toEqual([['  [claude-cli] Running: Task(Trace callers)']]);
+    });
+
+    it('logs a brief before its report when both arrive in one message in reverse order', async () => {
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      async function* reversedStream() {
+        yield {
+          type: 'assistant',
+          message: {
+            content: [
+              { type: 'tool_result', tool_use_id: 't1', content: 'Report' },
+              { type: 'tool_use', id: 't1', name: 'Task', input: { description: 'Trace callers', prompt: 'Trace refund().' } },
+            ],
+          },
+        };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      spawnCli.mockReturnValue(reversedStream());
+      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
+
+      const logged = appendSpy.mock.calls.filter(call => call[2] === 'sub-agent');
+      expect(logged).toEqual([
+        ['INFO', '  [claude-cli] Sub-agent brief (Trace callers):\nTrace refund().', 'sub-agent'],
+        ['INFO', '  [claude-cli] Sub-agent report (Trace callers):\nReport', 'sub-agent'],
+      ]);
+    });
+
+    it('logs no report when the sub-agent result text is empty', async () => {
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      async function* emptyReportStream() {
+        yield {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 't1', name: 'Task', input: { description: 'Trace callers', prompt: 'Trace refund().' } }] },
+        };
+        yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: '   ' }] } };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      spawnCli.mockReturnValue(emptyReportStream());
+      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const onProgress = jest.fn();
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys', onProgress });
+
+      const logged = appendSpy.mock.calls.filter(call => call[2] === 'sub-agent');
+      expect(logged).toEqual([
+        ['INFO', '  [claude-cli] Sub-agent brief (Trace callers):\nTrace refund().', 'sub-agent'],
+      ]);
+      expect(onProgress.mock.calls).toEqual([['  [claude-cli] Running: Task(Trace callers)']]);
     });
 
     it('only narrates the start of an SDK sub-agent task', async () => {

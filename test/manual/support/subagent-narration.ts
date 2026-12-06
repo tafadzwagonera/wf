@@ -1,11 +1,11 @@
-/**
- * Parsers for sub-agent narration printed by wf stages: section collection for brief/report
- * blocks and brief-wording checks shared by the live sub-agent judgment smoke tests.
- */
-const statusPrefixes = ['✔', '🤖'];
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
-const isNarrationBoundary = (line: string): boolean =>
-  /^\s*\[[\w-]+\] /.test(line) || statusPrefixes.some(prefix => line.startsWith(prefix));
+/**
+ * Parsers for sub-agent narration written to the agent log by wf stages: section collection for
+ * brief/report blocks and brief-wording checks shared by the live sub-agent judgment smoke tests.
+ */
+const LOG_ENTRY_START_PATTERN = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z \[[A-Z]+\] /;
 
 type SectionCollector = { sections: string[]; current: string[] | null };
 
@@ -15,24 +15,30 @@ const closeSection = (collector: SectionCollector): void => {
 };
 
 const consumeLine = (collector: SectionCollector, line: string, marker: string): void => {
+  if (LOG_ENTRY_START_PATTERN.test(line)) closeSection(collector);
   if (line.includes(marker)) {
     closeSection(collector);
     collector.current = [];
     return;
   }
-  if (collector.current === null) return;
-  if (isNarrationBoundary(line)) {
-    closeSection(collector);
-    return;
-  }
-  collector.current.push(line);
+  if (collector.current !== null) collector.current.push(line);
 };
 
-export const collectSections = (stdout: string, marker: string): string[] => {
+export const collectLoggedSections = (logText: string, marker: string): string[] => {
   const collector: SectionCollector = { sections: [], current: null };
-  for (const line of stdout.split('\n')) consumeLine(collector, line, marker);
+  for (const line of logText.split('\n')) consumeLine(collector, line, marker);
   closeSection(collector);
   return collector.sections;
+};
+
+export const readAgentLogs = (homeDir: string): string => {
+  const logDir = path.join(homeDir, '.wf', 'logs');
+  if (!fs.existsSync(logDir)) return '';
+  return fs.readdirSync(logDir)
+    .filter(name => name.startsWith('agent-') && name.endsWith('.log'))
+    .sort((a, b) => a.localeCompare(b))
+    .map(name => fs.readFileSync(path.join(logDir, name), 'utf-8'))
+    .join('');
 };
 
 const verdictInstructionPatterns = [

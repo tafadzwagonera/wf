@@ -1,6 +1,6 @@
 /**
- * Manual smoke test: the OpenAI agent backend narrates sub-agent briefs and reports with the
- * same lines the Claude CLI prints, and summarises tool calls by their preferred argument
+ * Manual smoke test: the OpenAI agent backend logs sub-agent briefs and reports to the
+ * agent log like the Claude CLI does, and summarises tool calls by their preferred argument
  *
  * Run (after `yarn build`): nr test:manual openai-agent-subagent-narration.smoke
  *
@@ -21,13 +21,13 @@
  *      preferred over the raw JSON.
  *   3. stdout contains `[openai-agent] Running: Task(trace refund callers)` — the `description`
  *      argument is preferred.
- *   4. stdout contains `[openai-agent] Sub-agent brief (trace refund callers):` followed by the
+ *   4. The agent log contains `[openai-agent] Sub-agent brief (trace refund callers):` followed by the
  *      scripted brief verbatim.
  *   5. stdout contains `Tool completed: read_file` and `Tool completed: Task`.
- *   6. stdout contains `[openai-agent] Sub-agent report (trace refund callers):` followed by the
+ *   6. The agent log contains `[openai-agent] Sub-agent report (trace refund callers):` followed by the
  *      investigator's text.
- *   7. The brief appears before the report, and no narration line carries a `[claude-cli]` or
- *      `[claude-agent-sdk]` label.
+ *   7. The brief appears before the report, stdout carries no `Sub-agent` line, and no narration
+ *      line carries a `[claude-cli]` or `[claude-agent-sdk]` label.
  *
  * Wire up: support/openai-responses-stub-harness.ts and support/review-cli-harness.ts (the
  * harness writes greeter.js, which read_file reads for real); requires `yarn build`.
@@ -42,6 +42,7 @@ import {
   type ScriptedOutput,
 } from './support/openai-responses-stub-harness';
 import { createReporter, summarise } from './support/reporter';
+import { readAgentLogs } from './support/subagent-narration';
 
 const { counts, pass, fail } = createReporter();
 
@@ -72,17 +73,18 @@ const REPORT_HEADER = `${LABEL} Sub-agent report (${BRIEF_DESCRIPTION}):\n${INVE
 const expectedLines: Array<[string, string]> = [
   ['read_file call is summarised by its path argument', `${LABEL} Running: read_file(greeter.js)`],
   ['Task call is summarised by its description argument', `${LABEL} Running: Task(${BRIEF_DESCRIPTION})`],
-  ['sub-agent brief is printed with the scripted prompt verbatim', BRIEF_HEADER],
   ['read_file completion is narrated', `${LABEL} Tool completed: read_file`],
   ['Task completion is narrated', `${LABEL} Tool completed: Task`],
-  ['sub-agent report is printed with the investigator text', REPORT_HEADER],
 ];
 
-const verifyNarration = (output: string): void => {
+const verifyNarration = (output: string, agentLog: string): void => {
   const tail = output.slice(-1500);
   for (const [label, expected] of expectedLines) assert(label, output.includes(expected), tail);
-  assert('brief precedes report', output.indexOf(BRIEF_HEADER) < output.indexOf(REPORT_HEADER),
-    `brief=${output.indexOf(BRIEF_HEADER)} report=${output.indexOf(REPORT_HEADER)}`);
+  assert('sub-agent brief is logged with the scripted prompt verbatim', agentLog.includes(BRIEF_HEADER), agentLog.slice(-1500));
+  assert('sub-agent report is logged with the investigator text', agentLog.includes(REPORT_HEADER), agentLog.slice(-1500));
+  assert('brief precedes report in the agent log', agentLog.indexOf(BRIEF_HEADER) < agentLog.indexOf(REPORT_HEADER),
+    `brief=${agentLog.indexOf(BRIEF_HEADER)} report=${agentLog.indexOf(REPORT_HEADER)}`);
+  assert('stdout carries no sub-agent brief or report', !output.includes('Sub-agent brief') && !output.includes('Sub-agent report'), tail);
   const foreign = output.split('\n').filter(line => foreignLabels.some(label => line.includes(label)));
   assert('no narration line carries a Claude label', foreign.length === 0, foreign.join('\n'));
 };
@@ -95,7 +97,7 @@ const verifyReviewNarration = async (): Promise<void> => {
     const { exitCode, output } = await runWfCliAgainstStub(harness, stub, ['issue:review', '--skip-verification']);
     assert('review command exits 0', exitCode === 0, output.slice(-800));
     assert('stub served all four scripted responses', stub.requests().length === 4, `${stub.requests().length} requests`);
-    verifyNarration(output);
+    verifyNarration(output, readAgentLogs(harness.homeDir));
   } finally {
     await stopOpenAiResponsesStub(stub);
     cleanupReviewHarness(harness);

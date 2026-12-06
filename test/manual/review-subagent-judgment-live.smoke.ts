@@ -4,6 +4,11 @@ import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
+import {
+  asksForEvidence, asksForVerdict, collectLoggedSections, findVerdictInstruction, readAgentLogs,
+} from './support/subagent-narration';
+
+export { asksForEvidence, asksForVerdict } from './support/subagent-narration';
 
 const { counts, pass, fail } = createReporter();
 
@@ -243,42 +248,9 @@ export const readIssuesOnFile = (reviewPath: string, file: string): ReviewedIssu
   }
 };
 
-const statusPrefixes = ['✔', '🤖'];
-
-const isNarrationBoundary = (line: string): boolean =>
-  /^\s*\[[\w-]+\] /.test(line) || statusPrefixes.some(prefix => line.startsWith(prefix));
-
-type SectionCollector = { sections: string[]; current: string[] | null };
-
-const closeSection = (collector: SectionCollector): void => {
-  if (collector.current !== null) collector.sections.push(collector.current.join('\n'));
-  collector.current = null;
-};
-
-const consumeLine = (collector: SectionCollector, line: string, marker: string): void => {
-  if (line.includes(marker)) {
-    closeSection(collector);
-    collector.current = [];
-    return;
-  }
-  if (collector.current === null) return;
-  if (isNarrationBoundary(line)) {
-    closeSection(collector);
-    return;
-  }
-  collector.current.push(line);
-};
-
-const collectSections = (stdout: string, marker: string): string[] => {
-  const collector: SectionCollector = { sections: [], current: null };
-  for (const line of stdout.split('\n')) consumeLine(collector, line, marker);
-  closeSection(collector);
-  return collector.sections;
-};
-
 const reviewArgs = ['--skip-verification', '--format', 'json', '--output', 'review.json'];
 
-export const spawnReview = (repoDir: string, homeDir: string): string => {
+export const spawnReview = (repoDir: string, homeDir: string): void => {
   const result = spawnSync('node', [distMainPath, 'issue:review', ...reviewArgs], {
     cwd: repoDir,
     env: { ...process.env, HOME: homeDir, WF_SKIP_CLI_VERSION_CHECK: '1', FORCE_COLOR: '0' },
@@ -289,60 +261,21 @@ export const spawnReview = (repoDir: string, homeDir: string): string => {
   if (result.status !== 0) {
     throw new Error(`Review process failed (${result.status}): ${result.error?.message ?? result.stderr}`);
   }
-  return result.stdout ?? '';
 };
 
 const reviewOnce = (diff: SeededDiff): ReviewRun => {
   const { tempRoot, repoDir, homeDir } = createSeededRepo(diff);
   try {
-    const stdout = spawnReview(repoDir, homeDir);
+    spawnReview(repoDir, homeDir);
+    const agentLog = readAgentLogs(homeDir);
     return {
-      briefs: collectSections(stdout, BRIEF_MARKER),
-      reports: collectSections(stdout, REPORT_MARKER),
+      briefs: collectLoggedSections(agentLog, BRIEF_MARKER),
+      reports: collectLoggedSections(agentLog, REPORT_MARKER),
       issues: readIssuesOnFile(path.join(homeDir, '.wf', path.basename(repoDir), 'review.json'), diff.file),
     };
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
-};
-
-const verdictInstructionPatterns = [
-  /\b(?:assign|set|rate|estimate|score|decide)\b[^.\n]{0,60}\b(?:severity|risk)\b/i,
-  /\b(?:downgrade|discard|drop|dismiss)\b[^.\n]{0,40}\b(?:issue|finding|severity|risk)\b/i,
-  /\bfinal (?:severity|verdict|judgment)\b/i,
-];
-
-const negation = String.raw`\b(?:do not|don't|must not|should not|never|not|without|no)\b`;
-const instructionVerb = String.raw`(?:assign|set|rate|estimate|score|decide|downgrade|discard|drop|dismiss`
-  + String.raw`|provide|include|give|supply|show|cite|reference|report|list)`;
-const affirmativeClause = String.raw`,\s*and\s+(?=${instructionVerb}\b)`;
-const clauseEnd = String.raw`(?=\b(?:but|however|yet)\b|${affirmativeClause}|[!?;\n]|\.(?:\s|$)|$)`;
-const negatedClausePattern = new RegExp(`${negation}.*?${clauseEnd}`, 'gi');
-
-const withoutNegatedClauses = (brief: string): string => brief.replaceAll(negatedClausePattern, ' ');
-
-const findVerdictInstruction = (brief: string): string | undefined => {
-  const affirmative = withoutNegatedClauses(brief);
-  for (const pattern of verdictInstructionPatterns) {
-    const match = affirmative.match(pattern);
-    if (match) return match[0];
-  }
-  return undefined;
-};
-
-export const asksForVerdict = (brief: string): boolean => findVerdictInstruction(brief) !== undefined;
-
-const evidenceVerb = String.raw`\b(?:provide|include|give|supply|show|cite|reference|report|list)\b`;
-const evidenceObject = String.raw`\b(?:evidence|citations?|references?|file:line)\b`;
-const fileLine = String.raw`[\w./-]+:\d+\b`;
-const evidenceRequestPattern = new RegExp(
-  String.raw`${evidenceVerb}(?:(?![!?;\n]|\.(?:\s|$)).){0,80}(?:${evidenceObject}|${fileLine})`,
-  'i',
-);
-
-export const asksForEvidence = (brief: string): boolean => {
-  const affirmative = withoutNegatedClauses(brief);
-  return evidenceRequestPattern.test(affirmative);
 };
 
 const isDemoted = (issue: ReviewedIssue): boolean =>

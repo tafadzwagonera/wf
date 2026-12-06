@@ -269,13 +269,17 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 type ToolActivityContext = { label: string; subAgentBriefs?: SubAgentBriefs };
 
-const formatSubAgentBrief = (
+const SUB_AGENT_LOG_CONTEXT = 'sub-agent';
+
+const logSubAgentBrief = (
   block: { id: string; name: string; input: Record<string, unknown> }, context: ToolActivityContext
-): string[] => {
-  if (!context.subAgentBriefs || !subAgentToolNames.has(block.name) || typeof block.input.prompt !== 'string') return [];
+): void => {
+  if (!context.subAgentBriefs || !subAgentToolNames.has(block.name) || typeof block.input.prompt !== 'string') return;
   const description = readSubAgentDescription(block.input);
   context.subAgentBriefs.set(block.id, description);
-  return [`  [${context.label}] Sub-agent brief (${description}):\n${block.input.prompt}`];
+  appendToLogFile(
+    'INFO', `  [${context.label}] Sub-agent brief (${description}):\n${block.input.prompt}`, SUB_AGENT_LOG_CONTEXT
+  );
 };
 
 type OpenAiFunctionCall = { id: string; name: string; input: Record<string, unknown> };
@@ -298,17 +302,11 @@ const readOpenAiFunctionResult = (event: unknown): { id: string; text: string } 
   return { id: rawItem.callId, text };
 };
 
-const formatOpenAiSubAgentActivity = (event: unknown, context: ToolActivityContext): string[] => {
+const logOpenAiSubAgentActivity = (event: unknown, context: ToolActivityContext): void => {
   const call = readOpenAiFunctionCall(event);
-  if (call) return formatSubAgentBrief(call, context);
+  if (call) return logSubAgentBrief(call, context);
   const result = readOpenAiFunctionResult(event);
-  return result ? formatSubAgentReport(result.id, result.text, context) : [];
-};
-
-const collectOpenAiProgressMessages = (event: unknown, context: ToolActivityContext): string[] => {
-  const adapterMessage = formatOpenAiProgressMessage(event)?.message;
-  const subAgentMessages = formatOpenAiSubAgentActivity(event, context);
-  return adapterMessage ? [adapterMessage, ...subAgentMessages] : subAgentMessages;
+  if (result) logSubAgentReport(result.id, result.text, context);
 };
 
 const createOpenAiStreamProgress = (): OpenAiStreamProgress => ({
@@ -321,11 +319,7 @@ const formatAnthropicToolUseBlock = (block: Record<string, unknown>, context: To
   if (!isRecord(block.input)) return [];
   const summary = summarizeAnthropicToolInput(block.name, block.input);
   if (summary === null) return [];
-  const typedBlock = { id: block.id, name: block.name, input: block.input };
-  return [
-    `  [${context.label}] Running: ${block.name}(${truncateCodexText(summary, 80)})`,
-    ...formatSubAgentBrief(typedBlock, context),
-  ];
+  return [`  [${context.label}] Running: ${block.name}(${truncateCodexText(summary, 80)})`];
 };
 
 const formatAnthropicToolUseBlocks = (blocks: Record<string, unknown>[], context: ToolActivityContext): string[] =>
@@ -342,12 +336,12 @@ const readToolResultText = (content: unknown): string => {
 
 const BACKGROUND_LAUNCH_ACK_PREFIX = 'Async agent launched successfully';
 
-const formatSubAgentReport = (toolUseId: string, text: string, context: ToolActivityContext): string[] => {
+const logSubAgentReport = (toolUseId: string, text: string, context: ToolActivityContext): void => {
   const description = context.subAgentBriefs?.get(toolUseId);
-  if (description === undefined) return [];
-  if (text.startsWith(BACKGROUND_LAUNCH_ACK_PREFIX)) return [];
+  if (description === undefined) return;
+  if (text.startsWith(BACKGROUND_LAUNCH_ACK_PREFIX)) return;
   context.subAgentBriefs?.delete(toolUseId);
-  return [`  [${context.label}] Sub-agent report (${description}):\n${text}`];
+  appendToLogFile('INFO', `  [${context.label}] Sub-agent report (${description}):\n${text}`, SUB_AGENT_LOG_CONTEXT);
 };
 
 const parseJsonRecord = (line: string): Record<string, unknown> | undefined => {
@@ -391,27 +385,46 @@ const readBackgroundReport = (outputFile: unknown, summary: unknown): string => 
   }
 };
 
-const formatSubAgentNotification = (message: Record<string, unknown>, context: ToolActivityContext): string[] => {
-  if (message.type !== 'system' || message.subtype !== 'task_notification') return [];
-  if (typeof message.tool_use_id !== 'string') return [];
+const logSubAgentNotification = (message: Record<string, unknown>, context: ToolActivityContext): void => {
+  if (message.type !== 'system' || message.subtype !== 'task_notification') return;
+  if (typeof message.tool_use_id !== 'string') return;
   const description = context.subAgentBriefs?.get(message.tool_use_id);
-  if (description === undefined) return [];
+  if (description === undefined) return;
   context.subAgentBriefs?.delete(message.tool_use_id);
   const report = readBackgroundReport(message.output_file, message.summary);
-  if (report === '') return [];
-  return [`  [${context.label}] Sub-agent report (${description}):\n${report}`];
+  if (report === '') return;
+  appendToLogFile('INFO', `  [${context.label}] Sub-agent report (${description}):\n${report}`, SUB_AGENT_LOG_CONTEXT);
 };
 
 const formatAnthropicToolResultBlock = (block: Record<string, unknown>, context: ToolActivityContext): string[] => {
   if (block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') return [];
+  if (block.is_error !== true) return [];
   const text = readToolResultText(block.content).trim();
   if (text === '') return [];
-  if (block.is_error !== true) return formatSubAgentReport(block.tool_use_id, text, context);
   return [`  [${context.label}] Tool failed: ${truncateCodexText(text, 60)}`];
 };
 
 const formatAnthropicToolResultBlocks = (blocks: Record<string, unknown>[], context: ToolActivityContext): string[] =>
   blocks.flatMap(block => formatAnthropicToolResultBlock(block, context));
+
+const logAnthropicSubAgentBrief = (block: Record<string, unknown>, context: ToolActivityContext): void => {
+  if (block.type !== 'tool_use' || typeof block.id !== 'string' || typeof block.name !== 'string') return;
+  if (isRecord(block.input)) logSubAgentBrief({ id: block.id, name: block.name, input: block.input }, context);
+};
+
+const logAnthropicSubAgentReport = (block: Record<string, unknown>, context: ToolActivityContext): void => {
+  if (block.type !== 'tool_result' || typeof block.tool_use_id !== 'string' || block.is_error === true) return;
+  const text = readToolResultText(block.content).trim();
+  if (text !== '') logSubAgentReport(block.tool_use_id, text, context);
+};
+
+const logAnthropicSubAgentActivity = (message: Record<string, unknown>, context: ToolActivityContext): void => {
+  const content = isRecord(message.message) ? message.message.content : undefined;
+  if (!Array.isArray(content)) return;
+  const blocks = content.filter(isRecord);
+  for (const block of blocks) logAnthropicSubAgentBrief(block, context);
+  for (const block of blocks) logAnthropicSubAgentReport(block, context);
+};
 
 const formatAnthropicToolActivity = (message: Record<string, unknown>, context: ToolActivityContext): string[] => {
   const content = isRecord(message.message) ? message.message.content : undefined;
@@ -992,12 +1005,13 @@ const observeProviderSessionId = (
 const emitAnthropicProgressLines = (
   message: Record<string, unknown>, context: ToolActivityContext, onProgress?: StageProgressCallback
 ): void => {
+  logAnthropicSubAgentActivity(message, context);
+  logSubAgentNotification(message, context);
   if (!onProgress) return;
   const curatedLine = formatAnthropicProgressMessage(message as never, context.label);
   const lines = [
     ...(curatedLine ? [curatedLine] : []),
     ...formatAnthropicToolActivity(message, context),
-    ...formatSubAgentNotification(message, context),
   ];
   for (const line of lines) onProgress(line);
 };
@@ -1946,7 +1960,9 @@ export class StageAgentService {
 
   private accumulateOpenAiStreamEvent({ event, onProgress, progress }: OpenAiStreamEventInput): void {
     const { counts, toolActivity } = progress;
-    if (onProgress) for (const message of collectOpenAiProgressMessages(event, toolActivity)) onProgress(message);
+    logOpenAiSubAgentActivity(event, toolActivity);
+    const adapterMessage = formatOpenAiProgressMessage(event)?.message;
+    if (onProgress && adapterMessage) onProgress(adapterMessage);
     const usage = extractUsageFromEvent(event);
     if (!usage) return;
     counts.inputTokens += usage.inputTokens;

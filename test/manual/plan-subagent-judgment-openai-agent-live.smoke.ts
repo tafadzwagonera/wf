@@ -1,7 +1,7 @@
 /**
  * Manual smoke test (live, OpenAI): the plan stage on the OpenAI agent backend delegates
- * investigation to the `Task` sub-agent for a multi-area ticket, narrates briefs and reports,
- * and keeps judgment in the main agent
+ * investigation to the `Task` sub-agent for a multi-area ticket, logs briefs and reports to
+ * the agent log, and keeps judgment in the main agent
  *
  * Run (after `yarn build`): nr test:manual plan-subagent-judgment-openai-agent-live.smoke
  *
@@ -17,9 +17,9 @@
  *
  * Verifies:
  *   1. issue:plan exits 0 and prints the saved plan artifact path.
- *   2. stdout shows a `[openai-agent] Running: Task(` line and a `Sub-agent brief (` block.
+ *   2. stdout shows a `[openai-agent] Running: Task(` line and the agent log contains a `Sub-agent brief (` block.
  *   3. Every brief asks for evidence and none asks for a verdict.
- *   4. A `Sub-agent report (` block cites at least one file:line.
+ *   4. A `Sub-agent report (` block in the agent log cites at least one file:line.
  *   5. Every risk in the saved plan carries a non-empty evidence array.
  *   6. No narration line carries a `[claude-cli]` or `[claude-agent-sdk]` label.
  *
@@ -34,7 +34,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { colors } from './support/colors';
 import { cleanupPlanHarness, distMainPath, runPlanCli, setupPlanHarness } from './support/plan-cli-harness';
 import {
-  asksForEvidence, asksForVerdict, collectSections, findVerdictInstruction,
+  asksForEvidence, asksForVerdict, collectLoggedSections, findVerdictInstruction, readAgentLogs,
 } from './support/subagent-narration';
 import { createReporter, summarise } from './support/reporter';
 
@@ -123,11 +123,11 @@ const readSavedPlanRisks = (output: string): PlanRisk[] | null => {
   return Array.isArray(risks) ? risks as PlanRisk[] : [];
 };
 
-const toPlanRun = (exitCode: number | null, rawOutput: string): PlanRun => {
+const toPlanRun = (exitCode: number | null, rawOutput: string, agentLog: string): PlanRun => {
   const output = stripVTControlCharacters(rawOutput);
   return {
     exitCode, output,
-    briefs: collectSections(output, BRIEF_MARKER), reports: collectSections(output, REPORT_MARKER),
+    briefs: collectLoggedSections(agentLog, BRIEF_MARKER), reports: collectLoggedSections(agentLog, REPORT_MARKER),
     risks: readSavedPlanRisks(output),
   };
 };
@@ -139,7 +139,7 @@ const planOnce = (): PlanRun => {
     fs.writeFileSync(path.join(harness.repoDir, 'wf.config.js'), buildConfig(), 'utf-8');
     fs.writeFileSync(sourcePath, sourceText, 'utf-8');
     const result = runPlanCli(harness, ['--action', 'fix', '--custom-plan', sourcePath], PLAN_TIMEOUT_IN_MS);
-    return toPlanRun(result.exitCode, result.output);
+    return toPlanRun(result.exitCode, result.output, readAgentLogs(harness.homeDir));
   } finally {
     cleanupPlanHarness(harness);
   }
@@ -153,7 +153,7 @@ const hasEvidence = (risk: PlanRisk): boolean => Array.isArray(risk.evidence) &&
 
 const rules: Rule[] = [
   { label: 'plan exits 0 and saves an artifact', satisfies: run => run.exitCode === 0 && run.risks !== null },
-  { label: 'a Task call and a sub-agent brief are narrated',
+  { label: 'a Task call is narrated and a sub-agent brief is logged',
     satisfies: run => run.output.includes(TASK_MARKER) && run.briefs.length > 0 },
   { label: 'every brief asks for evidence and none asks for a verdict',
     satisfies: run => run.briefs.length > 0 && run.briefs.every(isEvidenceOnlyBrief) },

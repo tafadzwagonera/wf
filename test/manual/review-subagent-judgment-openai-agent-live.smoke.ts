@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 import {
-  asksForEvidence, asksForVerdict, collectSections, findVerdictInstruction,
+  asksForEvidence, asksForVerdict, collectLoggedSections, findVerdictInstruction, readAgentLogs,
 } from './support/subagent-narration';
 
 const { counts, pass, fail } = createReporter();
@@ -248,7 +248,7 @@ export const readIssuesOnFile = (reviewPath: string, file: string): ReviewedIssu
 
 const reviewArgs = ['--skip-verification', '--format', 'json', '--output', 'review.json'];
 
-export const spawnReview = (repoDir: string, homeDir: string): string => {
+export const spawnReview = (repoDir: string, homeDir: string): void => {
   const result = spawnSync('node', [distMainPath, 'issue:review', ...reviewArgs], {
     cwd: repoDir,
     env: { ...process.env, HOME: homeDir, WF_SKIP_CLI_VERSION_CHECK: '1', FORCE_COLOR: '0' },
@@ -259,16 +259,16 @@ export const spawnReview = (repoDir: string, homeDir: string): string => {
   if (result.status !== 0) {
     throw new Error(`Review process failed (${result.status}): ${result.error?.message ?? result.stderr}`);
   }
-  return result.stdout ?? '';
 };
 
 const reviewOnce = (diff: SeededDiff): ReviewRun => {
   const { tempRoot, repoDir, homeDir } = createSeededRepo(diff);
   try {
-    const stdout = spawnReview(repoDir, homeDir);
+    spawnReview(repoDir, homeDir);
+    const agentLog = readAgentLogs(homeDir);
     return {
-      briefs: collectSections(stdout, BRIEF_MARKER),
-      reports: collectSections(stdout, REPORT_MARKER),
+      briefs: collectLoggedSections(agentLog, BRIEF_MARKER),
+      reports: collectLoggedSections(agentLog, REPORT_MARKER),
       issues: readIssuesOnFile(path.join(homeDir, '.wf', path.basename(repoDir), 'review.json'), diff.file),
     };
   } finally {
