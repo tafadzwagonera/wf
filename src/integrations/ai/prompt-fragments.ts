@@ -617,7 +617,8 @@ export function buildUiDesignComplianceSystemPromptSection(
 }
 
 export const uiProbePlanningSystemPrompt
-  = 'Inspect the repository with read-only tools only; do not start servers, write files or edit code. '
+  = 'Inspect the repository with read-only tools and send read-only GET requests (curl) to the already running app; '
+    + 'do not write files, edit code or send other request methods. '
     + 'Return JSON only, matching the enforced schema, and plan browser checks for the changes in the user message.';
 
 type UiProbePlanningPromptParams = {
@@ -644,6 +645,12 @@ const UI_PROBE_PLANNING_TASK = 'Plan browser scenarios that check the UI behavio
 const UI_PROBE_ROUTE_AND_SELECTOR_RULE = `Routes start with /; a route is never a full URL.
   Prefer data-testid and role selectors; never use generated class names.`;
 
+const UI_PROBE_ROUTE_CHECK_RULE = `Before using a route, request <baseUrl><route> with curl and drop routes that return 404.
+  Rule: never invent record names such as tour slugs, and leave a scenario out when its route cannot be confirmed.`;
+
+const UI_PROBE_CLOSING_RULES = `A final screenshot and accessibility snapshot are taken automatically after every scenario.
+Return {"scenarios":[]} when nothing in the diff is reachable in a browser.`;
+
 export const buildUiProbePlanningPrompt = (
   { diff, guidelines, ticketContext, baseUrl }: UiProbePlanningPromptParams,
 ): string => [
@@ -655,7 +662,7 @@ export const buildUiProbePlanningPrompt = (
   `\n${uiProbeDslGuidance}`,
   `Limits: at most ${MAX_UI_PROBE_SCENARIOS} scenarios and ${MAX_UI_PROBE_STEPS} steps per scenario.`,
   UI_PROBE_ROUTE_AND_SELECTOR_RULE,
-  'A final screenshot and accessibility snapshot are taken automatically after every scenario.',
-  'Return {"scenarios":[]} when nothing in the diff is reachable in a browser.',
+  UI_PROBE_ROUTE_CHECK_RULE,
+  UI_PROBE_CLOSING_RULES,
   `\n${JSON_OUTPUT_RULES}`,
 ].join('\n');

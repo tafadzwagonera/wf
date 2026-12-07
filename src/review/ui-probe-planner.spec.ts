@@ -41,6 +41,17 @@ describe('planUiProbes', () => {
     expect(systemPrompt).toContain('read-only');
   });
 
+  it('tells the planner to check routes with curl and allows read-only GET requests', async () => {
+    const chatTurn = createMockChatTurn('{"scenarios":[]}');
+    await callPlanner(chatTurn);
+    const { userMessage, systemPrompt } = chatTurn.mock.calls[0][0];
+    expect(userMessage).toContain('request <baseUrl><route> with curl');
+    expect(userMessage).toContain('drop routes that return 404');
+    expect(userMessage).toContain('never invent record names');
+    expect(userMessage).toContain('leave a scenario out when its route cannot be confirmed');
+    expect(systemPrompt).toContain('read-only GET requests');
+  });
+
   it('accepts an empty plan', async () => {
     await expect(callPlanner(createMockChatTurn('{"scenarios":[]}'))).resolves.toEqual({ scenarios: [] });
   });

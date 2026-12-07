@@ -25,7 +25,10 @@ import {
   reviewOutputSchema,
   CROSS_REPO_CITATION_RULE,
   EVIDENCE_REQUIREMENT_RULE,
+  buildUiProbePlanningPrompt,
+  uiProbePlanningSystemPrompt,
 } from './prompt-fragments';
+import { MAX_UI_PROBE_SCENARIOS, MAX_UI_PROBE_STEPS } from '../../common/constant';
 import { codeReviewModelOutputSchema, codeReviewSchema } from '../../common/types/review.schema';
 import { createTempDir } from '../../common/testing/temp-dir';
 
@@ -799,5 +802,36 @@ describe('buildUiEvidencePromptSection', () => {
     const cited = parsed.issues.find((issue: any) => issue.uiEvidence);
     expect(codeReviewSchema.parse(parsed).issues.find(issue => issue.uiEvidence)).toBeDefined();
     expect(cited.uiEvidence[0].scenario).toEqual(expect.any(String));
+  });
+});
+
+describe('buildUiProbePlanningPrompt', () => {
+  const prompt = buildUiProbePlanningPrompt({
+    diff: 'DIFF',
+    guidelines: ['Accessibility: labels'],
+    ticketContext: 'PROJ-1',
+    baseUrl: 'http://localhost:3000',
+  });
+
+  it('tells the planner to confirm each route against the running app', () => {
+    expect(prompt).toContain('request <baseUrl><route> with curl');
+    expect(prompt).toContain('drop routes that return 404');
+    expect(prompt).toContain('never invent record names');
+    expect(prompt).toContain('leave a scenario out when its route cannot be confirmed');
+  });
+
+  it('keeps the base URL, DSL actions and limits', () => {
+    expect(prompt).toContain('running at http://localhost:3000');
+    for (const action of ['goto', 'click', 'fill', 'press', 'expectText', 'expectVisible', 'screenshot']) {
+      expect(prompt).toContain(`"action":"${action}"`);
+    }
+    expect(prompt).toContain(
+      `Limits: at most ${MAX_UI_PROBE_SCENARIOS} scenarios and ${MAX_UI_PROBE_STEPS} steps per scenario.`,
+    );
+  });
+
+  it('allows read-only GET requests to the running app in the system prompt', () => {
+    expect(uiProbePlanningSystemPrompt).toContain('read-only GET requests');
+    expect(uiProbePlanningSystemPrompt.toLowerCase()).not.toContain('start servers');
   });
 });
