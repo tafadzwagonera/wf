@@ -633,7 +633,7 @@
       },
       {
         "flags": "--verify-ui",
-        "description": "Verify UI changes in a browser during review, overriding stages.review.verifyUi config; needs backend cli and provider anthropic"
+        "description": "Verify UI changes in a browser during review, overriding stages.review.verifyUi config; needs backend cli and provider anthropic; PR targets run it only when the local checkout matches the PR branch, and results appear in the saved review"
       }
     ],
     "examples": [

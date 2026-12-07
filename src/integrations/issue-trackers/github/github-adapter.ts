@@ -125,6 +125,14 @@ export class GitHubAdapter implements IssueTrackerAdapter {
     return response.data.html_url;
   }
 
+  async getPullRequestBranches(url: string): Promise<{ sourceBranch: string; destinationBranch: string }> {
+    const { owner, repo, prNumber } = this.parsePullRequestUrl(url);
+
+    const response = await this.octokit.pulls.get({ owner, repo, pull_number: prNumber });
+
+    return { sourceBranch: response.data.head.ref, destinationBranch: response.data.base.ref };
+  }
+
   async getPullRequestDiff(url: string): Promise<string> {
     const { owner, repo, prNumber } = this.parsePullRequestUrl(url);
 

@@ -12,7 +12,7 @@ import { planUiProbes } from './ui-probe-planner';
 import { computeDriverTimeoutMs, resolveNodeExecutable, runUiProbeDriver } from './ui-probe-driver-runner';
 import { ensurePlaywrightReady } from './ui-probe-playwright-install';
 import { resolveUiProbeRuntime } from './ui-probe-runtime';
-import { UiVerificationStageService } from './ui-verification-stage.service';
+import { UiVerificationRan, UiVerificationResult, UiVerificationStageService } from './ui-verification-stage.service';
 
 jest.mock('./dev-server');
 jest.mock('./ui-probe-planner');
@@ -61,6 +61,13 @@ const buildService = async (config: Record<string, unknown> = {}) => {
   };
 };
 
+const skippedResult = { report: { status: 'skipped', reason: expect.any(String) } };
+
+const ranResult = (result: UiVerificationResult | undefined): UiVerificationRan => {
+  if (!result || !('evidence' in result)) throw new Error('expected UI verification to run');
+  return result;
+};
+
 describe('UiVerificationStageService', () => {
   const stop = jest.fn();
   let evidenceDir: string;
@@ -105,12 +112,22 @@ describe('UiVerificationStageService', () => {
   });
 
   it.each([
+    [uiConfig, undefined, true],
+    [false, undefined, false],
+    [undefined, undefined, false],
+    [false, true, true],
+  ])('reports isEnabled for verifyUi %j with force %s as %s', async (verifyUi, force, expected) => {
+    const { service } = await buildService({ 'stages.review.verifyUi': verifyUi });
+    expect(service.isEnabled(force)).toBe(expected);
+  });
+
+  it.each([
     ['backend agent', { 'stages.review.backend': 'agent' }, "stages.review.backend: 'cli'"],
     ['default backend', { 'stages.review.backend': undefined }, "stages.review.backend: 'cli'"],
     ['provider openai', { 'stages.review.provider': 'openai' }, 'anthropic'],
   ])('skips once with a reason for %s', async (_label, config, expected) => {
     const { service } = await buildService(config);
-    await expect(run(service)).resolves.toBeUndefined();
+    await expect(run(service)).resolves.toEqual(skippedResult);
     expect(mockStartDevServer).not.toHaveBeenCalled();
     expect(skipMessages()).toHaveLength(1);
     expect(skipMessages()[0][1]).toContain(expected);
@@ -136,7 +153,7 @@ describe('UiVerificationStageService', () => {
       throw new ConfigurationError('asset missing');
     });
     const { service } = await buildService();
-    await expect(run(service)).resolves.toBeUndefined();
+    await expect(run(service)).resolves.toEqual(skippedResult);
     expect(mockStartDevServer).not.toHaveBeenCalled();
     expect(skipMessages()[0][1]).toContain('asset missing');
     expect(exitSpy).not.toHaveBeenCalled();
@@ -147,7 +164,7 @@ describe('UiVerificationStageService', () => {
       throw new ConfigurationError('Node.js was not found on PATH');
     });
     const { service } = await buildService();
-    await expect(run(service)).resolves.toBeUndefined();
+    await expect(run(service)).resolves.toEqual(skippedResult);
     expect(mockStartDevServer).not.toHaveBeenCalled();
     expect(skipMessages()[0][1]).toContain('Node.js was not found on PATH');
   });
@@ -213,7 +230,7 @@ describe('UiVerificationStageService', () => {
       mockEnsurePlaywrightReady.mockResolvedValue({ ok: false, reason: 'npm ERR! offline' });
       const { service } = await buildService();
 
-      await expect(run(service)).resolves.toBeUndefined();
+      await expect(run(service)).resolves.toEqual(skippedResult);
 
       expect(mockStartDevServer).not.toHaveBeenCalled();
       expect(skipMessages()[0][1]).toContain('npm ERR! offline');
@@ -249,11 +266,12 @@ describe('UiVerificationStageService', () => {
     });
     expect(driverCall.timeoutMs).toBe(computeDriverTimeoutMs(driverCall.input));
     expect(fs.existsSync(path.join(evidenceDir, 'stale.txt'))).toBe(false);
-    expect(result?.evidence).toEqual({
+    expect(result).toEqual(expect.objectContaining({ report: { status: 'ran', evidenceDir, scenarios: [createMockScenarioResult('title')] } }));
+    expect(ranResult(result).evidence).toEqual({
       evidenceDir, baseUrl: 'http://127.0.0.1:4173', scenarios: [createMockScenarioResult('title')],
     });
     expect(stop).not.toHaveBeenCalled();
-    await result?.stop();
+    await ranResult(result).stop();
     expect(stop).toHaveBeenCalledTimes(1);
     expect(onProgress.mock.calls.map(([line]) => String(line)).join('\n')).toContain('[ui-verification]');
   });
@@ -290,7 +308,7 @@ describe('UiVerificationStageService', () => {
 
     await expect(service.runIfEnabled({
       diff: 'DIFF', guidelines: ['g'], ticketContext: 'PROJ-1', repoDir, evidenceDir, onProgress,
-    })).resolves.toBeUndefined();
+    })).resolves.toEqual(skippedResult);
 
     expect(mockStartDevServer).not.toHaveBeenCalled();
     expect(skipMessages()[0][1]).toContain('add a dev script or set stages.review.verifyUi.serve.command');
@@ -341,7 +359,7 @@ describe('UiVerificationStageService', () => {
   it('skips without exiting the process when the dev server fails to start', async () => {
     mockStartDevServer.mockRejectedValue(new ExecutionError('Something already answers at http://127.0.0.1:4173'));
     const { service } = await buildService();
-    await expect(run(service)).resolves.toBeUndefined();
+    await expect(run(service)).resolves.toEqual(skippedResult);
     expect(exitSpy).not.toHaveBeenCalled();
     expect(mockPlanUiProbes).not.toHaveBeenCalled();
     expect(skipMessages()[0][1]).toContain('Something already answers');
@@ -350,7 +368,7 @@ describe('UiVerificationStageService', () => {
   it('stops the server and skips when planning fails', async () => {
     mockPlanUiProbes.mockRejectedValue(new Error('planner exploded'));
     const { service } = await buildService();
-    await expect(run(service)).resolves.toBeUndefined();
+    await expect(run(service)).resolves.toEqual(skippedResult);
     expect(stop).toHaveBeenCalledTimes(1);
     expect(exitSpy).not.toHaveBeenCalled();
     expect(skipMessages()[0][1]).toContain('planner exploded');
@@ -359,7 +377,7 @@ describe('UiVerificationStageService', () => {
   it('stops the server and reports when the plan has no scenarios', async () => {
     mockPlanUiProbes.mockResolvedValue({ scenarios: [] });
     const { service } = await buildService();
-    await expect(run(service)).resolves.toBeUndefined();
+    await expect(run(service)).resolves.toEqual(skippedResult);
     expect(stop).toHaveBeenCalledTimes(1);
     expect(mockRunUiProbeDriver).not.toHaveBeenCalled();
     expect(onProgress.mock.calls.map(([line]) => String(line)).join('\n')).toContain('no browser-reachable');
@@ -371,7 +389,7 @@ describe('UiVerificationStageService', () => {
     stop.mockRejectedValue(new Error('stop exploded'));
     const { service } = await buildService();
     const result = await run(service);
-    await expect(result?.stop()).resolves.toBeUndefined();
+    await expect(ranResult(result).stop()).resolves.toBeUndefined();
     expect(exitSpy).not.toHaveBeenCalled();
     expect(logSpy).toHaveBeenCalledWith('WARN', expect.stringContaining('stop exploded'), 'ui-verification');
   });
@@ -382,7 +400,7 @@ describe('UiVerificationStageService', () => {
     });
     const { service } = await buildService();
     const result = await run(service);
-    expect(result?.evidence.scenarios).toHaveLength(1);
+    expect(ranResult(result).evidence.scenarios).toHaveLength(1);
     expect(logSpy).toHaveBeenCalledWith('WARN', expect.stringContaining('Chromium could not start'), 'ui-verification');
     expect(stop).not.toHaveBeenCalled();
   });
@@ -390,7 +408,7 @@ describe('UiVerificationStageService', () => {
   it('stops the server and skips when the driver call throws', async () => {
     mockRunUiProbeDriver.mockRejectedValue(new Error('spawn failed'));
     const { service } = await buildService();
-    await expect(run(service)).resolves.toBeUndefined();
+    await expect(run(service)).resolves.toEqual(skippedResult);
     expect(stop).toHaveBeenCalledTimes(1);
     expect(exitSpy).not.toHaveBeenCalled();
   });

@@ -9,6 +9,8 @@ import {
 import { formatEvidenceCitation, formatIssueFileLocation, formatUiEvidenceCitation } from '../types/review.schema';
 import { formatReviewCallStack, formatReviewStateTransition } from '../../integrations/ai/review-trace';
 import type { CodeIssue, CodeReview } from '../types/review.schema';
+import type { UiVerificationReport } from '../types/ui-probe.schema';
+import { formatUiVerificationLines } from '../../review/ui-verification-report-format';
 import {
   BEST_EFFORT_TEXT,
   HINDRANCE_TEXT,
@@ -23,13 +25,15 @@ export class ReviewPresenter {
   /**
    * Render a full review to the terminal.
    * @param review Parsed AI review result
+   * @param uiVerification UI verification outcome shown as its own block when present
    */
-  displayReview(review: CodeReview): void {
+  displayReview(review: CodeReview, uiVerification?: UiVerificationReport): void {
     const presentation = buildCodeReviewPresentation(review);
 
     this.consola.print(colors.bold('Summary:'));
     this.consola.print(colors.bold(colors.cyan('  ' + review.summary)));
     this.displayIssueRows(presentation.issueRows);
+    this.displayUiVerification(uiVerification);
 
     this.consola.print(colors.bold('\nCall Stack:'));
     this.consola.print(this.formatCallStackInline(review));
@@ -95,6 +99,13 @@ export class ReviewPresenter {
     colorized: boolean
   ): readonly string[] {
     return [...baseNotes, this.formatTraceDetailNote(provenance, sectionLabel, colorized)];
+  }
+
+  private displayUiVerification(report: UiVerificationReport | undefined): void {
+    if (!report) return;
+    const [heading, ...details] = formatUiVerificationLines(report);
+    this.consola.print(colors.bold('\n' + heading + ':'));
+    for (const line of details) this.consola.print(colors.gray('  ' + line));
   }
 
   private displayEvidence(evidence: CodeIssue['evidence']): void {

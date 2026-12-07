@@ -1362,6 +1362,39 @@ describe('ReviewStageService', () => {
         expect(uiVerification.runIfEnabled).not.toHaveBeenCalled();
       });
 
+      it('returns the UI scenarios in the review result', async () => {
+        const passed = { name: 'Home', slug: 'home', route: '/', status: 'passed', durationMs: 5, steps: [] };
+        const failed = { name: 'Login', slug: 'login', route: '/login', status: 'failed', durationMs: 7, steps: [] };
+        const report = { status: 'ran', evidenceDir: '/ev', scenarios: [passed, failed] };
+        const uiVerification = {
+          runIfEnabled: jest.fn().mockResolvedValue({ report, evidence, stop: jest.fn().mockResolvedValue(undefined) }),
+        };
+        const { service } = await buildService({ agentEnabled: true, uiVerification });
+
+        const result = await service.reviewDiff('diff --git a/file b/file', {
+          context: 'ticket PROJ-1: UI', repoDir: '/repo', uiEvidenceDir: '/ev',
+        });
+
+        expect(result.uiVerification).toEqual({ status: 'ran', evidenceDir: '/ev', scenarios: [passed, failed] });
+        expect(uiVerification.runIfEnabled).toHaveBeenCalledTimes(1);
+        expect(uiVerification.runIfEnabled.mock.calls[0][0].evidenceDir).toBe('/ev');
+      });
+
+      it('returns the skip reason in the review result when UI verification is skipped', async () => {
+        const report = { status: 'skipped', reason: 'review backend is agent' };
+        const uiVerification = { runIfEnabled: jest.fn().mockResolvedValue({ report }) };
+        const { service, stageAgentService } = await buildService({ agentEnabled: true, uiVerification });
+
+        const result = await service.reviewDiff('diff --git a/file b/file', {
+          context: 'ticket PROJ-1: UI', repoDir: '/repo', uiEvidenceDir: '/ev',
+        });
+
+        expect(result.uiVerification).toEqual({ status: 'skipped', reason: 'review backend is agent' });
+        expect(uiVerification.runIfEnabled).toHaveBeenCalledTimes(1);
+        expect(uiVerification.runIfEnabled.mock.calls[0][0].evidenceDir).toBe('/ev');
+        expect((stageAgentService.reviewCode as jest.Mock).mock.calls[0][6].uiEvidence).toBeUndefined();
+      });
+
       it('reviews normally without evidence when UI verification is skipped', async () => {
         const uiVerification = { runIfEnabled: jest.fn().mockResolvedValue(undefined) };
         const { service, stageAgentService } = await buildService({ agentEnabled: true, uiVerification });

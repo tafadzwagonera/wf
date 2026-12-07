@@ -13,6 +13,9 @@ import {
 } from '../integrations/ai/ai.service';
 import { buildCodeReviewPresentation } from '../review/code-review-post-processing';
 import { formatApprovalVerdict } from '../review/derive-approval';
+import { formatUiVerificationLines } from '../review/ui-verification-report-format';
+import { matchLocalCheckoutToPullRequest } from '../review/pr-local-checkout-match';
+import type { PullRequestCheckoutMatch } from '../review/pr-local-checkout-match';
 import { deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isBlockingIssue } from '../review/risk-adjusted-severity';
 import { formatReviewCallStack, formatReviewStateTransition } from '../integrations/ai/review-trace';
 import { ReviewPresenter } from '../common/presentation/review-presenter.service';
@@ -48,6 +51,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as YAML from 'yaml';
 import type { SonarScanResult } from '../review/sonar-scanner';
+import type { UiVerificationReport } from '../common/types/ui-probe.schema';
 import { SonarStageService } from '../review/sonar-stage.service';
 import { FigmaStageService, type FigmaResolveResult } from '../review/figma-stage.service';
 import {
@@ -102,6 +106,7 @@ interface ReviewTarget {
   commentRef?: string;
   repoCount?: number;
   uiEvidenceDir?: string;
+  uiSkipReason?: string;
 }
 
 interface ReviewChatOptions {
@@ -116,6 +121,7 @@ interface ReviewChatOptions {
 interface ReviewedTarget extends ReviewTarget {
   review: CodeReview;
   verification: ReviewVerification;
+  uiVerification?: UiVerificationReport;
 }
 
 interface DiscoveredPullRequestTarget {
@@ -521,7 +527,7 @@ export class IssueReviewCommand extends CommandRunner {
     const result = await this.buildReviewTargets(source, repoInputs, options);
     if (result.earlyExit) return;
 
-    const reviewable = this.selectReviewableTargets(result);
+    const reviewable = await this.selectReviewableTargets(result, options);
     if (reviewable.length === 0) {
       this.printNoChangesWarning(options);
       return;
@@ -779,20 +785,31 @@ export class IssueReviewCommand extends CommandRunner {
     this.presenter.progress('Make sure you have changes to review (commits, staged, or unstaged)\n');
   }
 
-  private selectReviewableTargets(result: { targets: ReviewTarget[]; reviewPath?: string }): ReviewTarget[] {
+  private async selectReviewableTargets(
+    result: { targets: ReviewTarget[]; reviewPath?: string }, options?: IssueReviewOptions
+  ): Promise<ReviewTarget[]> {
     const targets = result.targets.filter(t => t.diff.trim().length > 0);
-    return targets.map(target => {
+    const uiVerificationEnabled = this.reviewStageService.isUiVerificationEnabled(options?.verifyUi);
+    return Promise.all(targets.map(async target => {
+      if (target.commentRef && !uiVerificationEnabled) return target;
       const siblingRepoDirs = targets
         .filter(other => other !== target && other.repoDir)
         .map(other => other.repoDir as string);
       return this.withUiEvidenceDir(target, result.reviewPath, siblingRepoDirs);
-    });
+    }));
   }
 
-  private withUiEvidenceDir(
+  private async withUiEvidenceDir(
     target: ReviewTarget, reviewPath: string | undefined, siblingRepoDirs: string[]
-  ): ReviewTarget {
-    if (!target.repoDir || target.commentRef || target.adapterName) return target;
+  ): Promise<ReviewTarget> {
+    if (!target.repoDir) return target;
+    if (target.commentRef) {
+      const match = await this.matchPullRequestCheckout(target, target.commentRef, target.repoDir);
+      if (!match.matches) {
+        const { uiEvidenceDir: _discarded, ...withoutEvidenceDir } = target;
+        return { ...withoutEvidenceDir, uiSkipReason: match.reason };
+      }
+    }
     if (!reviewPath) {
       return { ...target, uiEvidenceDir: path.join(resolveCustomArtifactDir(target.repoDir), 'review-evidence', 'latest') };
     }
@@ -800,6 +817,25 @@ export class IssueReviewCommand extends CommandRunner {
       ? deriveRepoReviewScope({ repoDir: target.repoDir, siblingDirs: siblingRepoDirs })
       : undefined;
     return { ...target, uiEvidenceDir: deriveReviewEvidenceDir(reviewPath, repoScope) };
+  }
+
+  private async matchPullRequestCheckout(
+    target: ReviewTarget, commentRef: string, repoDir: string
+  ): Promise<PullRequestCheckoutMatch> {
+    const adapterName = target.adapterName ?? this.resolveAdapterNameForPullRequestUrl(commentRef);
+    if (!adapterName) return { matches: false, reason: 'no supported tracker was resolved for this PR' };
+    try {
+      const adapter = this.issueTrackerService.getAdapter(adapterName);
+      if (!adapter.getPullRequestBranches) {
+        return { matches: false, reason: `${adapterName} tracker cannot report PR branches` };
+      }
+      const { sourceBranch, destinationBranch } = await adapter.getPullRequestBranches(commentRef);
+      return await matchLocalCheckoutToPullRequest(
+        { repoDir, sourceBranch, destinationBranch, prDiff: target.diff }, this.gitService
+      );
+    } catch (error) {
+      return { matches: false, reason: error instanceof Error ? error.message : String(error) };
+    }
   }
 
   private async ensurePackageManagerForTarget(target: ReviewTarget, options?: IssueReviewOptions): Promise<void> {
@@ -819,16 +855,26 @@ export class IssueReviewCommand extends CommandRunner {
       try {
         const review = await this.reviewSingleTarget(target, extraCriteria, options);
         if (!review) continue;
-        const verification = (review as CodeReview & { verification?: ReviewVerification }).verification
-          ?? { status: 'not-run', source: 'none', checks: [], reason: 'Verification result was unavailable.' };
-        reviewed.push({ ...target, review, verification });
-        if (!options?.silent) this.displayReview(review, target.title);
+        const { verification, uiVerification } = this.readReviewAttachments(review);
+        reviewed.push({ ...target, review, verification, uiVerification });
+        if (!options?.silent) this.displayReview(review, target.title, uiVerification);
         if (options?.comment) await this.postReviewComment(target, review);
       } catch (error) {
         this.handleReviewParseError(error, options);
       }
     }
     return reviewed;
+  }
+
+  private readReviewAttachments(
+    review: CodeReview
+  ): { verification: ReviewVerification; uiVerification?: UiVerificationReport } {
+    const attached = review as CodeReview & {
+      verification?: ReviewVerification; uiVerification?: UiVerificationReport;
+    };
+    const verification = attached.verification
+      ?? { status: 'not-run', source: 'none', checks: [], reason: 'Verification result was unavailable.' };
+    return { verification, uiVerification: attached.uiVerification };
   }
 
   private async reviewSingleTarget(
@@ -843,20 +889,23 @@ export class IssueReviewCommand extends CommandRunner {
     const preReview = await buildPreReviewContext(target, {
       ticketKey: options?.ticketKey, silent: options?.silent, skipVerification: options?.skipVerification,
     });
-    this.noteIgnoredVerifyUi(target, options, onProgress);
+    const skippedUiVerification = this.noteIgnoredVerifyUi(target, options, onProgress);
     const diffOptions = this.buildReviewDiffOptions(target, preReview.context, extraCriteria, options, onProgress, {
       sonarResult, figmaResult, commentPolicyEnabled: commentPolicyResult !== undefined,
     });
-    const { review } = await this.reviewStageService.reviewDiff(target.diff, diffOptions);
-    const reviewed = mergeCommentPolicyIssues(review, commentPolicyResult);
-    return Object.assign(reviewed, { verification: preReview.verification });
+    const { review, uiVerification } = await this.reviewStageService.reviewDiff(target.diff, diffOptions);
+    return Object.assign(mergeCommentPolicyIssues(review, commentPolicyResult), {
+      verification: preReview.verification, uiVerification: uiVerification ?? skippedUiVerification,
+    });
   }
 
   private noteIgnoredVerifyUi(
     target: ReviewTarget, options: IssueReviewOptions | undefined, onProgress: ((line: string) => void) | undefined
-  ): void {
-    if (!options?.verifyUi || target.uiEvidenceDir) return;
-    onProgress?.('[ui-verification] skipped: --verify-ui needs a local working tree and is ignored for PR diff targets');
+  ): UiVerificationReport | undefined {
+    if (!this.reviewStageService.isUiVerificationEnabled(options?.verifyUi) || target.uiEvidenceDir) return undefined;
+    const reason = target.uiSkipReason ?? 'no local working tree for this target';
+    onProgress?.(`[ui-verification] skipped: ${reason}`);
+    return { status: 'skipped', reason };
   }
 
   private buildReviewDiffOptions(
@@ -1198,7 +1247,7 @@ export class IssueReviewCommand extends CommandRunner {
 
   @Option({
     flags: '--verify-ui',
-    description: 'Verify UI changes in a browser during review, overriding stages.review.verifyUi config; needs backend cli and provider anthropic',
+    description: 'Verify UI changes in a browser during review, overriding stages.review.verifyUi config; needs backend cli and provider anthropic; PR targets run it only when the local checkout matches the PR branch, and results appear in the saved review',
   })
   parseVerifyUi(): boolean {
     return true;
@@ -1846,9 +1895,9 @@ export class IssueReviewCommand extends CommandRunner {
    * @param review The AI review result
    * @param heading Optional heading to print before the review
    */
-  private displayReview(review: CodeReview, heading?: string): void {
+  private displayReview(review: CodeReview, heading?: string, uiVerification?: UiVerificationReport): void {
     if (heading) this.presenter.accent(colors.bold('\n' + heading + '\n'));
-    this.reviewPresenter.displayReview(review);
+    this.reviewPresenter.displayReview(review, uiVerification);
   }
 
   /**
@@ -1870,7 +1919,7 @@ export class IssueReviewCommand extends CommandRunner {
       text += this.formatVerificationText(target.verification ?? {
         status: 'not-run', source: 'none', checks: [], reason: 'Verification result was unavailable.',
       });
-      text += this.formatReviewBlockText(target.review);
+      text += this.formatReviewBlockText(target.review, target.uiVerification);
     }
 
     return text;
@@ -1900,12 +1949,13 @@ export class IssueReviewCommand extends CommandRunner {
    * @param review The AI review result
    * @returns Review block text
    */
-  private formatReviewBlockText(review: CodeReview): string {
+  private formatReviewBlockText(review: CodeReview, uiVerification?: UiVerificationReport): string {
     const presentation = buildCodeReviewPresentation(review);
     const verdict = formatApprovalVerdict(review);
     return [
       'SUMMARY:\n' + review.summary, '',
       this.formatBlockIssues(presentation.issueRows),
+      uiVerification ? formatUiVerificationLines(uiVerification).join('\n') + '\n' : '',
       'CALL STACK:\n' + this.formatCallStackPlain(review), '',
       'STATE TRANSITION:\n' + this.formatStateTransitionPlain(review), '',
       this.formatBlockSuggestions(presentation.unmatchedSuggestions, presentation.issueRows.length),

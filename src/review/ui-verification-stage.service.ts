@@ -6,7 +6,7 @@ import { appendToLogFile } from '../common/logger/log-file-writer';
 import type { StageProgressCallback } from '../common/types/agent.schema';
 import type { WfReviewUiConfig } from '../common/types/config.schema';
 import type {
-  UiEvidencePromptInput, UiProbeDriverInput, UiProbePlan, UiProbeScenarioResult,
+  UiEvidencePromptInput, UiProbeDriverInput, UiProbePlan, UiProbeScenarioResult, UiVerificationReport,
 } from '../common/types/ui-probe.schema';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { isSeaRuntime } from '../common/utils/runtime-assets';
@@ -35,10 +35,17 @@ export interface UiVerificationParams {
   onProgress?: StageProgressCallback;
 }
 
-export interface UiVerificationResult {
+export interface UiVerificationRan {
+  report: Extract<UiVerificationReport, { status: 'ran' }>;
   evidence: UiEvidencePromptInput;
   stop(): Promise<void>;
 }
+
+export interface UiVerificationSkipped {
+  report: Extract<UiVerificationReport, { status: 'skipped' }>;
+}
+
+export type UiVerificationResult = UiVerificationRan | UiVerificationSkipped;
 
 type Attempt<T> = { ok: true; value: T } | { ok: false; reason: string };
 
@@ -85,6 +92,10 @@ export class UiVerificationStageService {
     private readonly stageAgentService: StageAgentService,
   ) {}
 
+  isEnabled(force: boolean | undefined): boolean {
+    return this.resolveVerifyUi(force) !== undefined;
+  }
+
   async runIfEnabled(params: UiVerificationParams): Promise<UiVerificationResult | undefined> {
     const verifyUi = this.resolveVerifyUi(params.force);
     if (!verifyUi) {
@@ -112,16 +123,16 @@ export class UiVerificationStageService {
     return provider === 'anthropic' ? undefined : `review provider is '${provider}'; UI verification needs anthropic`;
   }
 
-  private skip(reason: string, params: Pick<UiVerificationParams, 'onProgress'>): undefined {
+  private skip(reason: string, params: Pick<UiVerificationParams, 'onProgress'>): UiVerificationSkipped {
     appendToLogFile('WARN', `ui-verification.skip reason=${reason}`, LOG_CONTEXT);
     const line = `${PROGRESS_PREFIX} skipped: ${reason}`;
     params.onProgress?.(line);
-    return undefined;
+    return { report: { status: 'skipped', reason } };
   }
 
   private async execute(
     verifyUi: EnabledVerifyUiConfig, params: UiVerificationParams,
-  ): Promise<UiVerificationResult | undefined> {
+  ): Promise<UiVerificationResult> {
     const ui: WfReviewUiConfig = typeof verifyUi === 'object' ? verifyUi : {};
     const prepared = await this.prepare(verifyUi, params);
     if (!prepared.ok) return this.skip(prepared.reason, params);
@@ -177,12 +188,13 @@ export class UiVerificationStageService {
   private async probeWithServer(context: {
     ui: WfReviewUiConfig; serve: ResolvedUiServe; params: UiVerificationParams;
     runtime: UiProbeRuntime; server: DevServerHandle;
-  }): Promise<UiVerificationResult | undefined> {
+  }): Promise<UiVerificationResult> {
     const { ui, serve, params, runtime, server } = context;
     const result = await this.planAndRun({ ui, baseUrl: serve.url, params, runtime });
     if (result.ok && result.value.length > 0) {
       const evidence = { evidenceDir: params.evidenceDir, baseUrl: serve.url, scenarios: result.value };
-      return { evidence, stop: () => this.stopServer(server) };
+      const report = { status: 'ran' as const, evidenceDir: params.evidenceDir, scenarios: result.value };
+      return { report, evidence, stop: () => this.stopServer(server) };
     }
     await this.stopServer(server);
     return this.skip(result.ok ? 'no browser-reachable changes to verify' : result.reason, params);

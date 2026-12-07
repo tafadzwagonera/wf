@@ -58,6 +58,9 @@ export type UiProbeDriverInput = z.infer<typeof uiProbeDriverInputSchema>;
 export type UiProbeStepResult = z.infer<typeof uiProbeStepResultSchema>;
 export type UiProbeScenarioResult = z.infer<typeof uiProbeScenarioResultSchema>;
 
+export type UiVerificationReport = { status: 'ran'; evidenceDir: string; scenarios: UiProbeScenarioResult[] }
+  | { status: 'skipped'; reason: string };
+
 export type UiEvidencePromptInput = {
   evidenceDir: string;
   baseUrl: string;

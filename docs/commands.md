@@ -199,7 +199,7 @@ wf issue:review --ticket-key PROJ-2971 --figma https://figma.com/design/abc/Page
 | `--sonar-only` | Run only the SonarQube CLI scan of the anchor (first -r) repository (implies --sonar) and exit; skips AI review, verification, Figma, comments, and chat. Findings print and exit 0; scan or setup failures exit 1. |
 | `-k, --ticket-key <key>` | Ticket key to review (e.g. PROJ-2971) |
 | `-t, --tracker <tracker>` | Tracker (jira\|github\|bitbucket) used to resolve a ticket source; defaults to the configured primary tracker |
-| `--verify-ui` | Verify UI changes in a browser during review, overriding stages.review.verifyUi config; needs backend cli and provider anthropic |
+| `--verify-ui` | Verify UI changes in a browser during review, overriding stages.review.verifyUi config; needs backend cli and provider anthropic; PR targets run it only when the local checkout matches the PR branch, and results appear in the saved review |
 <!-- END GENERATED COMMAND DOCS: issue:review -->
 
 Mono-repo review artifacts written between commit `cc05b4a0` and this fix carry a redundant repo-scope suffix (`<stem>-<repo-basename>-review.md`) that desynchronises them from their unscoped commit-description sidecars. To drop the suffix from existing artifacts under `~/.wf` (multi-repo sets and name collisions are detected and left untouched), run:

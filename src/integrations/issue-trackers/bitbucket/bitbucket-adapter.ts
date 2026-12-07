@@ -148,6 +148,21 @@ export class BitBucketAdapter implements IssueTrackerAdapter {
     return [...pullRequestUrls].sort(sortById);
   }
 
+  async getPullRequestBranches(url: string): Promise<{ sourceBranch: string; destinationBranch: string }> {
+    const { workspace, repo, prId } = this.parsePullRequestUrl(url);
+
+    const response = await this.bitbucket.pullrequests.get({
+      workspace,
+      repo_slug: repo,
+      pull_request_id: prId,
+    });
+
+    return {
+      sourceBranch: response.data.source?.branch?.name ?? '',
+      destinationBranch: response.data.destination?.branch?.name ?? '',
+    };
+  }
+
   async getPullRequestDiff(url: string): Promise<string> {
     const { workspace, repo, prId } = this.parsePullRequestUrl(url);
 

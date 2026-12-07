@@ -39,7 +39,7 @@ import { isAiProviderErrorLike } from '../../common/utils/errors';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { buildMultiRepoFileReader, buildRepoFileReader } from '../../common/utils/build-repo-file-reader';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
-import type { UiEvidencePromptInput } from '../../common/types/ui-probe.schema';
+import type { UiEvidencePromptInput, UiVerificationReport } from '../../common/types/ui-probe.schema';
 
 const batchSummarisationSystemPrompt
   = "Summarize each file's diff from the user message as concise Markdown bullets. "
@@ -104,6 +104,13 @@ interface ReviewDiffOptions {
   verifyUi?: boolean;
 }
 
+interface ReviewDiffResult {
+  review: CodeReview;
+  sessionId?: string;
+  modelUsed?: string;
+  uiVerification?: UiVerificationReport;
+}
+
 @Injectable()
 export class ReviewStageService {
   constructor(
@@ -113,9 +120,13 @@ export class ReviewStageService {
     @Optional() private readonly uiVerificationStageService?: UiVerificationStageService,
   ) {}
 
+  isUiVerificationEnabled(force: boolean | undefined): boolean {
+    return this.uiVerificationStageService?.isEnabled(force) ?? false;
+  }
+
   async reviewDiff(
     diff: string, options: ReviewDiffOptions
-  ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
+  ): Promise<ReviewDiffResult> {
     const threshold = this.resolveReviewDiffThreshold();
     const reviewOptions = this.withContextRepos(options);
     const guidelines = this.buildReviewGuidelines(reviewOptions);
@@ -127,12 +138,14 @@ export class ReviewStageService {
 
   private async executeReviewWithUiVerification(
     diff: string, guidelines: string[], options: ReviewDiffOptions,
-  ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
+  ): Promise<ReviewDiffResult> {
     const ui = await this.runUiVerification(diff, guidelines, options);
+    const ran = ui && 'evidence' in ui ? ui : undefined;
     try {
-      return await this.executeReview(diff, guidelines, { ...options, uiEvidence: ui?.evidence });
+      const result = await this.executeReview(diff, guidelines, { ...options, uiEvidence: ran?.evidence });
+      return ui ? { ...result, uiVerification: ui.report } : result;
     } finally {
-      await ui?.stop();
+      await ran?.stop();
     }
   }
 
