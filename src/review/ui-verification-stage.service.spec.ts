@@ -254,6 +254,14 @@ describe('UiVerificationStageService', () => {
     expect(mockRunUiProbeDriver.mock.calls[0][0].input.dismissSelectors).toEqual(dismissSelectors);
   });
 
+  it('hands its progress callback to the planner', async () => {
+    const { service } = await buildService({ 'stages.review.verifyUi': uiConfig });
+
+    await run(service);
+
+    expect(mockPlanUiProbes).toHaveBeenCalledWith(expect.objectContaining({ onProgress }));
+  });
+
   it('keeps a market path in serve.url as the base url for planning and driving', async () => {
     const url = 'http://localhost:4173/en-za';
     const { service } = await buildService({ 'stages.review.verifyUi': { ...uiConfig, serve: { ...uiConfig.serve, url } } });

@@ -3524,6 +3524,25 @@ describe('StageAgentService', () => {
       expect(spawnCodex).not.toHaveBeenCalled();
     });
 
+    it('reports Claude CLI chat tool calls through onProgress', async () => {
+      spawnCli.mockReturnValueOnce(makeStream(
+        {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'curl -s http://localhost:3000/tours' } }] },
+        },
+        { type: 'result', subtype: 'success', result: 'ok', session_id: 'claude-chat-1' }
+      ));
+      const service = new StageAgentService(createCodexImplementConfigService());
+      const onProgress = jest.fn();
+
+      await service.chatTurn({
+        stage: 'implement', userMessage: 'Plan', systemPrompt: 'sys', repoDir: '/tmp/repo',
+        providerOverride: 'anthropic', modelOverride: 'claude-sonnet-4-6', onProgress,
+      });
+
+      expect(onProgress).toHaveBeenCalledWith(expect.stringContaining('Running: Bash(curl -s http://localhost:3000/tours)'));
+    });
+
     describe('Claude CLI chat edit permissions', () => {
       const runChat = async (extra: { repoDir?: string; allowEdits?: boolean; artifactDir?: string }) => {
         spawnCli.mockReturnValueOnce(makeStream({

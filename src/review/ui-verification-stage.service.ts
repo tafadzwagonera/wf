@@ -214,6 +214,7 @@ export class UiVerificationStageService {
       ticketContext: params.ticketContext,
       repoDir: params.repoDir,
       baseUrl,
+      onProgress: params.onProgress,
     }));
   }
 

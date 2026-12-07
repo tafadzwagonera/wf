@@ -3,8 +3,9 @@ import { planUiProbes } from './ui-probe-planner';
 
 const createMockChatTurn = (content: string) => jest.fn().mockResolvedValue({ content });
 
-const callPlanner = (chatTurn: jest.Mock) =>
+const callPlanner = (chatTurn: jest.Mock, onProgress?: (line: string) => void) =>
   planUiProbes({
+    onProgress,
     stageAgentService: { chatTurn } as unknown as Pick<StageAgentService, 'chatTurn'>,
     diff: 'diff --git a/src/a.vue b/src/a.vue',
     guidelines: ['Accessibility: labels'],
@@ -47,6 +48,13 @@ describe('planUiProbes', () => {
     const { userMessage, systemPrompt } = chatTurn.mock.calls[0][0];
     expect(userMessage).toContain('with curl');
     expect(systemPrompt).toContain('read-only GET requests');
+  });
+
+  it('hands the progress callback to chatTurn so planner tool calls are reported', async () => {
+    const chatTurn = createMockChatTurn('{"scenarios":[]}');
+    const onProgress = jest.fn();
+    await callPlanner(chatTurn, onProgress);
+    expect(chatTurn.mock.calls[0][0].onProgress).toBe(onProgress);
   });
 
   it('accepts an empty plan', async () => {
