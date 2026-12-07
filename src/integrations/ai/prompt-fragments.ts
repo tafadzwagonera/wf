@@ -581,9 +581,9 @@ export const deriveModelSource = (provider: string, model: string): string => {
   return model.startsWith(prefix) ? model.slice(prefix.length) : model;
 };
 
-const UI_DESIGN_SCREENSHOTS_PLAN_GUIDANCE
-  = 'These screenshots accompany this prompt call — as inline images, or as file paths you can read from disk. '
-    + 'Do not guess spacing, colour, or typography values — derive all values from the design reference.';
+const UI_DESIGN_SCREENSHOTS_PLAN_GUIDANCE = `These screenshots accompany this prompt call — as inline images, or as
+  file paths you can read from disk. Do not guess spacing, colour, or typography values — derive all values from
+  the design reference.`;
 
 export function formatUiDesignScreenshotsPlanPromptSection(paths: string[]): string {
   if (!paths.length) return '';
@@ -641,8 +641,8 @@ Example: {"scenarios":[{"name":"cart badge","route":"/cart","steps":[{"action":"
 
 const UI_PROBE_PLANNING_TASK = 'Plan browser scenarios that check the UI behaviour changed by the diff below.';
 
-const UI_PROBE_ROUTE_AND_SELECTOR_RULE = 'Routes start with /; a route is never a full URL. '
-  + 'Prefer data-testid and role selectors; never use generated class names.';
+const UI_PROBE_ROUTE_AND_SELECTOR_RULE = `Routes start with /; a route is never a full URL.
+  Prefer data-testid and role selectors; never use generated class names.`;
 
 export const buildUiProbePlanningPrompt = (
   { diff, guidelines, ticketContext, baseUrl }: UiProbePlanningPromptParams,
