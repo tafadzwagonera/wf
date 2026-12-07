@@ -39,10 +39,14 @@ if (process.argv[2] === '--version') {
   process.exit(0);
 }
 const { scenario, countFile } = JSON.parse(fs.readFileSync(path.join(here, 'scenario.json'), 'utf8'));
-fs.appendFileSync(countFile, 'x\\n');
-const n = fs.readFileSync(countFile, 'utf8').split('\\n').filter(Boolean).length;
 const input = fs.readFileSync(0, 'utf8');
 const fullPrompt = process.argv.slice(2).join('\\n') + '\\n' + input;
+if (fullPrompt.includes('Summarize the review for the developer')) {
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Review summarised.' }));
+  process.exit(0);
+}
+fs.appendFileSync(countFile, 'x\\n');
+const n = fs.readFileSync(countFile, 'utf8').split('\\n').filter(Boolean).length;
 fs.writeFileSync(path.join(path.dirname(countFile), 'prompt-' + n + '.txt'), fullPrompt);
 const role = fullPrompt.includes('You are a code reviewer') ? 'review'
   : fullPrompt.includes('software architect') ? 'plan' : 'implement';
@@ -138,7 +142,7 @@ export const setupResolutionHarness = (
 
 export const buildReviewResponse = (issues: Record<string, unknown>[]): ScenarioResponse => ({
   text: JSON.stringify({
-    summary: 'Smoke review', issues, suggestions: [], approved: issues.length === 0,
+    summary: 'Smoke review', issues, suggestions: [], approved: issues.length === 0, traceProvenance: 'unavailable',
     ...(issues.length === 0 ? {} : { approvalReason: 'Issues need resolving' }),
   }),
 });

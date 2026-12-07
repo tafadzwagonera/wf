@@ -1,4 +1,7 @@
+import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { ResolutionHistory } from '../../agents/interfaces';
+import type { CodeIssue } from '../../common/types/review.schema';
 import { MAX_UI_PROBE_SCENARIOS, MAX_UI_PROBE_STEPS, REVIEW_RISK_EXPOSURE } from '../../common/constant';
 import type { UiEvidencePromptInput, UiProbeScenarioResult } from '../../common/types/ui-probe.schema';
 import { JSON_OUTPUT_RULES } from './json-output-rules';
@@ -138,6 +141,45 @@ export const planSubAgentGuidance = `   Sub-agent delegation — apply when a su
      validation inline with your read-only tools instead — delegation only pays off when the
      investigation threads are independent.`;
 
+const formatRepeatedIssue = (issue: CodeIssue): string => {
+  const location = issue.line ? `${issue.file}:${issue.line}` : issue.file;
+  return `   - ${location} — ${issue.message}`;
+};
+
+const existingArtefactLine = (label: string, artefactPath: string | undefined): string =>
+  artefactPath && fs.existsSync(artefactPath) ? `   - ${label}: ${artefactPath}` : '';
+
+const existingArtefactLines = (history: ResolutionHistory): string[] => [
+  existingArtefactLine('Previous plan', history.previousPlanPath),
+  existingArtefactLine('Previous implement diff', history.previousDiffPath),
+].filter(Boolean);
+
+const resolutionHistorySubAgentSteps = `   Dispatch one low-cost read-only sub-agent (Task or Agent) to read the earlier round artefacts named above and
+   report, with file:line citations, (a) why each repeated issue was not fixed, (b) regressions in code the
+   previous diff changed, and (c) approaches that did not work. The main agent decides what to change and records
+   its reasoning in the plan risks with that evidence.
+   - ${subAgentSplitRule}
+   - ${subAgentBriefRule}
+   - ${subAgentEvidenceRule}`;
+
+const repeatedIssuesSection = (repeatedIssues: CodeIssue[]): string =>
+  repeatedIssues.length > 0
+    ? `   Resolution history — these issues were found again by code after the previous fix round, so the previous
+   fix did not resolve them. This is advice only:\n${repeatedIssues.map(formatRepeatedIssue).join('\n')}`
+    : '   Resolution history — No issues repeated after the previous fix round. This is advice only.';
+
+export const resolutionHistoryGuidance = (
+  history: ResolutionHistory | undefined, { hasSubAgentTool }: { hasSubAgentTool: boolean }
+): string => {
+  if (!history) return '';
+  const sections = [repeatedIssuesSection(history.repeatedIssues)];
+  const artefactLines = existingArtefactLines(history);
+  if (!hasSubAgentTool) return `\n${sections.join('\n')}\n`;
+  if (artefactLines.length > 0) sections.push(`   Earlier round artefacts:\n${artefactLines.join('\n')}`);
+  sections.push(resolutionHistorySubAgentSteps);
+  return `\n${sections.join('\n')}\n`;
+};
+
 export const planFileListingInstructions = `3. Files that will be **modified** — use objects with "filePath" and
    "status". Prefix EVERY path with its repository name. Use REAL file paths from the repository — not globs, not
    placeholders. Set status to "found" for existing files, "to-delete" for orphaned files the plan deletes, or
@@ -201,11 +243,11 @@ export const CROSS_REPO_CITATION_RULE = `Cross-repository citations: when a "Rel
  * @returns A formatted section instructing the model on Figma-derived values, or empty string
  *   when there is nothing actionable to say (no links, and no detected design system to warn about)
  */
-const FIGMA_TOOL_FETCH_NOTICE = 'The wf tool will fetch these frames automatically from the Figma REST API '
-  + 'and inject the design context before passing the plan to the implementer. Do not write any plan step '
-  + 'that fetches Figma data — that is handled transparently by the tool. Instead, write steps that apply '
-  + 'the design tokens and component conventions already detected in the repository '
-  + '(linter rules, design system, class conventions) to implement the UI.';
+const FIGMA_TOOL_FETCH_NOTICE = `The wf tool will fetch these frames automatically from the Figma REST API and inject
+  the design context before passing the plan to the implementer. Do not write any plan step that fetches Figma data —
+  that is handled transparently by the tool. Instead, write steps that apply the design tokens and component
+  conventions already detected in the repository (linter rules, design system, class conventions) to implement the
+  UI.`;
 
 export const formatFigmaPlanPromptSection = (
   figmaLinks: string[] | undefined, hasDesignSystem: boolean

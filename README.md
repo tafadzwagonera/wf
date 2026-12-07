@@ -12,6 +12,7 @@ A **NestJS-based CLI** that orchestrates the `issue:*` pipeline — fetch, plan,
 - 🔍 **Resolved Provider Transparency** - Every AI call prints `ℹ llm.adapter resolved-provider=<provider> resolved-model=<model>` to the terminal so the active provider and model are visible for each stage
 - 🧭 **Unified CLI Presentation** - Stage headers, progress updates, and workflow outcomes now use a consistent terminal presenter
 - 🪵 **Persisted Fatal Errors** - Fatal errors are written to the daily `~/.wf/logs/agent-YYYY-MM-DD.log` file for post-mortem review
+- 🔁 **Review Resolution History** - Each review resolution round passes the previous plan, previous diff and repeated issues to the plan agent as advice only
 - 💾 **State Management** - Pause and resume workflows at any point
 - ✨ **Beautiful CLI** - Colored output, progress indicators, and interactive prompts
 

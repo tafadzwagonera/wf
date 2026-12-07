@@ -1,4 +1,9 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import {
+  resolutionHistoryGuidance,
+  subAgentBriefRule,
+  subAgentEvidenceRule,
   headlessPipelineInstruction,
   planChangePrinciple,
   formatUiDesignScreenshotPathsPromptSection,
@@ -22,6 +27,71 @@ import {
   EVIDENCE_REQUIREMENT_RULE,
 } from './prompt-fragments';
 import { codeReviewModelOutputSchema, codeReviewSchema } from '../../common/types/review.schema';
+import { createTempDir } from '../../common/testing/temp-dir';
+
+describe('resolutionHistoryGuidance', () => {
+  const repeatedIssues = [{ severity: 'warning' as const, message: 'Unused import left behind', file: 'src/a.ts' }];
+
+  it('is empty when there is no history', () => {
+    expect(resolutionHistoryGuidance(undefined, { hasSubAgentTool: true })).toBe('');
+  });
+
+  it('lists repeated issues as code-found facts', () => {
+    const text = resolutionHistoryGuidance({ repeatedIssues }, { hasSubAgentTool: false });
+
+    expect(text).toContain('src/a.ts');
+    expect(text).toContain('Unused import left behind');
+  });
+
+  it('does not claim a fix failed when no issue repeated', () => {
+    const text = resolutionHistoryGuidance({ repeatedIssues: [] }, { hasSubAgentTool: false });
+
+    expect(text).not.toContain('found again');
+    expect(text).toContain('No issues repeated');
+  });
+
+  it('names only previous artefacts that exist on disk', () => {
+    const dir = createTempDir('history');
+    const existing = path.join(dir, 'round-1.diff');
+    fs.writeFileSync(existing, 'diff');
+    const missing = path.join(dir, 'missing-plan.json');
+
+    const text = resolutionHistoryGuidance(
+      { previousPlanPath: missing, previousDiffPath: existing, repeatedIssues }, { hasSubAgentTool: true }
+    );
+
+    expect(text).toContain(existing);
+    expect(text).not.toContain(missing);
+  });
+
+  it('asks for one low-cost sub-agent when a sub-agent tool is available', () => {
+    const dir = createTempDir('history');
+    const planPath = path.join(dir, 'plan.json');
+    fs.writeFileSync(planPath, '{}');
+
+    const text = resolutionHistoryGuidance(
+      { previousPlanPath: planPath, repeatedIssues }, { hasSubAgentTool: true }
+    );
+
+    expect(text).toContain(subAgentBriefRule);
+    expect(text).toContain(subAgentEvidenceRule);
+    expect(text).toContain('low-cost');
+  });
+
+  it('keeps only the repeated issue list without a sub-agent tool', () => {
+    const dir = createTempDir('history');
+    const planPath = path.join(dir, 'plan.json');
+    fs.writeFileSync(planPath, '{}');
+
+    const text = resolutionHistoryGuidance(
+      { previousPlanPath: planPath, repeatedIssues }, { hasSubAgentTool: false }
+    );
+
+    expect(text).toContain('Unused import left behind');
+    expect(text).not.toContain('low-cost');
+    expect(text).not.toContain(planPath);
+  });
+});
 
 describe('headlessPipelineInstruction', () => {
   it('frames headless operation: decide from guidance, no final questions', () => {

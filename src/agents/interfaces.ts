@@ -9,6 +9,7 @@ import type {
   VerificationOutcome,
   PlanProblem,
 } from '../common/types/agent.schema';
+import type { CodeIssue } from '../common/types/review.schema';
 import type { StepVerificationSummary } from '../common/types/step-verification.schema';
 
 export type {
@@ -49,6 +50,12 @@ export interface FetcherOptions {
   silent?: boolean;
 }
 
+export interface ResolutionHistory {
+  previousPlanPath?: string;
+  previousDiffPath?: string;
+  repeatedIssues: CodeIssue[];
+}
+
 export interface PlannerOptions {
   action: ResolutionAction;
   skipExisting?: boolean;
@@ -62,6 +69,7 @@ export interface PlannerOptions {
   figma?: boolean;
   resumeProviderSessionId?: string;
   loadedSkills?: string[];
+  resolutionHistory?: ResolutionHistory;
 }
 
 export interface ReviewerOptions {

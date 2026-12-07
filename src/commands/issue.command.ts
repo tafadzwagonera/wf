@@ -5,7 +5,12 @@ import type { PlanRisk } from '../common/types/ai.schema';
 import { formatPlanRisk } from '../common/utils/plan-risk';
 import { formatApprovalVerdict } from '../review/derive-approval';
 import { formatIssueSeverityLabel } from '../review/risk-adjusted-severity';
-import { buildReviewResolutionTicket, type ReviewSeverityFilter } from '../review/build-review-resolution-ticket';
+import {
+  buildReviewResolutionTicket, filterReviewIssues, type ReviewSeverityFilter,
+} from '../review/build-review-resolution-ticket';
+import { findRepeatedIssues } from '../review/find-repeated-issues';
+import { createResolutionDiffDir, saveResolutionDiff } from '../review/resolution-diff';
+import type { CodeIssue } from '../common/types/review.schema';
 import {
   buildReviewResolutionChoices, toSeverityFilter, type ReviewResolutionChoice,
 } from '../review/review-resolution-menu';
@@ -60,7 +65,7 @@ import {
   ImplementerOptions,
   ImplementerResult,
 } from '../agents/interfaces';
-import type { ModelRouting } from '../agents/interfaces';
+import type { ModelRouting, ResolutionHistory } from '../agents/interfaces';
 import type { ProviderSessionIdCallback, RecordsCallback } from '../common/types/agent.schema';
 import { isResumableBackend, logStageLifecycle, SessionService } from '../common/session/session.service';
 import { collectPriorRecords } from '../common/session/session-records';
@@ -210,6 +215,36 @@ type ImplementStageResult = {
   expandedRepos: (string | undefined)[];
   primaryRepoSessionId?: string;
 };
+
+type ResolutionRound = {
+  issues: CodeIssue[];
+  planPath?: string;
+  diffPath?: string;
+};
+
+type ResolutionLoop = {
+  round: number;
+  diffDir?: string;
+  previousRound?: ResolutionRound;
+};
+
+type ResolveReviewIssuesArgs = {
+  repo: string | undefined;
+  reviewArtifact: ReviewArtifact;
+  severityFilter: ReviewSeverityFilter;
+  reviewContext: ReviewRepoContext;
+};
+
+const buildResolutionHistory = (
+  previousRound: ResolutionRound | undefined, issues: CodeIssue[]
+): ResolutionHistory | undefined => previousRound && {
+  previousPlanPath: previousRound.planPath,
+  previousDiffPath: previousRound.diffPath,
+  repeatedIssues: findRepeatedIssues({ previous: previousRound.issues, current: issues }),
+};
+
+const logRepeatedIssues = (round: number, repeated: number, total: number): void =>
+  appendToLogFile('INFO', `review.history.repeated round=${round} repeated=${repeated} of=${total}`, 'review');
 
 type ResolutionSessionContext = {
   resumeProviderSessionId?: string;
@@ -2012,6 +2047,20 @@ export class IssueCommand extends CommandRunner {
   private async reviewRepoIntoState(
     repo: string | undefined, reviewContext: ReviewRepoContext, state: ReviewCollectionState, repoKey: string
   ): Promise<void> {
+    const loop: ResolutionLoop = { round: 0 };
+    try {
+      await this.runReviewResolutionLoop({ repo, reviewContext, state, repoKey }, loop);
+    } finally {
+      if (loop.diffDir) fs.rmSync(loop.diffDir, { recursive: true, force: true });
+    }
+  }
+
+  private async runReviewResolutionLoop(
+    { repo, reviewContext, state, repoKey }: {
+      repo: string | undefined; reviewContext: ReviewRepoContext; state: ReviewCollectionState; repoKey: string;
+    },
+    loop: ResolutionLoop
+  ): Promise<void> {
     const priorRecordsSource = { sessionRef: state.sessionRef, repoKey };
     let context = reviewContext;
     let reviewArtifact = await this.runReviewForRepo(repo, context, state.onProviderSessionId, priorRecordsSource);
@@ -2019,33 +2068,73 @@ export class IssueCommand extends CommandRunner {
       const choice = await this.recordAndPresentReviewArtifact(reviewArtifact, context, state.sessionRef);
       state.reviewArtifacts.push(reviewArtifact);
       if (choice !== 'resolve-all' && choice !== 'resolve-errors-warnings') return;
-      await this.resolveReviewIssues({
-        repo, reviewArtifact, severityFilter: toSeverityFilter(choice), reviewContext: context,
-      });
+      await this.resolveNextRound(
+        { repo, reviewArtifact, severityFilter: toSeverityFilter(choice), reviewContext: context }, loop
+      );
       context = { ...context, regenerate: true };
       reviewArtifact = await this.runReviewForRepo(repo, context, state.onProviderSessionId, priorRecordsSource);
     }
   }
 
+  private async resolveNextRound(args: ResolveReviewIssuesArgs, loop: ResolutionLoop): Promise<void> {
+    loop.diffDir ??= createResolutionDiffDir();
+    loop.round += 1;
+    loop.previousRound = await this.resolveReviewIssues(
+      args, { round: loop.round, previousRound: loop.previousRound, diffDir: loop.diffDir }
+    );
+  }
+
   private async resolveReviewIssues(
-    { repo, reviewArtifact, severityFilter, reviewContext }: {
-      repo: string | undefined; reviewArtifact: ReviewArtifact;
-      severityFilter: ReviewSeverityFilter; reviewContext: ReviewRepoContext;
-    }
-  ): Promise<void> {
+    { repo, reviewArtifact, severityFilter, reviewContext }: ResolveReviewIssuesArgs,
+    { round, previousRound, diffDir }: { round: number; previousRound: ResolutionRound | undefined; diffDir: string }
+  ): Promise<ResolutionRound> {
     const repoDir = resolveRepoBasePath(repo);
     const repoName = path.basename(repoDir);
     const resolutionTicket = buildReviewResolutionTicket({
       reviewArtifact, originalPlan: reviewContext.planArtifact, severityFilter, repoName });
-    const lifecycleFields = { parent: 'review', ticket: resolutionTicket.ticketKey, repo: repoName };
+    const issues = filterReviewIssues(reviewArtifact.review.issues, severityFilter);
+    const history = buildResolutionHistory(previousRound, issues);
+    const resolutionPlan = await this.planAndImplementResolution(
+      { repo, repoDir, resolutionTicket, reviewArtifact, reviewContext }, history
+    );
+    const diffPath = await this.saveRoundDiff({ repoDir, round, diffDir });
+    logRepeatedIssues(round, history?.repeatedIssues.length ?? 0, issues.length);
+    return { issues, planPath: resolutionPlan.path, diffPath };
+  }
+
+  private async planAndImplementResolution(
+    { repo, repoDir, resolutionTicket, reviewArtifact, reviewContext }: {
+      repo: string | undefined; repoDir: string; resolutionTicket: TicketArtifact;
+      reviewArtifact: ReviewArtifact; reviewContext: ReviewRepoContext;
+    },
+    history: ResolutionHistory | undefined
+  ): Promise<PlanArtifact> {
+    const lifecycleFields = { parent: 'review', ticket: resolutionTicket.ticketKey, repo: path.basename(repoDir) };
     const planSession = this.resolveResolutionPlanSession(repo, reviewArtifact, reviewContext);
     const resolutionPlan = await runNestedStage(
-      'plan', lifecycleFields, () => this.planReviewResolution(resolutionTicket, reviewContext, repoDir, planSession)
+      'plan', lifecycleFields,
+      () => this.planReviewResolution(resolutionTicket, reviewContext, repoDir, planSession, history)
     );
     await runNestedStage('implement', lifecycleFields, () => this.implementReviewResolution(
       resolutionTicket, resolutionPlan, repo, reviewContext.options,
       this.resolveResolutionImplementSession(resolutionPlan, planSession)
     ));
+    return resolutionPlan;
+  }
+
+  private async saveRoundDiff(
+    { repoDir, round, diffDir }: { repoDir: string; round: number; diffDir: string }
+  ): Promise<string | undefined> {
+    const logger = { warn: (message: string) => appendToLogFile('WARN', message, 'review') };
+    const diff = await this.gitService.getDiffFromRef('HEAD', repoDir).catch((error: unknown) => {
+      logger.warn(`review.history.diff-failed round=${round} error=${error instanceof Error ? error.message : String(error)}`);
+      return '';
+    });
+    if (!diff) {
+      logger.warn(`review.history.empty-diff round=${round} repo=${path.basename(repoDir)}`);
+      return undefined;
+    }
+    return saveResolutionDiff({ dir: diffDir, round, diff, logger });
   }
 
   private implementReviewResolution(
@@ -2060,12 +2149,12 @@ export class IssueCommand extends CommandRunner {
 
   private planReviewResolution(
     resolutionTicket: TicketArtifact, reviewContext: ReviewRepoContext, repoDir: string,
-    planSession: ResolutionSessionContext
+    planSession: ResolutionSessionContext, resolutionHistory: ResolutionHistory | undefined
   ): Promise<PlanArtifact> {
     const { isCustomSource, options } = reviewContext;
     return this.agents.planner.execute(resolutionTicket, {
       action: 'fix', skipExisting: false, repoDir, affectedRepositories: [path.basename(repoDir)],
-      sourceKind: isCustomSource ? 'custom' : 'ticket', silent: options?.silent, ...planSession,
+      sourceKind: isCustomSource ? 'custom' : 'ticket', silent: options?.silent, resolutionHistory, ...planSession,
     });
   }
 

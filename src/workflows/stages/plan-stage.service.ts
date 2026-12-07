@@ -21,7 +21,7 @@ import { verifyPlanRiskEvidence } from '../../plan/verify-plan-risk-evidence';
 import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
 import type { PlanRisk } from '../../common/types/ai.schema';
 import { extractFigmaLinks, resolvePostParseFigmaLinks } from '../../common/utils/extract-figma-links';
-import { PlanArtifact, PlannerOptions, ResolutionAction, TicketArtifact } from '../../agents/interfaces';
+import { PlanArtifact, PlannerOptions, ResolutionAction, ResolutionHistory, TicketArtifact } from '../../agents/interfaces';
 import { AiProviderError, AppError, isAiProviderErrorLike, PlanArtifactNotFoundError, ValidationError, WorkflowParseError } from '../../common/utils/errors';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { detectTestInfra, type TestInfraContext } from '../../common/utils/detect-test-infra';
@@ -69,6 +69,7 @@ interface GeneratePlanOptions {
   resumeProviderSessionId?: string;
   loadedSkills?: string[];
   testInfra?: TestInfraContext;
+  resolutionHistory?: ResolutionHistory;
 }
 
 interface PlanQualityViolations {
@@ -282,6 +283,7 @@ export class PlanStageService {
       figmaLinks, uiDesignScreenshots: options.uiDesignScreenshots, repoDir: options.repoDir,
       contextRepoDirs: options.contextRepoDirs,
       resumeProviderSessionId: options.resumeProviderSessionId, loadedSkills: options.loadedSkills,
+      resolutionHistory: options.resolutionHistory,
     };
   }
 
@@ -547,7 +549,7 @@ export class PlanStageService {
       skillNames: skillIds.length ? skillIds : undefined,
       loadedSkillNames: loadedSkillIds.length ? loadedSkillIds : undefined,
       onProgress: o.onProgress, priorStageSummary: o.priorStageSummary,
-      resumeProviderSessionId: o.resumeProviderSessionId,
+      resumeProviderSessionId: o.resumeProviderSessionId, resolutionHistory: o.resolutionHistory,
     };
   }
 

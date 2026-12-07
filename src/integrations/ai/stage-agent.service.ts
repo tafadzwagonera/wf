@@ -24,6 +24,7 @@ import {
 import { loadAnthropicAgentSdk } from './adapters/load-anthropic-agent-sdk';
 import { loadAiContextConfig } from './adapters/load-ai-context-config';
 import { discoverDirAgentConfigs } from './adapters/discover-dir-agent-configs';
+import type { ResolutionHistory } from '../../agents/interfaces';
 import { JSON_OUTPUT_RULES } from './json-output-rules';
 import {
   buildPlanTestConventionsBlock,
@@ -38,6 +39,7 @@ import {
   planChangePrinciple,
   planStepPrinciples,
   planSubAgentGuidance,
+  resolutionHistoryGuidance,
   investigatorSubAgentInstructions,
 } from './prompt-fragments';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
@@ -560,6 +562,7 @@ type GeneratePlanParams = {
   testInfra?: TestInfraContext;
   ticketKey?: string;
   uiDesignScreenshots?: string[];
+  resolutionHistory?: ResolutionHistory;
 };
 
 const planScreenshotMediaTypes: Record<string, UiDesignScreenshot['mediaType']> = {
@@ -609,7 +612,7 @@ const resolvePlanPromptOpts = (
   const packageManager: PackageManager = params.conventions?.packageManager ?? 'npm';
   return {
     action: params.action, issueContent: params.issueContent, ticketKey: params.ticketKey,
-    affectedRepositories: params.affectedRepositories,
+    affectedRepositories: params.affectedRepositories, resolutionHistory: params.resolutionHistory,
     repoExample: resolveStagePromptRepoExample(params.affectedRepositories),
     retryFeedbackBlock: buildRetryFeedbackBlock(params.planQualityFeedback),
     discoveryBlock: buildPlanDiscoveryBlock(params),
@@ -641,6 +644,7 @@ type PlanPromptBodyOpts = {
   loadedSkillNames?: string[];
   testInfraSection: string;
   ticketKey?: string;
+  resolutionHistory?: ResolutionHistory;
 };
 
 const buildPlanPromptPreamble = (opts: PlanPromptBodyOpts): string => `
@@ -678,6 +682,7 @@ const buildPlanPromptBody = async (opts: PlanPromptBodyOpts): Promise<string> =>
     planChangePrinciple,
     buildPlanVerificationBlock(opts.hasNodeInfra),
     planSubAgentGuidance,
+    resolutionHistoryGuidance(opts.resolutionHistory, { hasSubAgentTool: true }),
     buildPlanJsonSchemaExample(opts),
     skillFragment,
     buildSkillReminder(opts.loadedSkillNames),

@@ -2939,6 +2939,29 @@ describe('StageAgentService', () => {
 
       expect(buildCliArgs.mock.calls[0][0].tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'Skill', 'Task', 'Agent']);
     });
+
+    it('puts the repeated issues of a resolution round into the plan prompt', async () => {
+      spawnCli.mockReturnValue((async function* () {
+        yield {
+          type: 'result', subtype: 'success',
+          result: JSON.stringify({
+            action: 'fix', summary: 'Fix it', steps: ['step 1'], estimatedComplexity: 'low',
+            affectedFiles: [], risks: [],
+          }),
+          session_id: 'claude-plan-session-2',
+        };
+      })());
+      const service = new StageAgentService(createClaudeCliPlanConfigService());
+
+      await service.generatePlan({
+        action: 'fix', issueContent: 'Fix callback handling',
+        resolutionHistory: {
+          repeatedIssues: [{ severity: 'warning', message: 'Unused import left behind', file: 'src/a.ts' }],
+        },
+      });
+
+      expect(spawnCli.mock.calls[0].flat().join('\n')).toContain('Unused import left behind');
+    });
   });
 
   describe('CLI review epilogue', () => {

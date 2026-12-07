@@ -66,6 +66,7 @@ import * as path from 'path';
 import { getWfHomeDir } from '../common/utils/wf-paths';
 import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
 import * as logFileWriter from '../common/logger/log-file-writer';
+import { restoreEnv, withEnv } from '../common/testing/env';
 import { getLoadedWfConfig, initializeWfConfig } from '../config/wf-config-loader';
 import { selectProviderSession } from '../common/utils/provider-session-prompt';
 import { assertReposResolvable, resolveRepoBasePath, toRepoKeys } from '../agents/utils';
@@ -83,6 +84,7 @@ const expectNoPrompt = (): void => {
 
 const mockGitService = {
   getDiff: jest.fn().mockResolvedValue(''),
+  getDiffFromRef: jest.fn().mockResolvedValue(''),
   getStatus: jest.fn().mockResolvedValue({ files: [], staged: [] }),
 };
 
@@ -5198,6 +5200,150 @@ describe('IssueCommand', () => {
       expect(prompt).toHaveBeenCalledTimes(3);
       expect(planner.execute).toHaveBeenCalledTimes(2);
       expect(overwriteLogs).toHaveLength(2);
+    });
+
+    describe('resolution round history', () => {
+      let tmpDir: string;
+
+      beforeEach(() => {
+        tmpDir = createManagedTempDir('round-history');
+        withEnv({ TMPDIR: tmpDir });
+        mockGitService.getDiffFromRef.mockReset();
+      });
+
+      afterEach(() => {
+        restoreEnv();
+        mockGitService.getDiffFromRef.mockReset().mockResolvedValue('');
+      });
+
+      const fileIssue = { severity: 'error', risk: 1, message: 'bad', file: 'src/a.ts' };
+
+      const runTwoResolveRounds = async () => {
+        const built = await buildResolutionCommand([
+          createMockReviewArtifact([fileIssue]), createMockReviewArtifact([fileIssue], 'second'),
+          createMockReviewArtifact([], 'third'),
+        ]);
+        built.planner.execute
+          .mockResolvedValueOnce({ ...resolutionPlanFor('/round-1-plan.json') })
+          .mockResolvedValueOnce({ ...resolutionPlanFor('/round-2-plan.json') });
+        answer('resolve-all', 'resolve-all');
+        await (built.command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
+        return built;
+      };
+
+      const resolutionPlanFor = (planPath: string) => ({
+        plan: {
+          action: 'fix', summary: 'p', estimatedComplexity: 'low', steps: [],
+          affectedFiles: ['repo-a/src/a.ts'], affectedRepositories: ['repo-a'],
+        },
+        action: 'fix', path: planPath,
+      });
+
+      it('gives round 2 the round 1 plan path, diff path and repeated issues', async () => {
+        mockGitService.getDiffFromRef.mockResolvedValue('diff --git a/x b/x');
+
+        const { planner } = await runTwoResolveRounds();
+
+        expect(planner.execute).toHaveBeenCalledTimes(2);
+        expect(planner.execute.mock.calls[0][1].resolutionHistory).toBeUndefined();
+        const history = planner.execute.mock.calls[1][1].resolutionHistory;
+        expect(history.previousPlanPath).toBe('/round-1-plan.json');
+        expect(history.previousDiffPath.endsWith('round-1.diff')).toBe(true);
+        expect(history.repeatedIssues).toEqual([fileIssue]);
+        expect(mockGitService.getDiffFromRef).toHaveBeenCalledTimes(2);
+        expect(mockGitService.getDiffFromRef.mock.calls).toEqual([
+          ['HEAD', '/tmp/consumer-app/repo-a'], ['HEAD', '/tmp/consumer-app/repo-a'],
+        ]);
+      });
+
+      it('ignores repeated info issues when the user resolved errors and warnings only', async () => {
+        mockGitService.getDiffFromRef.mockResolvedValue('diff --git a/x b/x');
+        const repeatedInfoIssue = { severity: 'info', message: 'fyi', file: 'src/b.ts' };
+        const built = await buildResolutionCommand([
+          createMockReviewArtifact([fileIssue, repeatedInfoIssue]),
+          createMockReviewArtifact([fileIssue, repeatedInfoIssue], 'second'),
+          createMockReviewArtifact([], 'third'),
+        ]);
+        answer('resolve-errors-warnings', 'resolve-errors-warnings');
+
+        await (built.command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
+
+        expect(built.planner.execute.mock.calls[1][1].resolutionHistory.repeatedIssues).toEqual([fileIssue]);
+      });
+
+      it('removes the round diffs once the review loop ends', async () => {
+        mockGitService.getDiffFromRef.mockResolvedValue('diff --git a/x b/x');
+        const built = await buildResolutionCommand([
+          createMockReviewArtifact([fileIssue]), createMockReviewArtifact([fileIssue], 'second'),
+          createMockReviewArtifact([], 'third'),
+        ]);
+        const diffPathsSeen: string[] = [];
+        built.planner.execute.mockImplementation(async (_ticket: unknown, options: any) => {
+          const previousDiffPath = options.resolutionHistory?.previousDiffPath;
+          if (previousDiffPath) diffPathsSeen.push(previousDiffPath);
+          return resolutionPlanFor('/plan.json');
+        });
+        answer('resolve-all', 'resolve-all');
+
+        await (built.command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
+
+        expect(diffPathsSeen).toHaveLength(1);
+        expect(fs.existsSync(diffPathsSeen[0])).toBe(false);
+      });
+
+      it('keeps the resolution history of each repo separate in a multi-repo run', async () => {
+        mockGitService.getDiffFromRef.mockResolvedValue('diff --git a/x b/x');
+        const repoAIssue = { severity: 'error', risk: 1, message: 'repo a bug', file: 'src/a.ts' };
+        const repoBIssue = { severity: 'error', risk: 1, message: 'repo b bug', file: 'src/b.ts' };
+        const { command, planner } = await buildResolutionCommand([
+          createMockReviewArtifact([repoAIssue], 'a1'), createMockReviewArtifact([repoAIssue], 'a2'),
+          createMockReviewArtifact([], 'a3'),
+          createMockReviewArtifact([repoBIssue], 'b1'), createMockReviewArtifact([repoBIssue], 'b2'),
+          createMockReviewArtifact([], 'b3'),
+        ]);
+        answer('resolve-all', 'resolve-all', 'resolve-all', 'resolve-all');
+
+        await (command as any).collectReviewArtifacts(
+          ['repo-a', 'repo-b'], createMockReviewContext({ isMultiRepo: true, repos: ['repo-a', 'repo-b'] }), undefined
+        );
+
+        const histories = planner.execute.mock.calls.map(([, options]) => options.resolutionHistory);
+        expect(planner.execute).toHaveBeenCalledTimes(4);
+        expect(histories[0]).toBeUndefined();
+        expect(histories[1].repeatedIssues).toEqual([repoAIssue]);
+        expect(histories[2]).toBeUndefined();
+        expect(histories[3].repeatedIssues).toEqual([repoBIssue]);
+        expect(planner.execute.mock.calls.map(([, options]) => options.repoDir)).toEqual([
+          '/tmp/consumer-app/repo-a', '/tmp/consumer-app/repo-a',
+          '/tmp/consumer-app/repo-b', '/tmp/consumer-app/repo-b',
+        ]);
+        expect(histories[3].previousDiffPath).not.toBe(histories[1].previousDiffPath);
+        expect(mockGitService.getDiffFromRef.mock.calls.map(([, repoDir]) => repoDir)).toEqual([
+          '/tmp/consumer-app/repo-a', '/tmp/consumer-app/repo-a',
+          '/tmp/consumer-app/repo-b', '/tmp/consumer-app/repo-b',
+        ]);
+      });
+
+      it('logs how many issues repeated for every round', async () => {
+        mockGitService.getDiffFromRef.mockResolvedValue('diff --git a/x b/x');
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+        await runTwoResolveRounds();
+
+        const messages = appendSpy.mock.calls.map(([, message]) => message);
+        expect(messages).toContain('review.history.repeated round=1 repeated=0 of=1');
+        expect(messages).toContain('review.history.repeated round=2 repeated=1 of=1');
+      });
+
+      it('warns when the implement diff is empty', async () => {
+        mockGitService.getDiffFromRef.mockResolvedValue('');
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+        await runTwoResolveRounds();
+
+        const warnings = appendSpy.mock.calls.filter(([level]) => level === 'WARN').map(([, message]) => message);
+        expect(warnings.some(message => message.includes('empty-diff'))).toBe(true);
+      });
     });
 
     it('shows no prompt when silent', async () => {
