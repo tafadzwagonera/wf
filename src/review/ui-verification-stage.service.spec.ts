@@ -296,7 +296,7 @@ describe('UiVerificationStageService', () => {
 
     expect(mockStartDevServer).toHaveBeenCalledTimes(1);
     expect(mockStartDevServer.mock.calls[0][0]).toMatchObject({
-      command: 'yarn dev --port 47193', url: 'http://127.0.0.1:47193', cwd: repoDir, env: { PORT: '47193' },
+      command: 'yarn dev --port 47193', url: 'http://localhost:47193', cwd: repoDir, env: { PORT: '47193' },
     });
     expect(progressLines()).toContain('[ui-verification] serving with: yarn dev --port 47193');
   });
@@ -336,10 +336,10 @@ describe('UiVerificationStageService', () => {
     const { service } = await buildService({ 'stages.review.verifyUi': { serve: { command: 'yarn dev --port ${port}' } } });
     await run(service);
     expect(mockStartDevServer).toHaveBeenCalledWith({
-      command: 'yarn dev --port 47193', url: 'http://127.0.0.1:47193', cwd: '/repo',
+      command: 'yarn dev --port 47193', url: 'http://localhost:47193', cwd: '/repo',
       readyTimeoutMs: 60_000, env: { PORT: '47193' },
     });
-    expect(mockPlanUiProbes).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: 'http://127.0.0.1:47193' }));
+    expect(mockPlanUiProbes).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: 'http://localhost:47193' }));
   });
 
   it('de-duplicates scenario slugs', async () => {

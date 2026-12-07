@@ -55,7 +55,7 @@ describe('resolveUiServe', () => {
       command: `yarn dev --port ${UI_SERVE_DEFAULT_PORT}`,
       cwd: repoDir,
       port: UI_SERVE_DEFAULT_PORT,
-      url: `http://127.0.0.1:${UI_SERVE_DEFAULT_PORT}`,
+      url: `http://localhost:${UI_SERVE_DEFAULT_PORT}`,
       env: { PORT: String(UI_SERVE_DEFAULT_PORT) },
     });
   });
@@ -89,7 +89,7 @@ describe('resolveUiServe', () => {
 
     expectDetectedOnceFor(repoDir);
     expect(resolved).toEqual({
-      command: 'yarn dev --port 5555', cwd: repoDir, port: 5555, url: 'http://127.0.0.1:5555', env: { PORT: '5555' },
+      command: 'yarn dev --port 5555', cwd: repoDir, port: 5555, url: 'http://localhost:5555', env: { PORT: '5555' },
     });
   });
 
@@ -100,7 +100,7 @@ describe('resolveUiServe', () => {
 
     expectDetectedOnceFor(repoDir);
     expect(resolved).toEqual({
-      command: 'yarn dev:local --port 5555', cwd: repoDir, port: 5555, url: 'http://127.0.0.1:5555', env: { PORT: '5555' },
+      command: 'yarn dev:local --port 5555', cwd: repoDir, port: 5555, url: 'http://localhost:5555', env: { PORT: '5555' },
     });
   });
 
@@ -181,7 +181,7 @@ describe('resolveUiServe', () => {
     const resolved = resolveUiServe({ serve: { command: 'x', port: 5555 } }, repoDir);
 
     expectDetectedOnceFor(repoDir);
-    expect(resolved.url).toBe('http://127.0.0.1:5555');
+    expect(resolved.url).toBe('http://localhost:5555');
   });
 
   it('keeps an explicit url and takes the port from it', () => {

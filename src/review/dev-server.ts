@@ -34,7 +34,7 @@ interface WaitForHttpParams {
 }
 
 const answers = (url: string): Promise<boolean> =>
-  fetch(url, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) }).then(
+  fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) }).then(
     () => true,
     () => false,
   );

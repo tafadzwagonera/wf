@@ -62,5 +62,5 @@ export const resolveUiServe = (verifyUi: EnabledVerifyUiConfig, repoDir: string)
   const command = serve.command
     ? serve.command.replaceAll('${pm}', pm).replaceAll('${port}', String(port))
     : buildDefaultCommand(pm, port);
-  return { ok: true, value: { command, cwd, port, url: serve.url ?? `http://127.0.0.1:${port}`, env: { PORT: String(port) } } };
+  return { ok: true, value: { command, cwd, port, url: serve.url ?? `http://localhost:${port}`, env: { PORT: String(port) } } };
 };

@@ -40,6 +40,19 @@ describe('startDevServer', () => {
     expect(await answers(url)).toBe(false);
   });
 
+  it('treats a redirect reply as ready without waiting for the redirect target to render', async () => {
+    const port = await reserveFreePort();
+    const redirectingServer = `node -e "require('http').createServer((q,r)=>{`
+      + `if(q.url==='/'){r.writeHead(301,{location:'/slow'});r.end();return}`
+      + `setTimeout(()=>r.end('ok'),3000)}).listen(${port},'127.0.0.1')"`;
+
+    handle = await startDevServer({
+      command: redirectingServer, url: `http://127.0.0.1:${port}`, cwd: createTempDir('dev-server'), readyTimeoutMs: 2000,
+    });
+
+    expect(handle.pid).toBeGreaterThan(0);
+  });
+
   it('stop is idempotent', async () => {
     const port = await reserveFreePort();
     handle = await startDevServer({
