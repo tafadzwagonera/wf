@@ -7,7 +7,8 @@ import * as logFileWriter from '../common/logger/log-file-writer';
 import { restoreEnv, withEnv } from '../common/testing/env';
 import * as findExecutable from '../common/utils/find-executable-on-path';
 import * as runtimeAssets from '../common/utils/runtime-assets';
-import { resolveNodeExecutable, runUiProbeDriver } from './ui-probe-driver-runner';
+import { computeDriverTimeoutMs, resolveNodeExecutable, runUiProbeDriver } from './ui-probe-driver-runner';
+import { UI_PROBE_DRIVER_TIMEOUT_GRACE_MS } from '../common/constant';
 
 jest.mock('child_process', () => {
   const actualChildProcess = jest.requireActual<typeof import('child_process')>('child_process');
@@ -134,6 +135,14 @@ describe('runUiProbeDriver', () => {
     expect(pids).toHaveLength(2);
     await new Promise(resolve => setTimeout(resolve, 300));
     for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow();
+  });
+});
+
+describe('computeDriverTimeoutMs', () => {
+  it('budgets one scenario timeout per scenario, one for the warm-up and the grace period', () => {
+    const input = createMockInput({ scenarioTimeoutMs: 1000 });
+
+    expect(computeDriverTimeoutMs(input)).toBe(3 * 1000 + UI_PROBE_DRIVER_TIMEOUT_GRACE_MS);
   });
 });
 

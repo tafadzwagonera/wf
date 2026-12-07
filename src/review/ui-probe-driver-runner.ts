@@ -53,7 +53,7 @@ export const resolveNodeExecutable = (): string => {
 };
 
 export const computeDriverTimeoutMs = (input: UiProbeDriverInput): number =>
-  input.scenarios.length * input.scenarioTimeoutMs + UI_PROBE_DRIVER_TIMEOUT_GRACE_MS;
+  (input.scenarios.length + 1) * input.scenarioTimeoutMs + UI_PROBE_DRIVER_TIMEOUT_GRACE_MS;
 
 const collectStderr = (child: ChildProcess): (() => string) => {
   let tail = '';

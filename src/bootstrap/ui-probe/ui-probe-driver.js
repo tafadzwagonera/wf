@@ -63,8 +63,15 @@ const takeScreenshot = (page, step, ctx) => {
   return capture(page, ctx.dir, String(ctx.shots));
 };
 
+const resolveRouteUrl = (baseUrl, route) => {
+  const { origin, pathname } = new URL(baseUrl);
+  const basePath = pathname.replace(/\/$/, '');
+  const repeatsBasePath = basePath !== '' && (route === basePath || route.startsWith(`${basePath}/`));
+  return repeatsBasePath ? origin + route : baseUrl + route;
+};
+
 const stepRunners = {
-  goto: (page, step, ctx) => page.goto(ctx.baseUrl + step.route),
+  goto: (page, step, ctx) => page.goto(resolveRouteUrl(ctx.baseUrl, step.route)),
   click: (page, step) => locate(page, step.selector).click(),
   fill: (page, step) => locate(page, step.selector).fill(step.value),
   press,
@@ -155,6 +162,16 @@ const runScenario = async (browser, scenario, input, outDir) => {
   await context.close().catch(() => undefined);
 };
 
+const warmUp = async (browser, input) => {
+  const { context, page } = await openPage(browser, []);
+  const urls = [input.baseUrl, ...input.scenarios.map(scenario => resolveRouteUrl(input.baseUrl, scenario.route))];
+  const visitAll = async () => {
+    for (const url of urls) await page.goto(url, { timeout: input.scenarioTimeoutMs }).catch(() => undefined);
+  };
+  await withTimeout(visitAll(), input.scenarioTimeoutMs);
+  await context.close().catch(() => undefined);
+};
+
 const launch = async playwright => {
   try {
     return await playwright.chromium.launch();
@@ -168,6 +185,7 @@ const main = async () => {
   if (!scenarioFile || !outDir) fail(EXIT_BAD_ARGS, 'Usage: ui-probe-driver.js <scenario-file> <out-dir>');
   const input = readInput(scenarioFile);
   const browser = await launch(loadPlaywright());
+  await warmUp(browser, input);
   for (const scenario of input.scenarios) await runScenario(browser, scenario, input, outDir);
   await browser.close();
 };
