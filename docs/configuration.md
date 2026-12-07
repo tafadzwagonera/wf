@@ -214,6 +214,24 @@ Do not commit an edit to a project's `.gitignore` for this. `issue:commit` fails
 - Create a new API token
 - Ensure your Jira user has necessary project permissions
 
+**Scoped Jira API** (instead of a classic token and the site URL):
+
+1. Create a scoped token with the scopes listed in [Token Scopes](#token-scopes) and export it as `ATLASSIAN_JIRA_API_TOKEN`. The site URL and account email stay as they are, because both modes need them.
+2. In the `wf.config.*` of the repository you run wf against, set `atlassian.jira.legacyApiMode` to `false`. Optionally set `atlassian.jira.cloudId`; without it, wf reads the cloud ID from the site's `/_edge/tenant_info` endpoint.
+3. To switch for one command, pass `--jira-api-mode scoped` or `--jira-api-mode legacy`, which overrides the config.
+
+```ts
+atlassian: {
+  jira: {
+    apiToken: process.env.ATLASSIAN_JIRA_API_TOKEN,
+    legacyApiMode: false,
+    cloudId: '<optional cloud id>',
+  },
+},
+```
+
+Without `-r`, wf can fall back to the config in the current directory, so check that the file exists where you run the command.
+
 **BitBucket API Token** (for BitBucket tracker support):
 
 - Go to: BitBucket Settings → Personal Settings → App passwords → API tokens
