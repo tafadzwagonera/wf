@@ -121,12 +121,12 @@ export const planSubAgentGuidance = `   Sub-agent delegation — apply when a su
    is available and the ticket spans multiple repositories or distinct areas of one repository:
    - ${subAgentSplitRule}
    - ${subAgentBriefRule}
-   - Before finalizing affectedFiles and steps, dispatch parallel read-only sub-agents to verify the
+   - Before finalizing affectedFiles and steps, dispatch parallel low-cost read-only sub-agents to verify the
      pre-computed discovery context: one confirms each reuse candidate's scope still matches this
      ticket, one traces the real call sites and consumers for each repository or area the plan
      touches, one verifies the cited repository conventions still hold for the files being changed.
    - Treat every entry under "risks", and every assumption a plan step rests on, as a
-     working hypothesis, not a finding: before it may appear in the plan, dispatch a read-only
+     working hypothesis, not a finding: before it may appear in the plan, dispatch a low-cost read-only
      sub-agent to report the file:line evidence that confirms or refutes it, including the evidence
      that bounds frequency and exposure: call sites traced, consumers found, and tests covering them.
      For every candidate high-severity risk, also request a structured entry-point trace: the call chain from
@@ -382,19 +382,19 @@ Unverified: anything you could not confirm with a cited line.`;
 
 export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a sub-agent tool (Task or Agent)
    is available, delegation is mandatory:
-   - Do not investigate inline when a sub-agent tool is available. Dispatch the sub-agents described
+   - Do not investigate inline when a sub-agent tool is available. Dispatch the low-cost sub-agents described
      below before composing the trace and before validating any candidate issue, even when the diff
      is small or the repository has few files.
    - ${subAgentSplitRule}
    - ${subAgentBriefRule}
-   - Before composing the trace, delegate codebase investigation to parallel read-only sub-agents:
+   - Before composing the trace, delegate codebase investigation to parallel low-cost read-only sub-agents:
      one walks the concrete call stack outward from each changed entry point, one records the
      state captures and mutations along those frames, one hunts execution-flow anomalies —
      incorrect or needlessly complex flow, dead or unreachable code, impossible states,
      contradictory guards, and other subtle bugs the diff introduces or exposes, and one traces
      entry-point call chains and concrete triggering inputs for high-impact findings (warnings and errors).
    - Treat every candidate issue as a working hypothesis, not a finding: before it may appear
-     under "issues", dispatch a read-only sub-agent to validate it against the actual code and
+     under "issues", dispatch a low-cost read-only sub-agent to validate it against the actual code and
      report the file:line evidence that confirms or refutes it, including the evidence that bounds
      frequency: the callers or entry points, and the guard, gate or config that decides how often the
      path runs; for UI claims, the viewport position and timing. For warnings and errors, also request

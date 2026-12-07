@@ -428,6 +428,14 @@ describe('reviewSubAgentGuidance', () => {
     );
   });
 
+  it('asks for low-cost sub-agents in every review dispatch instruction', () => {
+    const flattened = reviewSubAgentGuidance.replaceAll(/\s+/g, ' ');
+
+    expect(flattened).toContain('Dispatch the low-cost sub-agents described');
+    expect(flattened).toContain('investigation to parallel low-cost read-only sub-agents');
+    expect(flattened).toContain('dispatch a low-cost read-only sub-agent to validate');
+  });
+
   it('limits review sub-agents to discovery and recommendations', () => {
     expect(reviewSubAgentGuidance).toContain('only responsible for discovery');
     expect(reviewSubAgentGuidance).toContain('suggestions and recommendations');
@@ -443,6 +451,13 @@ describe('planSubAgentGuidance', () => {
     expect(planSubAgentGuidance).toContain('sub-agent');
     expect(planSubAgentGuidance).toContain('Task');
     expect(planSubAgentGuidance).toContain('multiple repositories or distinct areas');
+  });
+
+  it('asks for low-cost sub-agents in every plan dispatch instruction', () => {
+    const flattened = planSubAgentGuidance.replaceAll(/\s+/g, ' ');
+
+    expect(flattened).toContain('dispatch parallel low-cost read-only sub-agents');
+    expect(flattened).toContain('dispatch a low-cost read-only sub-agent to report');
   });
 
   it('decomposes discovery verification into independent sub-agent tasks', () => {
