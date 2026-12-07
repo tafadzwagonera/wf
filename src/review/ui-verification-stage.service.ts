@@ -75,6 +75,7 @@ const buildDriverInput = ({ baseUrl, ui, plan }: {
 }): UiProbeDriverInput => ({
   baseUrl,
   scenarioTimeoutMs: ui.scenarioTimeoutMs ?? UI_PROBE_SCENARIO_TIMEOUT_MS,
+  dismissSelectors: ui.dismissSelectors,
   scenarios: buildUniqueSlugs(plan),
 });
 

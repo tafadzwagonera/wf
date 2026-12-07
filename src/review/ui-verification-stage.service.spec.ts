@@ -245,6 +245,25 @@ describe('UiVerificationStageService', () => {
     expect(mockEnsurePlaywrightReady).not.toHaveBeenCalled();
   });
 
+  it.each([[undefined], [true]])('passes dismissSelectors to the driver when force is %s', async force => {
+    const dismissSelectors = ['[role=dialog] button:has-text("Close")'];
+    const { service } = await buildService({ 'stages.review.verifyUi': { ...uiConfig, dismissSelectors } });
+
+    await run(service, force);
+
+    expect(mockRunUiProbeDriver.mock.calls[0][0].input.dismissSelectors).toEqual(dismissSelectors);
+  });
+
+  it('keeps a market path in serve.url as the base url for planning and driving', async () => {
+    const url = 'http://localhost:4173/en-za';
+    const { service } = await buildService({ 'stages.review.verifyUi': { ...uiConfig, serve: { ...uiConfig.serve, url } } });
+
+    await run(service);
+
+    expect(mockPlanUiProbes).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: url }));
+    expect(mockRunUiProbeDriver.mock.calls[0][0].input.baseUrl).toBe(url);
+  });
+
   it('runs the full flow and returns evidence plus the server stop function', async () => {
     const { service, stageAgentService } = await buildService();
     fs.mkdirSync(evidenceDir, { recursive: true });

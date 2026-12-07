@@ -27,6 +27,7 @@ export const uiProbePlanSchema = z.object({
 export const uiProbeDriverInputSchema = z.object({
   baseUrl: z.url(),
   scenarioTimeoutMs: z.number().int().min(1),
+  dismissSelectors: z.array(z.string().min(1)).optional(),
   scenarios: z.array(uiProbeScenarioSchema.extend({ slug: z.string().min(1) })),
 });
 

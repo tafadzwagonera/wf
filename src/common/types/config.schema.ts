@@ -172,6 +172,7 @@ export const wfReviewUiConfigSchema = z
   .object({
     serve: wfReviewUiServeConfigSchema.optional(),
     scenarioTimeoutMs: z.number().int().min(1).optional(),
+    dismissSelectors: z.array(z.string().min(1)).optional(),
   })
   .strict();
 

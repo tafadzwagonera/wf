@@ -6,6 +6,7 @@ const EXIT_NO_PLAYWRIGHT = 3;
 const EXIT_NO_BROWSER = 4;
 const VIEWPORT = { width: 1280, height: 800 };
 const ACTION_TIMEOUT_MS = 10000;
+const DISMISS_TIMEOUT_MS = 3000;
 
 const fail = (code, message) => {
   console.error(message);
@@ -83,9 +84,16 @@ const runStep = async (page, step, index, ctx) => {
   return result;
 };
 
+const dismissOverlays = async (page, selectors) => {
+  for (const selector of selectors) {
+    await locate(page, selector).click({ timeout: DISMISS_TIMEOUT_MS }).catch(() => undefined);
+  }
+};
+
 const runSteps = async (page, scenario, ctx, steps) => {
   const opening = await runStep(page, { action: 'goto', route: scenario.route }, 0, ctx);
   if (opening.status === 'failed') steps.push(opening);
+  await dismissOverlays(page, ctx.dismissSelectors);
   for (const [index, step] of scenario.steps.entries()) steps.push(await runStep(page, step, index + 1, ctx));
 };
 
@@ -127,7 +135,7 @@ const openPage = async (browser, entries) => {
 
 const executeScenario = async (page, scenario, input, dir) => {
   const steps = [];
-  const ctx = { baseUrl: input.baseUrl, dir, shots: 0 };
+  const ctx = { baseUrl: input.baseUrl, dismissSelectors: input.dismissSelectors ?? [], dir, shots: 0 };
   const outcome = await withTimeout(runSteps(page, scenario, ctx, steps), input.scenarioTimeoutMs);
   return { outcome, steps };
 };

@@ -424,6 +424,14 @@ describe('wfReviewStageConfigSchema verifyUi', () => {
     expect(result.success).toBe(true);
   });
 
+  it('accepts dismissSelectors and rejects an empty selector', () => {
+    const parse = (dismissSelectors: unknown) =>
+      wfReviewStageConfigSchema.safeParse({ provider: 'anthropic', verifyUi: { serve, dismissSelectors } });
+    expect(parse(['[role=dialog] button:has-text("Close")']).success).toBe(true);
+    expect(parse(['']).success).toBe(false);
+    expect(parse('button').success).toBe(false);
+  });
+
   it('accepts ui.serve with only a command and leaves url and port unset', () => {
     const result = wfReviewStageConfigSchema.safeParse({ provider: 'anthropic', verifyUi: { serve: { command: 'yarn dev' } } });
     expect(result.success && (result.data.verifyUi as { serve?: unknown }).serve).toEqual({ command: 'yarn dev' });
