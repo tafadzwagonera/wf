@@ -3106,58 +3106,6 @@ describe('StageAgentService', () => {
       expect(buildCliArgs.mock.calls[0][0].addDirs).toEqual(['/tmp/repo-b', '/tmp/repo-c']);
     });
 
-    describe('UI verification evidence', () => {
-      const uiEvidence = {
-        evidenceDir: '/tmp/wf/PROJ-1-review-evidence',
-        baseUrl: 'http://127.0.0.1:4173',
-        scenarios: [],
-      };
-
-      const arrangeReviewTurns = () => {
-        buildCliArgs.mockClear();
-        spawnCli
-          .mockImplementationOnce(
-            makeClaudeStream({
-              type: 'result', subtype: 'success', result: validReviewJson, session_id: 'claude-review-session-42',
-            })
-          )
-          .mockImplementationOnce(
-            makeClaudeStream({ type: 'assistant', message: { content: [{ type: 'text', text: 'Approved.' }] } })
-          );
-      };
-
-      it('grants the evidence directory with --add-dir and adds the evidence section to the prompt', async () => {
-        arrangeReviewTurns();
-        const service = new StageAgentService(createClaudeCliReviewConfigService());
-
-        await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo', undefined, undefined, undefined, { uiEvidence });
-
-        expect(buildCliArgs.mock.calls[0][0].addDirs).toEqual(['/tmp/wf/PROJ-1-review-evidence']);
-        expect(spawnCli.mock.calls[0].flat().join('\n')).toContain('## UI verification evidence');
-      });
-
-      it('appends the evidence directory after context repositories without routing it through them', async () => {
-        arrangeReviewTurns();
-        const service = new StageAgentService(createClaudeCliReviewConfigService());
-
-        await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo', undefined, undefined, undefined, {
-          contextRepoDirs: ['/tmp/repo-b'], uiEvidence,
-        });
-
-        expect(buildCliArgs.mock.calls[0][0].addDirs).toEqual(['/tmp/repo-b', '/tmp/wf/PROJ-1-review-evidence']);
-      });
-
-      it('adds neither a directory nor a section without evidence', async () => {
-        arrangeReviewTurns();
-        const service = new StageAgentService(createClaudeCliReviewConfigService());
-
-        await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo');
-
-        expect(buildCliArgs.mock.calls[0][0].addDirs).toBeUndefined();
-        expect(spawnCli.mock.calls[0].flat().join('\n')).not.toContain('## UI verification evidence');
-      });
-    });
-
     it('uses the same Claude Code CLI arguments as the main review turn', async () => {
       spawnCli
         .mockImplementationOnce(
@@ -3522,25 +3470,6 @@ describe('StageAgentService', () => {
 
       expect(spawnCli).toHaveBeenCalledTimes(1);
       expect(spawnCodex).not.toHaveBeenCalled();
-    });
-
-    it('reports Claude CLI chat tool calls through onProgress', async () => {
-      spawnCli.mockReturnValueOnce(makeStream(
-        {
-          type: 'assistant',
-          message: { content: [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'curl -s http://localhost:3000/tours' } }] },
-        },
-        { type: 'result', subtype: 'success', result: 'ok', session_id: 'claude-chat-1' }
-      ));
-      const service = new StageAgentService(createCodexImplementConfigService());
-      const onProgress = jest.fn();
-
-      await service.chatTurn({
-        stage: 'implement', userMessage: 'Plan', systemPrompt: 'sys', repoDir: '/tmp/repo',
-        providerOverride: 'anthropic', modelOverride: 'claude-sonnet-4-6', onProgress,
-      });
-
-      expect(onProgress).toHaveBeenCalledWith(expect.stringContaining('Running: Bash(curl -s http://localhost:3000/tours)'));
     });
 
     describe('Claude CLI chat edit permissions', () => {

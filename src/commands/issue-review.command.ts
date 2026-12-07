@@ -13,9 +13,6 @@ import {
 } from '../integrations/ai/ai.service';
 import { buildCodeReviewPresentation } from '../review/code-review-post-processing';
 import { formatApprovalVerdict } from '../review/derive-approval';
-import { formatUiVerificationLines } from '../review/ui-verification-report-format';
-import { matchLocalCheckoutToPullRequest } from '../review/pr-local-checkout-match';
-import type { PullRequestCheckoutMatch } from '../review/pr-local-checkout-match';
 import { deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isBlockingIssue } from '../review/risk-adjusted-severity';
 import { formatReviewCallStack, formatReviewStateTransition } from '../integrations/ai/review-trace';
 import { ReviewPresenter } from '../common/presentation/review-presenter.service';
@@ -39,10 +36,9 @@ import { parseReposOption } from './utils/repos-option';
 import { ReviewStageService } from '../workflows/stages/review-stage.service';
 import { ConversationService } from '../integrations/ai/conversation/conversation.service';
 import { ConversationContext } from '../common/types/conversation.schema';
-import { formatEvidenceCitation, formatUiEvidenceCitation } from '../common/types/review.schema';
+import { formatEvidenceCitation } from '../common/types/review.schema';
 import { SessionService } from '../common/session/session.service';
-import { deriveRepoReviewScope } from '../common/utils/derive-repo-review-scope';
-import { deriveReviewArtifactPath, deriveReviewEvidenceDir } from '../common/utils/plan-artifact';
+import { deriveReviewArtifactPath } from '../common/utils/plan-artifact';
 import { retryOnTransient } from '../common/utils/retry-on-transient';
 import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
@@ -51,7 +47,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as YAML from 'yaml';
 import type { SonarScanResult } from '../review/sonar-scanner';
-import type { UiVerificationReport } from '../common/types/ui-probe.schema';
 import { SonarStageService } from '../review/sonar-stage.service';
 import { FigmaStageService, type FigmaResolveResult } from '../review/figma-stage.service';
 import {
@@ -85,7 +80,6 @@ interface IssueReviewOptions {
   silent?: boolean;
   sessionId?: string;
   sonar?: boolean;
-  verifyUi?: boolean;
   sonarOnly?: boolean;
   figma?: string[];
   skipVerification?: boolean;
@@ -105,8 +99,6 @@ interface ReviewTarget {
   adapterName?: string;
   commentRef?: string;
   repoCount?: number;
-  uiEvidenceDir?: string;
-  uiSkipReason?: string;
 }
 
 interface ReviewChatOptions {
@@ -121,7 +113,6 @@ interface ReviewChatOptions {
 interface ReviewedTarget extends ReviewTarget {
   review: CodeReview;
   verification: ReviewVerification;
-  uiVerification?: UiVerificationReport;
 }
 
 interface DiscoveredPullRequestTarget {
@@ -218,8 +209,7 @@ const loadCriteriaFromFile = (filePath: string, baseDir: string): string[] => {
     + 'CLI-backed review sessions send a final human-readable epilogue after parsing the JSON review; Claude CLI forks that epilogue session, while Codex CLI resumes the same session because its JSON exec path has no fork flag. '
     + 'Runs a Figma design-conformance check when `stages.review.figma` is `true` or `--figma` is passed; Figma frame links captured from the ticket description during `issue:plan` are stored in the plan manifest and re-read at review time to fetch design context via the Figma REST API, injecting frame name, dimensions, and screenshot URL into the review prompt so the reviewer model can evaluate visual conformance against the original frames. If all frame fetches fail despite valid links being present, a WARN is written to the on-disk agent log to distinguish network or token failures from the links-absent case. '
     + 'When `--ui-design-screenshots` was passed to `issue:plan` or `issue`, the resolved screenshot paths are stored in the plan artifact; at review time those paths are re-read and handed to the reviewer — base64-encoded as multimodal prompt content for API-backed providers, or as filesystem paths appended to the prompt (with each screenshot directory granted via `--add-dir`) for the Claude CLI backend — so the reviewer can check UI conformance against the original design files. '
-    + 'When the review diff exceeds the summarisation threshold (default 80 000 chars), oversized per-file patches are batched into as few CLI calls as possible — grouping files within a 60 000-character chunk budget — rather than one call per file; each batch call returns `=== FILE: <path> ===`-delimited summaries and paths are normalised on both sides to avoid OS separator mismatches. Configure `stages.review.maxDiffLength` (integer ≥ 1) to override the 80 000-character threshold and `stages.review.epilogueTimeoutMs` (integer ≥ 0, default 30 000 ms) to adjust the CLI epilogue spawn timeout. Epilogue failures from `is_error` responses or spawn errors are surfaced in the console log with the first line of the extracted diagnostic so the root cause is visible without opening a log file. '
-    + 'When `stages.review.verifyUi` is `true` or an object, or `--verify-ui` is passed, the backend is `cli` and the provider is `anthropic`, a local-changes review (never a pull request diff) starts the dev server (inferred as `<package manager> dev --port 47193` unless `serve.command` is set), runs Playwright browser scenarios proposed by a read-only planning call, and gives the reviewer the screenshots and snapshots as evidence it can cite; any problem is logged to the agent log, prints one `[ui-verification]` skip line unless `--silent` is set, and the review continues.',
+    + 'When the review diff exceeds the summarisation threshold (default 80 000 chars), oversized per-file patches are batched into as few CLI calls as possible — grouping files within a 60 000-character chunk budget — rather than one call per file; each batch call returns `=== FILE: <path> ===`-delimited summaries and paths are normalised on both sides to avoid OS separator mismatches. Configure `stages.review.maxDiffLength` (integer ≥ 1) to override the 80 000-character threshold and `stages.review.epilogueTimeoutMs` (integer ≥ 0, default 30 000 ms) to adjust the CLI epilogue spawn timeout. Epilogue failures from `is_error` responses or spawn errors are surfaced in the console log with the first line of the extracted diagnostic so the root cause is visible without opening a log file.',
   arguments: '[pr-url]',
   options: { isDefault: false },
 })
@@ -527,7 +517,7 @@ export class IssueReviewCommand extends CommandRunner {
     const result = await this.buildReviewTargets(source, repoInputs, options);
     if (result.earlyExit) return;
 
-    const reviewable = await this.selectReviewableTargets(result, options);
+    const reviewable = result.targets.filter(t => t.diff.trim().length > 0);
     if (reviewable.length === 0) {
       this.printNoChangesWarning(options);
       return;
@@ -785,59 +775,6 @@ export class IssueReviewCommand extends CommandRunner {
     this.presenter.progress('Make sure you have changes to review (commits, staged, or unstaged)\n');
   }
 
-  private async selectReviewableTargets(
-    result: { targets: ReviewTarget[]; reviewPath?: string }, options?: IssueReviewOptions
-  ): Promise<ReviewTarget[]> {
-    const targets = result.targets.filter(t => t.diff.trim().length > 0);
-    const uiVerificationEnabled = this.reviewStageService.isUiVerificationEnabled(options?.verifyUi);
-    return Promise.all(targets.map(async target => {
-      if (target.commentRef && !uiVerificationEnabled) return target;
-      const siblingRepoDirs = targets
-        .filter(other => other !== target && other.repoDir)
-        .map(other => other.repoDir as string);
-      return this.withUiEvidenceDir(target, result.reviewPath, siblingRepoDirs);
-    }));
-  }
-
-  private async withUiEvidenceDir(
-    target: ReviewTarget, reviewPath: string | undefined, siblingRepoDirs: string[]
-  ): Promise<ReviewTarget> {
-    if (!target.repoDir) return target;
-    if (target.commentRef) {
-      const match = await this.matchPullRequestCheckout(target, target.commentRef, target.repoDir);
-      if (!match.matches) {
-        const { uiEvidenceDir: _discarded, ...withoutEvidenceDir } = target;
-        return { ...withoutEvidenceDir, uiSkipReason: match.reason };
-      }
-    }
-    if (!reviewPath) {
-      return { ...target, uiEvidenceDir: path.join(resolveCustomArtifactDir(target.repoDir), 'review-evidence', 'latest') };
-    }
-    const repoScope = siblingRepoDirs.length > 0
-      ? deriveRepoReviewScope({ repoDir: target.repoDir, siblingDirs: siblingRepoDirs })
-      : undefined;
-    return { ...target, uiEvidenceDir: deriveReviewEvidenceDir(reviewPath, repoScope) };
-  }
-
-  private async matchPullRequestCheckout(
-    target: ReviewTarget, commentRef: string, repoDir: string
-  ): Promise<PullRequestCheckoutMatch> {
-    const adapterName = target.adapterName ?? this.resolveAdapterNameForPullRequestUrl(commentRef);
-    if (!adapterName) return { matches: false, reason: 'no supported tracker was resolved for this PR' };
-    try {
-      const adapter = this.issueTrackerService.getAdapter(adapterName);
-      if (!adapter.getPullRequestBranches) {
-        return { matches: false, reason: `${adapterName} tracker cannot report PR branches` };
-      }
-      const { sourceBranch, destinationBranch } = await adapter.getPullRequestBranches(commentRef);
-      return await matchLocalCheckoutToPullRequest(
-        { repoDir, sourceBranch, destinationBranch, prDiff: target.diff }, this.gitService
-      );
-    } catch (error) {
-      return { matches: false, reason: error instanceof Error ? error.message : String(error) };
-    }
-  }
-
   private async ensurePackageManagerForTarget(target: ReviewTarget, options?: IssueReviewOptions): Promise<void> {
     if (!target.repoDir) return;
     await ensurePackageManagerAvailable({
@@ -855,26 +792,16 @@ export class IssueReviewCommand extends CommandRunner {
       try {
         const review = await this.reviewSingleTarget(target, extraCriteria, options);
         if (!review) continue;
-        const { verification, uiVerification } = this.readReviewAttachments(review);
-        reviewed.push({ ...target, review, verification, uiVerification });
-        if (!options?.silent) this.displayReview(review, target.title, uiVerification);
+        const verification = (review as CodeReview & { verification?: ReviewVerification }).verification
+          ?? { status: 'not-run', source: 'none', checks: [], reason: 'Verification result was unavailable.' };
+        reviewed.push({ ...target, review, verification });
+        if (!options?.silent) this.displayReview(review, target.title);
         if (options?.comment) await this.postReviewComment(target, review);
       } catch (error) {
         this.handleReviewParseError(error, options);
       }
     }
     return reviewed;
-  }
-
-  private readReviewAttachments(
-    review: CodeReview
-  ): { verification: ReviewVerification; uiVerification?: UiVerificationReport } {
-    const attached = review as CodeReview & {
-      verification?: ReviewVerification; uiVerification?: UiVerificationReport;
-    };
-    const verification = attached.verification
-      ?? { status: 'not-run', source: 'none', checks: [], reason: 'Verification result was unavailable.' };
-    return { verification, uiVerification: attached.uiVerification };
   }
 
   private async reviewSingleTarget(
@@ -887,25 +814,16 @@ export class IssueReviewCommand extends CommandRunner {
       { diff: target.diff, force: options?.commentPolicy });
 
     const preReview = await buildPreReviewContext(target, {
-      ticketKey: options?.ticketKey, silent: options?.silent, skipVerification: options?.skipVerification,
+      ticketKey: options?.ticketKey,
+      silent: options?.silent,
+      skipVerification: options?.skipVerification,
     });
-    const skippedUiVerification = this.noteIgnoredVerifyUi(target, options, onProgress);
     const diffOptions = this.buildReviewDiffOptions(target, preReview.context, extraCriteria, options, onProgress, {
       sonarResult, figmaResult, commentPolicyEnabled: commentPolicyResult !== undefined,
     });
-    const { review, uiVerification } = await this.reviewStageService.reviewDiff(target.diff, diffOptions);
-    return Object.assign(mergeCommentPolicyIssues(review, commentPolicyResult), {
-      verification: preReview.verification, uiVerification: uiVerification ?? skippedUiVerification,
-    });
-  }
-
-  private noteIgnoredVerifyUi(
-    target: ReviewTarget, options: IssueReviewOptions | undefined, onProgress: ((line: string) => void) | undefined
-  ): UiVerificationReport | undefined {
-    if (!this.reviewStageService.isUiVerificationEnabled(options?.verifyUi) || target.uiEvidenceDir) return undefined;
-    const reason = target.uiSkipReason ?? 'no local working tree for this target';
-    onProgress?.(`[ui-verification] skipped: ${reason}`);
-    return { status: 'skipped', reason };
+    const { review } = await this.reviewStageService.reviewDiff(target.diff, diffOptions);
+    const reviewed = mergeCommentPolicyIssues(review, commentPolicyResult);
+    return Object.assign(reviewed, { verification: preReview.verification });
   }
 
   private buildReviewDiffOptions(
@@ -918,7 +836,7 @@ export class IssueReviewCommand extends CommandRunner {
       extraCriteria: extraCriteria ?? undefined,
       replaceCriteria: Boolean(options?.replaceCriteria),
       additionalContextSections: this.buildAdditionalContextSections(stageResults.sonarResult),
-      repoDir: target.repoDir, uiEvidenceDir: target.uiEvidenceDir, verifyUi: options?.verifyUi,
+      repoDir: target.repoDir,
       contextRepoDirs: options?.contextRepoDirs,
       resumeProviderSessionId: options?.sessionId,
       priorStageSummary: options?.priorStageSummary,
@@ -1242,14 +1160,6 @@ export class IssueReviewCommand extends CommandRunner {
     description: 'Enable the SonarQube CLI scan, overriding stages.review.sonar config',
   })
   parseSonar(): boolean {
-    return true;
-  }
-
-  @Option({
-    flags: '--verify-ui',
-    description: 'Verify UI changes in a browser during review, overriding stages.review.verifyUi config; needs backend cli and provider anthropic; PR targets run it only when the local checkout matches the PR branch, and results appear in the saved review',
-  })
-  parseVerifyUi(): boolean {
     return true;
   }
 
@@ -1895,9 +1805,9 @@ export class IssueReviewCommand extends CommandRunner {
    * @param review The AI review result
    * @param heading Optional heading to print before the review
    */
-  private displayReview(review: CodeReview, heading?: string, uiVerification?: UiVerificationReport): void {
+  private displayReview(review: CodeReview, heading?: string): void {
     if (heading) this.presenter.accent(colors.bold('\n' + heading + '\n'));
-    this.reviewPresenter.displayReview(review, uiVerification);
+    this.reviewPresenter.displayReview(review);
   }
 
   /**
@@ -1919,7 +1829,7 @@ export class IssueReviewCommand extends CommandRunner {
       text += this.formatVerificationText(target.verification ?? {
         status: 'not-run', source: 'none', checks: [], reason: 'Verification result was unavailable.',
       });
-      text += this.formatReviewBlockText(target.review, target.uiVerification);
+      text += this.formatReviewBlockText(target.review);
     }
 
     return text;
@@ -1949,13 +1859,12 @@ export class IssueReviewCommand extends CommandRunner {
    * @param review The AI review result
    * @returns Review block text
    */
-  private formatReviewBlockText(review: CodeReview, uiVerification?: UiVerificationReport): string {
+  private formatReviewBlockText(review: CodeReview): string {
     const presentation = buildCodeReviewPresentation(review);
     const verdict = formatApprovalVerdict(review);
     return [
       'SUMMARY:\n' + review.summary, '',
       this.formatBlockIssues(presentation.issueRows),
-      uiVerification ? formatUiVerificationLines(uiVerification).join('\n') + '\n' : '',
       'CALL STACK:\n' + this.formatCallStackPlain(review), '',
       'STATE TRANSITION:\n' + this.formatStateTransitionPlain(review), '',
       this.formatBlockSuggestions(presentation.unmatchedSuggestions, presentation.issueRows.length),
@@ -1990,7 +1899,6 @@ export class IssueReviewCommand extends CommandRunner {
       lines.push('', (i + 1) + '. [' + formatIssueSeverityLabel(issue) + '] ' + issue.message);
       if (issue.file) lines.push('   File: ' + issue.file + lineRef);
       if (issue.evidence?.length) lines.push('   Evidence: ' + issue.evidence.map(formatEvidenceCitation).join('; '));
-      if (issue.uiEvidence?.length) lines.push('   UI evidence: ' + issue.uiEvidence.map(formatUiEvidenceCitation).join('; '));
       if (suggestion) lines.push('   Suggestion: ' + suggestion);
     }
     return lines.join('\n') + '\n';

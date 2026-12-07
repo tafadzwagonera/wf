@@ -40,7 +40,7 @@ cp install.sh "$WORK/artifact/install.sh"
 (cd "$WORK/artifact" && shasum -a 256 "wf-$VERSION-$TARGET.tar.gz" > SHA256SUMS)
 
 echo "== verify-install job =="
-export WF_VERSION="$VERSION" WF_LOCAL_ARTIFACT_DIR="$WORK/artifact" WF_INSTALL_DIR="$WORK/wf-bin" WF_SKIP_PLAYWRIGHT_INSTALL=1
+export WF_VERSION="$VERSION" WF_LOCAL_ARTIFACT_DIR="$WORK/artifact" WF_INSTALL_DIR="$WORK/wf-bin"
 sh "$WORK/artifact/install.sh"
 "$WORK/wf-bin/wf" --help > /dev/null
 "$WORK/wf-bin/wf" issue:cowsay | grep -F "is installed and working!"

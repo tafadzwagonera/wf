@@ -99,7 +99,7 @@ jobs:
 
       - name: Install, run and re-install
         run: |
-          export WF_VERSION="$VERSION" WF_LOCAL_ARTIFACT_DIR="$PWD/artifact" WF_INSTALL_DIR="$RUNNER_TEMP/wf-bin" WF_SKIP_PLAYWRIGHT_INSTALL=1
+          export WF_VERSION="$VERSION" WF_LOCAL_ARTIFACT_DIR="$PWD/artifact" WF_INSTALL_DIR="$RUNNER_TEMP/wf-bin"
           sh artifact/install.sh
           "$WF_INSTALL_DIR/wf" --help > /dev/null
           "$WF_INSTALL_DIR/wf" issue:cowsay | grep -F "is installed and working!"
@@ -108,7 +108,7 @@ jobs:
 
       - name: Checksum mismatch aborts
         run: |
-          export WF_VERSION="$VERSION" WF_INSTALL_DIR="$RUNNER_TEMP/wf-bad" WF_SKIP_PLAYWRIGHT_INSTALL=1
+          export WF_VERSION="$VERSION" WF_INSTALL_DIR="$RUNNER_TEMP/wf-bad"
           mkdir bad && cp artifact/* bad/ && echo "0000  wf-${VERSION}-${{ matrix.target }}.tar.gz" > bad/SHA256SUMS
           if WF_LOCAL_ARTIFACT_DIR="$PWD/bad" sh artifact/install.sh; then
             echo "installer accepted a bad checksum"; exit 1
@@ -127,7 +127,7 @@ jobs:
         if: startsWith(matrix.target, 'linux-')
         run: |
           docker run --rm -v "$PWD/artifact:/artifact:ro" -e WF_VERSION="$VERSION" \
-            -e WF_LOCAL_ARTIFACT_DIR=/artifact -e WF_INSTALL_DIR=/tmp/wf-bin -e WF_SKIP_PLAYWRIGHT_INSTALL=1 ubuntu:22.04 \
+            -e WF_LOCAL_ARTIFACT_DIR=/artifact -e WF_INSTALL_DIR=/tmp/wf-bin ubuntu:22.04 \
             sh -c 'sh /artifact/install.sh && /tmp/wf-bin/wf --help > /dev/null && /tmp/wf-bin/wf issue:cowsay | grep -F "is installed and working!"'
 
   publish:

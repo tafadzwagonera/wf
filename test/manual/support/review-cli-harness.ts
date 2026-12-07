@@ -27,38 +27,25 @@ if (process.argv[2] === '--version') {
   console.log('2.1.316 (Claude Code)');
   process.exit(0);
 }
-const { review, probePlan, probeToolCommand, countFile, promptDir } = JSON.parse(fs.readFileSync(path.join(here, 'scenario.json'), 'utf8'));
+const { review, countFile, promptDir } = JSON.parse(fs.readFileSync(path.join(here, 'scenario.json'), 'utf8'));
 fs.appendFileSync(countFile, 'x\\n');
 const n = fs.readFileSync(countFile, 'utf8').split('\\n').filter(Boolean).length;
 let input = '';
 process.stdin.on('data', chunk => { input += chunk; });
 process.stdin.on('end', () => {
   fs.writeFileSync(path.join(promptDir, n + '.txt'), process.argv.slice(2).join('\\n') + '\\n' + input);
-  const schemaIndex = process.argv.indexOf('--json-schema');
-  const isProbePlan = probePlan && schemaIndex >= 0 && String(process.argv[schemaIndex + 1]).includes('"scenarios"');
   const reviewForCall = Array.isArray(review) ? review[Math.min(n, review.length) - 1] : review;
-  const payload = isProbePlan ? probePlan : { traceProvenance: 'unavailable', ...reviewForCall };
-  if (isProbePlan && probeToolCommand) {
-    const toolUse = { type: 'tool_use', id: 'tool-' + n, name: 'Bash', input: { command: probeToolCommand } };
-    console.log(JSON.stringify({ type: 'assistant', message: { content: [toolUse] } }));
-  }
-  console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(payload), session_id: 'sess-' + n, num_turns: 1 }));
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify({ traceProvenance: 'unavailable', ...reviewForCall }), session_id: 'sess-' + n, num_turns: 1 }));
 });
 `;
 
-export type ReviewHarnessOptions = {
-  probePlan?: Record<string, unknown>;
-  probeToolCommand?: string;
-  extraReviewConfig?: string;
-};
-
-const buildConfig = (extraReviewConfig = ''): string => [
+const buildConfig = (): string => [
   'module.exports = {',
   '  ai: [',
   "    { provider: 'anthropic', model: 'claude-sonnet-4-6', default: true, apiKey: 'test-key' },",
   '  ],',
   '  stages: {',
-  `    review: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6'${extraReviewConfig ? `, ${extraReviewConfig}` : ''} },`,
+  "    review: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6' },",
   '  },',
   '};',
   '',
@@ -81,13 +68,10 @@ const makeDirectories = (harness: ReviewHarness): void => {
   for (const dir of dirs) fs.mkdirSync(dir, { recursive: true });
 };
 
-const installFakeClaude = (
-  harness: ReviewHarness, review: ReviewScenario, options: ReviewHarnessOptions,
-): void => {
-  const { probePlan, probeToolCommand } = options;
+const installFakeClaude = (harness: ReviewHarness, review: ReviewScenario): void => {
   const { countFile, promptDir } = harness;
   fs.writeFileSync(harness.countFile, '');
-  fs.writeFileSync(path.join(harness.binDir, 'scenario.json'), JSON.stringify({ review, probePlan, probeToolCommand, countFile, promptDir }));
+  fs.writeFileSync(path.join(harness.binDir, 'scenario.json'), JSON.stringify({ review, countFile, promptDir }));
   fs.writeFileSync(path.join(harness.binDir, 'claude'), fakeClaudeSource, { mode: 0o755 });
 };
 
@@ -98,8 +82,8 @@ const runGit = (repoDir: string, args: string[]): void => {
   }
 };
 
-const initGitRepoWithUncommittedChange = (harness: ReviewHarness, extraReviewConfig?: string): void => {
-  fs.writeFileSync(path.join(harness.repoDir, 'wf.config.js'), buildConfig(extraReviewConfig), 'utf-8');
+const initGitRepoWithUncommittedChange = (harness: ReviewHarness): void => {
+  fs.writeFileSync(path.join(harness.repoDir, 'wf.config.js'), buildConfig(), 'utf-8');
   fs.writeFileSync(path.join(harness.repoDir, 'greeter.js'), "exports.greet = () => 'hello';\n", 'utf-8');
   runGit(harness.repoDir, ['init']);
   runGit(harness.repoDir, ['config', 'user.email', 'smoke@example.com']);
@@ -109,13 +93,11 @@ const initGitRepoWithUncommittedChange = (harness: ReviewHarness, extraReviewCon
   fs.writeFileSync(path.join(harness.repoDir, 'greeter.js'), "exports.greet = () => 'hello there';\n", 'utf-8');
 };
 
-export const setupReviewHarness = (
-  prefix: string, review: ReviewScenario, options: ReviewHarnessOptions = {},
-): ReviewHarness => {
+export const setupReviewHarness = (prefix: string, review: ReviewScenario): ReviewHarness => {
   const harness = createLayout(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   makeDirectories(harness);
-  installFakeClaude(harness, review, options);
-  initGitRepoWithUncommittedChange(harness, options.extraReviewConfig);
+  installFakeClaude(harness, review);
+  initGitRepoWithUncommittedChange(harness);
   return harness;
 };
 

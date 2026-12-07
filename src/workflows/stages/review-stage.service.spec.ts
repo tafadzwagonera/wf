@@ -2,7 +2,6 @@ import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { AiService } from '../../integrations/ai/ai.service';
 import { ReviewStageService } from './review-stage.service';
-import { UiVerificationStageService } from '../../review/ui-verification-stage.service';
 import { StageAgentService } from '../../integrations/ai/stage-agent.service';
 import { codeReviewSchema } from '../../common/types/review.schema';
 import * as fs from 'node:fs';
@@ -151,9 +150,7 @@ describe('ReviewStageService', () => {
     reviewBackend,
     reviewSkills,
     mockStageExecutionMode = 'agent',
-    uiVerification,
   }: {
-    uiVerification?: { runIfEnabled: jest.Mock };
     agentEnabled?: boolean;
     reviewBackend?: 'agent' | 'cli' | 'standard';
     reviewSkills?: string[];
@@ -162,7 +159,6 @@ describe('ReviewStageService', () => {
     const module = await Test.createTestingModule({
       providers: [
         ReviewStageService,
-        ...(uiVerification ? [{ provide: UiVerificationStageService, useValue: uiVerification }] : []),
         {
           provide: ConfigService,
           useValue: {
@@ -1267,164 +1263,6 @@ describe('ReviewStageService', () => {
       expect(guidelines.filter(g => g.startsWith('Comments:'))).toEqual([]);
       expect(guidelines.some(g => g.startsWith('Clarity:'))).toBe(true);
       expect(guidelines.length).toBeGreaterThan(0);
-    });
-  });
-
-  describe('UI evidence', () => {
-    afterEach(() => jest.restoreAllMocks());
-
-    const buildEvidenceDir = (): string => {
-      const dir = createManagedTempDir('review-ui-evidence');
-      fs.mkdirSync(path.join(dir, 'title'));
-      fs.writeFileSync(path.join(dir, 'title', 'screenshot-1.png'), 'png');
-      return dir;
-    };
-
-    const uiEvidenceReview = (uiEvidence: unknown[]) => ({
-      ...mockReview,
-      approved: true,
-      modelApproved: true,
-      issues: [{ severity: 'error', message: 'Heading missing', file: 'src/a.ts', line: 2, uiEvidence }],
-    });
-
-    it('keeps an error backed by an existing UI evidence file from being demoted', async () => {
-      jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
-      const { service, aiService } = await buildService();
-      (aiService.reviewCode as jest.Mock).mockResolvedValue(
-        uiEvidenceReview([{ scenario: 'title', file: 'screenshot-1.png' }]),
-      );
-
-      const { review } = await service.reviewDiff('diff --git a/file b/file', {
-        context: 'ticket PROJ-1: UI', repoDir: createManagedTempDir('review-ui-repo'), uiEvidenceDir: buildEvidenceDir(),
-      });
-
-      expect(review.issues[0].unverified).toBeUndefined();
-      expect(review.issues[0].uiEvidence).toEqual([{ scenario: 'title', file: 'screenshot-1.png' }]);
-    });
-
-    it('demotes an error whose UI evidence file does not exist', async () => {
-      jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
-      const { service, aiService } = await buildService();
-      (aiService.reviewCode as jest.Mock).mockResolvedValue(
-        uiEvidenceReview([{ scenario: 'title', file: 'missing.png' }]),
-      );
-
-      const { review } = await service.reviewDiff('diff --git a/file b/file', {
-        context: 'ticket PROJ-1: UI', repoDir: createManagedTempDir('review-ui-repo'), uiEvidenceDir: buildEvidenceDir(),
-      });
-
-      expect(review.issues[0]).toEqual(expect.objectContaining({ unverified: true }));
-      expect(review.issues[0].uiEvidence).toBeUndefined();
-    });
-
-    describe('UI verification orchestration', () => {
-      const evidence = { evidenceDir: '/ev', baseUrl: 'http://127.0.0.1:4173', scenarios: [] };
-      const buildUiService = (stop: jest.Mock) => ({ runIfEnabled: jest.fn().mockResolvedValue({ evidence, stop }) });
-
-      it('runs UI verification and passes its evidence to reviewCode, then stops the server', async () => {
-        const stop = jest.fn().mockResolvedValue(undefined);
-        const uiVerification = buildUiService(stop);
-        const { service, stageAgentService } = await buildService({ agentEnabled: true, uiVerification });
-
-        await service.reviewDiff('diff --git a/file b/file', {
-          context: 'ticket PROJ-1: UI', repoDir: '/repo', uiEvidenceDir: '/ev',
-        });
-
-        expect(uiVerification.runIfEnabled).toHaveBeenCalledWith(expect.objectContaining({
-          repoDir: '/repo', evidenceDir: '/ev', ticketContext: 'ticket PROJ-1: UI',
-        }));
-        const reviewOpts = (stageAgentService.reviewCode as jest.Mock).mock.calls[0][6];
-        expect(reviewOpts.uiEvidence).toEqual(evidence);
-        expect(stop).toHaveBeenCalledTimes(1);
-      });
-
-      it('stops the server even when reviewCode throws', async () => {
-        const stop = jest.fn().mockResolvedValue(undefined);
-        const { service, stageAgentService } = await buildService({
-          agentEnabled: true, uiVerification: buildUiService(stop),
-        });
-        (stageAgentService.reviewCode as jest.Mock).mockRejectedValue(new Error('review blew up'));
-
-        await expect(service.reviewDiff('diff --git a/file b/file', {
-          context: 'ticket PROJ-1: UI', repoDir: '/repo', uiEvidenceDir: '/ev',
-        })).rejects.toThrow('review blew up');
-
-        expect(stop).toHaveBeenCalledTimes(1);
-      });
-
-      it('does not run UI verification without a repository or evidence directory', async () => {
-        const uiVerification = buildUiService(jest.fn());
-        const { service } = await buildService({ agentEnabled: true, uiVerification });
-
-        await service.reviewDiff('diff --git a/file b/file', { context: 'ticket PROJ-1: UI', repoDir: '/repo' });
-        await service.reviewDiff('diff --git a/file b/file', { context: 'ticket PROJ-1: UI', uiEvidenceDir: '/ev' });
-
-        expect(uiVerification.runIfEnabled).not.toHaveBeenCalled();
-      });
-
-      it('returns the UI scenarios in the review result', async () => {
-        const passed = { name: 'Home', slug: 'home', route: '/', status: 'passed', durationMs: 5, steps: [] };
-        const failed = { name: 'Login', slug: 'login', route: '/login', status: 'failed', durationMs: 7, steps: [] };
-        const report = { status: 'ran', evidenceDir: '/ev', scenarios: [passed, failed] };
-        const uiVerification = {
-          runIfEnabled: jest.fn().mockResolvedValue({ report, evidence, stop: jest.fn().mockResolvedValue(undefined) }),
-        };
-        const { service } = await buildService({ agentEnabled: true, uiVerification });
-
-        const result = await service.reviewDiff('diff --git a/file b/file', {
-          context: 'ticket PROJ-1: UI', repoDir: '/repo', uiEvidenceDir: '/ev',
-        });
-
-        expect(result.uiVerification).toEqual({ status: 'ran', evidenceDir: '/ev', scenarios: [passed, failed] });
-        expect(uiVerification.runIfEnabled).toHaveBeenCalledTimes(1);
-        expect(uiVerification.runIfEnabled.mock.calls[0][0].evidenceDir).toBe('/ev');
-      });
-
-      it('returns the skip reason in the review result when UI verification is skipped', async () => {
-        const report = { status: 'skipped', reason: 'review backend is agent' };
-        const uiVerification = { runIfEnabled: jest.fn().mockResolvedValue({ report }) };
-        const { service, stageAgentService } = await buildService({ agentEnabled: true, uiVerification });
-
-        const result = await service.reviewDiff('diff --git a/file b/file', {
-          context: 'ticket PROJ-1: UI', repoDir: '/repo', uiEvidenceDir: '/ev',
-        });
-
-        expect(result.uiVerification).toEqual({ status: 'skipped', reason: 'review backend is agent' });
-        expect(uiVerification.runIfEnabled).toHaveBeenCalledTimes(1);
-        expect(uiVerification.runIfEnabled.mock.calls[0][0].evidenceDir).toBe('/ev');
-        expect((stageAgentService.reviewCode as jest.Mock).mock.calls[0][6].uiEvidence).toBeUndefined();
-      });
-
-      it('reviews normally without evidence when UI verification is skipped', async () => {
-        const uiVerification = { runIfEnabled: jest.fn().mockResolvedValue(undefined) };
-        const { service, stageAgentService } = await buildService({ agentEnabled: true, uiVerification });
-
-        await service.reviewDiff('diff --git a/file b/file', {
-          context: 'ticket PROJ-1: UI', repoDir: '/repo', uiEvidenceDir: '/ev',
-        });
-
-        expect((stageAgentService.reviewCode as jest.Mock).mock.calls[0][6].uiEvidence).toBeUndefined();
-      });
-    });
-
-    it('renders a UI evidence line in the persisted review markdown', async () => {
-      const { service } = await buildService();
-      const dir = createManagedTempDir('review-ui-artifact');
-      const artifact = {
-        review: {
-          summary: 's', suggestions: [], approved: true,
-          issues: [{
-            severity: 'warning', message: 'Heading missing',
-            uiEvidence: [{ scenario: 'title', file: 'screenshot-1.png', note: 'no h1' }],
-          }],
-        },
-        path: path.join(dir, 'PROJ-1-review.md'),
-        approved: true,
-      } as any;
-
-      service.persistReviewArtifact(artifact, 'PROJ-1');
-
-      expect(fs.readFileSync(artifact.path, 'utf8')).toContain('  - UI evidence: title/screenshot-1.png — no h1');
     });
   });
 

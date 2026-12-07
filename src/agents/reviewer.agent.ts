@@ -8,7 +8,7 @@ import { GitService } from '../integrations/git/git.service';
 import { TicketArtifact, ReviewArtifact, ReviewerOptions } from './interfaces';
 import { ReviewStageService } from '../workflows/stages/review-stage.service';
 import { CommitDescriptionStageService } from '../workflows/stages/commit-description-stage.service';
-import { deriveReviewArtifactPath, deriveReviewEvidenceDir, parsePlanArtifact } from '../common/utils/plan-artifact';
+import { deriveReviewArtifactPath, parsePlanArtifact } from '../common/utils/plan-artifact';
 import { formatPlanRisksSection } from '../review/format-plan-risks-section';
 import type { SonarScanResult } from '../review/sonar-scanner';
 import { SonarStageService } from '../review/sonar-stage.service';
@@ -176,8 +176,6 @@ export class ReviewerAgent {
       context: this.buildReviewContext(ticket.ticketKey, repoDir, options.planArtifactPath),
       additionalContextSections: this.buildAdditionalContextSections(inputs.sonarResult),
       repoDir,
-      uiEvidenceDir: deriveReviewEvidenceDir(deriveReviewArtifactPath(ticket.path, this.deriveRepoScope(options))),
-      verifyUi: options.verifyUi,
       contextRepoDirs: options.contextRepoDirs,
       resumeProviderSessionId: options.resumeProviderSessionId,
       priorStageSummary: options.priorStageSummary,

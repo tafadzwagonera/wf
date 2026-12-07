@@ -46,69 +46,6 @@ describe('ReviewPresenter', () => {
     expect(output).toContain('Approved');
   });
 
-  it('renders a UI verification block with scenarios, failing step and evidence folder', () => {
-    const mockPrint = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
-
-    new ReviewPresenter().displayReview(mockReview, {
-      status: 'ran',
-      evidenceDir: '/evidence/latest',
-      scenarios: [
-        { name: 'Home', slug: 'home', route: '/', status: 'passed', durationMs: 5, steps: [] },
-        {
-          name: 'Login', slug: 'login', route: '/login', status: 'failed', durationMs: 7,
-          steps: [{ index: 0, action: 'click', status: 'failed', error: 'button not found' }],
-        },
-      ],
-    });
-
-    expect(mockPrint).toHaveBeenCalled();
-    const output = mockPrint.mock.calls.map(call => stripAnsi(String(call[0]))).join('\n');
-    expect(output).toContain('UI verification');
-    expect(output).toContain('Home: Passed');
-    expect(output).toContain('Login: Failed');
-    expect(output).toContain('Failed step: click: button not found');
-    expect(output).toContain('Evidence folder: /evidence/latest');
-  });
-
-  it.each([
-    ['timeout', 'Timed out'],
-    ['error', 'Error'],
-  ] as const)('renders a %s scenario in the UI verification block', (status, word) => {
-    const mockPrint = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
-
-    new ReviewPresenter().displayReview(mockReview, {
-      status: 'ran',
-      evidenceDir: '/evidence/latest',
-      scenarios: [{ name: 'Login', slug: 'login', route: '/login', status, durationMs: 7, steps: [], error: 'it broke' }],
-    });
-
-    expect(mockPrint).toHaveBeenCalled();
-    const output = mockPrint.mock.calls.map(call => stripAnsi(String(call[0]))).join('\n');
-    expect(output).toContain(`Login: ${word}`);
-    expect(output).toContain('Error: it broke');
-    expect(output).toContain('Evidence folder: /evidence/latest');
-  });
-
-  it('renders the skip reason in the UI verification block', () => {
-    const mockPrint = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
-
-    new ReviewPresenter().displayReview(mockReview, { status: 'skipped', reason: 'no dev script' });
-
-    expect(mockPrint).toHaveBeenCalled();
-    const output = mockPrint.mock.calls.map(call => stripAnsi(String(call[0]))).join('\n');
-    expect(output).toContain('UI verification');
-    expect(output).toContain('Skipped: no dev script');
-  });
-
-  it('renders no UI verification block without a report', () => {
-    const mockPrint = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
-
-    new ReviewPresenter().displayReview(mockReview);
-
-    expect(mockPrint).toHaveBeenCalled();
-    expect(mockPrint.mock.calls.map(call => stripAnsi(String(call[0]))).join('\n')).not.toContain('UI verification');
-  });
-
   it('renders the risk and risk-adjusted severity on issues that carry a risk', () => {
     const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
@@ -253,24 +190,6 @@ describe('ReviewPresenter', () => {
     expect(evidenceCalls).toHaveLength(1);
     expect(consoleLogSpy).toHaveBeenCalledWith(
       expect.stringContaining('Evidence: src/repository.ts:88 \u2014 find() returns undefined')
-    );
-  });
-
-  it('renders a UI evidence line for an issue carrying UI citations', () => {
-    const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
-    const presenter = new ReviewPresenter();
-
-    presenter.displayReview({
-      ...mockReview,
-      issues: [{
-        severity: 'warning',
-        message: 'Heading missing',
-        uiEvidence: [{ scenario: 'title', file: 'screenshot-1.png', note: 'no h1' }],
-      }],
-    });
-
-    expect(consoleLogSpy).toHaveBeenCalledWith(
-      expect.stringContaining('UI evidence: title/screenshot-1.png \u2014 no h1')
     );
   });
 

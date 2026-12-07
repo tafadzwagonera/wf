@@ -147,7 +147,6 @@ interface IssueOptions {
   sessionId?: string;
   silent?: boolean;
   sonar?: boolean;
-  verifyUi?: boolean;
   figma?: boolean;
   uiDesignScreenshots?: boolean | string[];
   skipInstall?: boolean;
@@ -485,14 +484,6 @@ export class IssueCommand extends CommandRunner {
     description: 'Enable the SonarQube CLI scan during the REVIEW stage, overriding stages.review.sonar config',
   })
   parseSonar(): boolean {
-    return true;
-  }
-
-  @Option({
-    flags: '--verify-ui',
-    description: 'Verify UI changes in a browser during the REVIEW stage, overriding stages.review.verifyUi config',
-  })
-  parseVerifyUi(): boolean {
     return true;
   }
 
@@ -2259,9 +2250,9 @@ export class IssueCommand extends CommandRunner {
     const commitDescriptionPath = this.resolveCommitDescriptionPath(repoDir, reviewContext);
     return this.agents.reviewer.execute(ticketArtifact, {
       skipExisting: !(options?.force || reviewContext.regenerate), repoDir, multiRepo: isMultiRepo,
-      contextRepoDirs: this.resolveContextRepoDirs(repo, repos), commitDescriptionPath, suppressHeader: isMultiRepo,
-      silent: options?.silent, sonar: options?.sonar, verifyUi: options?.verifyUi, figma: options?.figma,
-      planArtifactPath: planArtifact?.path, action: planArtifact?.action,
+      contextRepoDirs: this.resolveContextRepoDirs(repo, repos), commitDescriptionPath,
+      suppressHeader: isMultiRepo, silent: options?.silent,
+      sonar: options?.sonar, figma: options?.figma, planArtifactPath: planArtifact?.path, action: planArtifact?.action,
       onProviderSessionId, ...scopedContext,
     });
   }

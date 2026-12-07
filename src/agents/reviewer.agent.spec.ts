@@ -127,7 +127,6 @@ describe('ReviewerAgent', () => {
       expect.objectContaining({
         context: 'ticket PROJ-123',
         repoDir: '/tmp/repo',
-        uiEvidenceDir: '/tmp/.wf/repo/jira/PROJ-123-review-evidence',
       })
     );
   });

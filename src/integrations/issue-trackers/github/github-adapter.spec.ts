@@ -291,19 +291,6 @@ describe('GitHubAdapter', () => {
     });
   });
 
-  describe('getPullRequestBranches', () => {
-    it('returns the source and destination branch names', async () => {
-      const adapter = await createAdapter(defaultConfig);
-      mockOctokit.pulls.get.mockResolvedValue({ data: { head: { ref: 'feature/x' }, base: { ref: 'main' } } });
-
-      const branches = await adapter.getPullRequestBranches('https://github.com/acme/widgets/pull/9');
-
-      expect(branches).toEqual({ sourceBranch: 'feature/x', destinationBranch: 'main' });
-      expect(mockOctokit.pulls.get).toHaveBeenCalledTimes(1);
-      expect(mockOctokit.pulls.get.mock.calls[0][0]).toEqual({ owner: 'acme', repo: 'widgets', pull_number: 9 });
-    });
-  });
-
   describe('getPullRequestDiff', () => {
     it('requests the diff media type', async () => {
       const adapter = await createAdapter(defaultConfig);

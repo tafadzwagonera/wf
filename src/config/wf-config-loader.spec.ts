@@ -622,32 +622,6 @@ describe('wf-config-loader', () => {
       expect(config.stages.implement?.stallThresholdForVerificationFix).toBe(3);
     });
 
-    it.each([[true], [false], [{ serve: { command: 'yarn dev' } }]])(
-      'preserves verifyUi %j on review stage config through normalization',
-      verifyUi => {
-        const config = normalizeWfConfig({
-          ai: [{ provider: 'openai', model: 'gpt-5.4' }],
-          stages: { review: { provider: 'openai', model: 'gpt-5.4', verifyUi } },
-        } as never);
-        expect(config.stages.review?.verifyUi).toEqual(verifyUi);
-      },
-    );
-
-    it('names the new verifyUi key when the old key is used', () => {
-      const run = (): unknown => normalizeWfConfig({ stages: { review: { ui: { serve: { command: 'x' } } } } } as never);
-
-      expect(run).toThrow(ValidationError);
-      expect(run).toThrow(/validation failed for: .*stages\.review\.ui/);
-      expect(run).toThrow(/stages\.review\.verifyUi/);
-    });
-
-    it('adds no verifyUi hint to unrelated validation failures', () => {
-      const run = (): unknown => normalizeWfConfig({ unknownKey: true } as never);
-
-      expect(run).toThrow(ValidationError);
-      expect(run).not.toThrow(/verifyUi/);
-    });
-
     it('preserves figma and sonar on review stage config through normalization', () => {
       const config = normalizeWfConfig({
         ai: [{ provider: 'openai', apiKey: 'openai-key', model: 'gpt-5.4' }],

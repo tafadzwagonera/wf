@@ -4,6 +4,6 @@
   "sourceRoot": "src",
   "compilerOptions": {
     "deleteOutDir": true,
-    "assets": ["bootstrap/*.json", "bootstrap/git-shim/*", "bootstrap/ui-probe/*", "skills/content/**/*.md"]
+    "assets": ["bootstrap/*.json", "bootstrap/git-shim/*", "skills/content/**/*.md"]
   }
 }

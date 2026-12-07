@@ -69,13 +69,6 @@ export interface IssueTrackerAdapter {
   getPullRequestDiff?(url: string): Promise<string>;
 
   /**
-   * Get the source and destination branch names of a pull request
-   * Optional - only for trackers that support PRs
-   * @param url Pull request URL
-   */
-  getPullRequestBranches?(url: string): Promise<{ sourceBranch: string; destinationBranch: string }>;
-
-  /**
    * Search for tickets on the tracker
    * Optional - only for trackers that support search
    * @param query Tracker-specific query string

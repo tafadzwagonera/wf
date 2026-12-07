@@ -103,14 +103,6 @@ describe('build review resolution ticket', () => {
       expect(content).toContain('Evidence: src/a.ts:7 — dereference');
     });
 
-    it('lists UI evidence citations under an issue', () => {
-      const reviewArtifact = createMockReviewArtifact([createMockIssue({
-        severity: 'warning', message: 'Heading missing', uiEvidence: [{ scenario: 'title', file: 'screenshot-1.png', note: 'no h1' }],
-      })]);
-
-      expect(buildContent({ reviewArtifact })).toContain('  - UI evidence: title/screenshot-1.png — no h1');
-    });
-
     it('describes the original plan and drops files under other repos', () => {
       const content = buildContent({ originalPlan: createMockPlanArtifact() });
 

@@ -34,8 +34,6 @@ The installer downloads the binary for your OS and architecture (macOS arm64/x64
 | `WF_VERSION` | Release tag to install, for example `v0.1.0`. Defaults to the latest release. |
 | `WF_INSTALL_DIR` | Install directory. Defaults to `$HOME/.local/bin`. |
 
-The installer also runs `wf setup:playwright`, which installs the pinned Playwright and Chromium under `~/.wf/playwright` for UI verification during `issue:review` (needs `node` and `npm` on `PATH`; a failed download does not fail the install, and the first `--verify-ui` review retries it). PR targets run `--verify-ui` only when the local checkout matches the PR branch, and results appear in the saved review. Set `WF_SKIP_PLAYWRIGHT_INSTALL=1` to skip the download. See [UI Verification](docs/ui-verification.md).
-
 Agent SDK stages in the binary run through your installed Claude Code CLI, so a native `claude` must be on `PATH`. If it is missing, or it is a script and `node` is not on `PATH`, the stage fails with an error that says so.
 
 ## Usage
@@ -99,7 +97,6 @@ declare global {
 - [Prior Plan Artifact Correlation](docs/prior-plan-correlation.md) — how earlier plans are matched to the current ticket
 - [Session Continuity](docs/session-continuity.md) — resuming orchestrated and standalone runs with `--session-id`
 - [Session Forking](docs/session-forking.md) — forking a provider session for the review stage
-- [UI Verification](docs/ui-verification.md) — the opt-in Playwright check of UI changes during `issue:review`
 - [Skill Loading](docs/skill-loading.md) — how stage skills are injected, and why only once per session
 
 **Maintaining wf**

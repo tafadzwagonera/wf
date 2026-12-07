@@ -147,37 +147,6 @@ export const wfDesignConformanceConfigSchema = z
   .strict()
   .superRefine(requireModelWithProvider);
 
-const defaultPortByProtocol: Record<string, number> = { 'http:': 80, 'https:': 443 };
-
-export const resolveUrlPort = (url: string): number => {
-  const { port, protocol } = new URL(url);
-  return port ? Number(port) : defaultPortByProtocol[protocol] ?? 80;
-};
-
-export const wfReviewUiServeConfigSchema = z
-  .object({
-    command: z.string().min(1).optional(),
-    port: z.number().int().min(1).max(65_535).optional(),
-    url: z.url().optional(),
-    readyTimeoutMs: z.number().int().min(1).optional(),
-  })
-  .strict()
-  .superRefine((serve, ctx) => {
-    if (serve.port === undefined || serve.url === undefined) return;
-    if (resolveUrlPort(serve.url) === serve.port) return;
-    ctx.addIssue({ code: 'custom', path: ['port'], message: 'serve.port must match the port in serve.url' });
-  });
-
-export const wfReviewUiConfigSchema = z
-  .object({
-    serve: wfReviewUiServeConfigSchema.optional(),
-    scenarioTimeoutMs: z.number().int().min(1).optional(),
-    dismissSelectors: z.array(z.string().min(1)).optional(),
-  })
-  .strict();
-
-export const wfReviewVerifyUiSchema = z.union([z.boolean(), wfReviewUiConfigSchema]);
-
 export const wfImplementStageConfigSchema = wfAiStageTargetConfigSchema
   .omit({ outputFormat: true })
   .extend({
@@ -198,8 +167,6 @@ export const wfReviewStageConfigSchema = wfAiStageTargetConfigSchema.extend({
   figma: z.boolean().optional(),
   maxDiffLength: z.number().int().min(1).optional(),
   epilogueTimeoutMs: z.number().int().min(0).optional(),
-  verifyUi: wfReviewVerifyUiSchema.optional(),
-  ui: z.never({ error: 'stages.review.ui was renamed to stages.review.verifyUi' }).optional(),
 });
 
 export const wfCreateStageConfigSchema = z.object({
@@ -322,7 +289,6 @@ export const normalizedReviewStageConfigSchema = normalizedAiStageTargetConfigSc
   figma: z.boolean().optional(),
   maxDiffLength: z.number().int().min(1).optional(),
   epilogueTimeoutMs: z.number().int().min(0).optional(),
-  verifyUi: wfReviewVerifyUiSchema.optional(),
 });
 
 export const normalizedVerificationConditionsConfigSchema = z.object({
@@ -375,7 +341,5 @@ export type WfPlanStepVerificationConfig = z.infer<typeof wfPlanStepVerification
 export type WfPlanStageConfig = z.infer<typeof wfPlanStageConfigSchema>;
 export type NormalizedReviewStageConfig = z.infer<typeof normalizedReviewStageConfigSchema>;
 export type WfReviewStageConfig = z.infer<typeof wfReviewStageConfigSchema>;
-export type WfReviewUiConfig = z.infer<typeof wfReviewUiConfigSchema>;
-export type WfReviewVerifyUiConfig = z.infer<typeof wfReviewVerifyUiSchema>;
 export type WfStepVerificationMode = z.infer<typeof wfStepVerificationModeSchema>;
 export type WfVerificationConditionsConfig = z.infer<typeof wfVerificationConditionsConfigSchema>;

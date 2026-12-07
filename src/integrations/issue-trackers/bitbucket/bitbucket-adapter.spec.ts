@@ -44,10 +44,6 @@ describe('BitBucketAdapter', () => {
     };
   });
 
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
-
   describe('createComment', () => {
     it('posts a PR comment with content.raw but without the type discriminator', async () => {
       const prUrl = 'https://bitbucket.org/testworkspace/testrepo/pull-requests/42';
@@ -70,27 +66,6 @@ describe('BitBucketAdapter', () => {
 
       const call = mockPullrequestsCreateComment.mock.calls[0][0];
       expect(call._body).not.toHaveProperty('type');
-    });
-  });
-
-  describe('getPullRequestBranches', () => {
-    it('returns the source and destination branch names', async () => {
-      const mockGet = jest.fn().mockResolvedValue({
-        data: { source: { branch: { name: 'feature/x' } }, destination: { branch: { name: 'main' } } },
-      });
-      (adapter as any).bitbucket = { pullrequests: { get: mockGet } };
-
-      const branches = await adapter.getPullRequestBranches(
-        'https://bitbucket.org/testworkspace/testrepo/pull-requests/42'
-      );
-
-      expect(branches).toEqual({ sourceBranch: 'feature/x', destinationBranch: 'main' });
-      expect(mockGet).toHaveBeenCalledTimes(1);
-      expect(mockGet.mock.calls[0][0]).toEqual({
-        workspace: 'testworkspace',
-        repo_slug: 'testrepo',
-        pull_request_id: 42,
-      });
     });
   });
 

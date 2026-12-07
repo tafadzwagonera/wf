@@ -17,7 +17,6 @@ import {
   generatedNamingGuidance,
   needleSearchReminder,
   buildReviewPrompt,
-  buildUiEvidencePromptSection,
   reviewInstructions,
   reviewTraceGuidance,
   reviewSubAgentGuidance,
@@ -25,10 +24,7 @@ import {
   reviewOutputSchema,
   CROSS_REPO_CITATION_RULE,
   EVIDENCE_REQUIREMENT_RULE,
-  buildUiProbePlanningPrompt,
-  uiProbePlanningSystemPrompt,
 } from './prompt-fragments';
-import { MAX_UI_PROBE_SCENARIOS, MAX_UI_PROBE_STEPS } from '../../common/constant';
 import { codeReviewModelOutputSchema, codeReviewSchema } from '../../common/types/review.schema';
 import { createTempDir } from '../../common/testing/temp-dir';
 
@@ -735,104 +731,5 @@ describe('planChangePrinciple', () => {
   it('treats the remaining copies of an extracted helper as part of the change or an explicit deferral', () => {
     expect(planChangePrinciple).toContain('scoped to the ticket');
     expect(planChangePrinciple).toContain('When a step extracts a helper, every remaining inline copy is migrated or deferred by name');
-  });
-});
-
-describe('buildUiEvidencePromptSection', () => {
-  const createMockScenario = (overrides: Record<string, unknown>) => ({
-    name: 'Title', slug: 'title', route: '/', status: 'passed', durationMs: 5, steps: [
-      { index: 1, action: 'expectText', status: 'passed' },
-      { index: 2, action: 'screenshot', status: 'passed', screenshot: 'screenshot-1.png', snapshot: 'snapshot-1.txt' },
-    ], finalScreenshot: 'screenshot-final.png', finalSnapshot: 'snapshot-final.txt', ...overrides,
-  }) as any;
-
-  const section = (scenarios: unknown[]) => buildUiEvidencePromptSection({
-    evidenceDir: '/ev/PROJ-1-review-evidence', baseUrl: 'http://127.0.0.1:4173', scenarios: scenarios as any,
-  });
-
-  it('is empty without evidence', () => {
-    expect(buildUiEvidencePromptSection(undefined)).toBe('');
-    expect(buildReviewPrompt({ diff: 'DIFF', guidelines: [] })).not.toContain('## UI verification evidence');
-  });
-
-  it('names the base url, evidence dir and reading guidance', () => {
-    const text = section([createMockScenario({})]);
-    expect(text).toContain('## UI verification evidence');
-    expect(text).toContain('http://127.0.0.1:4173');
-    expect(text).toContain('/ev/PROJ-1-review-evidence');
-    expect(text).toContain('read text files first');
-    expect(text).toContain('a lead, not a verdict');
-    expect(text).toContain('"uiEvidence"');
-    expect(text).toContain('Cite only screenshot-*.png and snapshot-*.txt files in uiEvidence');
-    expect(text).toContain('result.json and console.json are for reading and are not accepted as citations.');
-  });
-
-  it('reports a passed scenario with its file paths', () => {
-    const text = section([createMockScenario({})]);
-    expect(text).toContain('title (Title) PASSED 2/2');
-    expect(text).toContain('/ev/PROJ-1-review-evidence/title/screenshot-1.png');
-    expect(text).toContain('/ev/PROJ-1-review-evidence/title/snapshot-final.txt');
-    expect(text).toContain('/ev/PROJ-1-review-evidence/title/console.json');
-    expect(text).toContain('/ev/PROJ-1-review-evidence/title/result.json');
-  });
-
-  it.each([
-    ['failed', { status: 'failed', steps: [
-      { index: 1, action: 'expectText', status: 'passed' },
-      { index: 2, action: 'click', status: 'failed', error: 'Timeout 10000ms exceeded' },
-    ] }, 'FAILED at step 2: Timeout 10000ms exceeded'],
-    ['timeout', { status: 'timeout' }, 'TIMEOUT'],
-    ['error', { status: 'error', steps: [], error: 'no result.json' }, 'ERROR: no result.json'],
-  ])('reports a %s scenario', (_label, overrides, expected) => {
-    expect(section([createMockScenario(overrides)])).toContain(expected);
-  });
-
-  it('is appended to the review prompt after the figma section', () => {
-    const prompt = buildReviewPrompt({
-      diff: 'DIFF', guidelines: [], figmaContextSection: 'FIGMA-SECTION',
-      uiEvidence: { evidenceDir: '/ev', baseUrl: 'http://x', scenarios: [] },
-    });
-    expect(prompt.indexOf('## UI verification evidence')).toBeGreaterThan(prompt.indexOf('FIGMA-SECTION'));
-  });
-
-  it('shows a parseable uiEvidence example in the review output schema', () => {
-    const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
-    const start = prompt.indexOf('{"summary"');
-    const parsed = JSON.parse(prompt.substring(start, prompt.indexOf('\n', start)));
-    const cited = parsed.issues.find((issue: any) => issue.uiEvidence);
-    expect(codeReviewSchema.parse(parsed).issues.find(issue => issue.uiEvidence)).toBeDefined();
-    expect(cited.uiEvidence[0].scenario).toEqual(expect.any(String));
-  });
-});
-
-describe('buildUiProbePlanningPrompt', () => {
-  const prompt = buildUiProbePlanningPrompt({
-    diff: 'DIFF',
-    guidelines: ['Accessibility: labels'],
-    ticketContext: 'PROJ-1',
-    baseUrl: 'http://localhost:3000',
-  });
-
-  it('tells the planner to confirm each route against the running app', () => {
-    expect(prompt).toContain('request <baseUrl><route> with curl');
-    expect(prompt).toContain('drop routes that return 404');
-    expect(prompt).toContain('page-not-found message');
-    expect(prompt).toContain('Never invent record names');
-    expect(prompt).toContain('leave a scenario out when its route cannot be confirmed');
-  });
-
-  it('keeps the base URL, DSL actions and limits', () => {
-    expect(prompt).toContain('running at http://localhost:3000');
-    for (const action of ['goto', 'click', 'fill', 'press', 'expectText', 'expectVisible', 'screenshot']) {
-      expect(prompt).toContain(`"action":"${action}"`);
-    }
-    expect(prompt).toContain(
-      `Limits: at most ${MAX_UI_PROBE_SCENARIOS} scenarios and ${MAX_UI_PROBE_STEPS} steps per scenario.`,
-    );
-  });
-
-  it('allows read-only GET requests to the running app in the system prompt', () => {
-    expect(uiProbePlanningSystemPrompt).toContain('read-only GET requests');
-    expect(uiProbePlanningSystemPrompt.toLowerCase()).not.toContain('start servers');
   });
 });

@@ -363,7 +363,6 @@ async function buildCommand(overrides?: { ticketAdapterName?: 'jira' | 'github' 
         provide: ReviewStageService,
         useValue: {
           reviewDiff: jest.fn().mockResolvedValue({ review: mockReview }),
-          isUiVerificationEnabled: jest.fn((force?: boolean) => Boolean(force)),
         },
       },
       {
@@ -531,112 +530,6 @@ describe('IssueReviewCommand', () => {
           contextRepoDirs: [fs.realpathSync(contextDir)],
         })
       );
-    });
-
-    it('passes a repo-scoped latest UI evidence directory when no ticket is given', async () => {
-      const { command, reviewStageService } = await buildCommand();
-      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('anchor diff');
-
-      await command.run([], { repos: ['anchor'], silent: true });
-
-      expect(reviewStageService.reviewDiff).toHaveBeenCalledWith(
-        'anchor diff',
-        expect.objectContaining({ uiEvidenceDir: expect.stringMatching(/anchor[\\/]review-evidence[\\/]latest$/) })
-      );
-    });
-
-    it('parses --verify-ui from the command line as true', async () => {
-      const { command } = await buildCommand();
-      expect(command.parseVerifyUi()).toBe(true);
-    });
-
-    it('forwards --verify-ui to the review stage as verifyUi true', async () => {
-      const { command, reviewStageService } = await buildCommand();
-      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('anchor diff');
-
-      await command.run([], { repos: ['anchor'], silent: true, verifyUi: command.parseVerifyUi() });
-
-      expect(reviewStageService.reviewDiff).toHaveBeenCalledTimes(1);
-      expect(reviewStageService.reviewDiff.mock.calls[0][1].verifyUi).toBe(true);
-    });
-
-    it('leaves verifyUi undefined for the review stage when the flag is absent', async () => {
-      const { command, reviewStageService } = await buildCommand();
-      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('anchor diff');
-
-      await command.run([], { repos: ['anchor'], silent: true });
-
-      expect(reviewStageService.reviewDiff).toHaveBeenCalledTimes(1);
-      expect(reviewStageService.reviewDiff.mock.calls[0][1].verifyUi).toBeUndefined();
-    });
-
-    describe('--verify-ui note', () => {
-      const verifyUiLines = (mockOnProgress: jest.Mock): string[] =>
-        mockOnProgress.mock.calls.map(([line]) => String(line)).filter(line => line.includes('[ui-verification] skipped'));
-
-      it('explains the skip for a target without a local working tree', async () => {
-        const { command } = await buildCommand();
-        const mockOnProgress = jest.fn();
-
-        (command as any).noteIgnoredVerifyUi({ title: 'T', diff: 'diff', context: 'ctx' }, { verifyUi: true }, mockOnProgress);
-
-        expect(mockOnProgress).toHaveBeenCalled();
-        const lines = verifyUiLines(mockOnProgress);
-        expect(lines).toHaveLength(1);
-        expect(lines[0]).toContain('no local working tree for this target');
-      });
-
-      it.each([
-        ['a local target', { title: 'T', diff: 'diff', context: 'ctx', uiEvidenceDir: '/tmp/evidence' }, true],
-        ['a PR diff target without the flag', { title: 'T', diff: 'diff', context: 'ctx' }, undefined],
-      ])('stays silent about --verify-ui for %s', async (_name, target, verifyUi) => {
-        const { command } = await buildCommand();
-        const mockOnProgress = jest.fn();
-
-        (command as any).noteIgnoredVerifyUi(target, { verifyUi }, mockOnProgress);
-
-        expect(verifyUiLines(mockOnProgress)).toHaveLength(0);
-      });
-
-      it('prints the skip line when config enables UI verification without the flag', async () => {
-        const { command, reviewStageService } = await buildCommand();
-        reviewStageService.isUiVerificationEnabled.mockReturnValue(true);
-        const mockOnProgress = jest.fn();
-
-        const report = (command as any).noteIgnoredVerifyUi(
-          { title: 'T', diff: 'diff', context: 'ctx', uiSkipReason: 'local branch a is not the PR branch b' },
-          {}, mockOnProgress
-        );
-
-        expect(verifyUiLines(mockOnProgress)).toEqual(['[ui-verification] skipped: local branch a is not the PR branch b']);
-        expect(report).toEqual({ status: 'skipped', reason: 'local branch a is not the PR branch b' });
-      });
-
-      it('prints the PR checkout mismatch reason as the skip line', async () => {
-        const { command } = await buildCommand();
-        const mockOnProgress = jest.fn();
-
-        const report = (command as any).noteIgnoredVerifyUi(
-          { title: 'T', diff: 'diff', context: 'ctx', uiSkipReason: 'local branch a is not the PR branch b' },
-          { verifyUi: true }, mockOnProgress
-        );
-
-        expect(mockOnProgress).toHaveBeenCalledTimes(1);
-        expect(mockOnProgress.mock.calls[0][0]).toBe(
-          '[ui-verification] skipped: local branch a is not the PR branch b'
-        );
-        expect(report).toEqual({ status: 'skipped', reason: 'local branch a is not the PR branch b' });
-      });
-
-      it('prints the note through reviewSingleTarget for a PR diff target', async () => {
-        const { command, reviewStageService } = await buildCommand();
-        const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
-
-        await (command as any).reviewSingleTarget({ title: 'T', diff: 'diff', context: 'ctx' }, null, { verifyUi: true });
-
-        expect(reviewStageService.reviewDiff).toHaveBeenCalledTimes(1);
-        expect(logSpy.mock.calls.some(([line]) => String(line).includes('[ui-verification] skipped'))).toBe(true);
-      });
     });
 
     it('treats a repeated anchor as no context', async () => {
@@ -1005,138 +898,6 @@ describe('IssueReviewCommand', () => {
           context: expect.stringContaining('ticket PROJ-575'),
         })
       );
-    });
-
-    it.each([
-      [[], '/wf/app/jira/PROJ-575-review.md', '/wf/app/jira/PROJ-575-review-evidence'],
-      [['/mock/other'], '/wf/app/jira/PROJ-575-review.md', '/wf/app/jira/PROJ-575-anchor-review-evidence'],
-    ])('derives the ticket UI evidence directory with siblings %j', async (siblingRepoDirs, reviewPath, expected) => {
-      const { command } = await buildCommand();
-      const target = { title: 't', diff: 'd', context: 'c', repoDir: '/mock/anchor' };
-
-      const stamped = await (command as any).withUiEvidenceDir(target, reviewPath, siblingRepoDirs);
-
-      expect(stamped.uiEvidenceDir).toBe(expected);
-    });
-
-    it('leaves the UI evidence directory unset for a target without a local repository', async () => {
-      const { command } = await buildCommand();
-
-      const stamped = await (command as any).withUiEvidenceDir({ title: 't', diff: 'd', context: 'c' }, '/wf/a-review.md', []);
-
-      expect(stamped.uiEvidenceDir).toBeUndefined();
-    });
-
-    describe('pull request targets', () => {
-      const prUrl = 'https://bitbucket.org/workspace/repo/pull-requests/160';
-      const prTarget = { title: 't', diff: 'd', context: 'c', repoDir: '/mock/anchor', commentRef: prUrl };
-
-      it('stamps the UI evidence directory when the local checkout matches the pull request', async () => {
-        const { command, adapters } = await buildCommand();
-        adapters.bitbucketAdapter.getPullRequestBranches = jest
-          .fn()
-          .mockResolvedValue({ sourceBranch: 'feature/x', destinationBranch: 'main' });
-
-        (command as any).gitService.getChangedFilesSince.mockResolvedValue(['src/a.ts']);
-        const matchingTarget = { ...prTarget, diff: 'diff --git a/src/a.ts b/src/a.ts\n+x' };
-
-        const stamped = await (command as any).withUiEvidenceDir(matchingTarget, '/wf/a-review.md', []);
-
-        expect(stamped.uiEvidenceDir).toBeDefined();
-        expect(stamped.uiSkipReason).toBeUndefined();
-        expect(adapters.bitbucketAdapter.getPullRequestBranches).toHaveBeenCalledTimes(1);
-        expect(adapters.bitbucketAdapter.getPullRequestBranches.mock.calls[0][0]).toBe(prUrl);
-      });
-
-      it('skips with the branch mismatch reason and passes the PR reference to the tracker', async () => {
-        const { command, adapters } = await buildCommand();
-        adapters.bitbucketAdapter.getPullRequestBranches = jest
-          .fn()
-          .mockResolvedValue({ sourceBranch: 'feature/other', destinationBranch: 'main' });
-
-        const stamped = await (command as any).withUiEvidenceDir(prTarget, '/wf/a-review.md', []);
-
-        expect(stamped.uiEvidenceDir).toBeUndefined();
-        expect(stamped.uiSkipReason).toBe('local branch feature/x is not the PR branch feature/other');
-        const mockOnProgress = jest.fn();
-        (command as any).noteIgnoredVerifyUi(stamped, { verifyUi: true }, mockOnProgress);
-        expect(mockOnProgress.mock.calls[0][0]).toContain('local branch feature/x is not the PR branch feature/other');
-        expect(adapters.bitbucketAdapter.getPullRequestBranches).toHaveBeenCalledTimes(1);
-        expect(adapters.bitbucketAdapter.getPullRequestBranches.mock.calls[0][0]).toBe(prUrl);
-      });
-
-      it('skips with a reason naming the tracker when it cannot report PR branches', async () => {
-        const { command } = await buildCommand();
-
-        const stamped = await (command as any).withUiEvidenceDir(prTarget, '/wf/a-review.md', []);
-
-        expect(stamped.uiEvidenceDir).toBeUndefined();
-        expect(stamped.uiSkipReason).toBe('bitbucket tracker cannot report PR branches');
-      });
-
-      it('drops an existing UI evidence directory when the checkout does not match', async () => {
-        const { command } = await buildCommand();
-
-        const stamped = await (command as any).withUiEvidenceDir(
-          { ...prTarget, uiEvidenceDir: '/old/evidence' }, '/wf/a-review.md', []
-        );
-
-        expect(stamped).not.toHaveProperty('uiEvidenceDir');
-        expect(stamped.uiSkipReason).toBe('bitbucket tracker cannot report PR branches');
-      });
-
-      it('does not check a target that only names an adapter', async () => {
-        const { command, adapters } = await buildCommand();
-        adapters.bitbucketAdapter.getPullRequestBranches = jest.fn();
-
-        const stamped = await (command as any).withUiEvidenceDir(
-          { title: 't', diff: 'd', context: 'c', repoDir: '/mock/anchor', adapterName: 'bitbucket' },
-          '/wf/a-review.md', []
-        );
-
-        expect(stamped.uiEvidenceDir).toBeDefined();
-        expect(adapters.bitbucketAdapter.getPullRequestBranches).not.toHaveBeenCalled();
-      });
-
-      it.each([
-        ['off', false, 0],
-        ['on', true, 1],
-      ])('looks up the PR branches only when UI verification is %s', async (_name, enabled, expectedCalls) => {
-        const { command, adapters, reviewStageService } = await buildCommand();
-        reviewStageService.isUiVerificationEnabled.mockReturnValue(enabled);
-        adapters.bitbucketAdapter.getPullRequestBranches = jest
-          .fn()
-          .mockResolvedValue({ sourceBranch: 'feature/x', destinationBranch: 'main' });
-
-        await (command as any).selectReviewableTargets({ targets: [prTarget], reviewPath: '/wf/a-review.md' }, {});
-
-        expect(adapters.bitbucketAdapter.getPullRequestBranches).toHaveBeenCalledTimes(expectedCalls);
-        expect(reviewStageService.isUiVerificationEnabled).toHaveBeenCalledWith(undefined);
-      });
-
-      it('leaves a pull request target without a local repository untouched', async () => {
-        const { command } = await buildCommand();
-
-        const stamped = await (command as any).withUiEvidenceDir(
-          { ...prTarget, repoDir: undefined }, '/wf/a-review.md', []
-        );
-
-        expect(stamped.uiEvidenceDir).toBeUndefined();
-      });
-    });
-
-    it('does not pass a UI evidence directory when reviewing a discovered pull request', async () => {
-      const { command, reviewStageService, adapters } = await buildCommand();
-      jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('local diff');
-      adapters.bitbucketAdapter.findPullRequestsByTicketKey.mockResolvedValue([
-        'https://bitbucket.org/workspace/repo/pull-requests/160',
-      ]);
-      adapters.bitbucketAdapter.getPullRequestDiff.mockResolvedValue('diff 160');
-
-      await command.run([], { ticketKey: 'PROJ-575', repos: ['repo'] });
-
-      expect(reviewStageService.reviewDiff).toHaveBeenCalledTimes(1);
-      expect(reviewStageService.reviewDiff.mock.calls[0][1].uiEvidenceDir).toBeUndefined();
     });
 
     it('reviews open pull request diffs instead of local changes when PRs are discovered', async () => {
@@ -1691,20 +1452,6 @@ describe('IssueReviewCommand', () => {
       expect(block.match(/Evidence:/g)).toHaveLength(1);
     });
 
-    it('writes a UI evidence line under an issue carrying UI citations', async () => {
-      const { command } = await buildCommand();
-      const rows = [{
-        issue: {
-          severity: 'warning', message: 'WITH', file: 'a.ts', line: 1,
-          uiEvidence: [{ scenario: 'title', file: 'screenshot-1.png', note: 'no h1' }],
-        },
-      }];
-
-      const block = (command as any).formatBlockIssues(rows) as string;
-
-      expect(block).toContain('   UI evidence: title/screenshot-1.png \u2014 no h1\n');
-    });
-
     it('writes the new review sections in the expected order', async () => {
       const { command } = await buildCommand();
       const reviewAnchorRepoSpy = jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
@@ -1792,45 +1539,6 @@ describe('IssueReviewCommand', () => {
       expect(output).toContain('Execution mode: agent');
       expect(output).toContain('Provenance: evidence-based (code-path trace backed by the execution backend)');
       expect(output).toContain('Execution mode: agent\n  Provenance: evidence-based');
-    });
-
-    it.each([
-      ['a passed scenario', 'passed', 'Passed'],
-      ['a failed scenario', 'failed', 'Failed'],
-      ['a timed out scenario', 'timeout', 'Timed out'],
-      ['an errored scenario', 'error', 'Error'],
-    ] as const)('renders a UI verification block for %s', async (_label, status, word) => {
-      const { command } = await buildCommand();
-      const scenario = {
-        name: 'Login form', slug: 'login-form', route: '/login', status, durationMs: 4, error: 'scenario broke',
-        steps: [{ index: 0, action: 'click', status: 'failed', error: 'button not found' }],
-      };
-
-      const output = (command as any).formatReviewBlockText(
-        mockReview, { status: 'ran', evidenceDir: '/evidence/latest', scenarios: [scenario] }
-      );
-
-      expect(output).toContain('UI verification');
-      expect(output).toContain(`Login form: ${word}`);
-      expect(output).toContain('Evidence folder: /evidence/latest');
-      if (status !== 'passed') expect(output).toContain('Failed step: click: button not found');
-    });
-
-    it('renders the skip reason in the UI verification block', async () => {
-      const { command } = await buildCommand();
-
-      const output = (command as any).formatReviewBlockText(
-        mockReview, { status: 'skipped', reason: 'no dev script' }
-      );
-
-      expect(output).toContain('UI verification');
-      expect(output).toContain('Skipped: no dev script');
-    });
-
-    it('renders no UI verification block without a report', async () => {
-      const { command } = await buildCommand();
-
-      expect((command as any).formatReviewBlockText(mockReview)).not.toContain('UI verification');
     });
 
     it('renders paired suggestions directly under each issue in text output and keeps extras trailing', async () => {

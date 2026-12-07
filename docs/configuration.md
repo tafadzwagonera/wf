@@ -65,7 +65,7 @@ When multiple files exist, `wf` uses this precedence order from top to bottom. W
 - `wf config get` and `wf config list` read the normalized runtime config.
 - `wf config set` is advisory only. It points you at the config file to edit.
 
-The sections below cover the larger settings: [Stage Options](#stage-options), [UI Verification](#ui-verification), [Stage Skills](#stage-skills), [Timeouts](#timeouts), [Plan Step Verification](#plan-step-verification), [Design Conformance Settings](#design-conformance-settings), [Verification Policy](#verification-policy), and [Keeping Config Files Out of Git](#keeping-config-files-out-of-git).
+The sections below cover the larger settings: [Stage Options](#stage-options), [Stage Skills](#stage-skills), [Timeouts](#timeouts), [Plan Step Verification](#plan-step-verification), [Design Conformance Settings](#design-conformance-settings), [Verification Policy](#verification-policy), and [Keeping Config Files Out of Git](#keeping-config-files-out-of-git).
 
 ## Stage Options
 
@@ -74,15 +74,6 @@ The sections below cover the larger settings: [Stage Options](#stage-options), [
 - `stages.generate`, `stages.plan`, and `stages.review` accept `outputFormat?: 'json' | 'md' | 'yaml' | 'yml'` to override the default format for the stage (generate=md, plan=json, review=md). For `stages.review`, it also sets the file extension and format of the saved ticket review (`<ticket>-review.<format>`). When reading, `wf` finds the review in any format.
 - `stages.review` accepts `maxDiffLength?: number` (whole number, 1 or more, default 80 000). A diff longer than this is split and summarised before it is sent to the model. Large patches are grouped into as few CLI calls as possible, within a 60 000-character budget per chunk. The number of calls depends on the number of chunks, not the number of files.
 - `stages.review` accepts `epilogueTimeoutMs?: number` (whole number, 0 or more, default 30 000). It is the time limit for the final CLI step that turns the structured review JSON into readable text. It applies only when `backend` is `cli`. Set it to `0` to remove the limit. Lower it when speed matters more than completeness.
-- `stages.review` accepts `verifyUi?: boolean | { serve?: { command?: string; port?: number; url?: string; readyTimeoutMs?: number }; scenarioTimeoutMs?: number; dismissSelectors?: string[] }` (the object is strict). `true`, or an object without `serve.command`, turns on [UI verification](#ui-verification) with an inferred dev server, `--verify-ui` turns it on for one run, and it needs `backend: 'cli'`. The old `ui` key fails config loading with a message naming `stages.review.verifyUi`.
-
-### UI Verification
-
-- Without `serve.command`, wf runs `${pm} dev --port ${port}` from the resolved Node project directory, where `${pm}` is the package manager detected for that project: its lockfile or `packageManager` field, or the workspace root's when the project is a workspace package (`npm run dev -- --port 47193` for npm, `deno task dev --port 47193` for deno). In a repo with no root manifest and one Node child (for example `frontend/`), that child is used. A project without a `dev` script or `dev` task skips with "add a dev script or set stages.review.verifyUi.serve.command". When you declined to install a missing package manager, the skip reason says so. The default suits Nuxt, Next, Vite and Angular; repos whose dev script does not take `--port`, and multi-package workspaces, keep the object form. `stages.review.verifyUi.serve.command` is the shell command that starts your dev server and may use the `${pm}` and `${port}` placeholders, so `${pm} dev:local --port ${port}` works. A bare `{port}` in `serve.command` is rejected with a hint to use `${port}`. `serve.port` (whole number, 1 to 65535) defaults to `47193`, a port chosen to stay clear of common dev servers. wf also sets `PORT` to it. `serve.url` is the address wf waits on and defaults to `http://localhost:<port>`. If you set only `url`, the port comes from it. If you set both, the ports must match or the config fails to load. Any HTTP reply counts as ready.
-- `serve.readyTimeoutMs` (whole number, 1 or more, default 60 000) is how long wf waits for the server. `scenarioTimeoutMs` (whole number, 1 or more, default 60 000) is the time limit for each browser scenario. `dismissSelectors` (list of non-empty Playwright selectors, default none) are clicked once after each scenario's first page loads, waiting up to 3 seconds each and ignored when absent, so a blocking dialog such as a region prompt does not swallow the scenario's clicks; they apply on every UI verification run, including `--verify-ui`. To restrict every scenario to one market or locale, put its path in `serve.url` (for example `http://localhost:47193/en-za`), because each scenario route is appended to that URL.
-- UI verification runs only when `stages.review.backend` is `'cli'` and the review provider is `anthropic`. The default review backend is `agent`, so you must set `backend: 'cli'` yourself. Any other setup is logged to the agent log, prints one `[ui-verification]` skip line unless `--silent` is set, and the review carries on. It runs only for local-changes reviews, not for PR-diff targets such as a PR URL or discovered PRs, and only `screenshot-*.png` and `snapshot-*.txt` citations clear the unverified demotion.
-- Playwright is pinned in `package.json`. The npm install needs `yarn playwright:install` once; the single binary installs its own copy under `~/.wf/playwright`. See [UI Verification](ui-verification.md) for the full flow.
-
 
 ## Stage Skills
 
@@ -340,14 +331,6 @@ export default defineConfig({
       provider: 'anthropic',
       backend: 'cli',
       inactivityTimeoutMs: 600000,
-      verifyUi: {
-        serve: {
-          command: '${pm} dev --port ${port}',
-          port: 47193,
-          readyTimeoutMs: 120000,
-        },
-        scenarioTimeoutMs: 60000,
-      },
     },
     commit: {
       provider: 'google',

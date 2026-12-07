@@ -8,7 +8,6 @@ import {
   resolvePlanArtifactReference,
   parsePlanArtifact,
   deriveReviewArtifactPath,
-  deriveReviewEvidenceDir,
   buildPlanArtifactManifest,
   writePlanArtifactManifest,
   readPlanArtifactManifest,
@@ -528,35 +527,6 @@ describe('findPlanArtifactManifestByBranchName', () => {
   it('returns undefined when no manifest matches the branch name', () => {
     const tempDir = createManagedTempDir('find-by-branch-missing');
     expect(findPlanArtifactManifestByBranchName('feature/nonexistent', [tempDir])).toBeUndefined();
-  });
-});
-
-describe('deriveReviewEvidenceDir', () => {
-  it.each([
-    ['/wf/app/jira/PROJ-1-review.md', '/wf/app/jira/PROJ-1-review-evidence'],
-    ['/wf/app/jira/PROJ-1-repo-a-review.md', '/wf/app/jira/PROJ-1-repo-a-review-evidence'],
-    ['/wf/app/jira/PROJ-1-review', '/wf/app/jira/PROJ-1-review-evidence'],
-  ])('derives the evidence folder for %s', (artifactPath, expected) => {
-    expect(deriveReviewEvidenceDir(artifactPath)).toBe(expected);
-  });
-
-  it('follows the multi-repo infix of the review artifact path', () => {
-    expect(deriveReviewEvidenceDir(deriveReviewArtifactPath('/wf/app/jira/PROJ-1.md', 'repo-b')))
-      .toBe('/wf/app/jira/PROJ-1-repo-b-review-evidence');
-  });
-
-  it.each([
-    ['/wf/app/jira/PROJ-1-review.md', 'repo-b', '/wf/app/jira/PROJ-1-repo-b-review-evidence'],
-    ['/wf/app/jira/PROJ-1-review', 'repo-b', '/wf/app/jira/PROJ-1-repo-b-review-evidence'],
-    ['/wf/app/jira/PROJ-1-notes.md', 'repo-b', '/wf/app/jira/PROJ-1-notes-repo-b-evidence'],
-    ['/wf/app/jira/PROJ-1-review.md', undefined, '/wf/app/jira/PROJ-1-review-evidence'],
-  ])('scopes the evidence folder of %s to repo %s', (artifactPath, repoScope, expected) => {
-    expect(deriveReviewEvidenceDir(artifactPath, repoScope)).toBe(expected);
-  });
-
-  it('gives the same folder for a scoped argument and a scoped artifact path', () => {
-    expect(deriveReviewEvidenceDir('/wf/app/jira/PROJ-1-review.md', 'repo-b'))
-      .toBe(deriveReviewEvidenceDir(deriveReviewArtifactPath('/wf/app/jira/PROJ-1.md', 'repo-b')));
   });
 });
 

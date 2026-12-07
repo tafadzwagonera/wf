@@ -12,7 +12,6 @@ import { IssueGenerateLookupCommand } from './issue-generate-lookup.command';
 import { IssueCommitCommand } from './issue-commit.command';
 import { IssuePrCommand } from './issue-pr.command';
 import { IssueCowsayCommand } from './issue-cowsay.command';
-import { SetupPlaywrightCommand } from './setup-playwright.command';
 import { AgentsModule } from '../agents/agents.module';
 import { JiraModule } from '../integrations/jira/jira.module';
 import { GitModule } from '../integrations/git/git.module';
@@ -54,7 +53,6 @@ import { ReviewModule } from '../review/review.module';
     IssueCommitCommand,
     IssuePrCommand,
     IssueCowsayCommand,
-    SetupPlaywrightCommand,
     DryRunPreviewService,
     SlackService,
   ],

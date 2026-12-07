@@ -43,7 +43,6 @@ import {
   investigatorSubAgentInstructions,
 } from './prompt-fragments';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
-import type { UiEvidencePromptInput } from '../../common/types/ui-probe.schema';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { DEFAULT_ANTHROPIC_MODEL, DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constant';
 import { STALL_THRESHOLD } from './adapters/verification-report';
@@ -185,7 +184,6 @@ type CliChatPassOpts = {
   initialSessionId?: string;
   jsonSchema?: string;
   model: string;
-  onProgress?: StageProgressCallback;
   repoDir?: string;
   responseValidator?: ResponseValidator;
   stage: AgentStageName;
@@ -481,7 +479,6 @@ type OpenAiStreamProgress = {
 type ReviewCodeOpts = {
   forkSession?: boolean; figmaContextSection?: string; screenshots?: UiDesignScreenshot[];
   contextRepoDirs?: string[];
-  uiEvidence?: UiEvidencePromptInput;
   onProviderSessionId?: ProviderSessionIdCallback;
 };
 
@@ -510,7 +507,6 @@ type ChatTurnParams = {
   structuredOutput?: AIRequest['structuredOutput'];
   jsonSchema?: string;
   modelOverride?: string;
-  onProgress?: StageProgressCallback;
   providerOverride?: 'anthropic' | 'openai';
   backendOverride?: WfBackendMode;
   repoDir?: string;
@@ -1582,9 +1578,7 @@ export class StageAgentService {
     resumeProviderSessionId?: string, onProgress?: StageProgressCallback, opts?: ReviewCodeOpts,
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
     const systemPrompt = this.buildReviewSystemPrompt(opts?.screenshots);
-    const prompt = buildReviewPrompt({
-      diff, guidelines, figmaContextSection: opts?.figmaContextSection, uiEvidence: opts?.uiEvidence,
-    });
+    const prompt = buildReviewPrompt({ diff, guidelines, figmaContextSection: opts?.figmaContextSection });
     const base = { prompt, systemPrompt, repoDir, priorStageSummary, resumeProviderSessionId, onProgress };
     const { content: response, sessionId, modelUsed } = await this.runReviewStagePrompt(base, opts);
     const parsed = await this.parseStageReviewResponse(
@@ -1599,8 +1593,7 @@ export class StageAgentService {
   ) {
     return this.runStagePrompt({
       stage: 'review', ...base, forkSession: opts?.forkSession, screenshots: opts?.screenshots,
-      readDirs: [...(opts?.contextRepoDirs ?? []), ...(opts?.uiEvidence ? [opts.uiEvidence.evidenceDir] : [])],
-      onProviderSessionId: opts?.onProviderSessionId,
+      readDirs: opts?.contextRepoDirs, onProviderSessionId: opts?.onProviderSessionId,
     });
   }
 
@@ -2534,7 +2527,7 @@ export class StageAgentService {
     const chatPassOpts: CliChatPassOpts = {
       stage: params.stage, userMessage: params.userMessage, systemPrompt: params.systemPrompt,
       model: this.resolveModelForStage(params.stage, params.modelOverride), repoDir: params.repoDir,
-      initialSessionId: params.session?.sessionId, onProgress: params.onProgress,
+      initialSessionId: params.session?.sessionId,
       allowEdits: params.allowEdits, artifactDir: params.artifactDir,
       responseValidator: params.responseValidator,
       jsonSchema: params.structuredOutput ? JSON.stringify(params.structuredOutput.schema) : params.jsonSchema,
@@ -2612,6 +2605,6 @@ export class StageAgentService {
     const resolvedRepoDir = opts.repoDir ?? process.cwd();
     const args = this.buildCliChatPassArgs(opts, prompt, Boolean(isResume));
     return processCliPassMessages(args, resolvedRepoDir, prompt,
-      this.resolveStageTimeoutMs(opts.stage), this.resolveStageInactivityTimeoutMs(opts.stage), opts.onProgress);
+      this.resolveStageTimeoutMs(opts.stage), this.resolveStageInactivityTimeoutMs(opts.stage));
   }
 }
