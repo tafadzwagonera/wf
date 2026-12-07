@@ -18,7 +18,7 @@
  *   6. The dev-server port no longer answers after the command exits
  *   7. With `backend: 'agent'` no probe call is made and the agent log contains `ui-verification.skip`
  *   8. With only `backend: 'cli'`, `--verify-ui` infers `yarn dev --port 47193` from package.json, prints it, keeps a
- *      screenshot-final.png, and sends one probe call naming http://127.0.0.1:47193
+ *      screenshot-final.png, and sends one probe call naming http://localhost:47193
  *   9. Without the flag and without `verifyUi`, no probe call is made and no `[ui-verification]` line prints
  *  10. The old `ui` config key fails the review with a message naming `stages.review.verifyUi`
  *
@@ -105,13 +105,13 @@ const callsWithSchema = (harness: ReviewHarness): number[] =>
 const evidenceDir = (harness: ReviewHarness): string =>
   path.join(harness.homeDir, '.wf', path.basename(harness.repoDir), 'review-evidence', 'latest');
 
-function verifyProbeCall(harness: ReviewHarness, port: number): void {
+function verifyProbeCall(harness: ReviewHarness, baseUrl: string): void {
   const probeCalls = callsWithSchema(harness);
   assert('exactly one call carries the probe-plan schema', probeCalls.length === 1, `calls: ${probeCalls.join(',')}`);
   const probe = readReviewPrompt(harness, probeCalls[0] ?? 0);
   assert('probe call uses plan mode', probe.includes('--permission-mode\nplan'), probe.slice(0, 400));
   assert('probe call allows only read-only tools', readAllowedTools(probe) === 'Read,Glob,Grep,Bash,Skill', readAllowedTools(probe));
-  assert('probe prompt names the base URL', probe.includes(`http://127.0.0.1:${port}`));
+  assert('probe prompt names the base URL', probe.includes(baseUrl), baseUrl);
 }
 
 function verifyMainCall(harness: ReviewHarness): void {
@@ -143,7 +143,7 @@ async function runCliScenario(): Promise<void> {
   try {
     const result = runReviewCli(harness, ['--silent', '--skip-verification', '--output', 'review.md'], 180_000);
     assert('review exits 0', result.exitCode === 0, stripVTControlCharacters(result.output).slice(0, 800));
-    verifyProbeCall(harness, port);
+    verifyProbeCall(harness, `http://127.0.0.1:${port}`);
     verifyMainCall(harness);
     verifyEvidenceFiles(harness);
     verifyArtifact(harness);
@@ -191,7 +191,7 @@ async function runVerifyUiFlagScenario(): Promise<void> {
     assert('--verify-ui review exits 0', result.exitCode === 0, output.slice(0, 800));
     assert('the inferred command is printed', output.includes(`[ui-verification] serving with: yarn dev --port ${INFERRED_PORT}`),
       output.slice(0, 800));
-    verifyProbeCall(harness, INFERRED_PORT);
+    verifyProbeCall(harness, `http://localhost:${INFERRED_PORT}`);
     assert('screenshot-final.png is kept', fs.existsSync(path.join(evidenceDir(harness), 'title', 'screenshot-final.png')));
     assert('the inferred dev-server port is released', !(await answers(`http://127.0.0.1:${INFERRED_PORT}`)));
   } finally {

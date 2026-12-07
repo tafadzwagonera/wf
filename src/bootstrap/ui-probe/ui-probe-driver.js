@@ -90,13 +90,15 @@ const runStep = async (page, step, index, ctx) => {
   return result;
 };
 
+const dismissOverlay = async overlay => {
+  const element = await overlay.elementHandle({ timeout: ACTION_TIMEOUT_MS });
+  await element.click({ timeout: ACTION_TIMEOUT_MS }).catch(() => undefined);
+  await element.waitForElementState('hidden', { timeout: ACTION_TIMEOUT_MS }).catch(() => undefined);
+};
+
 const registerOverlayHandlers = async (page, selectors) => {
   for (const selector of selectors) {
-    await page.addLocatorHandler(
-      locate(page, selector),
-      overlay => overlay.click({ timeout: ACTION_TIMEOUT_MS }).catch(() => undefined),
-      { noWaitAfter: true },
-    );
+    await page.addLocatorHandler(locate(page, selector), dismissOverlay, { noWaitAfter: true });
   }
 };
 
