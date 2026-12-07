@@ -645,8 +645,8 @@ const UI_PROBE_PLANNING_TASK = 'Plan browser scenarios that check the UI behavio
 const UI_PROBE_ROUTE_AND_SELECTOR_RULE = `Routes start with /; a route is never a full URL.
   Prefer data-testid and role selectors; never use generated class names.`;
 
-const UI_PROBE_ROUTE_CHECK_RULE = `Before using a route, request <baseUrl><route> with curl and drop routes that return 404.
-  Rule: never invent record names such as tour slugs, and leave a scenario out when its route cannot be confirmed.`;
+const UI_PROBE_ROUTE_CHECK_RULE = `Before using a route, request <baseUrl><route> with curl and drop routes that return 404 or whose body shows a page-not-found message.
+  Never invent record names such as tour slugs, and leave a scenario out when its route cannot be confirmed.`;
 
 const UI_PROBE_CLOSING_RULES = `A final screenshot and accessibility snapshot are taken automatically after every scenario.
 Return {"scenarios":[]} when nothing in the diff is reachable in a browser.`;

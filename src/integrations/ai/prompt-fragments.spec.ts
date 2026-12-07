@@ -816,7 +816,8 @@ describe('buildUiProbePlanningPrompt', () => {
   it('tells the planner to confirm each route against the running app', () => {
     expect(prompt).toContain('request <baseUrl><route> with curl');
     expect(prompt).toContain('drop routes that return 404');
-    expect(prompt).toContain('never invent record names');
+    expect(prompt).toContain('page-not-found message');
+    expect(prompt).toContain('Never invent record names');
     expect(prompt).toContain('leave a scenario out when its route cannot be confirmed');
   });
 

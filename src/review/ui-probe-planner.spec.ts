@@ -45,10 +45,7 @@ describe('planUiProbes', () => {
     const chatTurn = createMockChatTurn('{"scenarios":[]}');
     await callPlanner(chatTurn);
     const { userMessage, systemPrompt } = chatTurn.mock.calls[0][0];
-    expect(userMessage).toContain('request <baseUrl><route> with curl');
-    expect(userMessage).toContain('drop routes that return 404');
-    expect(userMessage).toContain('never invent record names');
-    expect(userMessage).toContain('leave a scenario out when its route cannot be confirmed');
+    expect(userMessage).toContain('with curl');
     expect(systemPrompt).toContain('read-only GET requests');
   });
 
