@@ -186,6 +186,8 @@ describe('CliPresenter color environment', () => {
       };
       delete env.FORCE_COLOR;
       delete env.NO_COLOR;
+      delete env.CI;
+      delete env.GITHUB_ACTIONS;
       if (forceColor !== undefined) env.FORCE_COLOR = forceColor;
       if (noColor !== undefined) env.NO_COLOR = noColor;
       const script = [
