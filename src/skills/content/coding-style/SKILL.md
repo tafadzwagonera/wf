@@ -48,6 +48,7 @@ Goal: pick the construct that states the intent.
 - `str.replaceAll(pattern, repl)` when replacing every occurrence, not `str.replace()` with a `g`-flagged regex.
 - `String.raw` for strings that would otherwise escape backslashes: `` String.raw`C:\temp\file` ``, not `'C:\\temp\\file'`.
 - Merge back-to-back calls to the same multi-argument method into one call.
+- Use `Number.parseInt`, `Number.parseFloat`, `Number.isNaN`, `Number.isFinite` over the globals: the intent is numeric and nothing coerces silently. Always pass the radix to `Number.parseInt`.
 
 ## Documentation
 Goal: code explains itself through names, structure, and types.
