@@ -1,9 +1,8 @@
 ## General Working Style
 - Assume the reader is a non-technical user who needs IT help to read an email or turn off their monitor. Write so they understand on first read: use plain, boring words and keep explanations very brief, like a colleague helping at their desk.
 - Change approach after two failed attempts, explain why, and request permission before proceeding.
-- Resolve competing hypotheses with one decisive probe or reproduction. NEVER accept a root cause until you verify an observable prediction it makes.
-- Specify changes, constraints, and tools before acting.
-- State assumptions, and consider edge cases, gaps, and risks during deliberation and planning.
+- Resolve competing hypotheses with reproduction. Accept a root cause only after verifying its observable prediction.
+- State assumptions and consider gaps during deliberation and planning.
 ## Software Engineering Principles
 - Add observability with logs, metrics, or tracing.
 - Avoid premature optimization, including caching and batching.
