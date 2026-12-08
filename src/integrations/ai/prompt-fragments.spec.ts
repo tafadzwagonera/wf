@@ -259,6 +259,15 @@ describe('buildReviewPrompt', () => {
     expect(flattened).toContain('or discards the issue');
   });
 
+  it('gives each candidate warning or error its own validating sub-agent, and info issues in a file one shared', () => {
+    const flattened = reviewSubAgentGuidance.replaceAll(/\s+/g, ' ');
+    expect(flattened).toContain('Give each candidate warning or error its own sub-agent');
+    expect(flattened).toContain('every one is validated in an isolated context');
+    expect(flattened).toContain(
+      'candidate info issues in the same file may share one sub-agent that reports each issue\'s evidence separately',
+    );
+  });
+
   it('shows a low-risk warning code issue and a low-risk info UI issue in the schema example', () => {
     const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
     const schemaLineStart = prompt.indexOf('{"summary"');
@@ -457,6 +466,16 @@ describe('planSubAgentGuidance', () => {
 
     expect(flattened).toContain('dispatch parallel low-cost read-only sub-agents');
     expect(flattened).toContain('dispatch a low-cost read-only sub-agent to report');
+  });
+
+  it('gives each high-severity risk its own sub-agent and lets other risks and assumptions share one', () => {
+    const flattened = planSubAgentGuidance.replaceAll(/\s+/g, ' ');
+
+    expect(flattened).toContain('Give each candidate high-severity risk its own sub-agent');
+    expect(flattened).toContain('validated in an isolated context');
+    expect(flattened).toContain(
+      'other risks and assumptions in the same area may share one sub-agent that reports each one\'s evidence separately',
+    );
   });
 
   it('decomposes discovery verification into independent sub-agent tasks', () => {

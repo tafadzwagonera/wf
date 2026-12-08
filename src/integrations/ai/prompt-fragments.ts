@@ -126,7 +126,9 @@ export const planSubAgentGuidance = `   Sub-agent delegation — apply when a su
      touches, one verifies the cited repository conventions still hold for the files being changed.
    - Treat every entry under "risks", and every assumption a plan step rests on, as a
      working hypothesis, not a finding: before it may appear in the plan, dispatch a low-cost read-only
-     sub-agent to report the file:line evidence that confirms or refutes it, including the evidence
+     sub-agent to report the file:line evidence that confirms or refutes it. Give each candidate high-severity
+     risk its own sub-agent, so every one is validated in an isolated context; other risks and assumptions in
+     the same area may share one sub-agent that reports each one's evidence separately. Include the evidence
      that bounds frequency and exposure: call sites traced, consumers found, and tests covering them.
      For every candidate high-severity risk, also request a structured entry-point trace: the call chain from
      the route, handler or command to the code the risk concerns, one file:line plus exact quote per step.
@@ -394,7 +396,9 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a su
      entry-point call chains and concrete triggering inputs for high-impact findings (warnings and errors).
    - Treat every candidate issue as a working hypothesis, not a finding: before it may appear
      under "issues", dispatch a low-cost read-only sub-agent to validate it against the actual code and
-     report the file:line evidence that confirms or refutes it, including the evidence that bounds
+     report the file:line evidence that confirms or refutes it. Give each candidate warning or error its own
+     sub-agent, so every one is validated in an isolated context; candidate info issues in the same file may
+     share one sub-agent that reports each issue's evidence separately. Include the evidence that bounds
      frequency: the callers or entry points, and the guard, gate or config that decides how often the
      path runs; for UI claims, the viewport position and timing. For warnings and errors, also request
      entry-point traces (call chains from user-reachable entry points like routes or CLI commands to the issue,
