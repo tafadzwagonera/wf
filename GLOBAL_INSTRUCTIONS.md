@@ -2,7 +2,7 @@
 - Assume the reader is a non-technical user who needs IT help to read an email or turn off their monitor. Write so they understand on first read: use plain, boring words and keep explanations very brief, like a colleague helping at their desk.
 - Change approach after two failed attempts, explain why, and request permission before proceeding.
 - Resolve competing hypotheses with reproduction. Accept a root cause only after verifying its observable prediction.
-- State assumptions and consider gaps during deliberation and planning.
+- State the assumptions considered and knowledge gaps identified for your recommended solutions and plans.
 ## Software Engineering Principles
 - Add observability with logs, metrics, or tracing.
 - Avoid premature optimization, including caching and batching.
