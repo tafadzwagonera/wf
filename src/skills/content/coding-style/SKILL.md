@@ -1,7 +1,7 @@
 ---
 name: coding-style
 description: >-
-  Team coding style — naming, control flow, types, documentation. Use before writing or editing any
+  Team coding style — naming, control flow, documentation. Use before writing or editing any
   source file (.ts, .tsx, .js, .vue, or similar) in an interactive session, and before reviewing a
   diff or PR — always before the first Edit/Write of this session, not only when a style question
   comes up.
@@ -48,9 +48,6 @@ Goal: pick the construct that states the intent.
 - `str.replaceAll(pattern, repl)` when replacing every occurrence, not `str.replace()` with a `g`-flagged regex.
 - `String.raw` for strings that would otherwise escape backslashes: `` String.raw`C:\temp\file` ``, not `'C:\\temp\\file'`.
 - Merge back-to-back calls to the same multi-argument method into one call.
-
-## Types
-- Make types precise, because `any` and unnecessary `as <type>` casts hide bugs at call sites.
 
 ## Documentation
 Goal: code explains itself through names, structure, and types.
