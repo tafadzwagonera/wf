@@ -46,6 +46,7 @@ export const verificationOutcomeSchema = z.object({
   policy: verificationPolicySchema,
   status: z.enum(['passed', 'failed', 'skipped']),
   output: z.string().optional(),
+  findingCount: z.number().int().nonnegative().optional(),
 });
 
 export type PlanVerificationConfig = z.infer<typeof planVerificationConfigSchema>;

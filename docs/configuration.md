@@ -65,7 +65,7 @@ When multiple files exist, `wf` uses this precedence order from top to bottom. W
 - `wf config get` and `wf config list` read the normalized runtime config.
 - `wf config set` is advisory only. It points you at the config file to edit.
 
-The sections below cover the larger settings: [Stage Options](#stage-options), [Stage Skills](#stage-skills), [Timeouts](#timeouts), [Plan Step Verification](#plan-step-verification), [Design Conformance Settings](#design-conformance-settings), [Verification Policy](#verification-policy), and [Keeping Config Files Out of Git](#keeping-config-files-out-of-git).
+The sections below cover the larger settings: [Stage Options](#stage-options), [Stage Skills](#stage-skills), [Timeouts](#timeouts), [Plan Step Verification](#plan-step-verification), [Style Check](#style-check), [Design Conformance Settings](#design-conformance-settings), [Verification Policy](#verification-policy), and [Keeping Config Files Out of Git](#keeping-config-files-out-of-git).
 
 ## Stage Options
 
@@ -148,6 +148,20 @@ The agent must list the files it inspected in `inspectedPaths`.
 **Spec-fidelity pre-pass.** It uses the same allocation for its diff, with a 120k ceiling. It keeps files named in the step whole and logs `step-fidelity.diff.truncated` when it cuts. Its findings use repo-relative paths and keep untracked-file evidence when the diff is capped. A concrete finding that survives one targeted fix round is suppressed, logged at WARN level, and counted in the summary.
 
 **Auditor replies are checked.** A reply with an index outside the assessed set, or with none of the expected indices, fails the attempt (`step-verify.assess.attempt-failed`) and is retried once. It is never filled in as `not-done`.
+
+## Style Check
+
+`stages.implement` accepts `styleCheck?: { enabled?: boolean; maxFunctionLines?: number }`.
+
+The style check is off by default. Once turned on, it runs after every `verification.policy.json` step passes, on the Claude CLI and Codex CLI backends only (the Anthropic and OpenAI agent backends do not run it). It lints the changed source files with a small generic rule set and sends findings back to the agent as a failed step.
+
+**Only your lines count.** Findings are limited to lines the agent changed since `HEAD`. A finding is kept when the line where ESLint reports it was changed. A function-length finding is also kept when the agent's added lines took a previously short function over the limit. The old length is read from the rule's own line count with the added blank and comment lines left out, so a function with many blank lines is judged by the lines the rule counts. Editing a line inside a function that was already too long, or inside an existing deep block, raises nothing. The fix loop counts progress in findings: a round counts as progress only when the failure count of its set of failing outcomes falls below the lowest count that same set had earlier in the run. A fix round also counts as progress when it reaches a set of failing outcomes not seen before in the run, but going back to a set at the same or a higher count counts as a stalled round, so a loop that alternates between a policy failure and style findings stops after `stallThresholdForVerificationFix` stalled rounds (default 2). Untracked files are checked whole. wf tooling files (`wf.config.*`, `verification.policy.json`, `dist/` and `.wf/`) are never checked. When `git diff` fails, every finding is kept and a `style-check.diff-unavailable` line is logged.
+
+**Install.** ESLint and its plugins are installed once into `~/.wf/tools/style-check/<version>/` with the repo's package manager, through a staging folder that is renamed only after the install succeeds. The folder counts as installed once it holds an `.installed` marker, so a half-finished install is never reused. The first run needs network. An install failure is remembered for the rest of the run, and the check is skipped with a log line. Each run writes its own temporary ESLint config, so parallel runs do not share one.
+
+**Skipped and slow runs.** When a verification step failed the style check is skipped with a `style-check.skipped reason=policy-failed` log line and a terminal line, and the first install can block the run for up to 5 minutes and logs `style-check.install-completed durationMs=N`.
+
+**Turning it on.** Set `enabled` to `true` to turn it on. Unset and `false` both leave it off. `maxFunctionLines` (positive integer, default 40) sets the function length limit.
 
 ## Design Conformance Settings
 

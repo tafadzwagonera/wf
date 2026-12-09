@@ -147,6 +147,13 @@ export const wfDesignConformanceConfigSchema = z
   .strict()
   .superRefine(requireModelWithProvider);
 
+export const wfStyleCheckConfigSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    maxFunctionLines: z.number().int().positive().optional(),
+  })
+  .strict();
+
 export const wfImplementStageConfigSchema = wfAiStageTargetConfigSchema
   .omit({ outputFormat: true })
   .extend({
@@ -157,6 +164,7 @@ export const wfImplementStageConfigSchema = wfAiStageTargetConfigSchema
     skills: z.array(wfImplementSkillNameSchema).optional(),
     verificationConditions: wfVerificationConditionsConfigSchema.optional(),
     planStepVerification: wfPlanStepVerificationConfigSchema.optional(),
+    styleCheck: wfStyleCheckConfigSchema.optional(),
     designConformance: wfDesignConformanceConfigSchema.optional(),
   })
   .strict()
@@ -337,6 +345,7 @@ export type WfImplementStageModelRoutingThresholdsConfig = z.infer<
 >;
 export type WfImplementStageModelsConfig = z.infer<typeof wfImplementStageModelsConfigSchema>;
 export type WfPlanSkillName = z.infer<typeof wfPlanSkillNameSchema>;
+export type WfStyleCheckConfig = z.infer<typeof wfStyleCheckConfigSchema>;
 export type WfPlanStepVerificationConfig = z.infer<typeof wfPlanStepVerificationConfigSchema>;
 export type WfPlanStageConfig = z.infer<typeof wfPlanStageConfigSchema>;
 export type NormalizedReviewStageConfig = z.infer<typeof normalizedReviewStageConfigSchema>;

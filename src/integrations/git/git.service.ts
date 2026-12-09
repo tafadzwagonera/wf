@@ -8,6 +8,7 @@ import { LoggerService } from '../../common/logger/logger.service';
 import type { BranchInfo, CommitInfo, CommitOptions, CreateBranchOptions } from '../../common/types/git.schema';
 import { capitalizeCommitMessageDescription } from '../../common/utils/commit-subject-case';
 import { executeAsyncWithCatch } from '../../common/utils/execute-with-catch';
+import { WF_TOOLING_PATH_PATTERN } from '../../common/constant';
 
 export type { BranchInfo, CommitOptions, CommitInfo, CreateBranchOptions } from '../../common/types/git.schema';
 
@@ -466,7 +467,7 @@ export class GitService {
   /**
    * Soft-resets to `ref`, unwinding any commits made after it while leaving
    * their content staged. Re-unstages wf tooling artifacts the reset may
-   * have re-staged (see {@link GitService.EXCLUDED_PATHS}) since neither
+   * have re-staged (see {@link WF_TOOLING_PATH_PATTERN}) since neither
    * `ReviewerAgent` nor `CommitterAgent` unstage anything themselves.
    *
    * @param ref - Commit to reset to
@@ -477,7 +478,7 @@ export class GitService {
       const git = cwd ? createGit(cwd) : this.git;
       await git.reset(['--soft', ref]);
       const status = await git.status();
-      const excluded = status.staged.filter(p => GitService.EXCLUDED_PATHS.test(p));
+      const excluded = status.staged.filter(p => WF_TOOLING_PATH_PATTERN.test(p));
       if (excluded.length > 0) await git.reset(['--', ...excluded]);
     } catch (error) {
       wrapGitError(error, `Failed to soft reset to ${ref}`);
@@ -499,13 +500,13 @@ export class GitService {
    * the index for that path (e.g. a deletion left fully staged by
    * {@link GitService.resetSoftToCommit}) and passing it to `git add` would
    * fail with "did not match any files". The remaining paths are then filtered
-   * against {@link GitService.EXCLUDED_PATHS} before being passed to `git.add()`.
+   * against {@link WF_TOOLING_PATH_PATTERN} before being passed to `git.add()`.
    * This avoids pathspec exclude magic (`:!` prefix) which has known portability
    * issues on macOS and with certain git versions.
    *
    * See `src/config/wf-config-loader.ts` for the canonical list of recognized
    * config file names. Any new extension added there must also be added here,
-   * and the {@link GitService.EXCLUDED_PATHS} regex must be updated to match.
+   * and the {@link WF_TOOLING_PATH_PATTERN} regex must be updated to match.
    *
    * Safe to call when nothing is staged yet. Paths already fully reflected in
    * the index (such as deletions left staged by a soft reset) are skipped rather
@@ -554,25 +555,12 @@ export class GitService {
   }
 
   /**
-   * Regex that matches paths that must never be staged by wf:
-   * - `.wf/` or `.wf\` prefix — runtime state/log artifacts
-   * - `wf.config.{js,mjs,ts,mts,yaml,yml}` — tooling config files
-   * - `verification.policy.json` — wf verification policy config
-   * - `dist/` or `dist\` prefix — compiled build output
-   * - `.gitignore` — git ignore rules are managed by the repo owner, not wf
-   *
-   * Uses `[/\\]` so it handles both POSIX and Windows path separators.
-   */
-  private static readonly EXCLUDED_PATHS
-    = /^\.wf[/\\]|^wf\.config\.(js|mjs|ts|mts|yaml|yml)$|^verification\.policy\.json$|^dist[/\\]|^\.gitignore$/;
-
-  /**
    * Select paths from `status` that have a pending working-tree change and are
    * safe to stage. A `working_dir` of `' '` means the working tree already
    * matches the index for that path — e.g. a deletion left fully staged by
    * {@link GitService.resetSoftToCommit} — so passing such a path to `git add`
    * fails with "did not match any files". {@link filterStageable} is applied
-   * afterwards to enforce the EXCLUDED_PATHS exclusion list.
+   * afterwards to enforce the WF_TOOLING_PATH_PATTERN exclusion list.
    *
    * @param status - Current git status snapshot
    * @returns Paths with a pending working-tree change that are safe to stage
@@ -583,13 +571,13 @@ export class GitService {
   }
 
   /**
-   * Filter a list of file paths, removing any that match {@link EXCLUDED_PATHS}.
+   * Filter a list of file paths, removing any that match {@link WF_TOOLING_PATH_PATTERN}.
    *
    * @param paths - File paths as returned by `StatusResult.files[n].path`
    * @returns Paths that are safe to pass to `git.add()`
    */
   private filterStageable(paths: string[]): string[] {
-    return paths.filter(p => !GitService.EXCLUDED_PATHS.test(p));
+    return paths.filter(p => !WF_TOOLING_PATH_PATTERN.test(p));
   }
 
   private ensureGitignoreIsNotStaged(paths: string[]): void {

@@ -22,9 +22,11 @@ import { buildSkillPromptFragment, fragmentIncludesSkill, TDD_SKILL_ID } from '.
 import { assertCodexCliAvailable, buildCodexCliArgs, CLI_INACTIVITY_TIMEOUT_MS, CLI_TIMEOUT_MS, spawnCodex, type CodexCliMessage } from './codex-cli-runner';
 import {
   printVerificationReport, getEnforcedFailures,
-  buildVerificationFixPrompt, runProgrammaticVerification,
-  checkVerificationStall, partitionFailures, STALL_THRESHOLD,
+  advanceVerificationStall, buildVerificationFixPrompt, runProgrammaticVerification, type FailureSetHistory,
+  partitionFailures, STALL_THRESHOLD,
 } from './verification-report';
+import { appendStyleCheckAfterPolicy } from './style-check-verification';
+import type { WfStyleCheckConfig } from '../../../common/types/config.schema';
 import { logFileSummary } from './file-summary';
 import { diffSnapshots, logFileChange, readHeadContent, trySnapshotChangedFiles, type FileSnapshot } from './bash-file-changes';
 
@@ -366,7 +368,7 @@ interface VerificationFixState {
   outcomes: VerificationOutcome[];
   codeFailures: VerificationOutcome[];
   sessionId: string | undefined;
-  prevFails: number;
+  failureHistory: FailureSetHistory;
   stalled: number;
   readOnly: number;
   passNumber: number;
@@ -459,7 +461,12 @@ export class CodexCliAdapter implements ImplementerBackend {
     scripts: VerificationScript[], repoDir: string, passNumber: number,
   ): Promise<{ outcomes: VerificationOutcome[]; codeFailures: VerificationOutcome[] }> {
     this.presenter.section(`\n  Running verification (pass ${passNumber})...`);
-    const outcomes = await runProgrammaticVerification(scripts, repoDir, this.presenter);
+    const outcomes = await appendStyleCheckAfterPolicy({
+      outcomes: await runProgrammaticVerification(scripts, repoDir, this.presenter),
+      repoDir,
+      config: this.configService.get<WfStyleCheckConfig>('stages.implement.styleCheck'),
+      presenter: this.presenter,
+    });
     const { codeFailures, commandFailures } = partitionFailures(getEnforcedFailures(outcomes));
     for (const cf of commandFailures) {
       this.presenter.progress(`    [${CODEX_ADAPTER_LABEL}] Skipping unfixable command: ${cf.command}`);
@@ -498,7 +505,7 @@ export class CodexCliAdapter implements ImplementerBackend {
     );
     return {
       outcomes, codeFailures, sessionId: p.sessionId,
-      prevFails: Infinity, stalled: 0, readOnly: 0, passNumber, exhausted: false,
+      failureHistory: {}, stalled: 0, readOnly: 0, passNumber, exhausted: false,
     };
   }
 
@@ -520,12 +527,13 @@ export class CodexCliAdapter implements ImplementerBackend {
     const next = await this.evaluateVerificationPass(scripts, repoDir, ++state.passNumber);
     state.outcomes = next.outcomes;
     state.codeFailures = next.codeFailures;
-    state.stalled = checkVerificationStall(
-      state.codeFailures.length, state.prevFails, state.stalled, CODEX_ADAPTER_LABEL, this.resolveStallThreshold(),
-      this.presenter,
-    );
+    const progress = advanceVerificationStall({
+      failures: state.codeFailures, history: state.failureHistory, stalled: state.stalled,
+      adapterLabel: CODEX_ADAPTER_LABEL, threshold: this.resolveStallThreshold(), presenter: this.presenter,
+    });
+    state.stalled = progress.stalled;
+    state.failureHistory = progress.history;
     if (state.stalled < 0) state.exhausted = true;
-    state.prevFails = state.codeFailures.length;
   }
 
   private async runVerificationFixIteration(

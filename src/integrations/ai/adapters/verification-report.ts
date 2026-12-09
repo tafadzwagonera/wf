@@ -244,7 +244,7 @@ export function getEnforcedFailures(outcomes: VerificationOutcome[]): Verificati
   return outcomes.filter(o => o.policy === 'enforced' && o.status === 'failed');
 }
 
-const commandFailurePatterns = [
+export const commandFailurePatterns = [
   /unrecognized option/i,
   /unknown option/i,
   /unrecognized CLI parameter/i,
@@ -357,3 +357,31 @@ export function checkVerificationStall(
   presenter.note('warning', `\n  [${adapterLabel}] Verification failures not decreasing after ${threshold} passes — stopping`, 0);
   return -1;
 }
+
+export const countFailureUnits = (failures: VerificationOutcome[]): number =>
+  failures.reduce((total, failure) => total + (failure.findingCount ?? 1), 0);
+
+export type FailureSetHistory = Readonly<Record<string, number>>;
+
+const failureSetKey = (failures: VerificationOutcome[]): string =>
+  failures.map(failure => failure.id).sort((a, b) => a.localeCompare(b)).join(',');
+
+export interface VerificationStallOptions {
+  failures: VerificationOutcome[];
+  history: FailureSetHistory;
+  stalled: number;
+  adapterLabel: string;
+  threshold: number;
+  presenter: CliPresenter;
+}
+
+export const advanceVerificationStall = (
+  options: VerificationStallOptions,
+): { stalled: number; history: FailureSetHistory } => {
+  const { failures, history, adapterLabel, threshold, presenter } = options;
+  const key = failureSetKey(failures);
+  const units = countFailureUnits(failures);
+  const best = history[key] ?? Infinity;
+  const stalled = checkVerificationStall(units, best, options.stalled, adapterLabel, threshold, presenter);
+  return { stalled, history: { ...history, [key]: Math.min(best, units) } };
+};

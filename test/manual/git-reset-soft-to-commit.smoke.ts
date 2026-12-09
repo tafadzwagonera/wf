@@ -6,7 +6,7 @@
  * Verifies:
  *   1. HEAD moves back to the target ref
  *   2. Source files are left staged (not uncommitted, not dropped)
- *   3. EXCLUDED_PATHS (.wf/**, dist/, wf.config.*) are NOT staged after reset
+ *   3. WF_TOOLING_PATH_PATTERN (.wf/**, dist/, wf.config.*) are NOT staged after reset
  *   4. Idempotent — calling twice on the same ref does not throw or change state
  *   5. Source-only commit (no excluded paths) leaves the source file staged
  *

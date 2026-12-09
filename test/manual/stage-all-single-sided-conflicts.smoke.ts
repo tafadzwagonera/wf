@@ -7,7 +7,7 @@
  *   1. An "AA" (both added, no common ancestor) conflict is staged successfully
  *   2. A "UD"/"DU" (deleted by one side, modified by the other) conflict's surviving
  *      content is staged, not silently dropped
- *   3. stageAll does not re-stage EXCLUDED_PATHS entries even inside a real conflicted merge
+ *   3. stageAll does not re-stage WF_TOOLING_PATH_PATTERN entries even inside a real conflicted merge
  *
  * Rationale: GitService.selectStageablePaths treats any `working_dir !== ' '` as
  * stageable, including merge-conflict status codes where working_dir encodes the
@@ -95,7 +95,7 @@ async function checkConflictFilesStaged(
 async function checkExclusionPathsNotStaged(
   dir: string, git: (cmd: string, allowFailure?: boolean) => string, gitService: GitService,
 ): Promise<void> {
-  // regression guard: EXCLUDED_PATHS must not be staged even inside a real conflicted merge
+  // regression guard: WF_TOOLING_PATH_PATTERN must not be staged even inside a real conflicted merge
   fs.mkdirSync(path.join(dir, '.wf', 'state'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.wf', 'state', 'run.json'), '{}');
   await gitService.stageAll(dir);

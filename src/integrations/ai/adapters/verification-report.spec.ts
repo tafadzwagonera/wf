@@ -1,7 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { execSync, spawn, type ChildProcess } from 'node:child_process';
-import { resolveSkippedSteps, printVerificationReport, checkVerificationStall, STALL_THRESHOLD, buildVerificationFixPrompt, detectVerificationStatus, runProgrammaticVerification, runScriptWithEarlyExit } from './verification-report';
+import { advanceVerificationStall, countFailureUnits, resolveSkippedSteps, printVerificationReport, checkVerificationStall, STALL_THRESHOLD, buildVerificationFixPrompt, detectVerificationStatus, runProgrammaticVerification, runScriptWithEarlyExit } from './verification-report';
 import type { VerificationOutcome, VerificationScript } from '../../../common/types/agent.schema';
+import type { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 import { signalProcessTree } from '../../../common/utils/signal-process-tree';
 
 jest.mock('node:child_process', () => ({
@@ -406,5 +407,82 @@ describe('buildVerificationFixPrompt needle search reminder', () => {
   it('tells the fixer to search case-insensitively across the whole repository', () => {
     const failure = { command: 'yarn test', passed: false, output: 'boom', enforced: true } as unknown as VerificationOutcome;
     expect(buildVerificationFixPrompt([failure])).toContain('case-insensitively across the whole repository');
+  });
+});
+
+describe('counting failures for stall detection', () => {
+  it('sums findingCount and counts a failure without one as 1', () => {
+    const failures = [
+      createMockOutcome({ id: 'wf-style', findingCount: 20 }),
+      createMockOutcome(),
+    ];
+    expect(countFailureUnits(failures)).toBe(21);
+  });
+
+  it('returns 0 for no failures', () => {
+    expect(countFailureUnits([])).toBe(0);
+  });
+
+  it('counts a style outcome with no findings as 0', () => {
+    expect(countFailureUnits([createMockOutcome({ findingCount: 0 })])).toBe(0);
+  });
+});
+
+describe('advancing verification stall per failure set', () => {
+  const createMockPresenter = () => ({ note: jest.fn() });
+  const styleFindings = (findingCount: number) => createMockOutcome({ id: 'wf-style', findingCount });
+  const lintFindings = (findingCount: number) => createMockOutcome({ id: 'lint', findingCount });
+
+  const advance = (options: {
+    failures: VerificationOutcome[]; history?: Record<string, number>; stalled?: number;
+    presenter?: ReturnType<typeof createMockPresenter>;
+  }) => advanceVerificationStall({
+    failures: options.failures, history: options.history ?? {}, stalled: options.stalled ?? 0,
+    adapterLabel: 'test', threshold: 2, presenter: (options.presenter ?? createMockPresenter()) as unknown as CliPresenter,
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('counts a set not in the history as progress even when its count is higher than another set', () => {
+    const result = advance({ failures: [styleFindings(20)], history: { lint: 1 }, stalled: 1 });
+    expect(result).toEqual({ stalled: 0, history: { lint: 1, 'wf-style': 20 } });
+  });
+
+  it('counts a lower count for a known set as progress and stores the lower count', () => {
+    const result = advance({ failures: [styleFindings(3)], history: { 'wf-style': 20 }, stalled: 1 });
+    expect(result).toEqual({ stalled: 0, history: { 'wf-style': 3 } });
+  });
+
+  it.each([3, 9])('counts %s findings for a set whose best is 3 as a stalled round', count => {
+    const result = advance({ failures: [styleFindings(count)], history: { 'wf-style': 3 }, stalled: 0 });
+    expect(result).toEqual({ stalled: 1, history: { 'wf-style': 3 } });
+  });
+
+  it('stops an A, B, A, B oscillation after the threshold', () => {
+    const presenter = createMockPresenter();
+    const rounds = [styleFindings(5), lintFindings(20), styleFindings(5), lintFindings(20)];
+    let state: ReturnType<typeof advance> = { stalled: 0, history: {} };
+    const stalledValues = rounds.map(failure => {
+      state = advance({ failures: [failure], history: state.history, stalled: state.stalled, presenter });
+      return state.stalled;
+    });
+    expect(stalledValues).toEqual([0, 0, 1, -1]);
+    expect(presenter.note).toHaveBeenCalledTimes(1);
+    expect(presenter.note.mock.calls[0][1]).toContain('not decreasing');
+  });
+
+  it('does not mutate the input history', () => {
+    const history = Object.freeze({ 'wf-style': 20 });
+    advance({ failures: [styleFindings(3)], history });
+    expect(history).toEqual({ 'wf-style': 20 });
+  });
+
+  it('uses the same key for the same failing ids in any order', () => {
+    const first = advance({ failures: [styleFindings(4), lintFindings(1)] });
+    const second = advance({ failures: [lintFindings(1), styleFindings(4)], history: first.history, stalled: 0 });
+    expect(second.stalled).toBe(1);
+    expect(Object.keys(second.history)).toHaveLength(1);
   });
 });

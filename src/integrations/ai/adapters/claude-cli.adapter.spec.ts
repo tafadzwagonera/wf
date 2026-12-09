@@ -1,7 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 import { ConfigService } from '@nestjs/config';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -9,6 +9,7 @@ import { ClaudeCliAdapter } from './claude-cli.adapter';
 import * as cliRunner from './claude-cli-runner';
 import * as skillContent from '../../../skills/skill-content';
 import { STALL_THRESHOLD, runProgrammaticVerification } from './verification-report';
+import { runStyleCheck } from '../../../common/style-check/style-check-runner';
 
 jest.mock('@anthropic-ai/claude-agent-sdk', () => ({ __esModule: true }));
 jest.mock('./claude-cli-runner');
@@ -16,6 +17,17 @@ jest.mock('./verification-report', () => ({
   ...jest.requireActual<typeof import('./verification-report')>('./verification-report'),
   runProgrammaticVerification: jest.fn(),
 }));
+
+jest.mock('node:child_process', () => ({
+  ...jest.requireActual<typeof import('node:child_process')>('node:child_process'),
+  execSync: jest.fn(),
+}));
+jest.mock('../../../common/style-check/style-check-runner');
+const mockExecSync = execSync as jest.MockedFunction<typeof execSync>;
+const mockRunStyleCheck = runStyleCheck as jest.MockedFunction<typeof runStyleCheck>;
+const defaultStyleOutcome = {
+  id: 'wf-style', command: 'wf style check', policy: 'enforced' as const, status: 'skipped' as const,
+};
 
 const mockAssert = cliRunner.assertClaudeCliAvailable as jest.MockedFunction<typeof cliRunner.assertClaudeCliAvailable>;
 const mockBuildCliArgs = cliRunner.buildCliArgs as jest.MockedFunction<typeof cliRunner.buildCliArgs>;
@@ -44,6 +56,7 @@ const createAdapter = async (overrides: Record<string, unknown> = {}): Promise<C
 describe('ClaudeCliAdapter', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    mockRunStyleCheck.mockResolvedValue(defaultStyleOutcome);
     mockRunProgrammaticVerification.mockImplementation(
       jest.requireActual<typeof import('./verification-report')>('./verification-report').runProgrammaticVerification,
     );
@@ -298,7 +311,7 @@ describe('ClaudeCliAdapter', () => {
   describe('implement stage stall threshold', () => {
     const makeState = (readOnly: number) => ({
       outcomes: [], codeFailures: [{}], sessionId: 's1',
-      prevFails: Infinity, stalled: 0, readOnly, passNumber: 1, exhausted: false,
+      failureHistory: {}, stalled: 0, readOnly, passNumber: 1, exhausted: false,
     });
 
     it('resolves stages.implement.stallThresholdForVerificationFix from config', async () => {
@@ -1819,6 +1832,101 @@ describe('ClaudeCliAdapter', () => {
       logSpy.mockRestore();
       expect(logged).toContain('Running verification (pass 1)');
       expect(result.verificationPassCount).toBe(1);
+    });
+  });
+
+  describe('style check after verification policy steps', () => {
+    const passingScript = {
+      id: 'lint', name: 'Lint', command: 'true', policy: 'enforced' as const, aliases: [],
+    };
+    const failingScript = { ...passingScript, command: 'false' };
+    const styleFail = {
+      id: 'wf-style', command: 'wf style check', policy: 'enforced' as const,
+      status: 'failed' as const, output: 'a.ts:1 no-nested-ternary bad',
+    };
+    const styleSkipped = { ...styleFail, status: 'skipped' as const };
+    const evaluate = (adapter: unknown, scripts: unknown[]) =>
+      (adapter as any).evaluateVerificationPass(scripts, os.tmpdir(), 1);
+
+    beforeEach(() => {
+      mockRunProgrammaticVerification.mockImplementation(
+        jest.requireActual<typeof import('./verification-report')>('./verification-report').runProgrammaticVerification,
+      );
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      mockExecSync.mockImplementation(command => {
+        if (command === 'false') throw Object.assign(new Error('exit 1'), { stdout: '', stderr: 'failed' });
+        return Buffer.from('');
+      });
+    });
+
+    it('runs once after every policy step passed and passes the repo directory and config', async () => {
+      const styleCheck = { enabled: true, maxFunctionLines: 30 };
+      mockRunStyleCheck.mockResolvedValue(styleSkipped);
+      const adapter = await createAdapter({ 'stages.implement.styleCheck': styleCheck });
+      const result = await evaluate(adapter, [passingScript]);
+      expect(mockRunStyleCheck).toHaveBeenCalledTimes(1);
+      expect(mockRunStyleCheck).toHaveBeenCalledWith(
+        expect.objectContaining({ repoDir: os.tmpdir(), config: styleCheck }),
+      );
+      expect(result.outcomes.map((outcome: { id: string }) => outcome.id)).toEqual(['lint', 'wf-style']);
+    });
+
+    it('does not run when a policy step failed', async () => {
+      const adapter = await createAdapter({ 'stages.implement.styleCheck': { enabled: true } });
+      const result = await evaluate(adapter, [failingScript]);
+      expect(mockRunStyleCheck).not.toHaveBeenCalled();
+      expect(result.outcomes.map((outcome: { id: string }) => outcome.id)).toEqual(['lint']);
+    });
+
+    it.each([
+      ['unset', undefined],
+      ['set without enabled', { maxFunctionLines: 30 }],
+      ['disabled', { enabled: false }],
+    ])('does not run when styleCheck is %s', async (_label, styleCheck) => {
+      const adapter = await createAdapter({ 'stages.implement.styleCheck': styleCheck });
+      const result = await evaluate(adapter, [passingScript]);
+      expect(mockRunStyleCheck).not.toHaveBeenCalled();
+      expect(result.outcomes.map((outcome: { id: string }) => outcome.id)).toEqual(['lint']);
+    });
+
+    it('sends a failed style outcome back as a code failure for a fix round', async () => {
+      mockRunStyleCheck.mockResolvedValue(styleFail);
+      const adapter = await createAdapter({ 'stages.implement.styleCheck': { enabled: true } });
+      const result = await evaluate(adapter, [passingScript]);
+      expect(result.codeFailures).toEqual([styleFail]);
+    });
+
+    it('does not raise a fix round for a skipped style outcome', async () => {
+      mockRunStyleCheck.mockResolvedValue(styleSkipped);
+      const adapter = await createAdapter({ 'stages.implement.styleCheck': { enabled: true } });
+      const result = await evaluate(adapter, [passingScript]);
+      expect(result.codeFailures).toEqual([]);
+    });
+    describe('stall progress in findings', () => {
+      const createFixState = (overrides: Record<string, unknown>) => ({
+        outcomes: [], codeFailures: [styleFail], sessionId: 's1',
+        failureHistory: {}, stalled: 0, readOnly: 0, passNumber: 1,
+        exhausted: false, ...overrides,
+      });
+      const styleCheck = { enabled: true };
+      const findingsFail = (findingCount: number) => ({ ...styleFail, findingCount });
+
+      it.each([
+        ['cut the findings from 20 to 3', { 'wf-style': 20 }, 3, 0, { 'wf-style': 3 }, false],
+        ['reached a set never seen even when its count is higher', { lint: 1 }, 15, 0, { lint: 1, 'wf-style': 15 }, false],
+        ['did not lower the findings of a known set', { 'wf-style': 3 }, 3, -1, { 'wf-style': 3 }, true],
+        ['went back to a known set after another one', { lint: 1, 'wf-style': 15 }, 15, -1, { lint: 1, 'wf-style': 15 }, true],
+      ])('a round that %s', async (_label, failureHistory, findingCount, stalled, expectedHistory, exhausted) => {
+        mockRunStyleCheck.mockResolvedValue(findingsFail(findingCount));
+        const adapter = await createAdapter({ 'stages.implement.styleCheck': styleCheck });
+        const state = createFixState({ failureHistory, stalled: 1 });
+        await (adapter as any).applySuccessfulFix([passingScript], os.tmpdir(), state);
+        expect(state.stalled).toBe(stalled);
+        expect(state.failureHistory).toEqual(expectedHistory);
+        expect(state.exhausted).toBe(exhausted);
+        expect(mockRunStyleCheck).toHaveBeenCalledTimes(1);
+        expect(mockRunStyleCheck.mock.calls[0][0]).toMatchObject({ repoDir: os.tmpdir(), config: styleCheck });
+      });
     });
   });
 });

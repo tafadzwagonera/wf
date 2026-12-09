@@ -8,3 +8,16 @@ export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-reasoner' as const;
 export const REVIEW_RISK_EXPOSURE = 'a real user of the live system encounters the issue, '
   + 'given how often the triggering input or state occurs in production, how many users reach it, '
   + 'and whether guards, gating or config make it rare or unreachable';
+
+/**
+ * Regex that matches wf tooling paths, which wf never stages and never style-checks:
+ * - `.wf/` or `.wf\` prefix — runtime state/log artifacts
+ * - `wf.config.{js,mjs,ts,mts,yaml,yml}` — tooling config files
+ * - `verification.policy.json` — wf verification policy config
+ * - `dist/` or `dist\` prefix — compiled build output
+ * - `.gitignore` — git ignore rules are managed by the repo owner, not wf
+ *
+ * Uses `[/\\]` so it handles both POSIX and Windows path separators.
+ */
+export const WF_TOOLING_PATH_PATTERN
+  = /^\.wf[/\\]|^wf\.config\.(js|mjs|ts|mts|yaml|yml)$|^verification\.policy\.json$|^dist[/\\]|^\.gitignore$/;

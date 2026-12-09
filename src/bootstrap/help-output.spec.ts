@@ -31,6 +31,11 @@ describe('getHelpText', () => {
     expect(normalizeWrappedText(helpText)).toContain('Override Jira API mode for this run');
   });
 
+  it('describes the opt-in style check in issue:implement help', () => {
+    const helpText = normalizeWrappedText(getHelpText(['issue:implement', '--help'], catalog));
+    expect(helpText).toContain('set stages.implement.styleCheck.enabled to true to turn it on');
+  });
+
   it('returns top-level help when no command is requested', () => {
     const helpText = getHelpText(['--help'], catalog);
 

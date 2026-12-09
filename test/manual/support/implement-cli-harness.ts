@@ -15,7 +15,7 @@ export type FakeClaudeMode
   = | 'noop' | 'declare' | 'declareFormatted' | 'declareAndEdit' | 'writeEachPass' | 'deleteOrphan'
     | 'assessorProbe' | 'assessorRenumber' | 'assessorOmitOne' | 'assessorPullOutOfScope' | 'intentFidelity'
     | 'planProblem' | 'planProblemMalformed' | 'untrackedFidelity' | 'interleavedToolResults' | 'fixOnFailure'
-    | 'editWithDiff' | 'bashEditWithDiff';
+    | 'editWithDiff' | 'bashEditWithDiff' | 'writeNestedTernary' | 'nestedTernaryThenFix';
 
 export type PlanOverrides = {
   steps?: string[];
@@ -26,6 +26,7 @@ export type PlanOverrides = {
   estimatedComplexity?: string;
   skills?: string[];
   sourceName?: string;
+  styleCheck?: Record<string, unknown>;
 };
 
 export type ImplementHarness = {
@@ -167,6 +168,15 @@ if (mode === 'writeEachPass' && n > 1) {
   fs.writeFileSync('extra-' + n + '.ts', 'export {};\\n');
   toolUse('Write', 'extra-' + n + '.ts');
 }
+const nestedTernary = 'export const pick = (a: boolean, b: boolean) => (a ? (b ? 1 : 2) : 3);\\n';
+if ((mode === 'writeNestedTernary' || mode === 'nestedTernaryThenFix') && n === 1) {
+  fs.writeFileSync('src/bad.ts', nestedTernary);
+  toolUse('Write', 'src/bad.ts');
+}
+if (mode === 'nestedTernaryThenFix' && fullPrompt.includes('enforced verification commands failed')) {
+  fs.writeFileSync('src/bad.ts', 'export const pick = (a: boolean) => (a ? 1 : 3);\\n');
+  toolUse('Write', 'src/bad.ts');
+}
 if (mode === 'fixOnFailure' && fullPrompt.includes('enforced verification commands failed')) {
   fs.writeFileSync('fixed.marker', 'fixed\\n');
   toolUse('Write', 'fixed.marker');
@@ -194,21 +204,24 @@ else if ((mode.startsWith('assessor') || usesFidelityStub) && isAssessorPrompt) 
 else respondAsImplementer();
 `;
 
-const buildImplementStageConfig = (stepVerification?: Record<string, unknown>, skills?: string[]): string => {
+type StageConfigOverrides = Pick<PlanOverrides, 'stepVerification' | 'skills' | 'styleCheck'>;
+
+const buildImplementStageConfig = ({ stepVerification, skills, styleCheck }: StageConfigOverrides): string => {
   const extras = [
     ...(stepVerification ? [`planStepVerification: ${JSON.stringify(stepVerification)}`] : []),
+    ...(styleCheck ? [`styleCheck: ${JSON.stringify(styleCheck)}`] : []),
     ...(skills ? [`skills: ${JSON.stringify(skills)}`] : []),
   ];
   return `    implement: { provider: 'anthropic', backend: 'cli'${extras.map(extra => `, ${extra}`).join('')} },`;
 };
 
-const buildWfConfig = (stepVerification?: Record<string, unknown>, skills?: string[]): string => [
+const buildWfConfig = (overrides: StageConfigOverrides): string => [
   'module.exports = {',
   '  ai: [',
   "    { provider: 'anthropic', model: 'claude-sonnet-4-6', default: true, apiKey: 'test-key' },",
   '  ],',
   '  stages: {',
-  buildImplementStageConfig(stepVerification, skills),
+  buildImplementStageConfig(overrides),
   '  },',
   '};',
   '',
@@ -218,14 +231,12 @@ const git = (cwd: string, args: string[]): void => {
   spawnSync('git', args, { cwd, stdio: 'pipe' });
 };
 
-const initRepo = (
-  repoDir: string, plannedFiles: string[], extraFiles: Record<string, string> = {},
-  stepVerification?: Record<string, unknown>, skills?: string[],
-): void => {
+const initRepo = (repoDir: string, plannedFiles: string[], overrides: PlanOverrides): void => {
+  const extraFiles = overrides.extraFiles ?? {};
   git(repoDir, ['init']);
   git(repoDir, ['config', 'user.email', 'test@test.com']);
   git(repoDir, ['config', 'user.name', 'Test']);
-  fs.writeFileSync(path.join(repoDir, 'wf.config.js'), buildWfConfig(stepVerification, skills), 'utf-8');
+  fs.writeFileSync(path.join(repoDir, 'wf.config.js'), buildWfConfig(overrides), 'utf-8');
   fs.writeFileSync(path.join(repoDir, 'README.md'), '# Smoke\n', 'utf-8');
   fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
   for (const file of plannedFiles) fs.writeFileSync(path.join(repoDir, file), 'export {};\n', 'utf-8');
@@ -305,7 +316,7 @@ export const setupImplementHarness = (
 ): ImplementHarness => {
   const layout = createLayout(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   installFakeClaude(layout, mode);
-  initRepo(layout.repoDir, plannedFiles, overrides.extraFiles, overrides.stepVerification, overrides.skills);
+  initRepo(layout.repoDir, plannedFiles, overrides);
   const planPath = writePlanArtifact(layout.homeDir, path.basename(layout.repoDir), plannedFiles, overrides);
   return { ...layout, planPath };
 };
@@ -352,3 +363,12 @@ export const readEnvReport = (harness: ImplementHarness): EnvReportEntry[] =>
 export const cleanupHarness = (harness: ImplementHarness): void => {
   fs.rmSync(harness.tempRoot, { recursive: true, force: true });
 };
+
+export const readWfLogs = (harness: ImplementHarness): string => {
+  const logDir = path.join(harness.homeDir, '.wf', 'logs');
+  if (!fs.existsSync(logDir)) return '';
+  return fs.readdirSync(logDir).map(name => fs.readFileSync(path.join(logDir, name), 'utf-8')).join('');
+};
+
+export const styleCheckToolDir = (harness: ImplementHarness): string =>
+  path.join(harness.homeDir, '.wf', 'tools', 'style-check');

@@ -87,7 +87,7 @@ function readFigmaGate(app: { get: (token: typeof PlanStageService) => PlanStage
 
 const makeFixState = (readOnly: number): object => ({
   outcomes: [], codeFailures: [{}], sessionId: 's1',
-  prevFails: Infinity, stalled: 0, readOnly, passNumber: 1, exhausted: false,
+  failureHistory: {}, stalled: 0, readOnly, passNumber: 1, exhausted: false,
 });
 
 function assertStallGate(configService: ConfigService, expectedCap: number): void {

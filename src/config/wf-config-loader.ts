@@ -666,16 +666,21 @@ const resolveImplementStageTargetConfig = (
     ? implementTarget
     : omitModel(implementTarget);
 
+const buildImplementStageCheckFields = (implementStageConfig: WfImplementStageConfig) => ({
+  ...(implementStageConfig.planStepVerification && {
+    planStepVerification: implementStageConfig.planStepVerification,
+  }),
+  ...(implementStageConfig.styleCheck && { styleCheck: implementStageConfig.styleCheck }),
+  ...(implementStageConfig.designConformance && { designConformance: implementStageConfig.designConformance }),
+});
+
 const buildImplementStageOptionalFields = (implementStageConfig: WfImplementStageConfig) => ({
   ...(implementStageConfig.models && { models: implementStageConfig.models }),
   ...(implementStageConfig.modelRoutingThresholds && {
     modelRoutingThresholds: implementStageConfig.modelRoutingThresholds,
   }),
   ...(implementStageConfig.skills && { skills: implementStageConfig.skills }),
-  ...(implementStageConfig.planStepVerification && {
-    planStepVerification: implementStageConfig.planStepVerification,
-  }),
-  ...(implementStageConfig.designConformance && { designConformance: implementStageConfig.designConformance }),
+  ...buildImplementStageCheckFields(implementStageConfig),
   ...(implementStageConfig.figma !== undefined && { figma: implementStageConfig.figma }),
   ...(implementStageConfig.stallThresholdForVerificationFix !== undefined && {
     stallThresholdForVerificationFix: implementStageConfig.stallThresholdForVerificationFix,
