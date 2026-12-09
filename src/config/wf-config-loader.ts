@@ -730,12 +730,23 @@ const normalizePlanStageConfig = (
   };
 };
 
+const validateReviewApprovalModel = (
+  reviewConfig: WfReviewStageConfig | undefined,
+  reviewProvider: WfAiProviderName
+): void => {
+  const approval = reviewConfig?.approval;
+  if (!approval?.model) return;
+  validateProviderModelMatch(approval.provider ?? reviewProvider, approval.model);
+};
+
 const normalizeReviewStageConfig = (
   reviewConfig: WfReviewStageConfig | undefined,
   reviewTarget: NormalizedAiStageTargetConfig | undefined
 ): NormalizedReviewStageConfig | undefined => {
   if (!reviewTarget) return undefined;
+  validateReviewApprovalModel(reviewConfig, reviewTarget.provider);
   const normalized: NormalizedReviewStageConfig = { ...reviewTarget };
+  if (reviewConfig?.approval) normalized.approval = reviewConfig.approval;
   if (reviewConfig?.maxDiffLength !== undefined) normalized.maxDiffLength = reviewConfig.maxDiffLength;
   if (reviewConfig?.epilogueTimeoutMs !== undefined) normalized.epilogueTimeoutMs = reviewConfig.epilogueTimeoutMs;
   if (reviewConfig?.sonar !== undefined) normalized.sonar = reviewConfig.sonar;

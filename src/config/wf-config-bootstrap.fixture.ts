@@ -187,6 +187,9 @@ const stageExtraCases: FieldCase[] = [
   stageExtra('review', 'figma', true),
   stageExtra('review', 'maxDiffLength', 9001),
   stageExtra('review', 'epilogueTimeoutMs', 9002),
+  stageExtra('review', 'approval.provider', 'anthropic'),
+  stageExtra('review', 'approval.model', 'claude-approval-sentinel'),
+  stageExtra('review', 'approval.backend', 'standard'),
   plain('stages.create.verificationConditions.policyFile', 'create-policy.md'),
   plain('stages.create.verificationConditions.scripts', { build: 'yarn build' }),
 ];

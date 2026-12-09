@@ -15,6 +15,7 @@ import { ReviewArtifact, TicketArtifact } from '../../agents/interfaces';
 import { StageAgentService, buildSanitisedJsonSchema } from '../../integrations/ai/stage-agent.service';
 import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
 import { deriveApproval, formatApprovalVerdict } from '../../review/derive-approval';
+import { ModelApprovalService } from '../../review/model-approval.service';
 import { listDeletedDiffFiles } from '../../common/utils/commit-diff-stat';
 import { verifyReviewEvidence } from '../../review/verify-review-evidence';
 import type { ReadFileLines } from '../../review/verify-review-evidence';
@@ -103,7 +104,8 @@ export class ReviewStageService {
   constructor(
     private readonly aiService: AiService,
     private readonly configService: ConfigService,
-    private readonly stageAgentService: StageAgentService
+    private readonly stageAgentService: StageAgentService,
+    private readonly modelApprovalService: ModelApprovalService
   ) {}
 
   async reviewDiff(
@@ -277,7 +279,21 @@ export class ReviewStageService {
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
     const { review, sessionId, modelUsed } = await this.performReview(diff, guidelines, options);
     const verifiedReview = this.verifyIssueEvidence(review, diff, options);
-    return { review: this.ensureExecutionModeSet(verifiedReview), sessionId, modelUsed };
+    const decidedReview = await this.applyModelApproval(verifiedReview, diff, options);
+    return { review: this.ensureExecutionModeSet(decidedReview), sessionId, modelUsed };
+  }
+
+  private async applyModelApproval(review: CodeReview, diff: string, options: ReviewDiffOptions): Promise<CodeReview> {
+    if (!this.modelApprovalService.isConfigured()) return review;
+    const { approved, approvalReason } = await this.modelApprovalService.decide({
+      issues: review.issues, diff, repoDir: options.repoDir,
+    });
+    return {
+      ...review,
+      modelApproved: approved,
+      approvalReason,
+      approved: deriveApproval(review.issues, approved),
+    };
   }
 
   private verifyIssueEvidence(review: CodeReview, diff: string, options: ReviewDiffOptions): CodeReview {

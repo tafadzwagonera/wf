@@ -308,6 +308,39 @@ export const buildPlanTestConventionsBlock = (hasTestInfra: boolean): string => 
     Keep mock setup concrete — conditional or partial mocks hide failures. ${mockBoundaryRule}`;
 };
 
+export const approvalVetoRule = `Set "approved" to false only to veto, for a concern you cannot pin to a line, and
+   always say why in "approvalReason"; a veto without a reason is rejected and re-requested.`;
+
+export const reviewApprovalSystemPrompt = `You decide whether a code review approves a change. You receive the issues the
+  review found and the review diff. Reply only with the requested JSON.`;
+
+type ReviewApprovalIssue = Pick<
+  CodeIssue, 'severity' | 'risk' | 'file' | 'line' | 'message' | 'unverified' | 'evidenceDemotion' | 'origin'
+>;
+
+const formatReviewApprovalIssue = (issue: ReviewApprovalIssue, index: number): string => {
+  const location = issue.file ? ` ${issue.file}${issue.line === undefined ? '' : `:${issue.line}`}` : '';
+  const flags = [
+    issue.origin === 'documentation' ? 'documentation' : undefined,
+    issue.unverified ? 'unverified' : undefined,
+    issue.evidenceDemotion ? `evidence-demoted-to-${issue.evidenceDemotion}` : undefined,
+  ].filter(flag => flag !== undefined);
+  const risk = issue.risk === undefined ? 'none' : issue.risk;
+  const flagText = flags.length > 0 ? ` [${flags.join(', ')}]` : '';
+  return `${index + 1}. ${issue.severity} (risk ${risk})${location}${flagText}: ${issue.message}`;
+};
+
+export const buildReviewApprovalPrompt = (params: { issues: ReviewApprovalIssue[]; diff: string }): string => {
+  const issueList = params.issues.length > 0
+    ? params.issues.map(formatReviewApprovalIssue).join('\n')
+    : 'The review found no issues.';
+  return `Decide whether this change is approved.\n\nIssues found by the review:\n${issueList}\n\n`
+    + `Diff:\n${params.diff}\n\n`
+    + `The tool approves only when "approved" is true and no non-documentation warning or error has a risk of 0.2 `
+    + `or above. Leave "approved" true when the issues alone explain the rejection. ${approvalVetoRule}\n`
+    + `Return only {"approved": boolean, "approvalReason": string}.`;
+};
+
 /**
  * Judgment-oriented review instructions.
  * Gen-5 models produce better reviews when guided by principles
@@ -337,8 +370,7 @@ export const reviewInstructions = `   Review principles — apply judgment to ea
    non-documentation warning or error has a risk of 0.2 or above (a missing risk counts as 1); issues demoted to
    unverified info still count. Report honest severity and risk separately — do not pre-discount severity for
    unlikely issues. Leave "approved" true when your issues alone explain the rejection; the tool derives the verdict
-   from them. Set "approved" to false only to veto, for a concern you cannot pin to a line, and always say why in
-   "approvalReason"; a veto without a reason is rejected and re-requested.
+   from them. ${approvalVetoRule}
    ${GRADUATED_EVIDENCE_RULE}
    Still report documentation issues — code comments, README.md, and Markdown specs — but
    never attach a risk score to them: they carry no probability of runtime or compile-time failure, so report

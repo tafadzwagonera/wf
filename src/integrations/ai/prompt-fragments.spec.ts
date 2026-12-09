@@ -24,6 +24,8 @@ import {
   reviewSubAgentGuidance,
   investigatorSubAgentInstructions,
   reviewOutputSchema,
+  buildReviewApprovalPrompt,
+  reviewApprovalSystemPrompt,
   CROSS_REPO_CITATION_RULE,
   EVIDENCE_REQUIREMENT_RULE,
 } from './prompt-fragments';
@@ -91,6 +93,22 @@ describe('resolutionHistoryGuidance', () => {
     expect(text).toContain('Unused import left behind');
     expect(text).not.toContain('low-cost');
     expect(text).not.toContain(planPath);
+  });
+});
+
+describe('buildReviewApprovalPrompt', () => {
+  it('lists no issues and prints the diff under a Diff heading', () => {
+    const prompt = buildReviewApprovalPrompt({ issues: [], diff: 'the-diff' });
+
+    expect(prompt).toContain('The review found no issues.');
+    expect(prompt).toContain('Diff:\nthe-diff');
+  });
+});
+
+describe('reviewApprovalSystemPrompt', () => {
+  it('describes the diff as the review diff, not a summary', () => {
+    expect(reviewApprovalSystemPrompt).toContain('the review diff');
+    expect(reviewApprovalSystemPrompt).not.toContain(['summary', 'of the diff'].join(' '));
   });
 });
 

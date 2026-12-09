@@ -1,6 +1,7 @@
 ## Config Structure (`wf.config.ts`)
 - `ai[]` — provider entries (anthropic, openai, google) with `default: true` to set the default
 - `stages.<command>` — per-stage overrides: `provider`, `agent` (boolean), `verificationConditions`
+- `stages.review.approval` — optional second AI call that decides model approval; `provider`, `model`, `backend` (`agent` | `cli` | `standard`), no other keys, and at least one of the three is required; unset fields fall back to `stages.review` (`model` alone uses the review provider, `provider` requires `model`); absent means no second call and a failed call fails the review
 - `stages.implement.designConformance` — optional advisory check of the implement diff against UI design screenshots; off by default, on when `enabled: true` or when `wf issue` is run with `--ui-design-screenshots` (the flag overrides `enabled`, even `false`, and keeps the other fields from this block; without the flag the config decides)
   - `enabled` (boolean, default `false`), `maxScreenshots` (positive integer, default no cap), `provider`, `model`, `backend` (`agent` | `cli` | `standard`); no other keys are accepted
   - Overrides follow `planStepVerification`, and each unset field falls back to `stages.implement` (provider, model and backend): `model` alone uses the implement stage provider, `provider` requires `model`. It does not read `planStepVerification`.

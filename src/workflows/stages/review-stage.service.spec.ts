@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { AiService } from '../../integrations/ai/ai.service';
 import { ReviewStageService } from './review-stage.service';
 import { StageAgentService } from '../../integrations/ai/stage-agent.service';
+import { ModelApprovalService } from '../../review/model-approval.service';
 import { codeReviewSchema } from '../../common/types/review.schema';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -145,12 +146,19 @@ describe('ReviewStageService', () => {
     approved: true,
   };
 
+  const createMockModelApprovalService = (decision?: { approved: boolean; approvalReason?: string }) => ({
+    isConfigured: jest.fn().mockReturnValue(decision !== undefined),
+    decide: jest.fn().mockResolvedValue(decision),
+  });
+
   const buildService = async ({
+    modelApproval = createMockModelApprovalService(),
     agentEnabled = false,
     reviewBackend,
     reviewSkills,
     mockStageExecutionMode = 'agent',
   }: {
+    modelApproval?: ReturnType<typeof createMockModelApprovalService>;
     agentEnabled?: boolean;
     reviewBackend?: 'agent' | 'cli' | 'standard';
     reviewSkills?: string[];
@@ -159,6 +167,7 @@ describe('ReviewStageService', () => {
     const module = await Test.createTestingModule({
       providers: [
         ReviewStageService,
+        { provide: ModelApprovalService, useValue: modelApproval },
         {
           provide: ConfigService,
           useValue: {
@@ -258,6 +267,87 @@ describe('ReviewStageService', () => {
       expect(review.issues[0].evidence).toEqual([
         { file: 'repo-b/src/b.ts', line: 1, quote: 'export const consumer' },
       ]);
+    });
+  });
+
+  describe('model approval', () => {
+    const approvalReview = (overrides: Record<string, unknown> = {}) => ({
+      ...mockReview, approved: true, modelApproved: true, issues: [], ...overrides,
+    });
+    const createApprovalRepo = (): string => {
+      const repoDir = createManagedTempDir('review-approval');
+      fs.mkdirSync(path.join(repoDir, 'src'));
+      fs.writeFileSync(path.join(repoDir, 'src', 'a.ts'), 'const a = 1;\n');
+      return repoDir;
+    };
+    const reviewOptions = () => ({ context: 'ticket PROJ-1: Approval', repoDir: createApprovalRepo() });
+
+    it('makes no second call and keeps the review verdict when approval is not configured', async () => {
+      const modelApproval = createMockModelApprovalService();
+      const { service, aiService } = await buildService({ modelApproval });
+      (aiService.reviewCode as jest.Mock).mockResolvedValue(approvalReview({ modelApproved: true }));
+
+      const { review } = await service.reviewDiff('diff --git a/file b/file', reviewOptions());
+
+      expect(modelApproval.decide.mock.calls).toHaveLength(0);
+      expect(review.modelApproved).toBe(true);
+      expect(review.approved).toBe(true);
+    });
+
+    it('replaces the review verdict with the approval model veto and its reason', async () => {
+      const modelApproval = createMockModelApprovalService({ approved: false, approvalReason: 'r' });
+      const { service, aiService } = await buildService({ modelApproval });
+      (aiService.reviewCode as jest.Mock).mockResolvedValue(approvalReview());
+
+      const { review } = await service.reviewDiff('diff --git a/file b/file', reviewOptions());
+
+      expect(modelApproval.decide.mock.calls).toHaveLength(1);
+      expect(modelApproval.decide.mock.calls[0][0]).toMatchObject({ issues: [], repoDir: expect.any(String) });
+      expect(review).toMatchObject({ modelApproved: false, approvalReason: 'r', approved: false });
+    });
+
+    it('still blocks on a blocking issue when the approval model approves', async () => {
+      const modelApproval = createMockModelApprovalService({ approved: true });
+      const { service, aiService } = await buildService({ modelApproval });
+      (aiService.reviewCode as jest.Mock).mockResolvedValue(approvalReview({
+        issues: [{ severity: 'error', message: 'm', file: 'src/a.ts', line: 2 }],
+      }));
+
+      const { review } = await service.reviewDiff('diff --git a/file b/file', reviewOptions());
+
+      expect(modelApproval.decide.mock.calls).toHaveLength(1);
+      expect(modelApproval.decide.mock.calls[0][0].issues).toHaveLength(1);
+      expect(review.modelApproved).toBe(true);
+      expect(review.approved).toBe(false);
+    });
+
+    it('sends the approval model the issues after evidence demotion', async () => {
+      const modelApproval = createMockModelApprovalService({ approved: true });
+      const { service, aiService } = await buildService({ modelApproval });
+      (aiService.reviewCode as jest.Mock).mockResolvedValue(approvalReview({
+        issues: [{ severity: 'error', message: 'm', file: 'src/a.ts', line: 2 }],
+      }));
+      const options = reviewOptions();
+
+      await service.reviewDiff('diff --git a/file b/file', options);
+
+      expect(modelApproval.decide.mock.calls).toHaveLength(1);
+      const params = modelApproval.decide.mock.calls[0][0];
+      expect(params.issues[0]).toMatchObject({ unverified: true });
+      expect(params.repoDir).toBe(options.repoDir);
+      expect(params.diff).toBe('diff --git a/file b/file');
+    });
+
+    it('fails the review when the approval call fails', async () => {
+      const modelApproval = createMockModelApprovalService({ approved: true });
+      modelApproval.decide.mockRejectedValue(new Error('approval down'));
+      const { service, aiService } = await buildService({ modelApproval });
+      (aiService.reviewCode as jest.Mock).mockResolvedValue(approvalReview());
+
+      await expect(service.reviewDiff('diff --git a/file b/file', reviewOptions())).rejects.toThrow('approval down');
+
+      expect(modelApproval.decide.mock.calls).toHaveLength(1);
+      expect(modelApproval.decide.mock.calls[0][0]).toMatchObject({ issues: [], repoDir: expect.any(String) });
     });
   });
 
@@ -912,6 +1002,7 @@ describe('ReviewStageService', () => {
     const module = await Test.createTestingModule({
       providers: [
         ReviewStageService,
+        { provide: ModelApprovalService, useValue: createMockModelApprovalService() },
         {
           provide: ConfigService,
           useValue: {

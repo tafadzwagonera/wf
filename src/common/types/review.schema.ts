@@ -221,6 +221,32 @@ export const codeReviewModelOutputSchema = codeReviewSchema
     requireReviewTrace(review, context);
   });
 
+export const reviewApprovalResponseSchema = z
+  .object({
+    approved: z.boolean(),
+    approvalReason: nullableOptional(z.string()),
+  })
+  .superRefine((response, context) => {
+    if (response.approved || response.approvalReason?.trim()) return;
+    context.addIssue({
+      code: 'custom',
+      path: ['approvalReason'],
+      message: 'approvalReason is required when approved is false',
+    });
+  });
+
+export const reviewApprovalResponseJsonSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['approved', 'approvalReason'],
+  properties: {
+    approved: { type: 'boolean' },
+    approvalReason: { type: ['string', 'null'] },
+  },
+};
+
+export type ReviewApprovalResponse = z.infer<typeof reviewApprovalResponseSchema>;
+
 export type CodeIssue = z.infer<typeof codeIssueSchema>;
 export type CodeIssueSeverity = z.infer<typeof codeIssueSeveritySchema>;
 export type CodeReview = z.infer<typeof codeReviewSchema>;

@@ -1772,6 +1772,11 @@ export class StageAgentService {
     return { content };
   }
 
+  async runApprovalPrompt(params: Omit<StagePromptParams, 'stage'>): Promise<{ content: string }> {
+    const { content } = await this.runStagePrompt({ ...params, stage: 'review' });
+    return { content };
+  }
+
   private assertScreenshotTargetCanReadImages(
     params: Pick<StagePromptParams, 'backendOverride' | 'providerOverride'>,
   ): void {

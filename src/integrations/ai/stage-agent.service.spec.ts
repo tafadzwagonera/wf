@@ -665,6 +665,26 @@ describe('StageAgentService', () => {
     });
   });
 
+  describe('runApprovalPrompt stage and overrides', () => {
+    it('runs the review stage with the given overrides and returns the reply content', async () => {
+      const service = new StageAgentService(createConfigService());
+      const runCliStagePrompt = jest.fn().mockResolvedValue({ content: 'approval-reply' });
+      Object.assign(service as unknown as Record<string, unknown>, { runCliStagePrompt });
+
+      const result = await service.runApprovalPrompt({
+        prompt: 'decide', systemPrompt: 'sys', repoDir: '/repo',
+        backendOverride: 'cli', providerOverride: 'anthropic', modelOverride: 'claude-haiku-4-5-20251001',
+      });
+
+      expect(result).toEqual({ content: 'approval-reply' });
+      expect(runCliStagePrompt).toHaveBeenCalledTimes(1);
+      expect(runCliStagePrompt.mock.calls[0][0]).toMatchObject({
+        stage: 'review', modelOverride: 'claude-haiku-4-5-20251001', repoDir: '/repo', prompt: 'decide',
+      });
+      expect(runCliStagePrompt.mock.calls[0][0]).toMatchObject({ providerOverride: 'anthropic', backendOverride: 'cli' });
+    });
+  });
+
   describe('runScreenshotPrompt backend and provider overrides', () => {
     const screenshots = [{ path: '/designs/a.png', mediaType: 'image/png' as const, base64: '' }];
     const structuredOutput = { name: 'design_conformance', schema: { type: 'object' } };

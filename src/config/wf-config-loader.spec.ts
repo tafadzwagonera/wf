@@ -1471,6 +1471,31 @@ describe('wf-config-loader', () => {
     });
   });
 
+  describe('review approval config', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    const normalizeWithApproval = (approval: unknown) =>
+      normalizeWfConfig({
+        ai: [{ provider: 'anthropic', apiKey: 'key', model: 'claude-3' }],
+        stages: { review: { provider: 'anthropic', approval: approval as never } },
+      });
+
+    it('accepts and normalizes the approval block verbatim', () => {
+      const normalized = normalizeWithApproval({ model: 'claude-x' });
+      expect(normalized.stages?.review?.approval).toEqual({ model: 'claude-x' });
+    });
+
+    it.each([
+      ['an unknown nested key', { unknownKey: true }],
+      ['a provider without a model', { provider: 'anthropic' }],
+      ['a model that does not match its own provider', { provider: 'anthropic', model: 'gpt-4o' }],
+      ['a model that does not match the review provider', { model: 'gpt-4o' }],
+      ['an empty block', {}],
+    ])('rejects %s', (_label, approval) => {
+      expect(() => normalizeWithApproval(approval)).toThrow(ValidationError);
+    });
+  });
+
   describe('planStepVerification config', () => {
     afterEach(() => jest.restoreAllMocks());
 

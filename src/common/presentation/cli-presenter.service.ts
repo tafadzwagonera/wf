@@ -1,5 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { inspect } from 'util';
+import { inspect } from 'node:util';
 import { ConsolaService } from './consola.service';
 import type { PresentationOptions } from './consola.service';
 import type { CommandDocs } from '../docs/command-docs.registry';

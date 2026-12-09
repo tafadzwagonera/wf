@@ -104,6 +104,17 @@ const requireModelWithProvider = (
   });
 };
 
+const requireAtLeastOneApprovalField = (
+  value: { provider?: unknown; model?: unknown; backend?: unknown },
+  ctx: z.RefinementCtx,
+): void => {
+  if (value.provider || value.model || value.backend) return;
+  ctx.addIssue({
+    code: 'custom',
+    message: "'approval' must set at least one of 'provider', 'model' or 'backend'",
+  });
+};
+
 export const wfPlanStepVerificationConfigSchema = z
   .object({
     enabled: z.boolean().optional(),
@@ -115,6 +126,16 @@ export const wfPlanStepVerificationConfigSchema = z
   })
   .strict()
   .superRefine(requireModelWithProvider);
+
+export const wfReviewApprovalConfigSchema = z
+  .object({
+    provider: wfAiProviderNameSchema.optional(),
+    model: z.string().min(1).optional(),
+    backend: wfBackendModeSchema.optional(),
+  })
+  .strict()
+  .superRefine(requireModelWithProvider)
+  .superRefine(requireAtLeastOneApprovalField);
 
 type StepVerificationProviderTarget = {
   provider: z.infer<typeof wfAiProviderNameSchema>;
@@ -175,6 +196,7 @@ export const wfReviewStageConfigSchema = wfAiStageTargetConfigSchema.extend({
   figma: z.boolean().optional(),
   maxDiffLength: z.number().int().min(1).optional(),
   epilogueTimeoutMs: z.number().int().min(0).optional(),
+  approval: wfReviewApprovalConfigSchema.optional(),
 });
 
 export const wfCreateStageConfigSchema = z.object({
@@ -297,6 +319,7 @@ export const normalizedReviewStageConfigSchema = normalizedAiStageTargetConfigSc
   figma: z.boolean().optional(),
   maxDiffLength: z.number().int().min(1).optional(),
   epilogueTimeoutMs: z.number().int().min(0).optional(),
+  approval: wfReviewApprovalConfigSchema.optional(),
 });
 
 export const normalizedVerificationConditionsConfigSchema = z.object({
@@ -349,6 +372,7 @@ export type WfStyleCheckConfig = z.infer<typeof wfStyleCheckConfigSchema>;
 export type WfPlanStepVerificationConfig = z.infer<typeof wfPlanStepVerificationConfigSchema>;
 export type WfPlanStageConfig = z.infer<typeof wfPlanStageConfigSchema>;
 export type NormalizedReviewStageConfig = z.infer<typeof normalizedReviewStageConfigSchema>;
+export type WfReviewApprovalConfig = z.infer<typeof wfReviewApprovalConfigSchema>;
 export type WfReviewStageConfig = z.infer<typeof wfReviewStageConfigSchema>;
 export type WfStepVerificationMode = z.infer<typeof wfStepVerificationModeSchema>;
 export type WfVerificationConditionsConfig = z.infer<typeof wfVerificationConditionsConfigSchema>;
