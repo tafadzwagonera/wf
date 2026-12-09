@@ -20,7 +20,6 @@ Run the matching manual test from `test/manual/` via `nr test:manual {testFileNa
 - Before declaring implementation done, re-read every plan step and confirm each one is fully done. In particular:
   - Spec/doc note updates must be done, and on a single line.
   - Spec steps that say 'parse X and assert Y' must actually parse X and assert Y.
-- Don't add explanatory comments in spec files unless asked. Reviewers flag them, and words like 'nock' can trip verification greps.
 
 ## Common Pitfalls
 - **Stale dist**: TypeScript changes have no effect until `nest build` runs. Manual tests use `ts-node` so they bypass dist — but CLI commands (`wf ...`) use `dist/`.

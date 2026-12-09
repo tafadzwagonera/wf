@@ -104,6 +104,7 @@ declare global {
 - [Development](docs/development.md) — project setup, development workflow, testing, and troubleshooting
 - [Known Issues](docs/known-issues.md) — current limitations and their workarounds
 - [SSH Setup](docs/ssh-setup.md) — SSH multi-account setup on macOS for a personal GitHub key and a work Bitbucket key
+- [Writing Instructions for AI Models](docs/writing-instructions.md) — rules of thumb for skills, prompts and `CLAUDE.md` files
 
 ## Contributing
 
@@ -112,6 +113,8 @@ declare global {
 3. Make your changes
 4. Add tests
 5. Submit a pull request
+
+When a change touches a skill, a stage prompt or a `CLAUDE.md` file, follow [Writing Instructions for AI Models](docs/writing-instructions.md).
 
 ### Reviewing With Context Repositories
 
