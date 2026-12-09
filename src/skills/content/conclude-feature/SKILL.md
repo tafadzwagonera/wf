@@ -24,12 +24,9 @@ Nuxt and Nitro auto-import most framework and project symbols, so explicit impor
    The agent reports per symbol: auto-imported (with the declaration file that proves it) or not found. If `.nuxt/types/` is missing or stale, run the project's prepare step (e.g. `nuxi prepare` / dev server postinstall) first — verifying against stale declarations produces false removals.
 3. Remove only the imports every relevant declaration file proves redundant; one edit pass per file, then re-run the project's type check and affected tests.
 
-**Exceptions — explicit imports stay, even for auto-imported symbols:**
-- **Test files.** Vitest resolves aliases through `vitest.config.ts`, not through Nuxt's auto-import pipeline; tests (and some files under `server/` exercised by the test environment) legitimately import symbols that are auto-imported at runtime.
-- **Server utilities importing types via relative paths.** Nuxt does not resolve these — relative type imports in server utils are required, not redundant.
-- **Globals in Nitro code.** Nitro auto-imports do not inject globals; an explicit import that supplies what would otherwise be assumed global is correct.
+Keep the explicit imports that the `nuxt` skill's Auto-Imports section lists as exceptions (test files, relative type imports in server utilities, Nitro globals); that section is the single home for them.
 
-When in doubt, keep the import and note it — a redundant import is harmless; a missing one breaks the build.
+When in doubt, keep the import and note it: a redundant import is harmless, while a missing one breaks the build.
 
 ## Step 2 — Generate the commit description
 
@@ -39,13 +36,13 @@ Summarize the *nature and scope* of the change — what behavior changed and whe
 {ticket-key}: {Description beginning with an uppercase letter}
 ```
 
-e.g. `PROJ-2971: Add dark-mode detection to repo convention mining`. Keep the subject under 100 characters.
+e.g. `PROJ-2971: Add dark-mode detection to repo convention mining`. The `commit` skill sets the subject-line length limit.
 
 ## Step 3 — Stage and commit, integrating worktrees
 
 **Never commit manual tests or the `test/manual` directory.** Before every commit, check `git diff --cached --name-only` for `test/manual/` paths (and the manual-test runner if it was scaffolded); unstage them with `git restore --staged <path>`.
 
-Stage with `git add` immediately before committing — the committer reads the *staged* diff, so unstaged changes are silently excluded.
+Stage as the `commit` skill describes, because the committer reads only the staged diff.
 
 **If the work lives in git worktrees** (`git worktree list` shows more than the main checkout):
 1. In each worktree: stage its changes and commit with

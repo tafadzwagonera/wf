@@ -48,9 +48,8 @@ Summarize the *nature and scope* of the staged change, not the journey: what beh
    ```bash
    wf issue:commit -m "feat(component): Describe the change"
    ```
-4. **Integrate worktrees.** If the feature was built in agent or wf worktrees (`git worktree list`, `.worktrees/`): commit inside each worktree, merge or fast-forward its branch into the source branch from the main checkout, rerun the relevant tests, then `git worktree remove <path>` and delete the merged branch; finish with `git worktree prune`. A worktree with no unique commits is removed without merging.
-5. **Move wf-worktree artifacts.** A worktree created by the `wf-worktree` skill is named `<repo>-<name>` beside the repo and keeps its run artifacts in `~/.wf/<repo>-<name>/`. When that folder exists, run `sh ~/.claude/skills/wf-worktree/wf-worktree.sh finish wf <name>` (from `~/.codex/skills/` under Codex): it moves the plan, review and commit-description artifacts into `~/.wf/wf/` and skips the merge when the worktree is already gone. Skip this step when no such folder exists.
-6. `nr build` after committing TypeScript — CLI commands run from `dist/`.
+4. **Integrate worktrees.** Follow the worktree steps in Step 3 of the `conclude-feature` skill, which is the single home for them. In this repo, also look for agent worktrees in `.worktrees/`, merge into the source branch, use `wf` as `<repo>` (`wf-worktree.sh finish wf <name>`), and expect the moved artifacts in `~/.wf/wf/`.
+5. `nr build` after committing TypeScript — CLI commands run from `dist/`.
 
 ## Step 4 — Leave master clean
 

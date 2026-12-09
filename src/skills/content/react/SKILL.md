@@ -87,21 +87,17 @@ Design tokens are generated from one source, so using them keeps colour, spacing
 - Reach for token utility classes (`bg-surface-*`, `text-*`, `border-*`, `rounded-*`) and the Bootstrap layout and spacing utilities first.
 - Add a component stylesheet next to the component only for what utilities cannot express, with BEM-style class names (`.setting-row__header`).
 - Take colours and spacing from the token files; do not hard-code hex values or inline `style={{}}`.
-- Never edit generated token files. Change the token source and re-run the generator.
 - Compose conditional class names with `classnames`.
 - Use the shared `Icon` component for icons; do not add another icon library.
-- Design mobile-first and check both light and dark mode.
+- Follow the `ux` skill for mobile-first layout and for checking light and dark mode.
 
 ## Accessibility
 
-> The baseline every user-facing interface meets.
+> The `ux` skill sets the baseline; this is what the React stack adds.
 
 Linting does not catch most accessibility problems in this stack, so they are checked by hand.
 
-- Meet **WCAG 2.1 Level AA**.
-- Use real elements (`button`, `label`, headings in order) instead of styled `div`s. When a custom control is unavoidable, give it the matching `role` and keyboard handling (as the shared switch does with `role='switch'`).
-- Give every control a programmatic label (`<label>`, `aria-label`, or `aria-labelledby`), and give icon-only buttons an `aria-label`.
-- Make every interactive element reachable and operable by keyboard, with a visible focus indicator.
+- When a custom control is unavoidable, give it the matching `role` and keyboard handling, as the shared switch does with `role='switch'`.
 - Check new reusable components in Storybook with the a11y addon.
 
 ## Code Style
@@ -110,12 +106,11 @@ Linting does not catch most accessibility problems in this stack, so they are ch
 
 Run the project's ESLint auto-fix on every file you edit; formatting follows from it.
 
-- Prettier: no semicolons, single quotes (including JSX), trailing commas, 80 columns, 2-space indent.
+- Prettier: no semicolons, single quotes (including JSX), trailing commas, 80 columns, 2-space indent. The 80 columns replace the 120-character limit in `coding-style` for this repo.
 - Alphabetise object keys and destructured keys, as the sort rules expect.
-- Use template literals instead of string concatenation, and avoid nested ternaries.
-- Satisfy `react-hooks/exhaustive-deps` by fixing the dependency list, not by silencing the rule.
+- Use template literals instead of string concatenation.
+- Satisfy `react-hooks/exhaustive-deps` by fixing the dependency list; the `lint` skill forbids silencing the rule.
 - Import through the configured aliases (`common/*`, `components/*`, `project/*`) in new code, but follow the neighbouring file's style when editing it.
-- Prefer a specific type over `any`, and fix a type error instead of adding `@ts-ignore`.
 
 ## Feature Flags
 

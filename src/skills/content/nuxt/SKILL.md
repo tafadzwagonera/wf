@@ -12,29 +12,7 @@ Write code that reads like the surrounding code. These are the team's opinions o
 
 ## Accessibility
 
-> The baseline every user-facing interface meets, regardless of framework.
-
-Accessibility is a correctness and legal requirement, not a polish step. Semantic markup, labelled controls, keyboard support, and sufficient contrast are what make an interface usable with assistive technology, and they are far cheaper to build in than to retrofit.
-
-- Meet **WCAG 2.1 Level AA** for all user-facing UI.
-- Use semantic HTML elements for their meaning (`button`, `nav`, `main`, `label`, headings in order) rather than styling generic `div`/`span` to imitate them.
-- Label every form control programmatically (a `<label>`, `aria-label`, or `aria-labelledby`) and associate errors with their field.
-- Support full keyboard operation: every interactive element is reachable and operable with the keyboard, in a logical tab order, with no keyboard traps.
-- Keep a visible focus indicator. Do not remove focus outlines without an equally clear replacement.
-- Provide meaningful `alt` text for informative images and empty `alt=""` for purely decorative ones.
-- Meet WCAG AA contrast ratios: 4.5:1 for normal text, 3:1 for large text and meaningful UI/graphical elements.
-- Verify accessibility automatically in CI (the Lighthouse CI accessibility budget for Nuxt apps) and treat regressions as blocking.
-
-```vue
-<!-- avoid: a div pretending to be a button, no label, focus removed -->
-<div class="btn" @click="submit">Save</div>
-<input v-model="email" style="outline: none" />
-
-<!-- prefer: real semantics, an associated label, visible focus -->
-<button type="button" @click="submit">Save</button>
-<label for="email">Email</label>
-<input id="email" v-model="email" type="email" />
-```
+The `ux` skill sets the accessibility baseline. In Nuxt apps, verify it automatically in CI with the Lighthouse CI accessibility budget, and treat regressions as blocking.
 
 ## Client State Management
 
@@ -72,24 +50,15 @@ const { items } = useCartStore(); // ✗ items will not update
 
 ## Styling & Responsive Design
 
-> How layouts and styles are built for Nuxt/Vue apps.
+> How layouts and styles are built for Nuxt/Vue apps, on top of the `ux` skill.
 
-Mobile-first styling matches how most users arrive and produces simpler CSS. Reusing the design system's tokens keeps spacing, colour, and typography consistent and avoids the drift ad-hoc CSS introduces. Semantic colour tokens carry intent rather than a fixed shade, so they retheme and switch between light and dark mode automatically.
+Semantic colour tokens carry intent rather than a fixed shade, so they retheme and switch between light and dark mode automatically.
 
-- Design **mobile-first**: base (unprefixed) styles target the smallest viewport, and larger layouts are layered on with responsive breakpoint utilities (Tailwind `sm:`/`md:`/`lg:` …). Do not write desktop-first layouts.
+- Write layouts mobile-first, as the `ux` skill requires, using Tailwind breakpoint utilities (`sm:`/`md:`/`lg:` …) for larger widths.
 - Use the framework's utility/styling system (Tailwind via Nuxt UI) and existing design tokens rather than ad-hoc hard-coded colours, spacing, or one-off global CSS.
 - Express colour through Nuxt UI's **semantic design tokens** whenever one expresses the intent: the colour aliases (`text-primary`, `bg-primary`, `border-primary`, and the `*-secondary`/`*-success`/`*-info`/`*-warning`/`*-error` equivalents) and the neutral aliases (`text-default`, `text-muted`, `text-dimmed`, `bg-default`, `bg-muted`, `bg-elevated`, `border-default`, `border-muted`, …). Use raw Tailwind colour-scale utilities (`text-neutral-500`, `border-neutral-200`, `bg-gray-100`) only as a **last resort**, when no semantic token fits.
 - Scope component styles (`<style scoped>`) and avoid leaking selectors into the global scope.
 - Drive responsive behaviour with breakpoints or container queries rather than JavaScript measuring the viewport, which is SSR-unsafe.
-
-```vue
-<!-- mobile-first: base styles are the small layout; md: enhances upward -->
-<template>
-  <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
-    <slot />
-  </div>
-</template>
-```
 
 ```vue
 <!-- avoid: raw colour-scale utilities hard-code a shade the theme can't control -->
@@ -114,7 +83,7 @@ Nuxt turns file locations into names and routes, so where a file lives is part o
 
 `useFetch` and `useAsyncData` already track request state, and Vue and Nuxt report real bugs in the console, so both are cheaper to use than to rebuild or ignore.
 
-- Show a loading state for every data change, including filter, sort, and page changes. Bind the loading UI to the `pending` ref from `useFetch` or `useAsyncData`, so a refetch triggered by a changed query shows progress without extra state.
+- Show the loading state that `ux` requires by binding the loading UI to the `pending` ref from `useFetch` or `useAsyncData`, so a refetch triggered by a changed query shows progress without extra state.
 - Investigate Vue and Nuxt console warnings instead of dismissing them. A `[Vue warn]` message usually marks a real bug, and a hydration mismatch means the server and client rendered different markup, which users see as flicker or broken interactions.
 
 ## Auto-Imports

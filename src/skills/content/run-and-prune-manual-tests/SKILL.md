@@ -11,27 +11,17 @@ Verification pass that leaves no trace: generate the drafted manual smoke tests 
 
 Only generated artifacts are removed. Manual-test infrastructure or tests that already existed at the baseline (tracked in `HEAD`, or untracked before this run) are never touched.
 
-## Phase 0 — Generate from drafts if none exist
+## Phase 0 — Record the baseline, then generate from drafts
 
 Before writing anything, record the baseline: `git status --porcelain`, whether `run-manual-test.ts`, `test/manual/`, and a `test:manual` script already exist, and the current content of every tracked config file you may edit (`package.json`, `tsconfig*.json`, `README.md`). Phase 3 restores to this baseline, so keep the list of every file you create or edit as you go.
 
-Check `git status --porcelain` for `test/manual/` before starting Phase 1. If untracked or newly added `test/manual/*.smoke.ts` files already exist, skip straight to Phase 1 — someone already implemented the drafts.
-
-If none exist, look for `draft-manual-tests` prompts to implement:
-
-- Prompts produced earlier in this conversation — implement each one as written.
-- Otherwise ask the user for the prompts, or run `draft-manual-tests` first; do not invent test scenarios that weren't drafted.
-
-For each prompt, write `test/manual/{feature}.smoke.ts` following the reference implementation and conventions documented in the `draft-manual-tests` skill (docs header, reporter helpers, compiled-path entry via `dist/`, single `summarise(counts)` call). If `test/manual` or its runner infrastructure (`run-manual-test.ts`, `test/manual/support/reporter.ts`, the `test:manual` script in `package.json`) doesn't exist yet, scaffold it per that same reference before writing the first test. Once every prompt has a matching test file, continue to Phase 1.
+Then follow "Generate from drafts if none exist" in the `run-manual-tests` skill, which is the single home for those steps. Continue to Phase 1 once every prompt has a matching test file.
 
 ## Phase 1 — Run related live tests until green
 
-1. **Scope to the change.** A test is *related* when its docs header (`Verifies:` list) or filename names a behavior the change touched. Build the list from the diff, not from the whole directory — running unrelated live tests burns API spend for no signal.
-2. **Build first.** Rebuild compiled output (`nest build`, `nr build`, or the project's equivalent) before every run that follows a source change; manual tests exercising `dist/` silently test stale code otherwise.
-3. **Run one test per invocation** via the project's runner, e.g. `nr test:manual {feature}.smoke`, with the package manager the lockfile dictates. Run related offline tests first; `-live` suffixed tests last, one at a time.
-4. **On failure, diagnose before editing:** a product defect means fix the production code, rebuild, rerun; a test defect (stale flag, wrong assertion, bad wire-up) means fix the test to match intended observable behavior. Never weaken an assertion or swallow an exit code to force a pass.
-5. **Two failed fix attempts on the same test means stop iterating** — state what was tried and why it failed, and ask before spending further live-API runs.
-6. **Exit criterion:** every related test passes (exit 0) in a final clean run against the finished production code.
+Follow "Run until green" in the `run-manual-tests` skill, with one change: replace its step 1 (the run set) with the related tests below, so pre-existing tests that cover the change are run too.
+
+A test is *related* when its docs header (`Verifies:` list) or filename names a behavior the change touched. Build the list from the diff, not from the whole directory, because running unrelated live tests burns API spend for no signal. The exit criterion applies to every related test, run clean against the finished production code.
 
 ## Phase 2 — Remove redundant manual tests
 

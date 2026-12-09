@@ -54,7 +54,8 @@ names and resolved literals compactly. Then call `mcp__figma__get_design_context
 for layout and structure.
 
 Write down every value as a harvest table before comparing anything. Comparing
-while harvesting mixes two cognitive modes and produces missed items.
+while harvesting mixes two cognitive modes and produces missed items, whereas
+separating them turns "looks about right" into "matches exactly".
 
 | Element | Property | Figma value | Token name |
 | ------- | -------- | ----------- | ---------- |
@@ -64,10 +65,7 @@ while harvesting mixes two cognitive modes and produces missed items.
 |         | radius   |             |            |
 |         | gap      |             |            |
 
-Always build the harvest table before comparing. Separating harvesting from
-comparing is what turns "looks about right" into "matches exactly".
-
-## Step 2 — Mechanical checks before opening the full diff
+## Step 2 — Mechanical checks before comparing
 
 Run these checks first — they are fast, unambiguous, and cover the most common
 deviations.
@@ -111,7 +109,7 @@ Token binding is the finding, not the hex disagreement.
 | A | Fix | Implementation is wrong; the frame is the authority. |
 | B | Correct + reason | Implementation differs intentionally; document why. |
 | C | Question for design | Frame is ambiguous or conflicts with the design system. |
-| D | Design system overrules | The design system overrides the frame; the frame may be stale. |
+| D | Design system overrules | The design system overrides the frame; the frame may be stale. A win, not a defect. |
 
 A deviation without a bucket is not a finding. It is ambiguity.
 
@@ -142,12 +140,3 @@ not begin writing without that explicit handoff.
 
 Dark mode is in scope only when a `darkModeConvention` is detected in the repo
 conventions and the frame includes a dark-mode variant.
-
-## Common failure modes
-
-- **Treating bucket D as a fix** — design-system overrides are wins, not
-  defects. Mark them 🔒 and move on.
-- **Confirming a grep hit without reading the diff** — grep finds candidates.
-  The diff confirms findings.
-- **Calling a deviation ambiguous without checking the design system** — the
-  design system is the tiebreaker. Check it before escalating to design.

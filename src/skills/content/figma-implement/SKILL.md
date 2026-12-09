@@ -22,7 +22,7 @@ allowed-tools:
 
 Implement this design: $ARGUMENTS
 
-Work the seven steps in order — each produces the input the next one needs, and
+Work the eight steps in order — each produces the input the next one needs, and
 the last two are the verification the frames themselves cannot give you.
 
 > **The standing rule.** A static frame shows one state, at one width.
@@ -73,9 +73,9 @@ master node ID (node IDs are file-scoped: a DS node ID passed with a page file
 key returns "invalid node selection" — this is not a permissions error).
 
 Call `mcp__figma__get_variable_defs` on each frame node first — it returns token
-names and literals compactly. Call `mcp__figma__get_design_context` per node for
-layout and structure. Its raw px values (`px-[80px]`) are what Figma stores, not
-what to write.
+names and literals compactly. The raw px values in `get_design_context`
+(`px-[80px]`) are what Figma stores, not what to write; convert them to the
+spacing scale.
 
 ## Step 3 — Map tokens
 
@@ -91,7 +91,7 @@ Map every design value to a token from the detected design system config:
   size keys. Design-system primitive styling belongs in the config file under
   `ui.<component>`, not on the call site.
 - **`@mui/material` / `@chakra-ui/react`:** map to the theme token path.
-- **No token match:** use a literal and leave a `// TODO: add token` note.
+- **No token match:** use a literal and list it in your final report as a value that needs a token.
 
 When a token's name and its hex value disagree, follow the **name** for colours
 (the mismatch is design-system wiring, not a per-component decision) and follow
@@ -174,14 +174,10 @@ principle; apply it to similar cases the list does not name.
 - **Reach for mobile-first variant pairs, not `max-*` exceptions.** `max-*`
   variants read as exceptions and stack badly against the rest of a mobile-first
   scale.
-- **Read the project's breakpoint scale; do not assume Tailwind's defaults.**
-  Projects frequently redefine `sm`, `md`, and add sub-mobile breakpoints.
 - **A design-system component name is not a library variant name.** Map by actual
   computed values, never by matching names.
 - **"No fill" in Figma is not "no fill" in code.** Check what the library's
   variant adds, not only what you add on top.
-- **The raw px from `get_design_context` is what Figma stores, not what to
-  write.** Convert to the spacing scale.
 - **Do not let one element's spacing depend on a sibling that might not render.**
   Feature flags and conditional content collapse gaps. Make designed gaps
   explicit.
