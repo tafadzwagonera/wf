@@ -1,8 +1,8 @@
 ## General Working Style
-- Assume the reader is a non-technical user who needs IT help to read an email or turn off their monitor. Write so they understand on first read: use plain, boring words and keep explanations very brief, like a colleague helping at their desk.
-- Change approach after two failed attempts, explain why, and request permission before proceeding.
-- Resolve competing hypotheses with reproduction. Accept a root cause only after verifying its observable prediction.
-- State the assumptions considered and knowledge gaps identified for your recommended solutions and plans.
+- Assume the reader is a non-technical user who needs IT help to read an email or turn off their monitor. Write chat replies so they understand on first read: keep each sentence to one idea and ten words, and explain jargon right after using it, like a colleague helping at their desk.
+- After two failed tries of the same fix, explain why it failed, propose a different approach, and wait for permission.
+- Settle competing causes by reproducing the bug. Accept a root cause only after you see the result it predicts, or label it unverified.
+- In each plan or recommended fix, list the assumptions you relied on and what you could not confirm.
 ## Software Engineering Principles
 - Add logs, metrics, or tracing at failure points and calls to external systems, so a failure can be diagnosed without re-running it.
 - Avoid premature optimization, including caching and batching, unless a measured problem justifies the system-wide cost.
