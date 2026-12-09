@@ -6,10 +6,11 @@ import { ConfigService } from '@nestjs/config';
 import {
   AiService,
   ResolutionPlan,
+  buildFindingsPrompt,
+  findingsSystemPrompt,
   normalizeFileEntries,
   requireAiResponseContent,
 } from '../integrations/ai/ai.service';
-import { headlessPipelineInstruction } from '../integrations/ai/prompt-fragments';
 import { withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
 import { createPackageManagerPrompts, ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
@@ -696,17 +697,9 @@ export class IssueImplementCommand extends CommandRunner {
   }
 
   private async generateFindings(plan: ResolutionPlan): Promise<any> {
-    const systemPrompt = 'You are an expert software investigator providing structured findings and recommendations.\n'
-      + `${headlessPipelineInstruction}\n`
-      + 'Analyse the investigation plan and generate comprehensive findings based on the plan\'s investigation steps.\n'
-      + 'Return your response as a JSON object.';
-
-    const findingsPrompt = `Investigation Plan:\n${JSON.stringify(plan, null, 2)}\n\n`
-      + 'Based on this investigation plan and context, generate structured findings and recommendations.\n\n'
-      + 'Return ONLY a valid JSON object:\n'
-      + '{ "action": "investigate", "summary": "...", "findings": ["..."], "recommendations": ["..."], "conclusion": "..." }';
-
-    const response = await this.aiService.execute({ prompt: findingsPrompt, systemPrompt, temperature: 0.4, stage: 'implement' });
+    const response = await this.aiService.execute({
+      prompt: buildFindingsPrompt(plan), systemPrompt: findingsSystemPrompt, temperature: 0.4, stage: 'implement',
+    });
     const content = requireAiResponseContent(response, 'AI provider returned an empty investigation findings response');
     return this.parseInvestigationFindings(content);
   }

@@ -6,6 +6,13 @@ import { REVIEW_RISK_EXPOSURE } from '../../common/constant';
 import { JSON_OUTPUT_RULES } from './json-output-rules';
 import { FigmaFrameContext, FigmaNodeLayout } from '../figma/figma-rest.client';
 
+export const reviewScopeRule = `Review application source code only. Skip JSON and Markdown files under \`.wf/\` and the
+  tracker directories (jira/, bitbucket/, github/), because they record the work and are not part of the change.`;
+
+export const patternGroundingRule = `Before flagging a naming, structural, or convention issue, check whether the pattern
+  you're recommending actually exists in the codebase by reading the relevant files listed in the repository
+  conventions. Do not assert that something diverges from an established pattern if you have only read the diff.`;
+
 export const headlessPipelineInstruction = `You run headless inside an automated CLI pipeline — no user reads or
   answers mid-run output, so a question ends the run unanswered. Resolve ambiguity yourself using this prompt, the
   loaded skills, and the repository's conventions. End your response with your result,
@@ -36,6 +43,20 @@ export const needleSearchReminder = `Search for the needle case-insensitively ac
 
 export const gitignoreSearchNote = `Claude's Grep honours .gitignore, so ignored files need \`git grep --no-index\`
   through Bash.`;
+
+const mockBoundaryRule = `Mock what the project does not own or control (I/O, OS, network, external services,
+  clock), because those boundaries are non-deterministic, slow, or unavailable in test. Use real collaborators for
+  internal code: a mock of an internal function tests wiring, not behavior, and passes when the real integration is
+  broken. When a unit is hard to test without mocking its own collaborators (deep DI trees, transitive setup cost),
+  first consider whether extracting the logic into a pure function removes the need. When the deviation is accepted,
+  state what was mocked and why the boundary could not move, and assert the mock was called so the test fails when
+  the wiring disappears.`;
+
+export const consolidateStateGuidance = `(e.g. a parallel array that must stay index-aligned with another, a boolean
+  only meaningful alongside a specific enum value, two values kept in sync by convention), consolidate them into one
+  data structure — judge whether the split makes impossible states representable, not just whether it compiles.
+  State a concrete justification (a genuine format-compatibility or performance constraint) before keeping separate
+  representations of one piece of state.`;
 
 /**
  * Condensed step-writing principles for the plan prompt.
@@ -79,22 +100,12 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
      logic already exists elsewhere (reuse it), and whether a failure is visible beyond a log line.
    - Each test step states its observable assertion; when a collaborator is mocked, also assert after the act
      step that it was called and with what arguments (extends the strongest-viable-positive-check rule above).
-   - Mock what the project does not own or control (I/O, OS, network, external services, clock): these system
-     boundaries are non-deterministic, slow, or unavailable in test. Use real collaborators for internal code:
-     mocking an internal function couples the test to wiring, not behavior, and passes when the real integration is
-     broken. When a unit is hard to test without mocking its own collaborators (deep dependency trees, framework DI
-     requirements, transitive setup cost), treat that as a design signal first: the boundary may be misplaced, and a
-     pure-function extraction may remove the need. When the deviation is accepted, state what was mocked and why the
-     boundary could not move, and assert the mock was called so the test fails when the wiring disappears.
+   - ${mockBoundaryRule}
    - Each entry in \`steps\` is an object with a \`description\` and an optional \`intent\`. Add an \`intent\`
      only when the step prescribes a literal (a call chain, signature, regex, or test name), stated as a goal
      checkable from the diff. Omit \`intent\` for every other step.
    - When a step would add a field, flag, or parameter that tracks the same real-world state as an existing one
-     (e.g. a parallel array that must stay index-aligned with another, a boolean meaningful only alongside a
-     specific enum value, two fields kept in sync by convention), consolidate them into one data structure — judge
-     whether the split makes impossible states representable, not just whether it compiles. State a
-     concrete justification (a genuine format-compatibility or performance constraint) before proposing or keeping
-     separate representations of one piece of state.`;
+     ${consolidateStateGuidance}`;
 
 export const subAgentSplitRule = `Sub-agents investigate and the main agent judges. Sub-agents are
      only responsible for discovery: inspect the code, collect file:line evidence and citations, including refuting
@@ -115,6 +126,14 @@ export const subAgentBriefRule = `Every brief you give a sub-agent must require 
 
 export const subAgentEvidenceRule = `Discard anything a sub-agent reports without file:line evidence it actually
      read, and re-read the cited lines yourself before adopting a surprising one.`;
+
+const citationQuoteRule = `Give every citation a "quote": the exact text of the cited line, copied from the file
+     after re-reading it. The tool drops any citation whose quote is not found on or within ten lines of that line.`;
+
+const issueQuoteRule = `Report one issue per location: never merge findings from several files or places into one
+     issue; file and line must point at the code the issue is about. Give every issue a "quote": the exact text of
+     the line it points at, copied from the file after re-reading it. The tool drops the line number when the quote
+     is not found on or within ten lines of it.`;
 
 export const planSubAgentGuidance = `   Sub-agent delegation — apply when a sub-agent tool (Task or Agent)
    is available and the ticket spans multiple repositories or distinct areas of one repository:
@@ -182,11 +201,12 @@ export const resolutionHistoryGuidance = (
 };
 
 export const planFileListingInstructions = `3. Files that will be **modified** — use objects with "filePath" and
-   "status". Prefix EVERY path with its repository name. Use REAL file paths from the repository — not globs, not
-   placeholders. Set status to "found" for existing files, "to-delete" for orphaned files the plan deletes, or
-   "to-create" for new files. Verify each path exists before listing it — hallucinated paths stall the implementer.
-4. Files needed for **context only** (read, not edit) — same object shape as affectedFiles.
-   All context files must have status "found". Verify each path exists before listing it.
+   "status". Prefix each path with its repository name, so the implementer knows which repository to open. Use real
+   file paths from the repository, not globs or placeholders. Set status to "found" for existing files,
+   "to-delete" for orphaned files the plan deletes, or "to-create" for new files. Verify each path exists before
+   listing it — hallucinated paths stall the implementer.
+4. Files needed for **context only** (read, not edit) — same object shape as affectedFiles, and every one has
+   status "found".
 5. Potential risks or considerations — objects with "description", "severity" (impact: low/medium/high),
    "risk" (0 to 1 probability that the hazard actually occurs if the plan is carried out as written:
    how often the affected path is exercised, how many callers, users or systems depend on it, and whether tests,
@@ -215,8 +235,8 @@ export const planFileListingInstructions = `3. Files that will be **modified** �
 7. New repositories that must be created (not yet existing locally) — a subset of affectedRepositories. Omit or
    leave empty when the plan only touches existing repos`;
 
-export const planChangePrinciple = `Change principle: propose the most effective and sustainable change
-  scoped to the ticket, including renames and cleanups that the change itself makes necessary.
+export const planChangePrinciple = `Change principle: propose a change scoped to the ticket
+  that fixes the cause rather than the symptom, including renames and cleanups that the change itself makes necessary.
   When a step extracts a helper, every remaining inline copy is migrated or deferred by name. Limit verification to
   files edited by this plan. Prefer changes that are replaceable or deletable without cascading effects.`;
 
@@ -285,12 +305,7 @@ export const buildPlanVerificationBlock = (hasNodeInfra: boolean): string => {
 export const buildPlanTestConventionsBlock = (hasTestInfra: boolean): string => {
   if (!hasTestInfra) return '';
   return `Test convention principle: match the repo's detected patterns for mock cleanup, DI wiring, and isolation.
-    Keep mock setup concrete — conditional or partial mocks hide failures. Mock what the project does not own or
-    control (I/O, OS, network, external services, clock), not internal collaborators the project owns — a mock of an
-    internal function tests wiring, not behavior, and passes when the real integration is broken. When mocking an
-    internal collaborator is unavoidable (deep DI trees, transitive setup cost), first consider whether extracting
-    the logic into a pure function removes the need; when the deviation is accepted, report what was mocked, why the
-    boundary could not move, and assert the mock was called so the test breaks when the wiring disappears.`;
+    Keep mock setup concrete — conditional or partial mocks hide failures. ${mockBoundaryRule}`;
 };
 
 /**
@@ -300,7 +315,7 @@ export const buildPlanTestConventionsBlock = (hasTestInfra: boolean): string => 
  */
 export const reviewInstructions = `   Review principles — apply judgment to each area:
 1. Summarize the intent and scope of the changes
-2. Surface issues by severity (error, warning, info) — flag what matters, skip noise Only the main agent
+2. Surface issues by severity (error, warning, info). Only the main agent
    assesses evidence and citations gathered by sub-agents for consistency and potential user impact. Sub-agents may
    discover issues and provide suggestions and recommendations; the main agent decides whether their evidence
    supports a finding and adjusts the severity of a review issue when the evidence or user impact warrants it. For
@@ -341,7 +356,7 @@ export const reviewInstructions = `   Review principles — apply judgment to ea
    Tone guidance never softens or rewrites it. Apply a constructive tone only to the "suggestion": when the
    intent behind the code is unclear, ask whether the implementation is intentional ("Is this intentional?")
    instead of criticising it or prescribing a solution with confidence; once the intent is clear,
-   suggest the most effective and sustainable fix in plain language. When a suggestion
+   suggest a fix that removes the cause rather than hiding the symptom, in plain language. When a suggestion
    rests on an assumption the diff cannot confirm, such as team preference or house style,
    offer it conditionally and name the assumption ("If the team prefers self-explanatory code over comments,
    a rename would let this comment go"): the same rename is welcome in one codebase and unwelcome in another
@@ -369,8 +384,8 @@ Answer only the brief you are given.
 Use only these tools: read_file, list_files, search_files, run_readonly_command. Never modify anything.
 - Every claim cites file:line together with the exact quote of that line, copied after reading it via read_file.
 - Report refuting and partial evidence as carefully as supporting evidence.
-- You do not decide whether something is a finding: do not assign severity or risk.
-- Never recommend keeping, downgrading or discarding anything: do not downgrade or discard.
+- Leave judgment to the main agent, which sees more than you do: do not assign severity or risk, and
+  never recommend keeping, downgrading or discarding anything.
 Report in these sections, compactly:
 Findings: one entry per claim with file:line, quote, note.
 Entry-point traces: call chains from user-reachable entry points (routes, handlers, CLI commands) to the issue
@@ -410,14 +425,11 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a su
      citations that substantiated it, and include "entryPointTrace" and "concreteTrigger" on issues that meet the
      threshold for those fields.
    - ${subAgentEvidenceRule}
-   - Give every citation a "quote": the exact text of the cited line, copied from the file after
-     re-reading it. The tool drops any citation whose quote is not found on or near that line.
+   - ${citationQuoteRule}
    - ${EVIDENCE_REQUIREMENT_RULE}
    - ${GRADUATED_EVIDENCE_RULE}
    - ${CROSS_REPO_CITATION_RULE}
-   - Report one issue per location: never merge findings from several files or places into one
-     issue; file and line must point at the code the issue is about. Give every issue a "quote":
-     the exact text of the line it points at, copied from the file after re-reading it.
+   - ${issueQuoteRule}
    - Compose callStack and stateTransition only from substantiated frames, and report each
      substantiated anomaly under issues with its file, line, and honest severity and risk.
    - Without a sub-agent tool, perform the same tracing, anomaly hunt, and hypothesis
@@ -432,11 +444,8 @@ substantiated it during validation.
 ${EVIDENCE_REQUIREMENT_RULE}
 ${GRADUATED_EVIDENCE_RULE}
 ${CROSS_REPO_CITATION_RULE}
-Give every citation a "quote" holding the exact text of the cited line, copied from the file; the tool drops
-citations whose quote is not found on or within ten lines of that line.
-Report one issue per location; never merge findings from several files into one issue.
-Give every issue a "quote" holding the exact text of the line it points at; the tool drops the line number when the
-quote is not found on or within ten lines of it.
+${citationQuoteRule}
+${issueQuoteRule}
 When an optional field has no value, omit it from the JSON entirely. Do not use null.
 
 ${JSON_OUTPUT_RULES}`;
@@ -539,13 +548,12 @@ export function formatUiDesignScreenshotsPlanPromptSection(paths: string[]): str
   return `UI design screenshots provided:\n${basenames}\n${UI_DESIGN_SCREENSHOTS_PLAN_GUIDANCE}`;
 }
 
-const UI_DESIGN_SCREENSHOT_PATHS_INSPECTION_RULE = `You MUST open and inspect every screenshot listed above with
-  your file-reading tool before doing any UI work. Derive layout structure, alignment, spacing, sizing, spatial
-  relationships between components, colour, typography, iconography, border radii, elevation, exact copy and label
+const UI_DESIGN_SCREENSHOT_PATHS_INSPECTION_RULE = `Open every screenshot listed above with your
+  file-reading tool before any UI work, because the plan text cannot carry exact spacing, colour or copy. Take
+  layout structure, alignment, spacing, sizing, spatial relationships between components, colour, typography, iconography, border radii, elevation, exact copy and label
   casing, content order, component states, affordance types (button vs link), divider usage, badge and count
   formatting, truncation and ellipsis rules, image treatment (crops, overlays, gradients), responsive behaviour
-  across frame widths, and any empty, loading, or error layouts shown from these images — do not guess, and do not
-  rely on the plan text alone.`;
+  across frame widths, and any empty, loading, or error layouts shown from these images, not from guesses.`;
 
 export function formatUiDesignScreenshotPathsPromptSection(paths: string[]): string {
   if (!paths.length) return '';

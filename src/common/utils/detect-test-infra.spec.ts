@@ -574,7 +574,7 @@ describe('formatTestInfraPromptSection', () => {
     });
 
     expect(output).toContain('Mock isolation: always prescribe `jest.restoreAllMocks()` in afterEach()');
-    expect(output).toContain('do NOT leave cleanup steps as conditional');
+    expect(output).toContain('not as a conditional cleanup step');
   });
 
   it('omits mockCleanup line when mockCleanup is null', () => {

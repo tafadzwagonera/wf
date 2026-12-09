@@ -35,8 +35,8 @@ const NO_VERIFY_CLAUSE = 'Never pass --no-verify (or -n) to git commit; commit h
 export const formatCommitPolicyPromptSection = (policy: CommitPolicy, ticketKey?: string): string => {
   if (!policy.allowsCommit) {
     return `Commit policy: this change is estimated **${policy.complexity}** complexity. `
-      + 'Do NOT create git commits and do NOT run `git commit`. Leave your work in the working tree '
-      + `— a separate review stage inspects the diff before it is committed. ${NO_VERIFY_CLAUSE}${OVERRIDE_CLAUSE}`;
+      + 'Do not create git commits. Leave your work in the working tree, '
+      + `because a separate review stage inspects the diff before it is committed. ${NO_VERIFY_CLAUSE}${OVERRIDE_CLAUSE}`;
   }
   const commitExample = ticketKey
     ? `\`wf issue:commit -m "${ticketKey}: <Description beginning with an uppercase letter>"\``

@@ -73,6 +73,7 @@ import {
   headlessPipelineInstruction,
   planFileListingInstructions,
   planChangePrinciple,
+  reviewScopeRule,
   planStepPrinciples,
 } from './prompt-fragments';
 import { UiDesignScreenshotsStageService } from '../../review/ui-design-screenshots-stage.service';
@@ -796,9 +797,9 @@ Return your response as a JSON object.`;
 const commitSystemPrompt = `You are a commit message author. Capture intent over mechanics — the reader should understand "why" without opening the diff.
 ${headlessPipelineInstruction}`;
 
-const reviewSystemPrompt = `You are a code reviewer. Assess quality, correctness, and security using your judgment — flag what matters, skip noise.
+const reviewSystemPrompt = `You are a code reviewer. Assess quality, correctness, and security, and flag only what a maintainer would act on.
 ${headlessPipelineInstruction}
-Ignore JSON or markdown files under \`.wf/\` or tracker artefact directories (jira/, bitbucket/, github/) — review only application source code.
+${reviewScopeRule}
 Return your response as a JSON object matching the CodeReview interface.`;
 
 const VALIDATION_RETRY_LIMIT = 2;
@@ -960,7 +961,7 @@ const buildCommitPrompt = (
   const knownScopesSection = buildKnownScopesSection(detectedFormat, commitHistory);
   return `\n${ticketContext ? `Ticket context: ${ticketContext}\n\n` : ''}${statSummary}Git Diff:\n\`\`\`\n${diffExcerpt}\n\`\`\`\n\nRecent Commit History:\n`
     + `${commitHistory.slice(0, 5).join('\n')}\n\n${formatInstructions}\n\n${knownScopesSection}${principles}`
-    + '\n\nReturn ONLY the commit message description, nothing else.';
+    + '\n\nReturn the commit message description and nothing else.';
 };
 
 const buildKnownScopesSection = (detectedFormat: 'conventional' | 'freeform', commitHistory: string[]): string => {
@@ -977,12 +978,12 @@ const buildDiffContextSections = (diff: string): { statSummary: string; diffExce
 };
 
 const buildCommitPromptPrinciples = (detectedFormat: 'conventional' | 'freeform', correction?: string): string => {
-  const styleRule = detectedFormat === 'conventional' ? 'follows conventional commits format' : 'follows the existing commit message style';
-  const styleRuleBullet = `Match the repository's existing commit style and ${styleRule}`;
+  const styleRuleBullet = detectedFormat === 'conventional'
+    ? "Match the repository's existing commit style within conventional commits format"
+    : 'Match the style of the recent commits listed above';
   const bullets = [
-    "Capture the ticket's intent, not just the mechanical code change",
     styleRuleBullet,
-    'Be concise but informative — a reader should understand the "why" without opening the diff',
+    'Be concise but informative',
     'Omit ticket IDs or project codes (e.g. PROJ-1234) — the prefix is added automatically',
     'The type/scope must reflect the full file list above, not just the first files in the diff',
     'Use "feat" only when the change introduces new behavior; a correction to existing behavior is "fix", not "feat"',

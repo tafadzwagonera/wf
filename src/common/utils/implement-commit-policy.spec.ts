@@ -33,14 +33,14 @@ describe('formatCommitPolicyPromptSection', () => {
 
   it('prohibits commits and names the complexity when commits are not allowed', () => {
     const text = formatCommitPolicyPromptSection(resolveCommitPolicy('high'));
-    expect(text).toContain('Do NOT create git commits');
+    expect(text).toContain('Do not create git commits');
     expect(text).toContain('git commit');
     expect(text).toContain('high');
   });
 
   it('does not prohibit commits when commits are allowed', () => {
     const text = formatCommitPolicyPromptSection(resolveCommitPolicy('low'));
-    expect(text).not.toContain('Do NOT create git commits');
+    expect(text).not.toContain('Do not create git commits');
   });
 
   it('embeds the ticket key in the commit example when provided', () => {

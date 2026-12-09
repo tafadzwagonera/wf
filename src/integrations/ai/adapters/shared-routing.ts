@@ -8,7 +8,10 @@ import { planStepDescriptions } from '../../../common/utils/plan-steps';
 import {
   buildSkillPromptFragmentQuietly, buildSkillReminder, fragmentIncludesSkill, TDD_SKILL_ID,
 } from '../../../skills/skill-content';
-import { generatedNamingGuidance, headlessPipelineInstruction, implementerDeleteOrphanRule, implementerSearchRule } from '../prompt-fragments';
+import {
+  consolidateStateGuidance, generatedNamingGuidance, headlessPipelineInstruction, implementerDeleteOrphanRule,
+  implementerSearchRule,
+} from '../prompt-fragments';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -232,6 +235,8 @@ export const stripRepoPrefix = (filePath: string, repoName: string): string => {
  */
 export const isGlobPattern = (filePath: string): boolean => filePath.includes('*') || filePath.includes('?');
 
+export const noPlanBeforeToolCallInstruction = 'Do not output any text or plan before making your first tool call.';
+
 export const noChangeInstruction
   = 'If a listed file already satisfies the plan and requires no change, do not edit it; '
     + 'instead include a line `NO-CHANGE: <path>` (one per file) in your final summary.';
@@ -416,12 +421,7 @@ export type ImplementerToolNames = {
 };
 
 const consolidateStateRule = 'When implementing a step calls for a new field, flag, or parameter that tracks the '
-  + 'same real-world state as an existing one (e.g. a parallel array that must stay index-aligned with another, a '
-  + 'boolean only meaningful alongside a specific enum value, two values that must be kept in sync by convention), '
-  + 'consolidate them into one data structure instead — judge whether the split makes impossible states '
-  + 'representable, not just whether it compiles. State a concrete justification (a genuine format-compatibility '
-  + 'or performance constraint) before introducing or preserving separate representations of what is really one '
-  + 'piece of state.';
+  + `same real-world state as an existing one ${consolidateStateGuidance}`;
 
 const buildImplementerEditingRuleLines = (t: ImplementerToolNames): string[] => [
   'Respond exclusively with tool calls — text without a tool call terminates the run. The only exception is the final summary (template below), output after all work and verification passes.',
@@ -433,7 +433,7 @@ const buildImplementerEditingRuleLines = (t: ImplementerToolNames): string[] => 
   `${t.verify} is the only way to execute a shell command and rejects anything outside the verification whitelist.`,
   'Modify existing functions in place rather than duplicating them — this applies to constructors, methods, and standalone functions.',
   'Fix lint violations in every file you touch rather than suppressing them with eslint-disable comments — suppression masks real problems.',
-  'If you need to create a file not listed in "Files to implement", first check whether any verification command contains an inline allowlist of file paths. If it does, the new file must not cause that check to fail. Creating an unplanned file that is caught by a verification grep or assertion will block you — the verification whitelist is frozen and cannot be changed during this session.',
+  'Before creating a file not listed in "Files to implement", check whether any verification command contains an inline allowlist of file paths. If one does, the new file must not trip it: the verification whitelist is frozen for this session, so a check that catches an unplanned file blocks you.',
   consolidateStateRule,
   generatedNamingGuidance,
 ];
@@ -534,11 +534,16 @@ export const buildPlanContext = (params: BuildPlanContextParams): string =>
 export const redGreenWorkflowInstruction
   = 'Work one behavior at a time: write that behavior\'s failing test first, run its matching verification command exactly as written and confirm it fails because the behavior is absent, then implement the minimal change and re-run until it passes.';
 
-const implementTail
-  = `Implement the changes described above now. Use Read to inspect existing files, then Write or Edit to apply changes. After ALL edits are complete, run each command listed under "Verification commands:" exactly as written, in order, using Bash. Do not modify or pipe the commands. ${planProblemInstruction} Do not output any text or plan before making your first tool call.`;
+const implementTailStart
+  = 'Implement the changes described above now. Use Read to inspect existing files, then Write or Edit to apply changes.';
+
+const implementTailVerification
+  = `run each command listed under "Verification commands:" exactly as written, in order, using Bash. Do not modify or pipe the commands. ${planProblemInstruction} ${noPlanBeforeToolCallInstruction}`;
+
+const implementTail = `${implementTailStart} After ALL edits are complete, ${implementTailVerification}`;
 
 const tddImplementTail
-  = `Implement the changes described above now. Use Read to inspect existing files, then Write or Edit to apply changes. ${redGreenWorkflowInstruction} After all behaviors are green, run each command listed under "Verification commands:" exactly as written, in order, using Bash. Do not modify or pipe the commands. ${planProblemInstruction} Do not output any text or plan before making your first tool call.`;
+  = `${implementTailStart} ${redGreenWorkflowInstruction} After all behaviors are green, ${implementTailVerification}`;
 
 const usesTddTail = (params: BuildTaskBriefParams): boolean =>
   Boolean(params.tddConfigured) || fragmentIncludesSkill(params.skillFragment, TDD_SKILL_ID);

@@ -369,7 +369,7 @@ describe('IssueGenerateCommand', () => {
         },
       ]);
 
-      expect(prompt).toContain('Write in formal British English throughout.');
+      expect(prompt).toContain('Write in formal British English throughout, including spelling');
       expect(prompt).toContain(
         'Do not use contractions (e.g., write "do not" instead of "don\'t", "cannot" instead of "can\'t").',
       );
@@ -380,11 +380,9 @@ describe('IssueGenerateCommand', () => {
         'Do not use informal or colloquial language (e.g., avoid "basically", "just", "a lot of", "pretty much").',
       );
       expect(prompt).toContain('Use third-person perspective only (e.g., do not use "you", "we", "our").');
+      expect(prompt).toContain('including spelling (e.g., "behaviour", "colour", "organisation", "serialise").');
       expect(prompt).toContain(
-        'Use British English spelling (e.g., "behaviour", "colour", "organisation", "serialise").',
-      );
-      expect(prompt).toContain(
-        'Be concise: prefer short, direct sentences; remove filler words, redundant qualifiers, and unnecessary preamble.',
+        'Be concise, so every sentence earns its place: prefer short, direct sentences; remove filler words, redundant qualifiers, and preamble.',
       );
     });
 
@@ -1463,7 +1461,7 @@ describe('IssueGenerateCommand', () => {
       expect(promptMock).toHaveBeenCalledWith(expect.objectContaining({ message: 'What is the target platform?' }));
       // Clarification prompt should instruct AI to skip already-acknowledged issues
       const clarificationCall = mockAiService.execute.mock.calls[0];
-      expect(clarificationCall[0].prompt).toContain('Do NOT raise issues that the sources already acknowledge');
+      expect(clarificationCall[0].prompt).toContain('Skip anything they already acknowledge');
       // Synthesis call should include user clarifications in its prompt
       const synthesisCall = mockAiService.execute.mock.calls[1];
       expect(synthesisCall[0].prompt).toContain('user-clarifications');

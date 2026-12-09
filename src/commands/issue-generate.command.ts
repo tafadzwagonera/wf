@@ -116,20 +116,19 @@ const restoreEscapedLineBreaks = (description: string): string =>
   description.includes('\n') ? description : description.replaceAll(String.raw`\n`, '\n');
 
 const SYNTHESIS_PROMPT_TEMPLATE = [
-  'Synthesize the following sources into a single Jira ticket. Every sentence must earn its place; omit filler, redundancy, and preamble.\n',
-  'Return ONLY a valid JSON object with no surrounding commentary or code fence. Do not wrap the output in markdown. The object must have exactly these fields:\n',
+  'Synthesize the following sources into a single Jira ticket.\n',
+  'Return a valid JSON object with no commentary, code fence or Markdown around it, because a parser reads your reply. The object must have exactly these fields:\n',
   '  "title": "<concise title — a short imperative phrase>",',
   '  "type": "<task|bug|story|epic|subtask>",',
   '  "priority": "<highest|high|medium|low|lowest>",',
   '  "description": "<full ticket body as a markdown string containing:\\n## Description\\n### Summary\\n...\\n#### Technical Details\\n...\\n### Acceptance Criteria\\n- criterion\\n### Risks & Assumptions\\n- risk\\n#### Out of Scope\\n- item>"\n',
   'Rules:',
-  '- Write in formal British English throughout.',
+  '- Write in formal British English throughout, including spelling (e.g., "behaviour", "colour", "organisation", "serialise").',
   '- Do not use contractions (e.g., write "do not" instead of "don\'t", "cannot" instead of "can\'t").',
   '- Use the active voice (e.g., "The system validates input" instead of "Input is validated by the system").',
   '- Do not use informal or colloquial language (e.g., avoid "basically", "just", "a lot of", "pretty much").',
   '- Use third-person perspective only (e.g., do not use "you", "we", "our").',
-  '- Use British English spelling (e.g., "behaviour", "colour", "organisation", "serialise").',
-  '- Be concise: prefer short, direct sentences; remove filler words, redundant qualifiers, and unnecessary preamble.',
+  '- Be concise, so every sentence earns its place: prefer short, direct sentences; remove filler words, redundant qualifiers, and preamble.',
   '- Use fenced Markdown code blocks (```lang) for code samples within the description string; never use Jira wiki {code} syntax.',
   '- Use `- ` for every unordered bullet item within the description string; never use `* ` bullets.',
   '- The description field must be non-empty and include all the listed sub-sections.',
@@ -1254,7 +1253,7 @@ export class IssueGenerateCommand extends CommandRunner {
     return `Summarise the following source into concise bullet points. `
       + `Preserve technical precision — error messages, config values, identifiers, and commands `
       + `matter as much as narrative. Cover facts, decisions, root causes, timeline, and actions. `
-      + `Return ONLY a Markdown bullet list (- item).\n\n`
+      + `Return a Markdown bullet list (- item) and nothing else.\n\n`
       + `### Source: ${source.source} (${source.type})\n`
       + `\`\`\`\n${raw}\n\`\`\``;
   }
@@ -1318,7 +1317,7 @@ export class IssueGenerateCommand extends CommandRunner {
     const prompt = 'The user reviewed a summary of a source and wants additional or different detail.\n\n'
       + 'User\'s request: "' + userRequest + '"\n\n'
       + 'Original source:\n```\n' + raw + '\n```\n\n'
-      + 'Return ONLY new Markdown bullet points (- item) addressing the user\'s request. '
+      + 'Return new Markdown bullet points (- item) addressing the user\'s request, and nothing else. '
       + 'Do not repeat bullets already approved.';
 
     if (this.stageAgentService.isEnabledForStage('generate')) {
@@ -1382,10 +1381,10 @@ export class IssueGenerateCommand extends CommandRunner {
   private buildClarificationPrompt(sources: SourceContent[]): string {
     let prompt
       = 'Analyze these sources and identify 0-5 key ambiguities, assumptions, or risks that should be clarified before generating a ticket.\n\n'
-        + 'IMPORTANT: Do NOT raise issues that the sources already acknowledge, discuss, or mitigate. '
-        + 'Only surface gaps - things the sources leave unaddressed or contradict without resolution. '
-        + 'If the sources already cover risks, assumptions, and scope adequately, return [].\n\n'
-        + 'Return ONLY a JSON array of question strings. Return [] if everything is clear.\n\n';
+        + 'Raise only gaps: things the sources leave unaddressed or contradict without resolution. '
+        + 'Skip anything they already acknowledge, discuss, or mitigate, so the user is not asked about what the sources settle. '
+        + 'If the sources cover risks, assumptions, and scope adequately, return [].\n\n'
+        + 'Return a JSON array of question strings and nothing else.\n\n';
 
     for (const [index, source] of sources.entries()) {
       prompt += `### Source ${index + 1}: ${source.source} (${source.type})\n`;

@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { Injectable } from '@nestjs/common';
 import { AiService, parseJsonResponse } from '../integrations/ai/ai.service';
 import { needleSearchReminder } from '../integrations/ai/prompt-fragments';
-import { planProblemInstruction } from '../integrations/ai/adapters/shared-routing';
+import { noPlanBeforeToolCallInstruction, planProblemInstruction } from '../integrations/ai/adapters/shared-routing';
 import { GitService } from '../integrations/git/git.service';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { appendToLogFile } from '../common/logger/log-file-writer';
@@ -89,7 +89,7 @@ const verificationPromptFooter = [
     'If a step needs no change because the named file or pattern is already absent, answer with a single-line proof',
     '(for example the grep command and its empty result) plus NO-CHANGE: <path> instead of re-reading files.',
   ].join(' '),
-  'Do not output any text or plan before making your first tool call.',
+  noPlanBeforeToolCallInstruction,
 ];
 
 export type PushEvidence = {

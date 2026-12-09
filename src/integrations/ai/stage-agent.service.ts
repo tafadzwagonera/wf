@@ -40,6 +40,7 @@ import {
   planStepPrinciples,
   planSubAgentGuidance,
   resolutionHistoryGuidance,
+  reviewScopeRule,
   investigatorSubAgentInstructions,
 } from './prompt-fragments';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
@@ -214,15 +215,14 @@ ${headlessPipelineInstruction}
 You may inspect repository files with read-only tools before answering.
 Return your response as a JSON object matching the ResolutionPlan interface.`;
 
-const reviewSystemPrompt = `You are a code reviewer. Assess quality, correctness, and security using your judgment — flag what matters, skip noise.
+const reviewSystemPrompt = `You are a code reviewer. Assess quality, correctness, and security, and flag only what a maintainer would act on.
 ${headlessPipelineInstruction}
 You may inspect repository files with read-only tools before answering.
-Ignore JSON or markdown files under .wf/ and tracker artifact directories.
+${reviewScopeRule}
 Return your response as a JSON object matching the CodeReview interface.`;
 
-const generateSystemPrompt = `You are a Jira ticket author. Return ONLY a valid JSON object matching the provided output schema.
+const generateSystemPrompt = `You are a Jira ticket author. Return a valid JSON object matching the provided output schema, and nothing else, because a parser reads your reply.
 ${headlessPipelineInstruction}
-Use formal British English, active voice, and no contractions.
 Do not inspect local repository files in this run.`;
 
 const truncateCodexText = (text: string, maxLength: number): string =>

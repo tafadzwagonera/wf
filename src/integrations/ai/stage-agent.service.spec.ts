@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import { buildAnthropicBaseOptions, buildRipgrepCommand, StageAgentService, buildSanitisedJsonSchema, extractCliResultContent } from './stage-agent.service';
 import { AiProviderError, ExecutionError } from '../../common/utils/errors';
 import { discoverDirAgentConfigs } from './adapters/discover-dir-agent-configs';
-import { headlessPipelineInstruction, planSubAgentGuidance } from './prompt-fragments';
+import { headlessPipelineInstruction, planSubAgentGuidance, reviewScopeRule } from './prompt-fragments';
 import { z } from 'zod';
 import { planModelOutputSchema } from '../../common/types/ai.schema';
 import { batchSummarySchema } from '../../common/types/batch-summary.schema';
@@ -1095,7 +1095,7 @@ describe('StageAgentService', () => {
     );
     expect(prompt).toContain('When an optional field has no value, omit it from the JSON entirely. Do not use null.');
     expect(prompt.indexOf('When an optional field has no value, omit it from the JSON entirely. Do not use null.')).toBeLessThan(
-      prompt.indexOf('IMPORTANT: Minify the JSON')
+      prompt.indexOf('Minify the JSON')
     );
   });
 
@@ -1853,7 +1853,7 @@ describe('StageAgentService', () => {
     const prompt = mockRunStagePrompt.mock.calls[0]?.[0]?.prompt as string;
 
     expect(prompt).toContain('"approved":true}\n\nPrefer an absolute line number.');
-    expect(prompt).not.toContain('"approved":true}\nIMPORTANT: Minify the JSON');
+    expect(prompt).not.toContain('"approved":true}\nMinify the JSON');
   });
 
   it('sets executionMode to agent when review backend is agent', async () => {
@@ -3133,10 +3133,10 @@ describe('StageAgentService', () => {
         expect.objectContaining({
           prompt: expect.stringContaining('Summarize the review for the developer'),
           appendSystemPrompt:
-            'You are a code reviewer. Assess quality, correctness, and security using your judgment — flag what matters, skip noise.\n'
+            'You are a code reviewer. Assess quality, correctness, and security, and flag only what a maintainer would act on.\n'
             + `${headlessPipelineInstruction}\n`
             + 'You may inspect repository files with read-only tools before answering.\n'
-            + 'Ignore JSON or markdown files under .wf/ and tracker artifact directories.\n'
+            + `${reviewScopeRule}\n`
             + 'Return your response as a JSON object matching the CodeReview interface.',
           model: 'claude-sonnet-4-5-20250514',
           sessionId: 'claude-review-session-42',

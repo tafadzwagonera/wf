@@ -27,6 +27,10 @@ const REQUIRES_MISSING_SUFFIX = ' (requires missing field)';
 const EVIDENCE_GAP_CLAUSE
   = ', and for steps whose only doubt lies beyond a disclosed evidence gap (name the path in `missing`)';
 
+export const indexByStepTagRule = 'Index each step ONLY by its [Plan step N] tag. '
+  + 'A step\'s own text may contain other numbers (e.g. an internal "Step N (RED)/(GREEN)" label) — '
+  + 'those are part of that step\'s content, not separate steps to assess.';
+
 export const unverifiableRule = (subject: string, extraClause = ''): string =>
   `- unverifiable: ONLY for temporal, process, or investigation claims that ${subject} cannot in principle prove or disprove${extraClause}${REQUIRES_MISSING_SUFFIX}`;
 
@@ -61,8 +65,7 @@ export const buildAssessorStatusRules = (indices: number[]): string[] => [
   unverifiableRule('evidence'),
   '- Paths under another repository prefix are outside this assessment; judge only the current repository portion.',
   '',
-  'Index each step ONLY by its [Plan step N] tag. A step\'s own text may contain other numbers '
-  + '(e.g. an internal "Step N (RED)/(GREEN)" label) — those are part of that step\'s content, not separate steps to assess.',
+  indexByStepTagRule,
   ...buildStepResponseShapeLines(indices),
   'Do not assume changes you cannot see.',
 ];

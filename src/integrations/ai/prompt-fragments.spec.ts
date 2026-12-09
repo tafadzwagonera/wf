@@ -5,6 +5,8 @@ import {
   subAgentBriefRule,
   subAgentEvidenceRule,
   headlessPipelineInstruction,
+  reviewScopeRule,
+  patternGroundingRule,
   planChangePrinciple,
   formatUiDesignScreenshotPathsPromptSection,
   formatUiDesignScreenshotsPlanPromptSection,
@@ -98,6 +100,24 @@ describe('headlessPipelineInstruction', () => {
     expect(headlessPipelineInstruction).toContain('Resolve ambiguity yourself');
     expect(headlessPipelineInstruction).toContain('never with questions or offers of further work');
   });
+});
+
+describe('patternGroundingRule', () => {
+  it.each(['naming, structural, or convention', 'actually exists in the codebase', 'only read the diff'])(
+    'contains %s',
+    fragment => {
+      expect(patternGroundingRule).toContain(fragment);
+    }
+  );
+});
+
+describe('reviewScopeRule', () => {
+  it.each(['application source code only', '`.wf/`', 'jira/', 'bitbucket/', 'github/', 'because'])(
+    'contains %s',
+    fragment => {
+      expect(reviewScopeRule).toContain(fragment);
+    }
+  );
 });
 
 describe('buildReviewPrompt', () => {
@@ -375,7 +395,7 @@ describe('investigatorSubAgentInstructions', () => {
     'file:line',
     'quote',
     'do not assign severity or risk',
-    'do not downgrade or discard',
+    'never recommend keeping, downgrading or discarding anything',
     'Unverified',
     'read_file',
     'list_files',
@@ -649,7 +669,7 @@ describe('formatUiDesignScreenshotPathsPromptSection', () => {
     expect(result).toContain('Design screenshots (accessible via filesystem):');
     expect(result).toContain('- /designs/a.png');
     expect(result).toContain('- /designs/b.jpg');
-    expect(result).toContain('You MUST open and inspect every screenshot');
+    expect(result).toContain('Open every screenshot listed above');
   });
 });
 

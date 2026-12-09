@@ -9,6 +9,7 @@ import {
   requireAiResponseContent,
 } from '../../integrations/ai/ai.service';
 import type { CodeIssueSeverity } from '../../common/types/review.schema';
+import { patternGroundingRule } from '../../integrations/ai/prompt-fragments';
 import { formatReviewCallStack, formatReviewStateTransition } from '../../integrations/ai/review-trace';
 import { ReviewArtifact, TicketArtifact } from '../../agents/interfaces';
 import { StageAgentService, buildSanitisedJsonSchema } from '../../integrations/ai/stage-agent.service';
@@ -59,7 +60,7 @@ const defaultReviewGuidelines = [
   'Documentation: Ensure changed public APIs, config options, and behaviour have matching doc, JSDoc, or comment updates.',
   'Failure handling: Identify how each new code path fails and whether the failure is surfaced, retried, or silently swallowed.',
   'Naming fit: Flag a file/component/class/method/utility name that describes a narrower scope than its actual call sites (e.g. a page-scoped component reused on an unrelated page, or a single-purpose helper generalized to a second caller without renaming). This is a name-to-scope mismatch, not a style deviation — raise it even with no existing pattern to compare against; the "Pattern grounding" guideline below does not gate this one.',
-  "Pattern grounding: Before flagging a naming, structural, or convention issue, check whether the pattern you're recommending actually exists in the codebase by reading the relevant files listed in the repository conventions. Do not assert that something diverges from an established pattern if you have only read the diff.",
+  `Pattern grounding: ${patternGroundingRule}`,
   'Ripple effects: Identify subtle breakage across module boundaries, in downstream consumers, or that compounds over time.',
   'Scope & necessity: Reject unrelated refactors, unnecessary abstractions, and changes beyond the stated objective; flag added code, parameters, or abstractions that are unused, speculative, or unreachable.',
   'Security: Check for exposed secrets, injection vectors, missing auth/authz guards, and unsafe deserialization.',
@@ -264,8 +265,8 @@ export class ReviewStageService {
     return `Summarise the following diff for ${file} into concise bullet points. `
       + `Preserve technical precision — identifiers, types, and values matter as much as narrative. `
       + `Cover changed functions, import changes, signature modifications, and behavioural shifts. `
-      + `Before noting a naming or structural observation, check whether the pattern exists in the codebase by reading relevant files in the repository conventions — do not assert divergence from an established pattern if you have only read the diff. `
-      + `Return ONLY a Markdown bullet list (- item).\n\n`
+      + `${patternGroundingRule} `
+      + `Return a Markdown bullet list (- item) and nothing else.\n\n`
       + `\`\`\`diff\n${patch}\n\`\`\``;
   }
 

@@ -88,7 +88,7 @@ const verifyMainTurnOffersTask = (stage: string, request: RecordedRequest | unde
 };
 
 const investigatorPhrases = [
-  'read-only investigator sub-agent', 'exact quote', 'do not assign severity or risk', 'do not downgrade or discard',
+  'read-only investigator sub-agent', 'exact quote', 'do not assign severity or risk', 'never recommend keeping, downgrading or discarding anything',
 ];
 
 const verifyInvestigatorTurn = (stage: string, request: RecordedRequest | undefined): void => {

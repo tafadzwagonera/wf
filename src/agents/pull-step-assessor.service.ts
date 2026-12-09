@@ -8,7 +8,7 @@ import {
 import type { WfAiProviderName, WfBackendMode } from '../common/types/config.schema';
 import type { PullStepAssessmentResponse } from '../common/types/step-verification.schema';
 import { ConfigurationError } from '../common/utils/errors';
-import { buildStepResponseShapeLines, unverifiableRule } from './plan-step-evidence-budget';
+import { buildStepResponseShapeLines, indexByStepTagRule, unverifiableRule } from './plan-step-evidence-budget';
 import type { AssessableStep } from './step-spec-fidelity.service';
 
 export type PullStepAssessmentParams = {
@@ -45,7 +45,7 @@ const pullEvidenceInstructions = (baseRef: string): string[] => [
 ];
 
 const buildPullResponseInstructions = (indices: number[]): string[] => [
-  'Index each step ONLY by its [Plan step N] tag.',
+  indexByStepTagRule,
   ...buildStepResponseShapeLines(indices, { includeInspectedPaths: true }),
 ];
 

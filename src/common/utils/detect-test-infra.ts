@@ -371,7 +371,7 @@ const formatMockCleanupLine = (
   cleanup: { namespace: string; method: string } | null,
 ): string[] =>
   cleanup
-    ? [`- Mock isolation: always prescribe \`${cleanup.namespace}.${cleanup.method}()\` in afterEach() — do NOT leave cleanup steps as conditional; prescribe the exact call`]
+    ? [`- Mock isolation: always prescribe \`${cleanup.namespace}.${cleanup.method}()\` in afterEach(), not as a conditional cleanup step, because a conditional step can be skipped and leave mocks active in later tests`]
     : [];
 
 const formatDiSetupLines = (pattern: DiSetupPattern): string[] => {
