@@ -9,7 +9,7 @@ description: >-
 
 **Category:** Convention skill.
 
-Write code that reads like the surrounding code. These are the team's opinions on the points where a model's defaults differ; treat them as the standard, not a checklist. Where the surrounding code disagrees with this guidance, follow the guidance and mention the gap, so the reader can decide whether to bring the rest of the file in line.
+Write code that reads like the surrounding code, except for comments, which follow the Documentation section. These are the team's opinions on the points where a model's defaults differ; treat them as the standard, not a checklist. Where the surrounding code disagrees with this guidance, follow the guidance and mention the gap, so the reader can decide whether to bring the rest of the file in line.
 
 ## Control flow
 Goal: a reader follows the happy path top to bottom without tracking nested branches.
@@ -53,9 +53,9 @@ Goal: pick the construct that states the intent.
 ## Documentation
 Goal: code explains itself through names, structure, and types.
 
-- Write no new comments of any form: inline, trailing, block, commented-out code, or section dividers such as `// ===== Helpers =====` and `// #region`. Rename, extract, or type the code instead.
+- Write no new comments of any form: inline, trailing, block, commented-out code, or section dividers such as `// ===== Helpers =====` and `// #region`. Rename, extract, or type the code instead. JSDoc is the only exception.
 - Preserve existing comments. Revise one only when your change makes it stale or wrong.
-- Use JSDoc only on exported symbols. Directives such as `eslint-disable-*` and `@ts-expect-error` are not comments and stay allowed.
+- Use JSDoc only for unavoidable complexity that cannot be expressed clearly through structure, naming, or types, such as an ordering requirement, a unit, or a hidden side effect. Directives such as `eslint-disable-*` and `@ts-expect-error` are not comments and stay allowed.
 - Treat Zod schemas as the source of truth and keep `swagger.yml` and `README.md` aligned with them.
 
 ## Testing

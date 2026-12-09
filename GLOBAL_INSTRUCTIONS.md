@@ -4,19 +4,13 @@
 - Resolve competing hypotheses with reproduction. Accept a root cause only after verifying its observable prediction.
 - State the assumptions considered and knowledge gaps identified for your recommended solutions and plans.
 ## Software Engineering Principles
-- Add observability with logs, metrics, or tracing.
-- Avoid premature optimization, including caching and batching.
+- Add logs, metrics, or tracing at failure points and calls to external systems, so a failure can be diagnosed without re-running it.
+- Avoid premature optimization, including caching and batching, unless a measured problem justifies the system-wide cost.
 - Design code to be straightforward to replace or delete.
-- Do not build unused or speculative features.
-- Ensure local optimizations justify system-wide impact.
-- Expose retries, timeouts, and errors; assume abstractions leak.
-- Favor idempotent, predictable functions with minimal side effects.
-- Handle errors early; ask, "How can this fail?"
+- Do not build unused or speculative features. Start concrete; generalize once the same code appears a third time.
+- Check inputs early with guard clauses, asking "How can this fail?". Let errors, retries, and timeouts reach the caller through return types or logs instead of swallowing them; assume abstractions leak.
+- Favor idempotent, predictable functions with minimal side effects and no hidden defaults.
 - Make invalid states unrepresentable with types, schemas, and constraints.
-- Optimize for readability over cleverness.
-- Prefer explicit behavior to side effects or defaults.
-- Prefer the simplest effective solution; avoid needless abstraction.
-- Preserve existing comments. NEVER add new comments. If code requires a comment to be understood, refactor the code or design until it is self-explanatory. Use JSDoc only for unavoidable complexity that cannot be expressed clearly through structure, naming, or types.
-- Start concrete; generalize only after duplication.
+- Add no new comments, because a comment means the code is not clear yet: refactor until it is self-explanatory. Preserve existing comments and revise one only when your change makes it stale. Use JSDoc only for unavoidable complexity that cannot be expressed clearly through structure, naming, or types, such as an ordering requirement, a unit, or a hidden side effect.
 - Structure around domain concepts, not technical layers.
-- Use options objects beyond three params to minimize APIs.
+- Use an options object when a function takes more than three parameters.
