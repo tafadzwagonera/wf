@@ -14,11 +14,11 @@ Write code that reads like the surrounding code. These are the team's opinions o
 ## Modules and providers
 
 - A feature module owns its controllers, providers, and DTOs. Export only what other modules consume.
-- Use constructor injection. Never `new` a provider.
+- Use constructor injection. Never `new` a provider, so tests and modules can swap it.
 - Inject the framework logger through its DI token. Do not call `new Logger()` beside an injected one, and match the logger the repo already uses.
 - Read configuration through `ConfigModule` and a typed, validated `ConfigService`, not scattered `process.env`. Build async providers with `registerAsync({ inject, useFactory })`.
 - Apply guards with `@UseGuards`. A guard that is defined but never applied is a bug waiting to happen.
-- In message handlers, ack or nak in a `finally` block.
+- In message handlers, ack or nak in a `finally` block, so a failing handler never leaves a message unacknowledged.
 
 ## Controllers and validation
 

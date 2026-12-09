@@ -69,8 +69,6 @@ Three checks apply to plan steps. Only `no-placeholders` is supplied by `writing
 - Accepted: "Change the return type of `readSkillContent` from `string` to `string | null` in `src/skills/skill-content.ts`."
 - Rejected: "Improve the error handling in the skill loader."
 
-Write steps that an assessor could verify from a diff alone.
-
 ## Verification Commands
 
 The correct form is:

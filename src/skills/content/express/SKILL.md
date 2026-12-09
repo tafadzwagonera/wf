@@ -17,8 +17,8 @@ Write code that reads like the surrounding code. These are the team's opinions o
 - Group routes, services, and schemas by feature folder rather than one large `app.ts`.
 - Validate configuration and environment variables once at startup and fail fast when they are wrong.
 - Carry a request id through the request with `AsyncLocalStorage` so every log line can be tied to one request.
-- Expose a `/health` endpoint.
-- On Lambda, wrap the app with `serverless-http` once at module scope, not per invocation.
+- Expose a `/health` endpoint, so a load balancer can probe the service.
+- On Lambda, wrap the app with `serverless-http` once at module scope, not per invocation, so setup cost is paid once per cold start.
 
 ## Boundary rules (hard constraints)
 
@@ -31,7 +31,7 @@ These protect against security and contract failures. Do not relax them.
 
 ## Hardening
 
-- Use `helmet`.
+- Use `helmet`, so responses carry secure default headers.
 - Restrict CORS to named origins. Never combine `*` with credentials.
 
 ## Scope

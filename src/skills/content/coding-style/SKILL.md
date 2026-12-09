@@ -14,16 +14,15 @@ Write code that reads like the surrounding code, except for comments, which foll
 ## Control flow
 Goal: a reader follows the happy path top to bottom without tracking nested branches.
 
-- Treat `if`/`else` as a signal to flatten: when the `if` branch returns, throws, or continues, drop the `else` and let the rest read at top level. Keep an `else` only where the two-way split genuinely reads better.
-- Reach for guard clauses and early returns first, then ternaries for expressions and `switch` (always with a `default`) for three or more branches. This holds for code snippets in plans too.
+- Treat `if`/`else` as a signal to flatten. Reach for guard clauses and early returns first, so the rest reads at top level: when the `if` branch returns, throws, or continues, drop the `else`. Keep an `else` only where the two-way split genuinely reads better. Then use ternaries for expressions and `switch` (always with a `default`) for three or more branches. This holds for code snippets in plans too.
 - Put the positive case first. Leave assertions as they are.
   ```ts
   // before                      // after
   if (!x) { a } else { b }       if (x) { b } else { a }
   !x ? a : b                     x ? b : a
   ```
-- When a branch carries its own logic, extract it into a small single-purpose helper. For a first-call versus already-initialised split, use one ternary and delegate the per-item work to a flat helper.
-- Split a method that takes a boolean flag into two clearly named methods.
+- When a branch carries its own logic, extract it into a helper that does one thing. For a first-call versus already-initialised split, use one ternary and delegate the per-item work to a flat helper.
+- Split a method that takes a boolean flag into two clearly named methods, so each call site says what it does.
 - Keep ternaries un-nested.
 - Keep template literals un-nested: a `${}` placeholder never contains another template literal. Nested backticks make it hard to see where each string starts and ends. Name the inner string first, or build the parts with `map`/`join`.
   ```ts
@@ -40,9 +39,9 @@ Goal: pick the construct that states the intent.
 
 - Membership check: `arr.includes(v)`, not `arr.some(x => x === v)`.
 - Need the element: `.find()`. Need a boolean: `.some()`.
-- `reduce` always takes an initial value.
+- `reduce` always takes an initial value, so an empty array does not throw.
 - `for...of` when the body needs `break`, `continue`, or `return`; `forEach` otherwise.
-- `Object.entries` for plain-object iteration, not `for...in`.
+- `Object.entries` for plain-object iteration, not `for...in`, which also visits inherited keys.
 - `arr.at(-n)`, not `arr[arr.length - n]`.
 - `x ??= y`, not `x = x ?? y`.
 - `str.replaceAll(pattern, repl)` when replacing every occurrence, not `str.replace()` with a `g`-flagged regex.
@@ -55,7 +54,7 @@ Goal: code explains itself through names, structure, and types.
 
 - Write no new comments of any form: inline, trailing, block, commented-out code, or section dividers such as `// ===== Helpers =====` and `// #region`. Rename, extract, or type the code instead. JSDoc is the only exception.
 - Preserve existing comments. Revise one only when your change makes it stale or wrong.
-- Use JSDoc only for unavoidable complexity that cannot be expressed clearly through structure, naming, or types, such as an ordering requirement, a unit, or a hidden side effect. Directives such as `eslint-disable-*` and `@ts-expect-error` are not comments and stay allowed.
+- Use JSDoc only for unavoidable complexity that cannot be expressed clearly through structure, naming, or types, such as an ordering requirement, a unit, or a hidden side effect. Directives such as `@ts-expect-error` are not comments and stay allowed. ESLint directives follow the `lint` skill, which forbids adding them.
 - Treat Zod schemas as the source of truth and keep `swagger.yml` and `README.md` aligned with them.
 
 ## Testing

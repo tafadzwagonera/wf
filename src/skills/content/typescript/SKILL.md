@@ -16,10 +16,9 @@ Write code that reads like the surrounding code. These are the team's opinions o
 
 - At untyped boundaries (parsed JSON, `catch` variables, third-party callbacks) take `unknown` and narrow it. This is the way to replace `any`, not a reason to add casts.
 - Avoid the `!` non-null assertion. Model the null case with a guard, a default, or a type that cannot be null.
-- Default to `readonly` for properties and arrays that are not meant to change.
+- Default to `readonly` for properties and arrays that are not meant to change, so an accidental write fails to compile.
 - Keep `strict` on in `tsconfig`. If the repo has it off, do not loosen it further and do not enable it as a side effect of an unrelated change.
 - Keep the export surface small. Export only what another module uses.
-- Make types precise, because `any` and unnecessary `as <type>` casts hide bugs at call sites.
 - Derive a parameter type from the type that already exists, using utility types such as `Pick`, `Omit`, `Required`, `Exclude` and `Awaited`, instead of declaring a new interface for each partial shape. A function should ask only for the fields it reads, so the signature shows its real dependencies and follows the source type when it changes. Declare a new named type only when the shape is reused or has a meaning of its own.
 - Prefer `satisfies Type` over `as Type` when checking a value against a type. `satisfies` makes TypeScript infer the type from the code and report any mismatch with `Type`, while `as` silences mismatches. Check that the repo's TypeScript is 4.9 or newer before using `satisfies`.
 - Prefer discriminated unions over a set of boolean flags, so impossible states cannot be built.

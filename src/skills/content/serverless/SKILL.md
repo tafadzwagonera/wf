@@ -15,16 +15,16 @@ Write code that reads like the surrounding code. These are the team's opinions o
 
 - Define everything in IaC. Isolate stages by account or by non-overlapping resource names.
 - Pin the runtime and deploy-tool versions, and check the runtime against the current AWS supported list before choosing one.
-- Set timeout and memory explicitly on each function.
-- Give log groups a finite retention and define alarms as code.
-- Bundle and tree-shake. Add provisioned concurrency only with a stated need.
+- Set timeout and memory explicitly on each function, so neither falls back to a framework default.
+- Give log groups a finite retention, so logs do not accrue cost forever, and define alarms as code.
+- Bundle and tree-shake. Add provisioned concurrency only with a stated need, because it bills while idle.
 - Before copying the `!GetAtt` short form, confirm the repo's template parser accepts it.
 
 ## Permissions and secrets (hard constraints)
 
 - Give each function its own least-privilege role.
 - Resolve secrets and configuration at deploy time from SSM or Secrets Manager. Never write literals into templates.
-- Do not deploy to shared or production stages from a laptop.
+- Do not deploy to shared or production stages from a laptop, so every such deploy is reviewed and repeatable.
 
 ## Reliability
 

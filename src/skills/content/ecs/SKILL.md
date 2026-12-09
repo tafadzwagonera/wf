@@ -14,7 +14,7 @@ Write code that reads like the surrounding code. These are the team's opinions o
 
 - Build images in CI. Reference the image through a variable or a local, never a literal inside the task definition, so one change moves every service that shares it.
 - Prefer SHA or digest tags with `image_tag_mutability = "IMMUTABLE"`. Where the repo's repositories are mutable and services follow a moving tag, keep `scan_on_push = true` and an `aws_ecr_lifecycle_policy`, and call out that a bad push reaches the next task start.
-- Use minimal multi-stage builds and run as a non-root user.
+- Use minimal multi-stage builds, so the image stays small, and run as a non-root user, so a compromised process has fewer rights.
 - Bake nothing secret or environment-specific into an image.
 
 ## Task definition

@@ -22,7 +22,7 @@ These protect data. Do not relax them.
 
 - Load relations deliberately (`relations`, joins, or a query builder) so a loop does not cause N+1 queries.
 - Wrap multi-write operations in an explicit transaction, and use the transactional entity manager inside the callback, not the injected repository.
-- Index foreign keys and columns used for lookups.
+- Index foreign keys and columns used for lookups, so joins and filters avoid full table scans.
 - Keep entities free of business logic and map them to DTOs at the boundary.
 
 ## Repository access
