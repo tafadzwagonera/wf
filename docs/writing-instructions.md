@@ -27,47 +27,47 @@ Inferred from the array and operator rules in the coding-style skill, not measur
 
 > Match the surrounding code's comment density, so readers need no author to explain it. Comment only what code cannot show, such as a unit or call order.
 
-- **Goal:** "so readers need no author to explain it".
-- **One place:** stated once, in one file.
+- **Purposeful:** "so readers need no author to explain it".
+- **Singular:** stated once, in one file.
 - **Testable:** "a unit or call order" tells you when a comment qualifies.
-- **Model default:** models tend to over-comment, so the rule targets that.
-- **Judgement:** "match the surrounding code" adapts instead of forbidding.
+- **Targeted:** models tend to over-comment, so the rule targets that.
+- **Flexible:** "match the surrounding code" adapts instead of forbidding.
 
 ### Error handling
 
 > Let errors reach the caller, so failures stay visible. Catch one only when you can add context or recover.
 
-- **Goal:** "so failures stay visible".
-- **One place:** stated once, in one file.
+- **Purposeful:** "so failures stay visible".
+- **Singular:** stated once, in one file.
 - **Testable:** "add context or recover" tells you when a catch qualifies.
-- **Model default:** models tend to wrap everything in `try`/`catch` and swallow the error.
-- **Judgement:** "when you can" leaves the call to the model instead of banning `catch`.
+- **Targeted:** models tend to wrap everything in `try`/`catch` and swallow the error.
+- **Flexible:** "when you can" leaves the call to the model instead of banning `catch`.
 
 ## Examples of the minimum
 
 ### Testable (rule 3)
 
-- **Fails:** "Keep names short."
-- **Passes:** "Keep names under 20 characters."
-- **Why:** the model and a reviewer can both check the second.
+- **Weak:** "Keep names short."
+- **Strong:** "Keep names under 20 characters."
+- **Why:** the model and a reviewer can both check the strong form.
 
-### One place (rule 2)
+### Singular (rule 2)
 
-- **Fails:** one file says "Always add comments"; another says "Add no comments".
-- **Passes:** the rule lives in one file, and the others link to it.
-- **Why:** under a conflict the model follows one rule or neither.
+- **Weak:** three files say "Add no comments", "Avoid comments" and "Never comment".
+- **Strong:** one file says "Add no comments", and the others link to it.
+- **Why:** three wordings drift apart, so the model follows one or neither.
 
-### Goal and judgement (rules 1 and 5)
+### Purposeful and flexible (rules 1 and 5)
 
-- **Needs neither:** "Use the shared date helper, not manual date math." It is narrow and has almost no exceptions.
-- **Needs both:** "Keep functions short" breaks on a long lookup table.
-- **Fixed:** "Keep functions short, so each fits one screen. Match the surrounding code when a table needs more."
+- **Weak:** "Keep functions short." It breaks on a long lookup table.
+- **Strong:** "Keep functions short, so each fits one screen. Match the surrounding code when a lookup table (a long list of fixed pairs) needs more."
+- **Why:** the goal guides unlisted cases, and the exception leaves the call to the model.
 
-### Volume (rule 4)
+### Targeted (rule 4)
 
-- **Cut:** "Write readable code." The model already does.
-- **Keep:** "Put the unit in the name." Models tend to omit it.
-- **Why:** every surplus line dilutes the rest.
+- **Weak:** "Run scripts with `nr`, not `npm`. Write readable code."
+- **Strong:** "Run scripts with `nr`, not `npm`."
+- **Why:** the second line teaches nothing new and dilutes the first.
 
 ## Checking a change
 
