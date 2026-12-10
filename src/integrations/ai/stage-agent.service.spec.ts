@@ -2927,6 +2927,18 @@ describe('StageAgentService', () => {
       expect(appendSpy.mock.calls).toContainEqual(['INFO', '  [claude-cli] Sub-agent report (Trace callers):\nAll answers are below (src/api.js:12).', 'sub-agent']);
     });
 
+    it('skips narration that is written after the final answer', async () => {
+      const { appendSpy } = await runBackgroundReport(
+        [
+          { text: 'All answers are below (src/api.js:12).', stopReason: 'end_turn' },
+          { text: 'Checking one more file before I stop.', stopReason: 'tool_use' },
+        ],
+        'short',
+      );
+
+      expect(appendSpy.mock.calls).toContainEqual(['INFO', '  [claude-cli] Sub-agent report (Trace callers):\nAll answers are below (src/api.js:12).', 'sub-agent']);
+    });
+
     it('says the transcript is not yet flushed when only narration exists', async () => {
       const { appendSpy, outputFile } = await runBackgroundReport(
         [{ text: 'Plan mode is active, so I will keep to read-only lookups.', stopReason: 'tool_use' }],
