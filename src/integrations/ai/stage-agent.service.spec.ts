@@ -617,6 +617,20 @@ describe('StageAgentService', () => {
     });
     const screenshotPathsHeading = 'Design screenshots (accessible via filesystem)';
 
+    it('passes context repositories to the plan prompt', async () => {
+      const service = new StageAgentService(createConfigService());
+      const mockRunStagePrompt = jest.fn().mockResolvedValue(createMockPlanResponse());
+      (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
+      const context = { contextRepoDirs: ['/tmp/repo-b', '/tmp/repo-c'] };
+
+      await service.generatePlan({ action: 'fix', issueContent: 'Fix callback', ...context });
+
+      expect(mockRunStagePrompt).toHaveBeenCalledTimes(1);
+      expect(mockRunStagePrompt.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ readDirs: context.contextRepoDirs })
+      );
+    });
+
     it.each([
       ['SDK', createConfigService],
       ['CLI', createClaudeCliReviewConfigService],
@@ -2993,6 +3007,31 @@ describe('StageAgentService', () => {
     beforeEach(() => {
       spawnCli.mockReset();
       buildCliArgs.mockClear();
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('grants the plan CLI access to context repositories', async () => {
+      spawnCli.mockReturnValue((async function* () {
+        yield {
+          type: 'result', subtype: 'success',
+          result: JSON.stringify({
+            action: 'fix', summary: 'Fix it', steps: ['step 1'], estimatedComplexity: 'low',
+            affectedFiles: [], risks: [],
+          }),
+          session_id: 'claude-plan-session-1',
+        };
+      })());
+      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const context = { contextRepoDirs: ['/tmp/repo-b'] };
+
+      await service.generatePlan({ action: 'fix', issueContent: 'Fix callback', ...context });
+
+      expect(spawnCli).toHaveBeenCalled();
+      expect(buildCliArgs).toHaveBeenCalled();
+      expect(buildCliArgs.mock.calls[0][0].addDirs).toEqual(context.contextRepoDirs);
     });
 
     it('allows sub-agent tools on the Claude CLI plan turn', async () => {

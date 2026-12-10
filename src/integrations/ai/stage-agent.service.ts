@@ -549,6 +549,7 @@ const isReadOnlyCommand = (command: string): boolean =>
 type GeneratePlanParams = {
   action: 'fix' | 'feature' | 'investigate';
   affectedRepositories?: string[];
+  contextRepoDirs?: string[];
   conventions?: RepoConventionsContext;
   crossRepoPatterns?: CrossRepoContext;
   figmaLinks?: string[];
@@ -1525,7 +1526,7 @@ export class StageAgentService {
     const screenshots = toPlanScreenshots(params.uiDesignScreenshots);
     const { content: response, sessionId, modelUsed } = await this.runStagePrompt({
       stage: 'plan', prompt: await buildStagePlanPrompt(params, this.configService), systemPrompt: planSystemPrompt,
-      repoDir: process.cwd(), onProgress: params.onProgress,
+      repoDir: process.cwd(), readDirs: params.contextRepoDirs, onProgress: params.onProgress,
       priorStageSummary: params.priorStageSummary, resumeProviderSessionId: params.resumeProviderSessionId,
       ...(screenshots.length ? { screenshots } : {}),
     });

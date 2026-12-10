@@ -543,7 +543,8 @@ export class PlanStageService {
     return {
       action: o.action, issueContent: ticketContent, planQualityFeedback: feedback,
       ticketKey: o.ticketKey, affectedRepositories: o.affectedRepositories, testInfra,
-      conventions: o.conventions, priorPlans: o.priorPlans, planCorrelation: o.planCorrelation,
+      contextRepoDirs: o.contextRepoDirs, conventions: o.conventions, priorPlans: o.priorPlans,
+      planCorrelation: o.planCorrelation,
       crossRepoPatterns: o.crossRepoPatterns, figmaLinks: o.figmaLinks, uiDesignScreenshots: o.uiDesignScreenshots,
       reuseCandidates: o.reuseCandidates,
       skillNames: skillIds.length ? skillIds : undefined,

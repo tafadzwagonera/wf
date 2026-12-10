@@ -229,6 +229,18 @@ describe('PlanStageService', () => {
     );
   });
 
+  it('passes context repositories to the plan agent', async () => {
+    const { service, stageAgentService } = await buildService(true);
+
+    await service.generatePlan('Ticket body', {
+      action: 'fix', repoDir: '/tmp/repo-a', contextRepoDirs: ['/tmp/repo-b'],
+    });
+
+    expect(stageAgentService.generatePlan).toHaveBeenCalledWith(
+      expect.objectContaining({ contextRepoDirs: ['/tmp/repo-b'] })
+    );
+  });
+
   it('uses the stage agent service when plan agent mode is enabled', async () => {
     const { service, aiService, stageAgentService } = await buildService(true);
 
