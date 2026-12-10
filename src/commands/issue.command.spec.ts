@@ -4544,9 +4544,9 @@ describe('IssueCommand', () => {
         callOrder.push(`record:${stage}`);
         return Promise.resolve(s);
       });
-      mockPromptService.confirm.mockImplementation(async () => {
+      mockPromptService.select.mockImplementation(async () => {
         callOrder.push('prompt:plan');
-        return false;
+        return 'exit';
       });
 
       const mockOrchestrator = {
@@ -4576,9 +4576,10 @@ describe('IssueCommand', () => {
       expect(recordIdx).toBeGreaterThanOrEqual(0);
       expect(promptIdx).toBeGreaterThanOrEqual(0);
       expect(recordIdx).toBeLessThan(promptIdx);
-      expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
-      expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({
-        message: 'Would you like to discuss the plan?', default: false,
+      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select.mock.calls[0][0]).toEqual({
+        message: 'What would you like to do with the plan?',
+        choices: [{ name: 'Discuss the plan', value: 'discuss' }, { name: 'Exit stage', value: 'exit' }],
       });
       expect(mockSessionService.recordProviderSessionId).toHaveBeenCalledWith(expect.any(Object), 'plan', 'plan-sess-1');
     });
@@ -4801,8 +4802,7 @@ describe('IssueCommand', () => {
     const prepareChat = async () => {
       const command = await buildCommand();
       jest.spyOn(command as any, 'isInteractiveSession').mockReturnValue(true);
-      mockPromptService.confirm.mockResolvedValue(true);
-      mockPromptService.select.mockResolvedValue('discuss');
+      mockPromptService.select.mockResolvedValueOnce('discuss').mockResolvedValue('exit');
       const startChat = jest.spyOn(command as any, 'startInteractiveChat').mockResolvedValue(undefined);
       return { command, startChat };
     };
@@ -4816,10 +4816,31 @@ describe('IssueCommand', () => {
       expect(startChat).toHaveBeenCalledWith(expect.objectContaining({
         ticketKey: 'shop-fix', artifactDir: '/wf-home/shop',
       }));
-      expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
-      expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({
-        message: 'Would you like to discuss the plan?', default: false,
-      });
+      expect(mockPromptService.select.mock.calls[0][0].message).toBe('What would you like to do with the plan?');
+    });
+
+    it('returns to the plan menu after each chat until the user exits', async () => {
+      const { command, startChat } = await prepareChat();
+      mockPromptService.select.mockReset();
+      mockPromptService.select
+        .mockResolvedValueOnce('discuss').mockResolvedValueOnce('discuss').mockResolvedValueOnce('exit');
+      const ticketArtifact = { ticketKey: 'PROJ-1', content: 'c', path: '/wf-home/shop/jira/PROJ-1.json' };
+
+      await (command as any).offerPlanChat(ticketArtifact, planArtifact, { repos: [undefined], trackerName: 'jira' });
+
+      expect(startChat).toHaveBeenCalledTimes(2);
+      expect(mockPromptService.select).toHaveBeenCalledTimes(3);
+    });
+
+    it('starts no chat when the user exits the plan menu', async () => {
+      const { command, startChat } = await prepareChat();
+      mockPromptService.select.mockReset();
+      mockPromptService.select.mockResolvedValue('exit');
+      const ticketArtifact = { ticketKey: 'PROJ-1', content: 'c', path: '/wf-home/shop/jira/PROJ-1.json' };
+
+      await (command as any).offerPlanChat(ticketArtifact, planArtifact, { repos: [undefined], trackerName: 'jira' });
+
+      expect(startChat).not.toHaveBeenCalled();
     });
 
     it('passes the tracker dir for ticket-source chat', async () => {
@@ -4831,10 +4852,7 @@ describe('IssueCommand', () => {
       expect(startChat).toHaveBeenCalledWith(expect.objectContaining({
         ticketKey: 'PROJ-1', artifactDir: '/wf-home/shop/jira',
       }));
-      expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
-      expect(mockPromptService.confirm.mock.calls[0][0]).toEqual({
-        message: 'Would you like to discuss the plan?', default: false,
-      });
+      expect(mockPromptService.select.mock.calls[0][0].message).toBe('What would you like to do with the plan?');
     });
 
     it('passes the ticket artifact dir for review chat', async () => {
@@ -4855,7 +4873,7 @@ describe('IssueCommand', () => {
       expect(startChat).toHaveBeenCalledWith(expect.objectContaining({
         ticketKey: 'PROJ-1', artifactDir: '/wf-home/shop/jira',
       }));
-      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select).toHaveBeenCalledTimes(2);
       expect(mockPromptService.select.mock.calls[0][0].message).toBe('What would you like to do with the review?');
       expect(mockPromptService.select.mock.calls[0][0].choices.map(choice => choice.value)).toEqual(
         expect.arrayContaining(['discuss', 'exit'])
@@ -5040,15 +5058,39 @@ describe('IssueCommand', () => {
       expect(implementer.execute).not.toHaveBeenCalled();
     });
 
-    it('starts the review chat on discuss and does not re-prompt', async () => {
-      const { command, startChat } = await buildResolutionCommand([createMockReviewArtifact([errorIssue])]);
-      const prompt = answer('discuss');
+    it('returns to the review menu after a discuss chat and exits on exit', async () => {
+      const { command, startChat, planner, implementer } = await buildResolutionCommand(
+        [createMockReviewArtifact([errorIssue])]
+      );
+      const prompt = answer('discuss', 'exit');
 
       await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
 
       expect(startChat).toHaveBeenCalledTimes(1);
       expect(startChat.mock.calls[0][0]).toMatchObject({ stage: 'review', ticketKey: 'PROJ-1' });
-      expect(prompt).toHaveBeenCalledTimes(1);
+      expect(prompt).toHaveBeenCalledTimes(2);
+      expect(planner.execute).not.toHaveBeenCalled();
+      expect(implementer.execute).not.toHaveBeenCalled();
+    });
+
+    it('runs the resolve-all flow after a discuss chat', async () => {
+      const { command, startChat, reviewer, planner, implementer } = await buildResolutionCommand([
+        createMockReviewArtifact([errorIssue]), createMockReviewArtifact([], 'second'),
+      ]);
+      const prompt = answer('discuss', 'resolve-all');
+
+      await (command as any).collectReviewArtifacts(
+        ['repo-a'],
+        createMockReviewContext({ isMultiRepo: true, repos: ['repo-a', 'repo-b'] }),
+        undefined
+      );
+
+      expect(startChat).toHaveBeenCalledTimes(1);
+      expect(prompt).toHaveBeenCalledTimes(2);
+      expect(planner.execute).toHaveBeenCalledTimes(1);
+      expect(planner.execute.mock.calls[0][1]).toMatchObject({ action: 'fix' });
+      expect(implementer.execute).toHaveBeenCalledTimes(1);
+      expect(reviewer.execute).toHaveBeenCalledTimes(2);
     });
 
     it('plans, implements and re-reviews the same repo on resolve-all', async () => {

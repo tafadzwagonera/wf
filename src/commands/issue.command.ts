@@ -1567,13 +1567,22 @@ export class IssueCommand extends CommandRunner {
     ticketArtifact: TicketArtifact, planArtifact: PlanArtifact, ctx: ResolvedWorkflowContext
   ): Promise<void> {
     if (ctx.options?.silent || !this.isInteractiveSession() || planArtifact.fromCache) return;
-    const startChat = await this.promptService.confirm({ message: 'Would you like to discuss the plan?', default: false });
-    if (!startChat) return;
-    await this.startInteractiveChat({
-      ticketKey: ticketArtifact.ticketKey, stage: 'plan' as ConvWorkflowStage,
-      workflowState: { ticketContent: ticketArtifact.content, plan: planArtifact.plan },
-      repoDir: resolveRepoBasePath(ctx.repos[0]), trackerName: ctx.trackerName,
-      artifactDir: path.dirname(ticketArtifact.path),
+    let planAction = await this.promptPlanChatAction();
+    while (planAction === 'discuss') {
+      await this.startInteractiveChat({
+        ticketKey: ticketArtifact.ticketKey, stage: 'plan' as ConvWorkflowStage,
+        workflowState: { ticketContent: ticketArtifact.content, plan: planArtifact.plan },
+        repoDir: resolveRepoBasePath(ctx.repos[0]), trackerName: ctx.trackerName,
+        artifactDir: path.dirname(ticketArtifact.path),
+      });
+      planAction = await this.promptPlanChatAction();
+    }
+  }
+
+  private promptPlanChatAction(): Promise<'discuss' | 'exit'> {
+    return this.promptService.select<'discuss' | 'exit'>({
+      message: 'What would you like to do with the plan?',
+      choices: [{ name: 'Discuss the plan', value: 'discuss' }, { name: 'Exit stage', value: 'exit' }],
     });
   }
 
@@ -2318,11 +2327,12 @@ export class IssueCommand extends CommandRunner {
     this.printOverwriteWarning(reviewArtifact, reviewContext);
     this.agents.reviewer.persistArtifact(reviewArtifact, ticketArtifact.ticketKey);
     if (!options?.silent) this.presenter.progress('  Saved to ' + reviewArtifact.path);
-    const choice = await this.promptReviewResolution(reviewArtifact, options);
-    if (choice === 'discuss') {
+    let choice = await this.promptReviewResolution(reviewArtifact, options);
+    while (choice === 'discuss') {
       await this.startReviewChat(
         ticketArtifact, planArtifact, reviewArtifact, reviewContext.ticketKey, reviewContext.repos, options
       );
+      choice = await this.promptReviewResolution(reviewArtifact, options);
     }
     return choice;
   }
