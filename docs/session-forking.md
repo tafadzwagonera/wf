@@ -1,6 +1,6 @@
 # Session Forking Workflow
 
-When the review stage resumes the implementer's provider session, it inherits the full implementation context — but a long or complex session risks polluting the review with implementation-biased reasoning. `shouldForkReviewSession` (`src/commands/issue.command.ts:92`) decides whether the review should *fork* the resumed session (`--fork-session`: inherit context, write to a fresh session) instead of continuing it in place. Forking triggers when the plan's `estimatedComplexity` is `high` or the implement stage needed more than `FORK_PASS_THRESHOLD` (5) passes — but only when there is a session to fork from. The fork decision is structurally subordinate to the session-resumption choice: if the user (or a non-resumable backend, or a missing candidate) selects "Start a new session", the resume ID is cleared upstream and `shouldForkReviewSession` short-circuits to `false` before complexity or pass count are consulted.
+In `wf issue` the review resumes only its own interrupted session or a user-provided id (`resolveReviewResumeId`, `src/commands/issue.command.ts:125`), and otherwise starts fresh with the plan summary; a resumed session inherits its full context, but a long or complex one risks polluting the review with implementation-biased reasoning. `shouldForkReviewSession` (`src/commands/issue.command.ts:115`) decides whether the review should *fork* the resumed session (`--fork-session`: inherit context, write to a fresh session) instead of continuing it in place. Forking triggers when the plan's `estimatedComplexity` is `high` or the implement stage needed more than `FORK_PASS_THRESHOLD` (5) passes — but only when there is a session to fork from. The fork decision is structurally subordinate to the session-resumption choice: if the user (or a non-resumable backend, or a missing candidate) selects "Start a new session", the resume ID is cleared upstream and `shouldForkReviewSession` short-circuits to `false` before complexity or pass count are consulted.
 
 ## Call Stacks
 
@@ -10,8 +10,7 @@ The resume candidate is recorded during earlier stages and recovered by fingerpr
 ## Call Stack: executeReviewStage(...) — resolving the resume candidate
 executeReviewStage(ticketArtifact, planArtifact, ...)              // issue.command.ts:1705
   └── resolveReviewFork(sessionState, implementerResult, planArtifact)   // issue.command.ts:1732
-        ├── implId = implementerResult.sessionId                   // issue.command.ts:1737
-        └── prepareReviewSession(sessionState, implId)             // issue.command.ts:1752
+        └── prepareReviewSession(sessionState)                     // issue.command.ts:1982
               └── prepareStageSession(sessionState, 'review')      // issue.command.ts:1424
                     ├── sessionService.validateForStage(...)       // session.service.ts:329
                     │     └── resolveCompatibleProviderSession()   // session.service.ts:524
@@ -32,18 +31,18 @@ The selection then gates the fork decision and the final CLI invocation:
 ```
 ## Call Stack: resolveReviewFork(...) — fork decision through to CLI args
 resolveReviewFork(...)                                             // issue.command.ts:1732
-  ├── prepareReviewSession(sessionState, implId)                   // issue.command.ts:1752
+  ├── prepareReviewSession(sessionState)                           // issue.command.ts:1982
   │     ├── createStageSessionContext(selection, ...)              // issue.command.ts:1446
   │     │     └── resumeProviderSessionId =
   │     │           selection.kind === 'new' ? undefined : selection.providerSessionId  // issue.command.ts:1449
-  │     └── resumeId = selection?.kind === 'new'
-  │           ? undefined                                          // issue.command.ts:1756-1757 — fallback skipped
-  │           : resumeProviderSessionId ?? implementSessionId      // issue.command.ts:1758 — fallback only when
-  │                                                                //   selection is absent (!sessionState, :1427)
-  └── shouldForkReviewSession(estimatedComplexity, passCount, resumeId)  // issue.command.ts:1740-1742
-        ├── if (!resumeSessionId) return false                     // issue.command.ts:97 — short-circuits 'new'
-        ├── if (estimatedComplexity === 'high') return true        // issue.command.ts:98
-        └── return passCount > FORK_PASS_THRESHOLD                 // issue.command.ts:99 (threshold = 5, :90)
+  │     └── resumeId = resolveReviewResumeId(selection, resumeProviderSessionId)  // issue.command.ts:1984
+  │           ├── 'provided'                → resumeId           // issue.command.ts:127
+  │           ├── 'latest' + stage 'review' → resumeId           // issue.command.ts:128
+  │           └── anything else             → undefined          // issue.command.ts:129 — fresh review
+  └── shouldForkReviewSession(estimatedComplexity, passCount, resumeId)  // issue.command.ts:1970-1972
+        ├── if (!resumeSessionId) return false                     // issue.command.ts:120 — short-circuits 'new'
+        ├── if (estimatedComplexity === 'high') return true        // issue.command.ts:121
+        └── return passCount > FORK_PASS_THRESHOLD                 // issue.command.ts:122 (threshold = 5, :113)
   └── runReviewLoop({ ...sessionContext, forkSession, ... })       // issue.command.ts:1715-1717
         └── reviewer.execute → reviewCode → runStagePrompt         // reviewer.agent.ts:179,
               │                                                    //   review-stage.service.ts:261,
@@ -71,7 +70,7 @@ ProviderSessionSelection
   | { kind: "provided", providerSessionId: "<user-entered>" }
   | { kind: "new" }                                  // discards the candidate
 
-// 3. prepareReviewSession() — selection collapsed to a resume ID (issue.command.ts:1756-1761)
+// 3. prepareReviewSession() — selection collapsed to a resume ID (issue.command.ts:1982-1994)
 StageSessionResult {
   providerSessionSelection: { kind: "new" },
   sessionContext: {
@@ -90,9 +89,9 @@ CliRunnerParams {
 
 | Selection path | `resumeSessionId` | `shouldForkReviewSession` | CLI args |
 | --- | --- | --- | --- |
-| "Resume latest" / non-interactive with candidate | candidate ID | `true` if complexity `high` or `passCount > 5` | `--resume <id>` (+ `--fork-session` when `true`) |
+| "Resume latest" with an interrupted review candidate | candidate ID | `true` if complexity `high` or `passCount > 5` | `--resume <id>` (+ `--fork-session` when `true`) |
 | "Use an existing session" | user-entered ID | same gating | same as above |
-| "Start a new session" / no candidate / non-resumable backend | `undefined` | always `false` | neither flag — fresh session |
-| `!sessionState` (session tracking unavailable) | `implementSessionId` fallback | gated by complexity/passCount | `--resume <implId>` (+ `--fork-session` when `true`) |
+| "Resume latest" with a plan or implement candidate | `undefined` | always `false` | neither flag — fresh session |
+| "Start a new session" / no candidate / non-resumable backend / `!sessionState` | `undefined` | always `false` | neither flag — fresh session |
 
 Line references were verified against the source at the time of writing (commit `09dfe0d2`); treat them as orientation, not as a contract.

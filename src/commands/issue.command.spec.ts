@@ -47,7 +47,10 @@ jest.mock('../common/utils/provider-session-prompt', () => ({
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { CommandMeta } from 'nest-commander/src/constants';
-import { IssueCommand, shouldForkReviewSession, FORK_PASS_THRESHOLD } from './issue.command';
+import {
+  IssueCommand, shouldForkReviewSession, resolveReviewResumeId, FORK_PASS_THRESHOLD,
+} from './issue.command';
+import type { ProviderSessionSelection } from '../common/utils/provider-session-prompt';
 import { ReviewPresenter } from '../common/presentation/review-presenter.service';
 import { GitService } from '../integrations/git/git.service';
 import * as ticketBuilderModule from '../review/build-review-resolution-ticket';
@@ -350,8 +353,62 @@ describe('IssueCommand', () => {
     });
     (selectProviderSession as jest.Mock).mockResolvedValue({ kind: 'new' });
 
-    const result = await (command as any).prepareReviewSession(createMockSessionState(), 'implement-session');
+    const result = await (command as any).prepareReviewSession(createMockSessionState());
 
+    expect(mockSessionService.validateForStage).toHaveBeenCalledTimes(1);
+    const promptCalls = (selectProviderSession as jest.Mock).mock.calls;
+    expect(promptCalls).toHaveLength(1);
+    expect(promptCalls[0][0].candidate.providerSessionId).toBe('old-session');
+    expect(result.sessionContext.resumeProviderSessionId).toBeUndefined();
+  });
+
+  it.each([
+    ['an implement candidate', 'implement', { kind: 'latest', stage: 'implement', providerSessionId: 'old-session' }, undefined],
+    ['a plan candidate', 'plan', { kind: 'latest', stage: 'plan', providerSessionId: 'old-session' }, undefined],
+    ['a review candidate', 'review', { kind: 'latest', stage: 'review', providerSessionId: 'early-session' }, 'early-session'],
+    ['a user-provided id', 'review', { kind: 'provided', providerSessionId: 'user-session' }, 'user-session'],
+  ])('resumes only review or provided sessions for %s', async (_label, candidateStage, selection, expected) => {
+    const command = await buildCommand();
+    (command as any).configService.get = jest.fn((key: string, defaultValue?: string) => {
+      if (key === 'stages.review.provider') return 'anthropic';
+      if (key === 'stages.review.backend') return 'cli';
+      return defaultValue;
+    });
+    mockSessionService.validateForStage.mockReturnValue({
+      canResume: true,
+      providerSessionCandidate: {
+        stage: candidateStage, provider: 'anthropic', backend: 'cli',
+        providerSessionId: selection.providerSessionId, recordedAt: '2026-09-28T10:00:00.000Z',
+      },
+      resumableProviderSessionId: selection.providerSessionId,
+      priorSummary: null,
+      warnings: [],
+    });
+    (selectProviderSession as jest.Mock).mockResolvedValue(selection);
+
+    const result = await (command as any).prepareReviewSession(createMockSessionState());
+
+    expect(mockSessionService.validateForStage).toHaveBeenCalledTimes(1);
+    const promptCalls = (selectProviderSession as jest.Mock).mock.calls;
+    expect(promptCalls).toHaveLength(1);
+    expect(promptCalls[0][0].candidate.stage).toBe(candidateStage);
+    expect(promptCalls[0][0].candidate.providerSessionId).toBe(selection.providerSessionId);
+    expect(result.sessionContext.resumeProviderSessionId).toBe(expected);
+  });
+
+  it('starts the review fresh when session tracking is unavailable', async () => {
+    const command = await buildCommand();
+    mockSessionService.validateForStage.mockReturnValue({
+      canResume: false,
+      providerSessionCandidate: null,
+      resumableProviderSessionId: null,
+      priorSummary: null,
+      warnings: [],
+    });
+
+    const result = await (command as any).prepareReviewSession(undefined);
+
+    expect(mockSessionService.validateForStage).not.toHaveBeenCalled();
     expect(result.sessionContext.resumeProviderSessionId).toBeUndefined();
   });
 
@@ -3619,6 +3676,27 @@ describe('IssueCommand', () => {
     it('returns true at the passCount boundary one above threshold', () => {
       expect(shouldForkReviewSession('medium', 6, 'session-123')).toBe(true);
     });
+  });
+
+  describe('resolveReviewResumeId', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it.each([
+      [{ kind: 'latest', stage: 'implement', providerSessionId: 's' }, 's', undefined],
+      [{ kind: 'latest', stage: 'plan', providerSessionId: 's' }, 's', undefined],
+      [{ kind: 'latest', stage: 'review', providerSessionId: 's' }, 's', 's'],
+      [{ kind: 'provided', providerSessionId: 's' }, 's', 's'],
+      [{ kind: 'new' }, 's', undefined],
+      [undefined, 's', undefined],
+      [{ kind: 'provided', providerSessionId: 's' }, undefined, undefined],
+    ] as [ProviderSessionSelection | undefined, string | undefined, string | undefined][])(
+      'maps selection %j with resume id %j to %j',
+      (selection, resumeId, expected) => {
+        expect(resolveReviewResumeId(selection, resumeId)).toBe(expected);
+      }
+    );
   });
 
   describe('scopeSessionContextToRepo', () => {

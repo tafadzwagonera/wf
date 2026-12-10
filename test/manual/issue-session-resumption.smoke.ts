@@ -19,6 +19,7 @@ async function main(): Promise<void> {
   assertCompiledArtifacts();
   runCompiledIssueFallbackScenario();
   runPriorCompatibleSessionScenario();
+  runCompatibleImplementSessionScenario();
   runInterruptedReviewEarlyRecordScenario();
   summarise(counts);
 }
@@ -56,6 +57,19 @@ const runPriorCompatibleSessionScenario = (): void => {
     setupPriorCompatibleSession(paths);
     const { status, output } = spawnWfIssueReview(paths);
     assertPriorCompatibleSessionResult(status, output, paths);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+};
+
+const runCompatibleImplementSessionScenario = (): void => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-session-implement-'));
+  try {
+    const paths = createScenarioPaths(tempRoot);
+    setupScenario(paths);
+    setupCompatibleImplementSession(paths);
+    const { status, output } = spawnWfIssueReview(paths);
+    assertCompatibleImplementSessionResult(status, output, paths);
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
@@ -113,10 +127,14 @@ const setupTicketArtifacts = (paths: ScenarioPaths): void => {
   const artifactDir = path.join(paths.homeDir, '.wf', path.basename(paths.repoDir), 'jira');
   fs.mkdirSync(artifactDir, { recursive: true });
   fs.writeFileSync(path.join(artifactDir, 'RESUME-1.md'), '# RESUME-1\n\nReview session fallback.\n');
+  writePlanArtifact(artifactDir, 'low');
+};
+
+const writePlanArtifact = (artifactDir: string, estimatedComplexity: 'low' | 'high'): void => {
   const planHash = hashPlanArtifactSources(['RESUME-1']);
   const planPath = path.join(artifactDir, buildPlanArtifactFilename({ hash: planHash, action: 'fix', format: 'json' }));
   fs.writeFileSync(planPath, JSON.stringify({
-    action: 'fix', summary: 'Review fallback', estimatedComplexity: 'low', steps: [], affectedFiles: [], affectedRepositories: [],
+    action: 'fix', summary: 'Review fallback', estimatedComplexity, steps: [], affectedFiles: [], affectedRepositories: [],
   }));
   writePlanArtifactManifest(buildPlanArtifactManifest({
     artifactPath: planPath, action: 'fix', format: 'json', hash: planHash, sourceName: 'RESUME-1', sourceKind: 'ticket', createdAt: new Date(),
@@ -128,7 +146,7 @@ const setupSessionState = (paths: ScenarioPaths): void => {
   fs.writeFileSync(paths.statePath, JSON.stringify({
     sessionId: 'wf-session', ticketKey: 'RESUME-1', toStage: 'review', action: 'fix', sourceType: 'ticket',
     customPlanRef: null, sourceBranch: 'main', createdAt: seededCreatedAt, updatedAt: new Date().toISOString(), completedAt: null,
-    stages: { implement: { config: { provider: 'anthropic', backend: 'cli' }, model: 'claude', modelsUsed: [], providerSessionId: 'stale-session', summary: null, startedAt: new Date().toISOString(), completedAt: new Date().toISOString() } },
+    stages: { review: { config: { provider: 'anthropic', backend: 'cli' }, model: 'claude', modelsUsed: [], providerSessionId: 'stale-session', summary: null, startedAt: new Date().toISOString(), completedAt: null } },
   }));
 };
 
@@ -152,13 +170,23 @@ const setupPriorCompatibleSession = (paths: ScenarioPaths): void => {
   writeCompatibleClaude(paths);
 };
 
+const setupCompatibleImplementSession = (paths: ScenarioPaths): void => {
+  fs.writeFileSync(paths.statePath, JSON.stringify({
+    sessionId: 'wf-session', ticketKey: 'RESUME-1', toStage: 'review', action: 'fix', sourceType: 'ticket',
+    customPlanRef: null, sourceBranch: 'main', createdAt: seededCreatedAt, updatedAt: new Date().toISOString(), completedAt: null,
+    stages: { implement: createCompletedStage('anthropic', 'cli', 'implement-session') },
+  }));
+  writePlanArtifact(path.join(paths.homeDir, '.wf', path.basename(paths.repoDir), 'jira'), 'high');
+  writeCompatibleClaude(paths);
+};
+
 const createCompletedStage = (provider: string, backend: string, providerSessionId: string) => ({
   config: { provider, backend }, model: 'test-model', modelsUsed: [], providerSessionId,
   summary: null, startedAt: new Date().toISOString(), completedAt: new Date().toISOString(),
 });
 
 const fakeReviewResultJson = JSON.stringify({
-  summary: 'ok', issues: [], executionMode: 'cli', repairStrategy: null, traceProvenance: 'best-effort',
+  summary: 'ok', issues: [], executionMode: 'cli', repairStrategy: null, traceProvenance: 'unavailable',
   callStack: null, stateTransition: null, suggestions: [], approved: true,
 });
 
@@ -186,7 +214,7 @@ if(resumeReady&&a.includes('--resume')&&a.includes('early-session')){
 };
 
 const writeCompatibleClaude = (paths: ScenarioPaths): void => {
-  const script = `#!/usr/bin/env node\nconst fs=require('fs'),a=process.argv.slice(2),p=${JSON.stringify(paths.invocationPath)};fs.appendFileSync(p,JSON.stringify(a)+'\\n');if(a.includes('--json-schema')&&(!a.includes('--resume')||!a.includes('plan-session'))){console.error('expected plan session');process.exit(1)}console.log(JSON.stringify({type:'result',subtype:'success',structured_output:${fakeReviewResultJson},session_id:'compatible-session'}));`;
+  const script = `#!/usr/bin/env node\nconst fs=require('fs'),a=process.argv.slice(2),p=${JSON.stringify(paths.invocationPath)};fs.appendFileSync(p,JSON.stringify(a)+'\\n');if(a.includes('--json-schema')&&(a.includes('--resume')||a.includes('--fork-session'))){console.error('expected fresh review session');process.exit(1)}console.log(JSON.stringify({type:'result',subtype:'success',structured_output:${fakeReviewResultJson},session_id:'compatible-session'}));`;
   fs.writeFileSync(path.join(paths.binDir, 'claude'), script);
   fs.chmodSync(path.join(paths.binDir, 'claude'), 0o755);
 };
@@ -227,12 +255,28 @@ const assertPriorCompatibleSessionResult = (status: number | null, output: strin
     const state = JSON.parse(fs.readFileSync(paths.statePath, 'utf8'));
     assert.strictEqual(status, 0, output);
     assert.strictEqual(invocations.length, 1, JSON.stringify(invocations));
-    assert.ok(invocations[0].includes('plan-session'));
+    assert.strictEqual(invocations[0].includes('--resume'), false, JSON.stringify(invocations[0]));
     assert.strictEqual(invocations[0].includes('implement-session'), false);
     assert.strictEqual(state.stages.review.providerSessionId, 'compatible-session');
-    pass('Compiled wf issue resumes the older compatible session after an incompatible completed stage');
+    pass('Compiled wf issue starts the review fresh instead of resuming a prior stage session');
   } catch (error) {
-    fail('Compiled wf issue did not select the older compatible session', String(error));
+    fail('Compiled wf issue did not start the review fresh', String(error));
+  }
+};
+
+const assertCompatibleImplementSessionResult = (status: number | null, output: string, paths: ScenarioPaths): void => {
+  try {
+    const invocations = readInvocations(paths.invocationPath).filter(isReviewInvocation);
+    const state = JSON.parse(fs.readFileSync(paths.statePath, 'utf8'));
+    assert.strictEqual(status, 0, output);
+    assert.strictEqual(invocations.length, 1, JSON.stringify(invocations));
+    assert.strictEqual(invocations[0].includes('--resume'), false, JSON.stringify(invocations[0]));
+    assert.strictEqual(invocations[0].includes('implement-session'), false, JSON.stringify(invocations[0]));
+    assert.strictEqual(invocations[0].includes('--fork-session'), false, JSON.stringify(invocations[0]));
+    assert.strictEqual(state.stages.review.providerSessionId, 'compatible-session');
+    pass('Compiled wf issue starts a fresh, unforked review despite a compatible implement session');
+  } catch (error) {
+    fail('Compiled wf issue resumed or forked the implement session for review', String(error));
   }
 };
 

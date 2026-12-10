@@ -122,6 +122,15 @@ export const shouldForkReviewSession = (
   return passCount !== undefined && passCount > FORK_PASS_THRESHOLD;
 };
 
+export const resolveReviewResumeId = (
+  selection: ProviderSessionSelection | undefined,
+  resumeId: string | undefined
+): string | undefined => {
+  if (selection?.kind === 'provided') return resumeId;
+  if (selection?.kind === 'latest' && selection.stage === 'review') return resumeId;
+  return undefined;
+};
+
 type UiDesignScreenshotsOption = { uiDesignScreenshots?: boolean | string[] } | undefined;
 
 export const isUiDesignScreenshotsRequested = (options: UiDesignScreenshotsOption): boolean =>
@@ -1947,7 +1956,7 @@ export class IssueCommand extends CommandRunner {
 
   /**
    * @param sessionState - current workflow session state
-   * @param implementerResult - result from the implement stage (passCount, sessionId)
+   * @param implementerResult - result from the implement stage (passCount)
    * @param planArtifact - plan artifact carrying estimatedComplexity
    * @returns prepared session context and whether the review CLI session should be forked
    */
@@ -1956,8 +1965,7 @@ export class IssueCommand extends CommandRunner {
     implementerResult: ImplementerResult | undefined,
     planArtifact: PlanArtifact | undefined,
   ): Promise<{ prepared: StageSessionResult; forkSession: boolean }> {
-    const implId = implementerResult?.type === 'implementation' ? implementerResult.sessionId : undefined;
-    const prepared = await this.prepareReviewSession(sessionState, implId);
+    const prepared = await this.prepareReviewSession(sessionState);
     const passCount = implementerResult?.type === 'implementation' ? implementerResult.passCount : undefined;
     const forkSession = shouldForkReviewSession(
       planArtifact?.plan.estimatedComplexity, passCount, prepared.sessionContext.resumeProviderSessionId
@@ -1971,13 +1979,11 @@ export class IssueCommand extends CommandRunner {
     await sessionRef.update(session => this.sessionService.recordProviderSessionId(session, 'review', sessionId));
   }
 
-  private async prepareReviewSession(
-    sessionState: SessionState | undefined, implementSessionId: string | undefined
-  ): Promise<StageSessionResult> {
+  private async prepareReviewSession(sessionState: SessionState | undefined): Promise<StageSessionResult> {
     const prepared = await this.prepareStageSession(sessionState, 'review');
-    const resumeId = prepared.providerSessionSelection?.kind === 'new'
-      ? undefined
-      : prepared.sessionContext.resumeProviderSessionId ?? implementSessionId ?? undefined;
+    const resumeId = resolveReviewResumeId(
+      prepared.providerSessionSelection, prepared.sessionContext.resumeProviderSessionId
+    );
     return {
       providerSessionSelection: prepared.providerSessionSelection,
       sessionContext: { ...prepared.sessionContext, resumeProviderSessionId: resumeId },
