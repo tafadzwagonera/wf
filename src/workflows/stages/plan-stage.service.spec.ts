@@ -603,6 +603,81 @@ describe('PlanStageService', () => {
     );
   });
 
+  it('uses completion fallback when a zero-dispatch plan cannot be repaired', async () => {
+    const { service, aiService, stageAgentService } = await buildService(true);
+    const response = '{"action":"fix"}';
+    const error = new AiProviderError('Failed to parse resolution plan from agent response', {
+      response, sessionId: 'repair-session', subAgentDispatches: 0,
+    }, true, 'parse');
+    const mockGenerateAgentPlan = stageAgentService.generatePlan as jest.Mock;
+    const mockValidatePlanJson = aiService.validatePlanJson as jest.Mock;
+    const mockGenerateFallback = aiService.generatePlan as jest.Mock;
+    mockGenerateAgentPlan.mockRejectedValueOnce(error);
+    mockValidatePlanJson.mockRejectedValueOnce(new Error('Repair failed'));
+
+    const result = await service.generatePlan('Ticket body', { action: 'fix' });
+
+    expect(mockGenerateAgentPlan).toHaveBeenCalledTimes(1);
+    expect(mockGenerateAgentPlan.mock.calls[0][0]).toEqual(expect.objectContaining({ issueContent: 'Ticket body' }));
+    expect(mockValidatePlanJson).toHaveBeenCalledTimes(1);
+    expect(mockValidatePlanJson.mock.calls[0]).toEqual([response]);
+    expect(mockGenerateFallback).toHaveBeenCalledTimes(1);
+    expect(mockGenerateFallback.mock.calls[0]).toEqual([
+      'fix', 'Ticket body', expect.objectContaining({ agentAnalysis: response }),
+    ]);
+    expect(result).toMatchObject({ plan: mockPlan, sessionId: 'repair-session' });
+    expect(result.subAgentDispatches).toBeUndefined();
+  });
+
+  it.each([0, 1, undefined])('preserves dispatch count %s when repairing a plan', async count => {
+    const { service, aiService, stageAgentService } = await buildService(true);
+    const response = '{"action":"fix"}';
+    const error = new AiProviderError('Failed to parse resolution plan from agent response', {
+      response, sessionId: 'repair-session', subAgentDispatches: count,
+    }, true, 'parse');
+    const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+    const mockValidatePlanJson = aiService.validatePlanJson as jest.Mock;
+    mockGeneratePlan.mockRejectedValueOnce(error).mockResolvedValueOnce({ plan: mockPlan, subAgentDispatches: 1 });
+
+    const result = await service.generatePlan('Ticket body', { action: 'fix' });
+
+    expect(mockGeneratePlan).toHaveBeenCalledTimes(count === 0 ? 2 : 1);
+    expect(mockGeneratePlan.mock.calls[0][0]).toEqual(expect.objectContaining({ issueContent: 'Ticket body' }));
+    expect(mockValidatePlanJson).toHaveBeenCalledTimes(1);
+    expect(mockValidatePlanJson.mock.calls[0]).toEqual([response]);
+    if (count === 0) {
+      expect(mockGeneratePlan.mock.calls[1][0].planQualityFeedback).toEqual(
+        expect.arrayContaining([expect.stringContaining('[risk-evidence-delegation-required]')])
+      );
+      expect(result.subAgentDispatches).toBe(1);
+    } else {
+      expect(result.subAgentDispatches).toBe(count);
+    }
+  });
+
+  it('persists the delegation violation when both repaired attempts lack dispatches', async () => {
+    const { service, aiService, stageAgentService } = await buildService(true);
+    const response = '{"action":"fix"}';
+    const error = new AiProviderError('Failed to parse resolution plan from agent response', {
+      response, subAgentDispatches: 0,
+    }, true, 'parse');
+    const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+    const mockValidatePlanJson = aiService.validatePlanJson as jest.Mock;
+    mockGeneratePlan.mockRejectedValue(error);
+
+    const result = await service.generatePlan('Ticket body', { action: 'fix' });
+
+    expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+    expect(mockGeneratePlan.mock.calls[1][0].planQualityFeedback).toEqual(
+      expect.arrayContaining([expect.stringContaining('[risk-evidence-delegation-required]')])
+    );
+    expect(mockValidatePlanJson).toHaveBeenCalledTimes(2);
+    expect(mockValidatePlanJson.mock.calls).toEqual([[response], [response]]);
+    expect(result.plan.risks).toEqual(expect.arrayContaining([expect.objectContaining({
+      description: expect.stringContaining('[plan-quality] [risk-evidence-delegation-required]'),
+    })]));
+  });
+
   it('returns repaired plan and preserves sessionId when validation succeeds', async () => {
     const { service, aiService, stageAgentService } = await buildService(true);
     const proseError = new AiProviderError(
@@ -751,6 +826,55 @@ describe('PlanStageService', () => {
     );
   });
 
+  it.each(['low', 'medium', 'high'])('retries %s risks without delegation', async severity => {
+    const { service, stageAgentService } = await buildService(true);
+    const plan = { ...mockPlan, risks: [{ description: 'A risk', severity }] };
+    const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+    mockGeneratePlan.mockResolvedValueOnce({ plan, subAgentDispatches: 0 })
+      .mockResolvedValueOnce({ plan, subAgentDispatches: 1 });
+
+    const result = await service.generatePlan('Ticket body', { action: 'fix' });
+
+    expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+    expect(mockGeneratePlan.mock.calls[1][0].planQualityFeedback).toEqual(
+      expect.arrayContaining([expect.stringContaining('[risk-evidence-delegation-required]')])
+    );
+    expect(result).toMatchObject({ subAgentDispatches: 1 });
+  });
+
+  it('persists a delegation violation after the retry', async () => {
+    const { service, stageAgentService } = await buildService(true);
+    const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+    mockGeneratePlan.mockResolvedValue({ plan: mockPlan, subAgentDispatches: 0 });
+
+    const result = await service.generatePlan('Ticket body', { action: 'fix' });
+
+    expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+    const feedback = mockGeneratePlan.mock.calls[1][0].planQualityFeedback as string[];
+    expect(feedback.filter(item => item.includes('risk-evidence-delegation-required'))).toHaveLength(1);
+    expect(result.plan.risks).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        description: expect.stringContaining('[plan-quality] [risk-evidence-delegation-required]'),
+      }),
+    ]));
+  });
+
+  it.each([
+    { count: 1, risks: mockPlan.risks },
+    { count: undefined, risks: mockPlan.risks },
+    { count: 0, risks: [] },
+  ])('accepts a plan with count $count and risks $risks', async ({ count, risks }) => {
+    const { service, stageAgentService } = await buildService(true);
+    const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+    mockGeneratePlan.mockResolvedValue({ plan: { ...mockPlan, risks }, subAgentDispatches: count });
+
+    const result = await service.generatePlan('Ticket body', { action: 'fix' });
+
+    expect(mockGeneratePlan).toHaveBeenCalledTimes(1);
+    expect(mockGeneratePlan.mock.calls[0][0]).toEqual(expect.objectContaining({ issueContent: 'Ticket body' }));
+    expect(result).toMatchObject({ subAgentDispatches: count });
+  });
+
   it('retries once with plan-quality feedback when the first standard plan is semantically invalid', async () => {
     const { service, aiService } = await buildService();
     (aiService.generatePlan as jest.Mock)
@@ -801,6 +925,9 @@ describe('PlanStageService', () => {
     expect(calls[0][0].resumeProviderSessionId).toBe('supplied-session');
     expect(calls[1][0].resumeProviderSessionId).toBe('supplied-session');
     expect(calls[1][0].planQualityFeedback).toEqual(expect.arrayContaining([expect.stringContaining('[rename-target-required]')]));
+    expect(calls[1][0].planQualityFeedback).toEqual(
+      expect.arrayContaining([expect.stringContaining('[risk-evidence-delegation-required]')])
+    );
   });
 
   it('prints the blocking violations before retrying plan generation with feedback', async () => {

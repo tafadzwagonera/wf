@@ -170,6 +170,7 @@ const cliChatRetryPrompt
   = 'Your previous response did not include a usable result. Please respond with the requested content directly.';
 
 type CliPassResult = {
+  subAgentDispatches: number;
   costUsd?: number;
   diagnostics: string[];
   hadContent: boolean;
@@ -194,6 +195,7 @@ type CliChatPassOpts = {
 };
 
 type CliStagePassOpts = {
+  onSubAgentDispatches?: SubAgentDispatchCallback;
   forkSession?: boolean;
   jsonSchema?: string;
   model: string;
@@ -268,6 +270,17 @@ const summarizeAnthropicToolInput = (name: string, input: Record<string, unknown
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
+
+type SubAgentDispatchCallback = (count: number) => void;
+
+const countSubAgentDispatches = (message: ClaudeCliMessage): number => {
+  if (message.type !== 'assistant' || message.parent_tool_use_id || !isRecord(message.message)) return 0;
+  const content = message.message.content;
+  if (!Array.isArray(content)) return 0;
+  return content.filter(isRecord).filter(block =>
+    block.type === 'tool_use' && typeof block.name === 'string' && subAgentToolNames.has(block.name)
+  ).length;
+};
 
 type ToolActivityContext = { label: string; subAgentBriefs?: SubAgentBriefs };
 
@@ -484,6 +497,7 @@ type ReviewCodeOpts = {
 };
 
 type StagePromptParams = {
+  onSubAgentDispatches?: SubAgentDispatchCallback;
   backendOverride?: WfBackendMode;
   providerOverride?: 'anthropic' | 'openai';
   structuredOutput?: AIRequest['structuredOutput'];
@@ -501,6 +515,16 @@ type StagePromptParams = {
   screenshots?: UiDesignScreenshot[];
   stage: AgentStageName;
   systemPrompt: string;
+};
+
+type StageGeneratePlanParams = GeneratePlanParams & {
+  onProgress?: StageProgressCallback;
+  priorStageSummary?: string;
+  resumeProviderSessionId?: string;
+};
+
+type StageGeneratePlanResult = {
+  plan: ResolutionPlan; sessionId?: string; modelUsed?: string; subAgentDispatches?: number;
 };
 
 type ChatTurnParams = {
@@ -982,6 +1006,7 @@ export const extractCliResultContent = (
 };
 
 type CliPassAccumulator = {
+  subAgentDispatches: number;
   costUsd?: number;
   diagnostics: string[];
   lastAssistantText: string;
@@ -1036,6 +1061,7 @@ const accumulateCliMessage = (
   acc.sessionId = observeProviderSessionId(message.session_id, acc.sessionId, onProviderSessionId);
   acc.costUsd = (message as { total_cost_usd?: number }).total_cost_usd ?? acc.costUsd;
   emitCliProgress(message, acc.subAgentBriefs, onProgress);
+  acc.subAgentDispatches += countSubAgentDispatches(message);
   const assistantText = extractAssistantText(message);
   if (assistantText) acc.lastAssistantText = assistantText;
   applyCliResultToAcc(acc, message);
@@ -1051,13 +1077,13 @@ const finalizeCliPass = (acc: CliPassAccumulator): CliPassResult => {
   return {
     result, source, stopReason: acc.stopReason,
     sessionId: acc.sessionId, hadContent, diagnostics: acc.diagnostics,
-    costUsd: acc.costUsd,
+    costUsd: acc.costUsd, subAgentDispatches: acc.subAgentDispatches,
   };
 };
 
 const createCliPassAccumulator = (): CliPassAccumulator => ({
   result: '', source: undefined, stopReason: undefined, sessionId: undefined, lastAssistantText: '', diagnostics: [],
-  subAgentBriefs: new Map(),
+  subAgentBriefs: new Map(), subAgentDispatches: 0,
 });
 
 const processCliPassMessages = async (
@@ -1518,19 +1544,26 @@ export class StageAgentService {
     ) as WfAiProviderName;
   }
 
-  async generatePlan(params: GeneratePlanParams & {
-    onProgress?: StageProgressCallback;
-    priorStageSummary?: string;
-    resumeProviderSessionId?: string;
-  }): Promise<{ plan: ResolutionPlan; sessionId?: string; modelUsed?: string }> {
+  async generatePlan(params: StageGeneratePlanParams): Promise<StageGeneratePlanResult> {
     const screenshots = toPlanScreenshots(params.uiDesignScreenshots);
-    const { content: response, sessionId, modelUsed } = await this.runStagePrompt({
-      stage: 'plan', prompt: await buildStagePlanPrompt(params, this.configService), systemPrompt: planSystemPrompt,
-      repoDir: process.cwd(), readDirs: params.contextRepoDirs, onProgress: params.onProgress,
-      priorStageSummary: params.priorStageSummary, resumeProviderSessionId: params.resumeProviderSessionId,
-      ...(screenshots.length ? { screenshots } : {}),
-    });
-    return this.parseStagePlanResponse(response, sessionId, modelUsed);
+    let subAgentDispatches: number | undefined;
+    try {
+      const { content: response, sessionId, modelUsed } = await this.runStagePrompt({
+        stage: 'plan', prompt: await buildStagePlanPrompt(params, this.configService), systemPrompt: planSystemPrompt,
+        repoDir: process.cwd(), readDirs: params.contextRepoDirs, onProgress: params.onProgress,
+        priorStageSummary: params.priorStageSummary, resumeProviderSessionId: params.resumeProviderSessionId,
+        onSubAgentDispatches: count => { subAgentDispatches = (subAgentDispatches ?? 0) + count; },
+        ...(screenshots.length ? { screenshots } : {}),
+      });
+      return { ...this.parseStagePlanResponse(response, sessionId, modelUsed), subAgentDispatches };
+    } catch (error) { return this.rethrowPlanParseError(error, subAgentDispatches); }
+  }
+
+  private rethrowPlanParseError(error: unknown, subAgentDispatches?: number): never {
+    if (isAiProviderErrorLike(error) && error.category === 'parse' && subAgentDispatches !== undefined) {
+      error.details = { ...error.details, subAgentDispatches };
+    }
+    throw error;
   }
 
   private parseStagePlanResponse(
@@ -2128,6 +2161,7 @@ export class StageAgentService {
         : params.jsonSchema ?? this.resolveStageJsonSchema(params.stage),
       resumeProviderSessionId: params.resumeProviderSessionId, onProgress: params.onProgress,
       onProviderSessionId: params.onProviderSessionId, responseValidator: params.responseValidator,
+      onSubAgentDispatches: params.onSubAgentDispatches,
       forkSession: params.forkSession, screenshots: params.screenshots, readDirs: params.readDirs,
     };
   }
@@ -2304,6 +2338,14 @@ export class StageAgentService {
     opts: CliStagePassOpts & { passNumber: number },
     args: ReturnType<typeof buildCliArgs>,
     prompt: string
+  ): Promise<CliPassResult> {
+    const result = await this.streamCliPass(opts, args, prompt);
+    opts.onSubAgentDispatches?.(result.subAgentDispatches);
+    return result;
+  }
+
+  private async streamCliPass(
+    opts: CliStagePassOpts & { passNumber: number }, args: ReturnType<typeof buildCliArgs>, prompt: string
   ): Promise<CliPassResult> {
     return processCliPassMessages(
       args,

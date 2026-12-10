@@ -3013,6 +3013,109 @@ describe('StageAgentService', () => {
       jest.restoreAllMocks();
     });
 
+    it.each([0, 2])('preserves %i dispatches on schema exhaustion', async count => {
+      const response = JSON.stringify({ action: 'fix', summary: 'bad' });
+      spawnCli.mockImplementation(async function* () {
+        yield { type: 'assistant', message: { content: Array.from({ length: count / 2 }, () => ({
+          type: 'tool_use', name: 'Agent', input: {},
+        })) } };
+        yield { type: 'result', subtype: 'success', result: response, session_id: 'count-session' };
+      });
+      const service = new StageAgentService(createClaudeCliPlanConfigService());
+
+      const error = await service.generatePlan({ action: 'fix', issueContent: 'Count failure' }).catch(err => err);
+
+      expect(spawnCli).toHaveBeenCalledTimes(2);
+      expect(spawnCli.mock.calls[0][2]).toContain('Count failure');
+      expect(error).toMatchObject({ category: 'parse', recoverable: true, details: {
+        response, sessionId: 'count-session', subAgentDispatches: count,
+      } });
+    });
+
+    it.each([0, 2])('preserves %i dispatches on invalid structured output', async count => {
+      const response = { action: 'fix' };
+      spawnCli.mockReturnValue((async function* () {
+        yield { type: 'assistant', message: { content: Array.from({ length: count }, () => ({
+          type: 'tool_use', name: 'Agent', input: {},
+        })) } };
+        yield { type: 'result', subtype: 'success', structured_output: response, session_id: 'structured-session' };
+      })());
+      const service = new StageAgentService(createClaudeCliPlanConfigService());
+
+      const error = await service.generatePlan({ action: 'fix', issueContent: 'Structured failure' }).catch(err => err);
+
+      expect(spawnCli).toHaveBeenCalledTimes(1);
+      expect(spawnCli.mock.calls[0][2]).toContain('Structured failure');
+      expect(error).toMatchObject({ category: 'parse', recoverable: true, details: {
+        response: JSON.stringify(response), sessionId: 'structured-session', subAgentDispatches: count,
+      } });
+    });
+
+    it.each(['parse', 'api'] as const)('preserves unobserved %s errors', async category => {
+      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const error = new AiProviderError('failure', { response: 'invalid' }, true, category);
+      const mockRunStagePrompt = jest.spyOn(service as never, 'runStagePrompt').mockRejectedValue(error as never);
+
+      const result = await service.generatePlan({ action: 'fix', issueContent: 'Failure' }).catch(err => err);
+
+      expect(mockRunStagePrompt).toHaveBeenCalledTimes(1);
+      expect(mockRunStagePrompt.mock.calls[0][0]).toEqual(expect.objectContaining({ stage: 'plan' }));
+      expect(result).toBe(error);
+      expect(result.details).toEqual({ response: 'invalid' });
+    });
+
+    it('counts only top-level sub-agent dispatches', async () => {
+      spawnCli.mockReturnValue((async function* () {
+        yield { type: 'assistant', message: { content: [
+          { type: 'tool_use', name: 'Agent', input: {} },
+          { type: 'tool_use', name: 'Task', input: {} },
+          { type: 'tool_use', name: 'Read', input: {} },
+        ] } };
+        yield { type: 'assistant', parent_tool_use_id: 'parent', message: { content: [
+          { type: 'tool_use', name: 'Agent', input: {} },
+        ] } };
+        yield { type: 'result', subtype: 'success', result: JSON.stringify({
+          action: 'fix', summary: 'Fix it', steps: ['step 1'], affectedFiles: [], risks: [],
+        }) };
+      })());
+      const service = new StageAgentService(createClaudeCliPlanConfigService());
+
+      const result = await service.generatePlan({ action: 'fix', issueContent: 'Fix callback' });
+
+      expect(spawnCli).toHaveBeenCalledTimes(1);
+      expect(spawnCli.mock.calls[0][2]).toContain('Fix callback');
+      expect(result).toMatchObject({ subAgentDispatches: 2 });
+    });
+
+    it('returns zero when the CLI only reads', async () => {
+      spawnCli.mockReturnValue((async function* () {
+        yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: {} }] } };
+        yield { type: 'result', subtype: 'success', result: JSON.stringify({
+          action: 'fix', summary: 'Fix it', steps: ['step 1'], affectedFiles: [], risks: [],
+        }) };
+      })());
+      const service = new StageAgentService(createClaudeCliPlanConfigService());
+
+      const result = await service.generatePlan({ action: 'fix', issueContent: 'Fix callback' });
+
+      expect(spawnCli).toHaveBeenCalledTimes(1);
+      expect(spawnCli.mock.calls[0][2]).toContain('Fix callback');
+      expect(result).toMatchObject({ subAgentDispatches: 0 });
+    });
+
+    it('leaves the count undefined when the backend does not report it', async () => {
+      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const mockRunStagePrompt = jest.spyOn(service as never, 'runStagePrompt').mockResolvedValue({
+        content: JSON.stringify({ action: 'fix', summary: 'Fix it', steps: ['step 1'], affectedFiles: [], risks: [] }),
+      } as never);
+
+      const result = await service.generatePlan({ action: 'fix', issueContent: 'Fix callback' });
+
+      expect(mockRunStagePrompt).toHaveBeenCalledTimes(1);
+      expect(mockRunStagePrompt.mock.calls[0][0]).toEqual(expect.objectContaining({ stage: 'plan' }));
+      expect(result).toMatchObject({ subAgentDispatches: undefined });
+    });
+
     it('grants the plan CLI access to context repositories', async () => {
       spawnCli.mockReturnValue((async function* () {
         yield {

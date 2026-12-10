@@ -37,9 +37,11 @@ import type { ReuseCandidateContext } from '../../common/utils/detect-reuse-cand
 import { gatherPlanCorrelation } from '../../common/utils/detect-prior-plans';
 import { executeAsyncWithCatch } from '../../common/utils/execute-with-catch';
 import { PromptService } from '../../common/presentation/prompt.service';
+import { findMissingRiskEvidenceDelegation, withDelegationReminder } from './risk-evidence-delegation';
 
 type PlanResult = {
   plan: ResolutionPlan; sessionId?: string; modelUsed?: string; planCorrelation?: PlanCorrelationResult;
+  subAgentDispatches?: number;
 };
 
 interface PlanGenerationContext {
@@ -124,11 +126,11 @@ export class PlanStageService {
 
   private async generateValidatedPlan(ctx: PlanGenerationContext): Promise<PlanResult> {
     const firstAttempt = await this.generatePlanAttempt(ctx);
-    const first = await this.validatePlanViolations(firstAttempt.plan, ctx);
+    const first = await this.validateAttemptViolations(firstAttempt, ctx);
     if (first.blocking.length === 0) return this.withAdvisoryRisks(firstAttempt, first.advisory);
     reportPlanQualityViolations(first.blocking, 'Plan quality violations (retrying with feedback)');
     const retryAttempt = await this.generatePlanAttempt(ctx, first.blocking);
-    const retry = await this.validatePlanViolations(retryAttempt.plan, ctx);
+    const retry = await this.validateAttemptViolations(retryAttempt, ctx);
     return this.withAdvisoryRisks(retryAttempt, [...retry.blocking, ...retry.advisory]);
   }
 
@@ -157,10 +159,12 @@ export class PlanStageService {
   private async recoverPlanFromParseError(
     error: unknown,
     sessionId?: string
-  ): Promise<{ plan: ResolutionPlan; sessionId?: string } | undefined> {
+  ): Promise<PlanResult | undefined> {
     if (!isAiProviderErrorLike(error) || error.category !== 'parse' || typeof error.details?.response !== 'string') return undefined;
+    const count: unknown = error.details.subAgentDispatches;
+    const subAgentDispatches = typeof count === 'number' && Number.isInteger(count) && count >= 0 ? count : undefined;
     return this.aiService.validatePlanJson(error.details.response)
-      .then(plan => ({ plan, sessionId }))
+      .then(plan => ({ plan, sessionId, ...(subAgentDispatches === undefined ? {} : { subAgentDispatches }) }))
       .catch(repairError => {
         const msg = repairError instanceof Error ? repairError.message : String(repairError);
         appendToLogFile('WARN', `plan.repair failed cause=${msg.replaceAll('\n', ' | ')}`, 'plan-stage');
@@ -493,6 +497,15 @@ export class PlanStageService {
       : gatherPlanCorrelation(ticketContent, repoDir);
   }
 
+  private async validateAttemptViolations(
+    attempt: PlanResult, ctx: PlanGenerationContext
+  ): Promise<PlanQualityViolations> {
+    const violations = await this.validatePlanViolations(attempt.plan, ctx);
+    const delegation = findMissingRiskEvidenceDelegation(attempt.plan.risks, attempt.subAgentDispatches);
+    if (delegation) violations.blocking.push(...formatViolations([delegation]));
+    return violations;
+  }
+
   private async validatePlanViolations(
     plan: ResolutionPlan, ctx: PlanGenerationContext
   ): Promise<PlanQualityViolations> {
@@ -558,7 +571,9 @@ export class PlanStageService {
     ctx: PlanGenerationContext, feedback?: string[]
   ): Promise<PlanResult> {
     try {
-      return await this.stageAgentService.generatePlan(this.buildAgentPlanParams(ctx, feedback));
+      return await this.stageAgentService.generatePlan(
+        this.buildAgentPlanParams(ctx, feedback && withDelegationReminder(feedback))
+      );
     } catch (error) {
       return this.handleAgentPlanError(error, ctx, feedback);
     }
