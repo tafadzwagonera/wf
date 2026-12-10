@@ -13,6 +13,7 @@ import { headlessPipelineInstruction, planSubAgentGuidance, reviewScopeRule } fr
 import { z } from 'zod';
 import { planModelOutputSchema } from '../../common/types/ai.schema';
 import { batchSummarySchema } from '../../common/types/batch-summary.schema';
+import { reviewApprovalResponseJsonSchema } from '../../common/types/review.schema';
 import * as logFileWriter from '../../common/logger/log-file-writer';
 
 jest.mock('./adapters/claude-cli-runner', () => ({
@@ -2425,6 +2426,54 @@ describe('StageAgentService', () => {
 
       await expect(service.reviewCode('diff --git a/f b/f', [])).rejects.toMatchObject({
         message: expect.stringContaining('Failed to parse code review from agent response'),
+        category: 'parse',
+      });
+    });
+
+    it('accepts an approval-shaped codex reply without a schema retry', async () => {
+      const approvalReply = JSON.stringify({ approved: true, approvalReason: 'No blocking issues.' });
+      spawnCodex.mockImplementationOnce(
+        makeCodexStream(
+          { type: 'thread.started', thread_id: 'approval-tid-1' },
+          { type: 'item.completed', item: { type: 'agent_message', text: approvalReply } }
+        )
+      );
+
+      const service = new StageAgentService(createCodexReviewConfigService());
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      const result = await service.runApprovalPrompt({
+        prompt: 'decide', systemPrompt: 'sys', backendOverride: 'cli', providerOverride: 'openai',
+        structuredOutput: { name: 'review_approval', schema: reviewApprovalResponseJsonSchema },
+      });
+
+      expect(result.content).toBe(approvalReply);
+      expect(spawnCodex).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects a review-shaped codex reply to an approval prompt with an approval-flavored parse message', async () => {
+      const reviewReply = JSON.stringify({ wrong: 'shape' });
+      spawnCodex
+        .mockImplementationOnce(
+          makeCodexStream(
+            { type: 'thread.started', thread_id: 'approval-tid-2' },
+            { type: 'item.completed', item: { type: 'agent_message', text: reviewReply } }
+          )
+        )
+        .mockImplementationOnce(
+          makeCodexStream({ type: 'item.completed', item: { type: 'agent_message', text: reviewReply } })
+        );
+
+      const service = new StageAgentService(createCodexReviewConfigService());
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      await expect(
+        service.runApprovalPrompt({
+          prompt: 'decide', systemPrompt: 'sys', backendOverride: 'cli', providerOverride: 'openai',
+          structuredOutput: { name: 'review_approval', schema: reviewApprovalResponseJsonSchema },
+        })
+      ).rejects.toMatchObject({
+        message: expect.stringContaining('Failed to parse review approval from agent response'),
         category: 'parse',
       });
     });

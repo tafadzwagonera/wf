@@ -74,7 +74,7 @@ import type { AIRequest } from '../../common/types/ai.schema';
 import { planModelOutputSchema } from '../../common/types/ai.schema';
 import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
 import { coerceLegacyPlanShape } from '../../common/utils/plan-steps';
-import { codeReviewModelOutputSchema } from '../../common/types/review.schema';
+import { codeReviewModelOutputSchema, reviewApprovalResponseSchema } from '../../common/types/review.schema';
 import { generateTicketSchema } from '../../common/types/generate-ticket.schema';
 import { AiProviderError, ConfigurationError, ExecutionError, isAiProviderErrorLike } from '../../common/utils/errors';
 import { formatZodError, isZodErrorLike } from '../../common/utils/zod-error.util';
@@ -495,6 +495,7 @@ type StagePromptParams = {
   prompt: string;
   readDirs?: string[];
   repoDir?: string;
+  responseValidator?: ResponseValidator;
   resumeProviderSessionId?: string;
   screenshots?: UiDesignScreenshot[];
   stage: AgentStageName;
@@ -1342,6 +1343,9 @@ const stageZodSchemas: Partial<Record<AgentStageName, { parse: (v: unknown) => u
   generate: generateTicketSchema,
 };
 
+const approvalResponseValidator = { label: 'review approval', parse: (value: unknown) => reviewApprovalResponseSchema.parse(value),
+};
+
 const resolveStageResponseIssues = (stage: AgentStageName, content: string): string | null => {
   const zodSchema = stageZodSchemas[stage];
   if (!zodSchema) return null;
@@ -1773,7 +1777,9 @@ export class StageAgentService {
   }
 
   async runApprovalPrompt(params: Omit<StagePromptParams, 'stage'>): Promise<{ content: string }> {
-    const { content } = await this.runStagePrompt({ ...params, stage: 'review' });
+    const { content } = await this.runStagePrompt({
+      ...params, stage: 'review', responseValidator: approvalResponseValidator,
+    });
     return { content };
   }
 
@@ -2113,7 +2119,7 @@ export class StageAgentService {
         ? JSON.stringify(params.structuredOutput.schema)
         : params.jsonSchema ?? this.resolveStageJsonSchema(params.stage),
       resumeProviderSessionId: params.resumeProviderSessionId, onProgress: params.onProgress,
-      onProviderSessionId: params.onProviderSessionId,
+      onProviderSessionId: params.onProviderSessionId, responseValidator: params.responseValidator,
       forkSession: params.forkSession, screenshots: params.screenshots, readDirs: params.readDirs,
     };
   }
@@ -2328,6 +2334,7 @@ export class StageAgentService {
       timeoutMs: this.resolveStageTimeoutMs(params.stage),
       inactivityTimeoutMs: this.resolveStageInactivityTimeoutMs(params.stage),
       jsonSchema: this.resolveCodexStageJsonSchema(params),
+      responseValidator: params.responseValidator,
     });
   }
 
