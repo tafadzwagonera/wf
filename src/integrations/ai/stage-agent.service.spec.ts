@@ -2879,6 +2879,64 @@ describe('StageAgentService', () => {
       expect(onProgress.mock.calls).toEqual([['  [claude-cli] Running: Task(Trace callers)']]);
     });
 
+    const runBackgroundReport = async (
+      assistantRecords: { text: string; stopReason: string }[],
+      summary: string,
+    ) => {
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-subagent-output-'));
+      const outputFile = path.join(outputDir, 'task.output');
+      const transcript = assistantRecords.map(({ text, stopReason }) => ({
+        type: 'assistant',
+        message: { role: 'assistant', stop_reason: stopReason, content: [{ type: 'text', text }] },
+      }));
+      fs.writeFileSync(outputFile, transcript.map(entry => JSON.stringify(entry)).join('\n'));
+      async function* backgroundTaskStream() {
+        yield {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 't1', name: 'Agent', input: { description: 'Trace callers', prompt: 'Trace refund().' } }] },
+        };
+        yield {
+          type: 'user',
+          message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'Async agent launched successfully.\nagentId: abc' }] }] },
+        };
+        yield { type: 'system', subtype: 'task_notification', tool_use_id: 't1', status: 'completed', summary, output_file: outputFile };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      spawnCli.mockReturnValue(backgroundTaskStream());
+      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys', onProgress: jest.fn() });
+      fs.rmSync(outputDir, { recursive: true, force: true });
+
+      expect(spawnCli).toHaveBeenCalledTimes(1);
+      return { appendSpy, outputFile };
+    };
+
+    it('uses the final answer, not earlier narration', async () => {
+      const { appendSpy } = await runBackgroundReport(
+        [
+          { text: 'Plan mode is active, so I will keep to read-only lookups.', stopReason: 'tool_use' },
+          { text: 'All answers are below (src/api.js:12).', stopReason: 'end_turn' },
+        ],
+        'short',
+      );
+
+      expect(appendSpy).toHaveBeenCalled();
+      expect(appendSpy.mock.calls).toContainEqual(['INFO', '  [claude-cli] Sub-agent report (Trace callers):\nAll answers are below (src/api.js:12).', 'sub-agent']);
+    });
+
+    it('says the transcript is not yet flushed when only narration exists', async () => {
+      const { appendSpy, outputFile } = await runBackgroundReport(
+        [{ text: 'Plan mode is active, so I will keep to read-only lookups.', stopReason: 'tool_use' }],
+        'Agent finished',
+      );
+
+      expect(appendSpy).toHaveBeenCalled();
+      expect(appendSpy.mock.calls).toContainEqual(['INFO', `  [claude-cli] Sub-agent report (Trace callers):\nAgent finished\n(transcript not yet flushed: ${outputFile})`, 'sub-agent']);
+    });
+
     it('logs a brief before its report when both arrive in one message in reverse order', async () => {
       const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       async function* reversedStream() {

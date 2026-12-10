@@ -370,6 +370,7 @@ const parseJsonRecord = (line: string): Record<string, unknown> | undefined => {
 
 const readAssistantText = (entry: Record<string, unknown>): string => {
   if (entry.type !== 'assistant' || !isRecord(entry.message)) return '';
+  if (entry.message.stop_reason === 'tool_use') return '';
   const content = entry.message.content;
   if (!Array.isArray(content)) return '';
   return content
@@ -394,7 +395,8 @@ const readBackgroundReport = (outputFile: unknown, summary: unknown): string => 
   if (typeof outputFile !== 'string') return fallback;
   try {
     const report = readLastAssistantText(readFileSync(outputFile, 'utf8'));
-    return report === '' ? fallback : report;
+    if (report !== '') return report;
+    return fallback === '' ? '' : `${fallback}\n(transcript not yet flushed: ${outputFile})`;
   } catch {
     return fallback;
   }
