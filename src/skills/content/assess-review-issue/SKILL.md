@@ -77,6 +77,20 @@ Keep each line to one idea and explain jargon right after using it, so a reader 
 
 Only if asked, write a one-sentence reply to the reviewer within the word limit given, polite and specific, naming the one fact that matters.
 
+## Functional Programming
+
+Apply this when a comment is about mutation, or when your proposed fix changes data. Code that never changes its inputs is easier to reason about, because a reader sees every change at the line that makes it.
+
+- Declare with `const`. Treat a `let` outside a `for` or `while` loop as a sign of needless reassignment, and rewrite it as a new `const`.
+- Return a copy of a changed object, such as `return { ...obj, name }`, so the caller's object stays as it was.
+- Build results with `filter`, `map` and `reduce`, which return new arrays, not with `push` inside a loop.
+- Change arrays with methods that return a copy: `[...arr, item]`, `concat`, `slice`, `toReversed`, `toSpliced`, `toSorted` and `with(index, value)`. Avoid `push`, `splice`, `sort`, `reverse` and index assignment on shared arrays.
+- Destructure to drop or replace a field, such as `const { id, ...rest } = obj`, instead of using `delete` or assigning to the object.
+- Copy shallowly with `{ ...old, ...changes }` or `Object.assign({}, old, changes)`. A shallow copy shares nested objects with the original. Copy deeply with `structuredClone` when you will change a nested value.
+- Compose steps as `step(1)(2)(3)` when each call takes the previous result. Treat a nest like `step3(step2(step1(x)))` as a sign to compose, because the reader then follows the steps in order.
+- Keep a function's output type equal to its input type where you can, so calls chain. Move the pure part of a mixed function into its own function whose body does only what its name says, then call it from the function that has the side effect (writing a file, calling an API, logging). Side effects then sit in one place.
+- Mutate when the object never leaves the function that made it, because no caller can see the change and a copy would only allocate memory. Mutate in code that runs very often, such as game loops and canvas rendering, where copies add garbage-collection (automatic memory cleanup) pauses. Match the surrounding code when unsure.
+
 ## Rules
 
 - Do not assume the reviewer is right or wrong. A confident comment still needs evidence.
