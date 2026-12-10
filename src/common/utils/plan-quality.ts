@@ -84,6 +84,16 @@ const mockedCollaboratorPatterns = [
   /\bjest\.(?:fn|spyOn|mock)\b/,
   /\bmock(?:Resolved|Rejected|Return|Implementation)\w*/,
 ];
+const noMockPart = String.raw`no mock\w*`;
+const nothingMockedPart = 'nothing is mocked';
+const mocksNothingPart = 'mocks? nothing';
+const notMockedPart = 'not mocked';
+const withoutMockPart = String.raw`without mock\w*`;
+const clauseJoinerPart = String.raw`(?:and|but|with|so|while|then)\b`;
+const noThingMockedPart = String.raw`no (?:(?!${clauseJoinerPart})\w+ ){1,3}mocked`;
+const negatedMockPatterns = [
+  noMockPart, nothingMockedPart, mocksNothingPart, notMockedPart, withoutMockPart, noThingMockedPart,
+].map(part => new RegExp(String.raw`\b${part}`, 'gi'));
 const callAssertionPatterns = [
   /\btoHaveBeenCalled\w*/,
   /\btoBeCalled\w*/,
@@ -99,9 +109,12 @@ const callAssertionViolationMessage = (steps: number[]): string =>
   + 'not asserted inside the mock callback. '
   + `Or waive it with a verification.waivers entry with id "${CALL_ASSERTION_RULE_ID}".`;
 
+const withoutNegatedMocks = (step: string): string =>
+  negatedMockPatterns.reduce((text, pattern) => text.replaceAll(pattern, ''), step);
+
 const needsCallAssertion = (step: string): boolean =>
   SPEC_FILE_PATTERN.test(step)
-  && mockedCollaboratorPatterns.some(pattern => pattern.test(step))
+  && mockedCollaboratorPatterns.some(pattern => pattern.test(withoutNegatedMocks(step)))
   && !callAssertionPatterns.some(pattern => pattern.test(step));
 
 const detectTestCallAssertionViolations = (
@@ -412,16 +425,28 @@ const detectVerificationViolations = (
   return violations;
 };
 
+const wrongSuffixNamePatterns = {
+  '.spec': /[\w./-]*\.test\.(?:ts|tsx|js|jsx)\b/g,
+  '.test': /[\w./-]*\.spec\.(?:ts|tsx|js|jsx)\b/g,
+};
+
+const foundFilePaths = (affectedFiles: ResolutionPlan['affectedFiles'] | undefined): string[] =>
+  (affectedFiles ?? []).flatMap(entry =>
+    typeof entry === 'object' && entry.status === 'found' ? [entry.filePath] : []
+  );
+
 const detectFileSuffixViolations = (
   testPatterns: NonNullable<NodeInfra['testPatterns']>,
   stepText: string,
+  affectedFiles: ResolutionPlan['affectedFiles'] | undefined,
 ): PlanQualityViolation[] => {
-  const violations: PlanQualityViolation[] = [];
-  if (testPatterns.fileSuffix === '.spec' && /\.test\.(ts|tsx|js|jsx)\b/.test(stepText))
-    violations.push(createViolation('test-file-suffix', 'Snippets must use the detected *.spec.* suffix.'));
-  if (testPatterns.fileSuffix === '.test' && /\.spec\.(ts|tsx|js|jsx)\b/.test(stepText))
-    violations.push(createViolation('test-file-suffix', 'Snippets must use the detected *.test.* suffix.'));
-  return violations;
+  const suffix = testPatterns.fileSuffix;
+  if (suffix !== '.spec' && suffix !== '.test') return [];
+  const foundPaths = foundFilePaths(affectedFiles);
+  const remaining = (stepText.match(wrongSuffixNamePatterns[suffix]) ?? [])
+    .filter(name => !foundPaths.some(filePath => filePath === name || filePath.endsWith(`/${name}`)));
+  if (remaining.length === 0) return [];
+  return [createViolation('test-file-suffix', `Snippets must use the detected *${suffix}.* suffix.`)];
 };
 
 const detectMockCleanupViolations = (
@@ -455,13 +480,17 @@ const detectMockFactoryViolations = (
   )];
 };
 
-const detectTestConventionViolations = (steps: string[], testInfra?: TestInfraContext): PlanQualityViolation[] => {
+const detectTestConventionViolations = (
+  steps: string[],
+  testInfra: TestInfraContext | undefined,
+  affectedFiles: ResolutionPlan['affectedFiles'] | undefined,
+): PlanQualityViolation[] => {
   const nodeInfra = testInfra?.ecosystems.find((ecosystem): ecosystem is NodeInfra => ecosystem.ecosystem === 'node');
   const testPatterns = nodeInfra?.testPatterns;
   if (!testPatterns) return [];
   const stepText = steps.join('\n');
   return [
-    ...detectFileSuffixViolations(testPatterns, stepText),
+    ...detectFileSuffixViolations(testPatterns, stepText, affectedFiles),
     ...detectMockCleanupViolations(testPatterns, stepText),
     ...detectMockFactoryViolations(testPatterns, stepText),
   ];
@@ -502,7 +531,7 @@ const validatePlanQuality = (params: ValidatePlanQualityParams): PlanQualityViol
     ...detectTerraformFmtScopeViolations(
       params.plan.verification, params.plan.affectedFiles, params.affectedRepositories
     ),
-    ...detectTestConventionViolations(steps, params.testInfra),
+    ...detectTestConventionViolations(steps, params.testInfra, params.plan.affectedFiles),
     ...detectSkillViolations(params),
   ]);
 };

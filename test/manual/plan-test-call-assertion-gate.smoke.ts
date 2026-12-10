@@ -18,6 +18,10 @@
  *   3. Step that asserts the collaborator is never called: no violation.
  *   4. Same flagged step with a `test-call-assertion-required` waiver: no violation.
  *   5. Mock step that names no spec file: no violation.
+ *   6. Spec steps that only deny mocks ("uses no mocks", "nothing is mocked", "not mocked", "without mocking"):
+ *      no violation, one spawn.
+ *   7. Spec steps that deny one thing but mock a real collaborator ("no retries so the adapter mocked",
+ *      "mocks nothing but the adapter is mocked"): violation reported, exit 0.
  *
  * Wire up: support/plan-cli-harness.ts (temp repo, fake `claude` on PATH, isolated HOME); requires `yarn build`.
  * Teardown: each variant's temp root (repo, bin, home, prompts) is removed.
@@ -78,6 +82,13 @@ function verifyFlaggedStep(): void {
   });
 }
 
+function verifyFlagged(label: string, plan: Record<string, unknown>): void {
+  withHarness(plan, (_harness, { exitCode, output }) => {
+    assert(`${label}: flagged`, output.includes(RULE_TAG), output.slice(-800));
+    assert(`${label}: exit 0`, exitCode === 0, output.slice(-400));
+  });
+}
+
 function verifyUnflagged(label: string, plan: Record<string, unknown>, expectedSpawns?: number): void {
   withHarness(plan, (harness, { output }) => {
     assert(`${label}: no violation`, !output.includes(RULE_TAG), output.slice(-800));
@@ -86,6 +97,23 @@ function verifyUnflagged(label: string, plan: Record<string, unknown>, expectedS
     }
   });
 }
+
+const deniedMockSteps = [
+  'Add repo/src/reader.spec.ts: pure function, uses no mocks.',
+  'Add repo/src/reader.spec.ts: nothing is mocked.',
+  'Add repo/src/reader.spec.ts: the adapter is not mocked.',
+  'Add repo/src/reader.spec.ts without mocking.',
+];
+
+const realMockSteps = [
+  'Add repo/src/reader.spec.ts with no retries so the adapter mocked.',
+  'Add repo/src/reader.spec.ts: mocks nothing but the adapter is mocked.',
+];
+
+const verifyNegatedMocks = (): void => {
+  for (const step of deniedMockSteps) verifyUnflagged(`denied mock "${step}"`, buildPlan(step), 1);
+  for (const step of realMockSteps) verifyFlagged(`real mock "${step}"`, buildPlan(step));
+};
 
 const verifyCallGate = (): void => {
   verifyFlaggedStep();
@@ -96,6 +124,7 @@ const verifyCallGate = (): void => {
   const waivers = { waivers: [{ id: RULE_ID, reason: 'output-only check' }] };
   verifyUnflagged('waiver', buildPlan(flaggedStep, waivers));
   verifyUnflagged('no spec file named', buildPlan('Introduce a mock adapter in repo/src/adapter.ts.'));
+  verifyNegatedMocks();
   summarise(counts);
 };
 

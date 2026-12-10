@@ -265,6 +265,26 @@ describe('validatePlanQuality', () => {
     expect(result).toEqual([]);
   });
 
+  describe.each([
+    ['an existing found file object', [{ filePath: 'wf/src/auth/auth.service.test.ts', status: 'found' as const }], 'Edit wf/src/auth/auth.service.test.ts to cover the token path.', false],
+    ['a plain string entry', ['wf/src/auth/auth.service.test.ts'], 'Edit wf/src/auth/auth.service.test.ts to cover the token path.', true],
+    ['a new file object', [{ filePath: 'wf/src/auth/auth.service.test.ts', status: 'to-create' as const }], 'Edit wf/src/auth/auth.service.test.ts to cover the token path.', true],
+    ['a bare extension from a glob', [{ filePath: 'wf/src/auth/auth.service.test.ts', status: 'found' as const }], 'Never add *.test.ts files to wf/src/auth.', true],
+    ['a partial file name', [{ filePath: 'wf/src/auth/auth.service.test.ts', status: 'found' as const }], 'Edit service.test.ts to cover the token path.', true],
+  ])('test-file-suffix with %s', (_label, affectedFiles, stepDesc, expectFlag) => {
+    it(expectFlag ? 'flags the wrong suffix' : 'exempts the wrong suffix', () => {
+      const result = validatePlanQuality({
+        plan: {
+          steps: [{ description: stepDesc }],
+          affectedFiles,
+        },
+        testInfra: mockTestInfra,
+      });
+      const ruleIds = result.map(v => v.ruleId);
+      expect(ruleIds.includes('test-file-suffix')).toBe(expectFlag);
+    });
+  });
+
   it('flags test guidance that contradicts detected conventions', () => {
     const result = validatePlanQuality({
       plan: {
@@ -906,6 +926,31 @@ describe('validatePlanQuality — test-call-assertion-required', () => {
   it('passes when the step asserts the collaborator is never called', () => {
     const step = 'Add wf/src/guard.spec.ts with a mocked `notifier`; assert it is never called on empty input.';
     expect(callViolations({ steps: [{ description: step }] })).toEqual([]);
+  });
+
+  it.each([
+    'Create src/a.spec.ts: uses no mocks.',
+    'Create src/a.spec.ts: uses no mocked collaborator.',
+    'Create src/a.spec.ts: nothing is mocked.',
+    'Create src/a.spec.ts: The specs mock nothing.',
+    'Create src/a.spec.ts: Pure function, no mocks.',
+    'Create src/a.spec.ts: there are no mocks.',
+    'Create src/a.spec.ts: no internal collaborator mocked.',
+    'Create src/a.spec.ts: the adapter is not mocked.',
+    'Create src/a.spec.ts without mocking.',
+  ])('does not flag a negated mention of mocks: %s', step => {
+    const ruleIds = callViolations({ steps: [{ description: step }] }).map(v => v.ruleId);
+    expect(ruleIds).not.toContain('test-call-assertion-required');
+  });
+
+  it.each([
+    'Create src/a.spec.ts with no network calls and the adapter mocked.',
+    'Create src/a.spec.ts with no retries so adapter mocked.',
+    'Create src/a.spec.ts: mocks nothing but the adapter is mocked.',
+    'Edit src/a.spec.ts so the real `locales` array is not replaced by the mock locales assigned near line 2603.',
+  ])('still flags a real mock beside a negated phrase: %s', step => {
+    const ruleIds = callViolations({ steps: [{ description: step }] }).map(v => v.ruleId);
+    expect(ruleIds).toContain('test-call-assertion-required');
   });
 
   it('ignores steps that name no spec file', () => {
