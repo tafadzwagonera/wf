@@ -19,7 +19,9 @@ Goal: pick the construct that states the intent.
 - Merge back-to-back calls to the same multi-argument method into one call.
 - Need the element: `.find()`. Need a boolean: `.some()`.
 - `Object.entries` for plain-object iteration, not `for...in`, which also visits inherited keys.
+- Pass iterator methods an arrow, not a bare function reference: `xs.map((x) => parse(x))`, not `xs.map(parse)`. The method also passes the index and the array, so `['1', '2'].map(parseInt)` reads the index as a radix and returns `[1, NaN]`, and any optional parameter added to `parse` later breaks the same way.
 - `reduce` always takes an initial value, so an empty array does not throw.
+- `str.codePointAt(i)`, not `str.charCodeAt(i)`, so a character outside the Basic Multilingual Plane, such as an emoji, reads as one code point rather than half of a surrogate pair.
 - `str.replaceAll(pattern, repl)` when replacing every occurrence, not `str.replace()` with a `g`-flagged regex.
 - `String.raw` for strings that would otherwise escape backslashes: `` String.raw`C:\temp\file` ``, not `'C:\\temp\\file'`.
 - Use `Number.parseInt`, `Number.parseFloat`, `Number.isNaN`, `Number.isFinite` over the globals: the intent is numeric and nothing coerces silently. Always pass the radix to `Number.parseInt`.
@@ -36,6 +38,7 @@ Goal: a reader follows the happy path top to bottom without tracking nested bran
                                                                `a:\n${b}`
   ```
 - Keep ternaries un-nested.
+- Mark a function `async` only when its body contains an `await`. A function that answers at once returns its plain value, so its signature does not promise a wait that never happens, and its callers drop their `await`.
 - Prefer arrow functions over `function` declarations.
 - Put the positive case first. Leave assertions as they are.
   ```ts
@@ -46,6 +49,7 @@ Goal: a reader follows the happy path top to bottom without tracking nested bran
 - Split a method that takes a boolean flag into two clearly named methods, so each call site says what it does.
 - Treat `if`/`else` as a signal to flatten. Reach for guard clauses and early returns first, so the rest reads at top level: when the `if` branch returns, throws, or continues, drop the `else`. Keep an `else` only where the two-way split genuinely reads better. Then use ternaries for expressions and `switch` (always with a `default`) for three or more branches. This holds for code snippets in plans too.
 - When a branch carries its own logic, extract it into a helper that does one thing. For a first-call versus already-initialised split, use one ternary and delegate the per-item work to a flat helper.
+- Wrap a ready value as `Promise.resolve(value)` or `Promise.reject(error)`, not `new Promise((resolve) => resolve(value))`. When a call can throw synchronously and that throw must become a rejection, use `Promise.try(fn)` where the runtime provides it; `Promise.resolve(fn())` lets the throw escape.
 
 ## Documentation
 Goal: code explains itself through names, structure, and types.
@@ -81,6 +85,7 @@ Goal: casing tells the reader how a constant behaves.
 
 ## Regular expressions
 Goal: a reader can verify a pattern at a glance.
+- Avoid patterns whose matching time grows faster than the input, because the engine backtracks (retries shorter matches) at every position, so a long string cannot stall the process: nested quantifiers such as `(a+)+`, overlapping alternatives such as `(a|aa)*`, and a quantified run anchored to the end such as `/\/+$/`, which rescans the run from every start position. Use a loop or string methods instead when the input is untrusted or unbounded, such as a request path.
 - Keep each pattern to 20 characters or fewer. If it needs more, split it into named parts or use string methods.
 - Wrap alternation and sequence sub-patterns in non-capturing groups, `(?:...)`, so precedence is explicit.
 
