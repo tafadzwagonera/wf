@@ -9,7 +9,12 @@ import { existsSync } from 'node:fs';
 import { buildAnthropicBaseOptions, buildRipgrepCommand, StageAgentService, buildSanitisedJsonSchema, extractCliResultContent } from './stage-agent.service';
 import { AiProviderError, ExecutionError } from '../../common/utils/errors';
 import { discoverDirAgentConfigs } from './adapters/discover-dir-agent-configs';
-import { headlessPipelineInstruction, planSubAgentGuidance, reviewScopeRule } from './prompt-fragments';
+import {
+  headlessPipelineInstruction,
+  planSubAgentGuidance,
+  resumedReviewDelegationReminder,
+  reviewScopeRule,
+} from './prompt-fragments';
 import { z } from 'zod';
 import { planModelOutputSchema } from '../../common/types/ai.schema';
 import { batchSummarySchema } from '../../common/types/batch-summary.schema';
@@ -3904,6 +3909,137 @@ describe('StageAgentService', () => {
       const error: unknown = await service.reviewCode('diff --git a/f b/f', []).catch(e => e);
       expect((error as any).message).toContain('Failed to parse code review from agent response');
       expect((error as any).details?.zodIssues).toBeUndefined();
+    });
+  });
+
+  describe('resumed review delegation reminder', () => {
+    const reviewPrompt = 'review these changes';
+    const withReminder = `${reviewPrompt}\n\n${resumedReviewDelegationReminder}`;
+    const createReminderConfigService = (): ConfigService =>
+      ({
+        get: jest.fn((key: string, defaultValue?: unknown) => {
+          const values: Record<string, unknown> = {
+            'stages.review.model': 'claude-sonnet-4-5-20250514',
+            'ai.anthropicApiKey': 'test-key',
+            'ai.model': 'claude-sonnet-4-5-20250514',
+          };
+          return key in values ? values[key] : defaultValue;
+        }),
+      }) as unknown as ConfigService;
+    const run = (service: StageAgentService, overrides: Record<string, unknown>) =>
+      (service as unknown as {
+        runStagePrompt: (params: Record<string, unknown>) => Promise<{ content: string }>;
+      }).runStagePrompt({ stage: 'review', prompt: reviewPrompt, systemPrompt: 'sys', ...overrides });
+    const claudeCliOverrides = { backendOverride: 'cli', providerOverride: 'anthropic' };
+    const unavailableTraceReview = {
+      summary: 'ok', issues: [], suggestions: [], approved: true,
+      traceProvenance: 'unavailable', callStack: [], stateTransition: {},
+    };
+    const planResult = { action: 'fix', summary: 'Test summary', steps: ['Step 1'], estimatedComplexity: 'low' };
+
+    beforeEach(() => {
+      spawnCli.mockReset().mockImplementation(async function* () {
+        yield { type: 'result', subtype: 'success', structured_output: unavailableTraceReview, session_id: 'sid' };
+      });
+      buildCliArgs.mockReset().mockReturnValue([]);
+      spawnCodex.mockReset();
+      buildCodexCliArgs.mockReset().mockReturnValue([]);
+      jest.spyOn(console, 'log').mockImplementation(() => undefined);
+      jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('appends the reminder after a blank line when a Claude CLI review resumes a session', async () => {
+      await run(new StageAgentService(createReminderConfigService()), {
+        ...claudeCliOverrides, resumeProviderSessionId: 'sid',
+      });
+
+      expect(buildCliArgs).toHaveBeenCalledTimes(1);
+      expect(buildCliArgs.mock.calls[0][0].prompt).toBe(withReminder);
+    });
+
+    it('leaves the prompt alone when a review starts a fresh session', async () => {
+      await run(new StageAgentService(createReminderConfigService()), claudeCliOverrides);
+
+      expect(buildCliArgs).toHaveBeenCalledTimes(1);
+      expect(buildCliArgs.mock.calls[0][0].prompt).toBe(reviewPrompt);
+    });
+
+    it('leaves the prompt alone when a non-review stage resumes a session', async () => {
+      spawnCli.mockReset().mockImplementation(async function* () {
+        yield { type: 'result', subtype: 'success', result: JSON.stringify(planResult), session_id: 'sid' };
+      });
+
+      await run(new StageAgentService(createReminderConfigService()), {
+        ...claudeCliOverrides, stage: 'plan', resumeProviderSessionId: 'sid',
+      });
+
+      expect(buildCliArgs).toHaveBeenCalledTimes(1);
+      expect(buildCliArgs.mock.calls[0][0].prompt).toBe(reviewPrompt);
+    });
+
+    it('leaves the prompt alone when the OpenAI agent backend ignores the resume id', async () => {
+      const service = new StageAgentService(createReminderConfigService());
+      const mockRunOpenAi = jest.fn().mockResolvedValue('openai-agent');
+      Object.assign(service as unknown as Record<string, unknown>, { runOpenAiStagePrompt: mockRunOpenAi });
+
+      await run(service, { backendOverride: 'agent', providerOverride: 'openai', resumeProviderSessionId: 'sid' });
+
+      expect(mockRunOpenAi).toHaveBeenCalledTimes(1);
+      expect(mockRunOpenAi.mock.calls[0][0].prompt).toBe(reviewPrompt);
+    });
+
+    it('appends the reminder when the Anthropic agent backend resumes a review session', async () => {
+      async function* resultStream() {
+        yield { type: 'result', subtype: 'success', result: 'ok' };
+      }
+      const mockQuery = jest.fn().mockReturnValue(Object.assign(resultStream(), { close: jest.fn() }));
+      mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+
+      await run(new StageAgentService(createReminderConfigService()), {
+        backendOverride: 'agent', providerOverride: 'anthropic', resumeProviderSessionId: 'sid',
+      });
+
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+      expect(mockQuery.mock.calls[0][0].prompt).toBe(withReminder);
+    });
+
+    it('sends the fresh stale-resume retry without the reminder', async () => {
+      const service = new StageAgentService(createReminderConfigService());
+      spawnCli.mockReset()
+        .mockImplementationOnce(async function* () {
+          yield await Promise.reject(new Error('session_id not found'));
+        })
+        .mockImplementationOnce(async function* () {
+          yield { type: 'result', subtype: 'success', structured_output: unavailableTraceReview, session_id: 'fresh' };
+        });
+
+      await run(service, { ...claudeCliOverrides, resumeProviderSessionId: 'stale' });
+
+      expect(spawnCli).toHaveBeenCalledTimes(2);
+      expect(buildCliArgs).toHaveBeenCalledTimes(2);
+      expect(buildCliArgs.mock.calls[0][0].prompt).toBe(withReminder);
+      expect(buildCliArgs.mock.calls[1][0].prompt).toBe(reviewPrompt);
+      expect(buildCliArgs.mock.calls[1][0].sessionId).toBeUndefined();
+    });
+
+    it('appends the reminder when a Codex CLI review resumes a session', async () => {
+      spawnCodex.mockImplementation(async function* () {
+        yield { type: 'thread.started', thread_id: 'tid-1' };
+        yield { type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(unavailableTraceReview) } };
+      });
+
+      await run(new StageAgentService(createReminderConfigService()), {
+        backendOverride: 'cli', providerOverride: 'openai', resumeProviderSessionId: 'sid',
+      });
+
+      expect(spawnCodex).toHaveBeenCalledTimes(1);
+      const promptArg = spawnCodex.mock.calls[0][2] as string;
+      expect(promptArg).toContain(withReminder);
+      expect(buildCodexCliArgs.mock.calls[0][0].sessionId).toBe('sid');
     });
   });
 

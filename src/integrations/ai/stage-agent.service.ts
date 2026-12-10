@@ -40,6 +40,7 @@ import {
   planStepPrinciples,
   planSubAgentGuidance,
   resolutionHistoryGuidance,
+  resumedReviewDelegationReminder,
   reviewScopeRule,
   investigatorSubAgentInstructions,
 } from './prompt-fragments';
@@ -1469,6 +1470,16 @@ const appendAgentSdkScreenshotPaths = (prompt: string, screenshots: UiDesignScre
   return `${prompt}\n\n${formatUiDesignScreenshotPathsPromptSection(screenshots.map(s => s.path))}`;
 };
 
+const withResumedReviewReminder = (
+  params: StagePromptParams,
+  backend: WfBackendMode,
+  provider: WfAiProviderName,
+): StagePromptParams => {
+  const resumesProviderSession = backend === 'cli' || provider === 'anthropic';
+  if (params.stage !== 'review' || !params.resumeProviderSessionId || !resumesProviderSession) return params;
+  return { ...params, prompt: `${params.prompt}\n\n${resumedReviewDelegationReminder}` };
+};
+
 @Injectable()
 export class StageAgentService {
   constructor(
@@ -1858,17 +1869,13 @@ export class StageAgentService {
 
   private async dispatchToBackend(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {
     const backend = params.backendOverride ?? this.resolveStageBackend(params.stage);
-    if (backend === 'cli') return this.dispatchCliStagePrompt(params);
-    const enriched = { ...params, prompt: appendAgentSdkScreenshotPaths(params.prompt, params.screenshots) };
     const provider = params.providerOverride ?? this.resolveStageProvider(params.stage);
+    const reminded = withResumedReviewReminder(params, backend, provider);
+    if (backend === 'cli') return provider === 'openai' ? this.runCodexCliStagePrompt(reminded) : this.runCliStagePrompt(reminded);
+    const enriched = { ...reminded, prompt: appendAgentSdkScreenshotPaths(reminded.prompt, reminded.screenshots) };
     if (provider === 'anthropic') return this.runAnthropicStagePrompt(enriched);
     const content = await this.runOpenAiStagePrompt(enriched);
     return { content };
-  }
-
-  private dispatchCliStagePrompt(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {
-    const provider = params.providerOverride ?? this.resolveStageProvider(params.stage);
-    return provider === 'openai' ? this.runCodexCliStagePrompt(params) : this.runCliStagePrompt(params);
   }
 
   private async runAnthropicStagePrompt(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {

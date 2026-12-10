@@ -22,6 +22,7 @@ import {
   reviewInstructions,
   reviewTraceGuidance,
   reviewSubAgentGuidance,
+  resumedReviewDelegationReminder,
   investigatorSubAgentInstructions,
   reviewOutputSchema,
   buildReviewApprovalPrompt,
@@ -421,6 +422,13 @@ describe('investigatorSubAgentInstructions', () => {
     'run_readonly_command',
   ])('contains %s', fragment => {
     expect(investigatorSubAgentInstructions).toContain(fragment);
+  });
+});
+
+describe('resumedReviewDelegationReminder', () => {
+  it('restates that sub-agent delegation still applies', () => {
+    expect(resumedReviewDelegationReminder).toMatch(/sub-agent/i);
+    expect(resumedReviewDelegationReminder).toMatch(/delegat/i);
   });
 });
 
