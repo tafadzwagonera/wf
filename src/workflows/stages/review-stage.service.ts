@@ -57,7 +57,7 @@ const defaultReviewGuidelines = [
   (aria-hidden on focusable elements, missing alt text, removed native affordances), and contrast or motion-reduction
   regressions.`,
   `Boundaries: Flag logic placed outside the module that owns its domain concept, and unjustified cross-module
-  dependencies. Follow the repository's existing structure.`,
+  dependencies. Excuse a structure only when it follows a framework named in the repository conventions.`,
   `Clarity: Flag changed lines unclear without the author's context, and names narrower than their call sites (e.g. a
   page-scoped component reused elsewhere). Pattern grounding does not gate narrow names.`,
   `Comments: Flag every newly added comment as a [warning]; new comments need human approval. JSDoc is exempt where a
