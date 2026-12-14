@@ -143,6 +143,24 @@ describe('wf-config-loader', () => {
 
       warnSpy.mockRestore();
     });
+
+    it('discovers a project whose only config is wf.config.js', () => {
+      const projectRoot = createProjectRoot();
+      const jsPath = path.join(projectRoot, 'wf.config.js');
+      fs.writeFileSync(jsPath, 'module.exports = {};\n');
+
+      expect(discoverWfConfigPath(projectRoot)).toBe(jsPath);
+    });
+
+    it('discovers a lone wf.config.mjs without warning', () => {
+      const projectRoot = createProjectRoot();
+      const mjsPath = path.join(projectRoot, 'wf.config.mjs');
+      fs.writeFileSync(mjsPath, 'export default {};\n');
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      expect(discoverWfConfigPath(projectRoot)).toBe(mjsPath);
+      expect(warnSpy.mock.calls).toHaveLength(0);
+    });
   });
 
   describe('loadTypeScriptConfig', () => {
