@@ -511,16 +511,19 @@ Commands:
                          Repositories after the first in `--repos` are readable
                          by the planner as read-only context; `--custom-plan`
                          still uses only the first. Steps that delete, drop,
-                         remove, replace or rename a term also need a
+                         remove, replace or rename a backticked term also need a
                          case-insensitive zero-match verification command such
                          as `bash -c '! git grep -I -i -q -F <term>'` (or a
                          `needle-search-required` waiver); a missing or
-                         `\\b`-only check is reported as an advisory quality
-                         risk after the repair retry. A step that writes a spec
-                         with a mocked collaborator must also state that the
-                         collaborator is asserted called after the act step (or
-                         carry a `test-call-assertion-required` waiver); this is
-                         reported the same advisory way. Each plan step is an
+                         `\\b`-only check triggers one repair retry and only a
+                         violation surviving the retry is reported as a quality
+                         risk. A step that writes a spec with a mocked
+                         collaborator must also state that the collaborator is
+                         asserted called after the act step (or carry a
+                         `test-call-assertion-required` waiver); the same retry
+                         rule applies, and a rename or move step without its
+                         replacement target follows it too (waiver id
+                         `rename-target-required`). Each plan step is an
                          object with a `description` and an optional `intent`:
                          the planner is told to emit an intent only for steps
                          that prescribe a literal (a call chain, signature,

@@ -25,7 +25,9 @@ interface ValidatePlanQualityParams {
   repoDir?: string;
 }
 
-const RENAME_STEP_PATTERN = /\b(rename|move|refactor)\b/i;
+const renameVerbSource = '(?:renam(?:e|es|ed|ing)|mov(?:e|es|ed|ing)|refactor(?:s|ed|ing)?)';
+const RENAME_STEP_PATTERN
+  = new RegExp(`(?<!\\b(?:the|a|before|after)\\s)\\b${renameVerbSource}\\b(?!\\s+(?:nothing|none|no)\\b)`, 'i');
 const INLINE_COMMAND_PATTERN = /^(node -e|sh -c|bash -c)\s/;
 const PYTHON_COMMAND_PATTERN = /^(pytest|python -m pytest)\b/;
 const GO_COMMAND_PATTERN = /^go (test|vet)\b/;
@@ -33,7 +35,7 @@ const TERRAFORM_COMMAND_PATTERN = /^terraform (validate|plan|fmt)\b/;
 const REPO_LOCAL_CD_PREFIX_PATTERN = /^cd\s+(.+?)\s*&&\s*(.+)$/;
 const QUOTED_OR_BARE_VALUE = /(?:`[^`]+`|'[^']+'|"[^"]+"|[\w./-]+)/;
 const EXPLICIT_REPLACEMENT_TARGET_PATTERN
-  = new RegExp(`\\b(?:rename|move|refactor)\\b[\\s\\S]{0,240}\\b(?:to|into)\\s+${QUOTED_OR_BARE_VALUE.source}`, 'i');
+  = new RegExp(`\\b${renameVerbSource}\\b[\\s\\S]{0,240}(?:\\b(?:to|into)\\b|→|->)\\s*${QUOTED_OR_BARE_VALUE.source}`, 'i');
 const NAMED_REPLACEMENT_TARGET_PATTERN
   = new RegExp(`\\b(?:new name|new path)\\b\\s*(?::|=|\\bis\\b)?\\s*${QUOTED_OR_BARE_VALUE.source}`, 'i');
 
@@ -42,15 +44,29 @@ const createViolation = (ruleId: PlanQualityViolation['ruleId'], message: string
   message,
 });
 
+const renameClause = (step: string): string => {
+  const match = RENAME_STEP_PATTERN.exec(step);
+  return step.slice(match?.index ?? 0).split(SENTENCE_END_PATTERN)[0];
+};
+
 const hasExplicitReplacementTarget = (step: string): boolean => {
   const normalizedStep = step.replaceAll(/\s+/g, ' ').trim();
   return (
-    EXPLICIT_REPLACEMENT_TARGET_PATTERN.test(normalizedStep) || NAMED_REPLACEMENT_TARGET_PATTERN.test(normalizedStep)
+    EXPLICIT_REPLACEMENT_TARGET_PATTERN.test(renameClause(normalizedStep))
+    || NAMED_REPLACEMENT_TARGET_PATTERN.test(normalizedStep)
   );
 };
 
 const NEEDLE_RULE_ID = 'needle-search-required';
-const NEEDLE_STEP_PATTERN = new RegExp(`${/\b(?:delete|drop|remove|replace)\b/.source}|${RENAME_STEP_PATTERN.source}`, 'i');
+const RENAME_RULE_ID = 'rename-target-required';
+const NEEDLE_VERB_PATTERN
+  = /(?<![\w`/.:-])(?:delet(?:e|es|ed|ing)|drop(?:s|ped|ping)?|remov(?:e|es|ed|ing)|replac(?:e|es|ed|ing)|renam(?:e|es|ed|ing))(?![\w`/.:(-])/gi;
+const shellSafeTermPattern = /^\w[\w.:/@+=,-]*$/;
+const NEEDLE_TARGET_SEPARATOR_PATTERN = /\s(?:to|into|with)\s|→|->/i;
+const passiveSubjectPattern = /`([^`]+)`\s+(?:is|are|was|were|gets|got|has been|have been)\s+$/i;
+const BACKTICKED_TERM_PATTERN = /`([^`]+)`/;
+const listedTermPattern = /^(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+)`([^`]+)`/;
+const SENTENCE_END_PATTERN = /\.(?:\s|$)|\n/;
 const NEGATED_SEARCH_PATTERN = /(?:^|[\s'"(;&|])!\s*(?:git\s+grep|grep|rg)\s/;
 const IGNORE_CASE_FLAG_PATTERN = /\s(?:-[a-zA-Z]*i[a-zA-Z]*|--ignore-case)(?=\s)/;
 const WORD_BOUNDARY_PATTERN = /\\b/;
@@ -60,15 +76,64 @@ const isCaseInsensitiveZeroMatchCommand = (command: string): boolean =>
   && IGNORE_CASE_FLAG_PATTERN.test(command)
   && !WORD_BOUNDARY_PATTERN.test(command);
 
-const needleViolationMessage = (removalSteps: number[]): string =>
-  `Step ${removalSteps.join(', ')} removes or replaces a term but verification.targeted has no negated `
-  + "case-insensitive zero-match command (for example `bash -c '! git grep -I -i -q -F <term>'`) without \\b patterns. "
-  + `Add one, or waive it with a verification.waivers entry with id "${NEEDLE_RULE_ID}".`;
+interface FlaggedStep {
+  stepNumber: number;
+  term: string;
+}
+
+const listFlaggedSteps = (flaggedSteps: FlaggedStep[]): string =>
+  flaggedSteps.map(step => `step ${step.stepNumber} (\`${step.term}\`)`).join(', ');
+
+const needleViolationMessage = (flaggedSteps: FlaggedStep[]): string => {
+  const distinctTerms = [...new Set(flaggedSteps.map(step => step.term))];
+  const hasUnsafeTerm = distinctTerms.some(term => !shellSafeTermPattern.test(term));
+  const safeSuggestions = distinctTerms
+    .filter(term => shellSafeTermPattern.test(term))
+    .map(term => `\`bash -c '! git grep -I -i -q -F ${term}'\``);
+  const placeholderSuggestions = hasUnsafeTerm ? ['`bash -c \'! git grep -I -i -q -F -e "<term>"\'`'] : [];
+  const quotingNote = hasUnsafeTerm ? 'quoting each term for the shell, ' : '';
+  return `Removal in ${listFlaggedSteps(flaggedSteps)} but verification.targeted has no negated `
+    + 'case-insensitive zero-match command without \\b patterns. '
+    + `Add ${[...safeSuggestions, ...placeholderSuggestions].join(', ')} to verification.targeted, `
+    + quotingNote
+    + `or waive it with a verification.waivers entry with id "${NEEDLE_RULE_ID}".`;
+};
+
+const withoutBacktickedSpans = (step: string): string =>
+  step.replaceAll(/`[^`]*`/g, span => ' '.repeat(span.length));
+
+const listedTermsIn = (removedPart: string): string[] => {
+  const first = BACKTICKED_TERM_PATTERN.exec(removedPart);
+  if (!first) return [];
+  const masked = withoutBacktickedSpans(removedPart);
+  const hasSeparatorBefore = NEEDLE_TARGET_SEPARATOR_PATTERN.test(masked.slice(0, first.index));
+  const hasSeparatorAfter = NEEDLE_TARGET_SEPARATOR_PATTERN.test(masked.slice(first.index + first[0].length));
+  if (hasSeparatorBefore && !hasSeparatorAfter) return [];
+  const terms = [first[1]];
+  let rest = removedPart.slice(first.index + first[0].length);
+  for (let next = listedTermPattern.exec(rest); next; next = listedTermPattern.exec(rest)) {
+    terms.push(next[1]);
+    rest = rest.slice(next[0].length);
+  }
+  return terms;
+};
+
+const removedTermsIn = (step: string): string[] =>
+  [...withoutBacktickedSpans(step).matchAll(NEEDLE_VERB_PATTERN)].flatMap(verb => {
+    const sentenceBeforeVerb = step.slice(0, verb.index).split(SENTENCE_END_PATTERN).at(-1) ?? '';
+    const passiveSubject = passiveSubjectPattern.exec(sentenceBeforeVerb);
+    if (passiveSubject) return [passiveSubject[1]];
+    const clause = step.slice(verb.index + verb[0].length).split(SENTENCE_END_PATTERN)[0];
+    return listedTermsIn(clause);
+  });
+
+const needleStepFor = (step: string, index: number): FlaggedStep[] =>
+  [...new Set(removedTermsIn(step))].map(term => ({ stepNumber: index + 1, term }));
 
 const detectNeedleSearchViolations = (
   steps: string[], verification: ResolutionPlan['verification'] | undefined
 ): PlanQualityViolation[] => {
-  const removalSteps = steps.flatMap((step, index) => NEEDLE_STEP_PATTERN.test(step) ? [index + 1] : []);
+  const removalSteps = steps.flatMap(needleStepFor);
   if (removalSteps.length === 0) return [];
   if (verification?.waivers?.some(waiver => waiver.id === NEEDLE_RULE_ID)) return [];
   if (verification?.targeted?.some(entry => isCaseInsensitiveZeroMatchCommand(entry.run))) return [];
@@ -78,7 +143,7 @@ const detectNeedleSearchViolations = (
 const CALL_ASSERTION_RULE_ID = 'test-call-assertion-required';
 const SPEC_FILE_PATTERN = /\.(?:spec|test)\.[jt]sx?/;
 const mockedCollaboratorPatterns = [
-  /\bmock(?:s|ed|ing)?\b/i,
+  /\bmock(?:s|ed|ing)?\b(?! (?:inputs?|data|fixtures?|values?|responses?|payloads?)\b)/i,
   /\bstub(?:s|bed|bing)?\b/i,
   /\bspy(?:ing)? on\b/i,
   /\bjest\.(?:fn|spyOn|mock)\b/,
@@ -101,29 +166,35 @@ const callAssertionPatterns = [
   /\bcall count\b/i,
   /\bcalled (?:once|twice|exactly|with)\b/i,
   /\b(?:not|never) (?:be )?called\b/i,
+  /\bwas called\b/i,
+  /\basserted called\b/i,
 ];
 
-const callAssertionViolationMessage = (steps: number[]): string =>
-  `Step ${steps.join(', ')} writes a spec with a mocked collaborator but never asserts it was called. `
-  + 'State that the collaborator is asserted called after the act step, with arguments inspected from `mock.calls`, '
-  + 'not asserted inside the mock callback. '
+const callAssertionViolationMessage = (flaggedSteps: FlaggedStep[]): string =>
+  `${listFlaggedSteps(flaggedSteps).replaceAll(/^s/g, 'S')} write a spec with a mocked collaborator `
+  + 'but never assert it was called. '
+  + 'Write: "Assert the collaborator was called after the act step and inspect its arguments via `mock.calls`". '
   + `Or waive it with a verification.waivers entry with id "${CALL_ASSERTION_RULE_ID}".`;
 
 const withoutNegatedMocks = (step: string): string =>
   negatedMockPatterns.reduce((text, pattern) => text.replaceAll(pattern, ''), step);
 
-const needsCallAssertion = (step: string): boolean =>
-  SPEC_FILE_PATTERN.test(step)
-  && mockedCollaboratorPatterns.some(pattern => pattern.test(withoutNegatedMocks(step)))
-  && !callAssertionPatterns.some(pattern => pattern.test(step));
+const unassertedMockTerm = (step: string): string | undefined => {
+  if (!SPEC_FILE_PATTERN.test(step) || callAssertionPatterns.some(pattern => pattern.test(step))) return undefined;
+  const text = withoutNegatedMocks(step);
+  return mockedCollaboratorPatterns.map(pattern => pattern.exec(text)?.[0]).find(Boolean);
+};
 
 const detectTestCallAssertionViolations = (
   steps: string[], verification: ResolutionPlan['verification'] | undefined
 ): PlanQualityViolation[] => {
-  const flaggedSteps = steps.flatMap((step, index) => needsCallAssertion(step) ? [index + 1] : []);
-  if (flaggedSteps.length === 0) return [];
+  const flagged = steps.flatMap((step, index): FlaggedStep[] => {
+    const term = unassertedMockTerm(step);
+    return term ? [{ stepNumber: index + 1, term }] : [];
+  });
+  if (flagged.length === 0) return [];
   if (verification?.waivers?.some(waiver => waiver.id === CALL_ASSERTION_RULE_ID)) return [];
-  return [createViolation(CALL_ASSERTION_RULE_ID, callAssertionViolationMessage(flaggedSteps))];
+  return [createViolation(CALL_ASSERTION_RULE_ID, callAssertionViolationMessage(flagged))];
 };
 
 const SHELL_UNSAFE_RULE_ID = 'shell-unsafe-verification-command';
@@ -171,8 +242,16 @@ const normalizeRepoLocalVerificationCommand = (command: string, affectedReposito
   return trimmed;
 };
 
+const renameViolationMessage = (stepNumber: number, step: string): string =>
+  `Step ${stepNumber} must state the replacement target explicitly: "${renameClause(step)}". `
+  + 'Write it as "Rename `Old` to `New` in <path>", '
+  + `or waive it with a verification.waivers entry with id "${RENAME_RULE_ID}".`;
+
 // eslint-disable-next-line max-lines-per-function
-const detectRenameViolations = (steps: string[]): PlanQualityViolation[] => {
+const detectRenameViolations = (
+  steps: string[], verification: ResolutionPlan['verification'] | undefined
+): PlanQualityViolation[] => {
+  if (verification?.waivers?.some(waiver => waiver.id === RENAME_RULE_ID)) return [];
   const violations: PlanQualityViolation[] = [];
 
   for (const [index, step] of steps.entries()) {
@@ -185,10 +264,7 @@ const detectRenameViolations = (steps: string[]): PlanQualityViolation[] => {
     }
 
     violations.push(
-      createViolation(
-        'rename-target-required',
-        `Step ${index + 1} must state the replacement target explicitly: ${step}`
-      )
+      createViolation(RENAME_RULE_ID, renameViolationMessage(index + 1, step))
     );
   }
 
@@ -518,7 +594,7 @@ const validatePlanQuality = (params: ValidatePlanQualityParams): PlanQualityViol
   const steps = planStepDescriptions(params.plan.steps ?? []);
 
   return uniqueViolations([
-    ...detectRenameViolations(steps),
+    ...detectRenameViolations(steps, params.plan.verification),
     ...detectNeedleSearchViolations(steps, params.plan.verification),
     ...detectTestCallAssertionViolations(steps, params.plan.verification),
     ...detectShellUnsafeVerificationViolations(params.plan.verification),

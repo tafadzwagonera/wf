@@ -13,6 +13,8 @@ import {
   buildUiDesignComplianceSystemPromptSection,
   planFileListingInstructions,
   planStepPrinciples,
+  buildQualityRetryFeedback,
+  buildPlanReferenceExample,
   planSubAgentGuidance,
   implementerSearchRule,
   implementerDeleteOrphanRule,
@@ -33,6 +35,8 @@ import {
 } from './prompt-fragments';
 import { codeReviewModelOutputSchema, codeReviewSchema } from '../../common/types/review.schema';
 import { createTempDir } from '../../common/testing/temp-dir';
+import { validatePlanQuality } from '../../common/utils/plan-quality';
+import type { TestInfraContext } from '../../common/types/detection.schema';
 
 describe('resolutionHistoryGuidance', () => {
   const repeatedIssues = [{ severity: 'warning' as const, message: 'Unused import left behind', file: 'src/a.ts' }];
@@ -699,6 +703,104 @@ describe('planStepPrinciples', () => {
     expect(planStepPrinciples).toContain('read the cited lines as examples, not the full set');
     expect(planStepPrinciples).toContain('search the whole repository for the same body');
     expect(planStepPrinciples).toContain('name it in the\n     extraction step with the reason it is left alone');
+  });
+
+  it.each([
+    "step 'Remove `OLD_FLAG` from src/a.ts' paired with\n       the entry \"bash -c '! git grep -I -i -q -F OLD_FLAG'\"",
+    'Rename `Old` to `New` in path',
+    "'Write src/a.spec.ts using\n       `jest.fn` for the client, with the client asserted called after the act step, arguments read from\n"
+    + "       `mock.calls`'",
+    'needle-search-required',
+    'rename-target-required',
+    'test-call-assertion-required',
+  ])('teaches the passing wording: %s', wording => {
+    expect(planStepPrinciples).toContain(wording);
+  });
+});
+
+describe('planStepPrinciples taught wording against plan-quality rules', () => {
+  const needleEntry = (term: string) => ({
+    id: `no-${term.toLowerCase()}`,
+    run: `bash -c '! git grep -I -i -q -F ${term}'`,
+    policy: 'enforced',
+    reason: `${term} no longer appears`,
+  });
+  const ruleIdsFor = (description: string, targeted: unknown[]) =>
+    validatePlanQuality({ plan: { steps: [{ description }], verification: { targeted } } as never })
+      .map(violation => violation.ruleId);
+
+  it('flags a backticked rename step that lacks a needle entry for the old term', () => {
+    expect(ruleIdsFor('Rename `Old` to `New` in src/a.ts', [])).toContain('needle-search-required');
+  });
+
+  it.each([
+    ['Remove `OLD_FLAG` from src/a.ts', 'OLD_FLAG'],
+    ['Rename `Old` to `New` in src/a.ts', 'Old'],
+  ])('passes the taught step "%s" with its needle entry', (description, term) => {
+    expect(ruleIdsFor(description, [needleEntry(term)])).toEqual([]);
+  });
+
+  it('tells the planner a backticked rename also needs the needle entry', () => {
+    expect(planStepPrinciples).toContain('a removal or rename step naming a backticked term');
+  });
+});
+
+describe('buildQualityRetryFeedback', () => {
+  it('returns an empty string for no messages', () => {
+    expect(buildQualityRetryFeedback([])).toBe('');
+  });
+
+  it('lists every message under the rejected-reasons header without the repeat-wording sentence', () => {
+    const feedback = buildQualityRetryFeedback(['a', 'b']);
+    expect(feedback).toContain('Previous plan attempt was rejected for these exact reasons:\na\nb');
+    expect(feedback).toContain('Regenerate the full plan and fix every listed problem.');
+    expect(feedback).not.toContain('Do not repeat any rejected step wording');
+  });
+});
+
+describe('buildPlanReferenceExample', () => {
+  it('writes its rename step with backticked terms so the needle rule checks it', () => {
+    const plan = JSON.parse(buildPlanReferenceExample('fix', 'repo-a', 'yarn'));
+    expect(plan.steps[1].description).toBe('Rename `LegacyGuard` to `SharedAuthGuard` in repo-a/src/auth/guard.ts');
+  });
+
+  it('passes the three planner quality rules it teaches', () => {
+    const plan = JSON.parse(buildPlanReferenceExample('fix', 'repo-a', 'yarn'));
+    const ruleIds = validatePlanQuality({ plan }).map(violation => violation.ruleId);
+    expect(ruleIds).not.toContain('needle-search-required');
+    expect(ruleIds).not.toContain('rename-target-required');
+    expect(ruleIds).not.toContain('test-call-assertion-required');
+  });
+
+  it('passes every plan-quality rule', () => {
+    const testInfra: TestInfraContext = {
+      primary: 'node',
+      ecosystems: [
+        {
+          ecosystem: 'node',
+          nodeVersionMajor: 22,
+          hasNodeTest: true,
+          frameworks: ['jest'],
+          scripts: { test: 'jest', 'test:manual': 'ts-node -r tsconfig-paths/register run-manual-test.ts' },
+          allScriptNames: ['test', 'test:manual'],
+          testPatterns: {
+            fileSuffix: '.spec',
+            mockPrefix: 'mock',
+            mockFactoryPrefix: 'createMock',
+            describeStyle: 'flat',
+            helperPaths: [],
+            mockCleanup: { namespace: 'jest', method: 'restoreAllMocks' },
+            diSetupPattern: 'testing-module',
+            errorHandlerExits: true,
+          },
+        },
+      ],
+    };
+    const plan = JSON.parse(buildPlanReferenceExample('fix', 'repo-a', 'yarn'));
+
+    const violations = validatePlanQuality({ plan, affectedRepositories: ['repo-a'], packageManager: 'yarn', testInfra });
+
+    expect(violations).toEqual([]);
   });
 });
 

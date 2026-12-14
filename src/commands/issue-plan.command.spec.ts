@@ -567,7 +567,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedRepositories: ['repo-a'],
         verification: {
@@ -615,7 +615,7 @@ describe('IssuePlanCommand', () => {
     planStageService.generatePlan.mockResolvedValue({
       plan: {
         action: 'fix', summary: 'Fix login', estimatedComplexity: 'low',
-        steps: ['Fix it'], affectedFiles: ['repo-a/src/auth.ts'], affectedRepositories: ['repo-a'],
+        steps: [{ description: 'Fix it' }], affectedFiles: ['repo-a/src/auth.ts'], affectedRepositories: ['repo-a'],
       },
     } as any);
     jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
@@ -638,7 +638,7 @@ describe('IssuePlanCommand', () => {
     planStageService.generatePlan.mockResolvedValue({
       plan: {
         action: 'fix', summary: 'Style the card', estimatedComplexity: 'low',
-        steps: ['Match the frame'], affectedFiles: ['repo-a/src/Card.vue'],
+        steps: [{ description: 'Match the frame' }], affectedFiles: ['repo-a/src/Card.vue'],
         affectedRepositories: ['repo-a'],
       },
     } as any);
@@ -665,7 +665,7 @@ describe('IssuePlanCommand', () => {
           summary: 'prior plan',
           filename: '2026-07-01-abc123-fix-plan.json',
           keywords: ['auth'],
-          steps: ['Inspect auth'],
+          steps: [{ description: 'Inspect auth' }],
           action: 'fix',
           estimatedComplexity: 'medium',
           ticketKey: 'PROJ-1',
@@ -689,7 +689,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedRepositories: ['repo-a'],
         verification: {
@@ -750,7 +750,7 @@ describe('IssuePlanCommand', () => {
           summary: 'prior plan',
           filename: '2026-07-01-abc123-fix-plan.json',
           keywords: ['auth'],
-          steps: ['Inspect auth'],
+          steps: [{ description: 'Inspect auth' }],
           action: 'fix',
           estimatedComplexity: 'medium',
           ticketKey: null,
@@ -779,7 +779,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['consumer-app/src/auth.ts'],
         affectedRepositories: ['consumer-app'],
       },
@@ -817,7 +817,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-name/src/auth.ts'],
         affectedRepositories: ['repo-name'],
       },
@@ -852,7 +852,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedFilesContext: ['repo-name/package.json'],
         affectedRepositories: ['repo-a'],
@@ -888,7 +888,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedFilesContext: [{ filePath: 'repo-b/package.json', status: 'found' }],
         affectedRepositories: ['repo-a'],
@@ -924,7 +924,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedFilesContext: [{ filePath: 'repo-a/package.json', status: 'to-create' }],
         affectedRepositories: ['repo-a'],
@@ -960,7 +960,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedRepositories: ['repo-a'],
         verification: {
@@ -1005,7 +1005,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'high',
-        steps: ['Update the login handler in repo-a/src/auth.ts.'],
+        steps: [{ description: 'Update the login handler in repo-a/src/auth.ts.' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedRepositories: ['repo-a'],
       },
@@ -1072,7 +1072,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedRepositories: ['repo-a'],
         verification: {
@@ -1172,7 +1172,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedRepositories: ['repo-a'],
         verification: {
@@ -1224,7 +1224,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedRepositories: ['repo-a'],
         verification: {
@@ -1278,7 +1278,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedRepositories: ['repo-a'],
         verification: {
@@ -1338,7 +1338,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedRepositories: ['repo-a'],
         verification: {
@@ -1380,7 +1380,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedRepositories: ['repo-a'],
       },
@@ -1419,7 +1419,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedRepositories: ['repo-a'],
       },
@@ -1446,7 +1446,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix login',
         estimatedComplexity: 'medium',
-        steps: ['Inspect auth'],
+        steps: [{ description: 'Inspect auth' }],
         affectedFiles: ['repo-a/src/auth.ts'],
         affectedRepositories: ['repo-a'],
       },
@@ -1474,7 +1474,7 @@ describe('IssuePlanCommand', () => {
       });
       planStageService.generatePlan.mockResolvedValue({
         plan: {
-          action: 'fix', summary: 'Fix login', estimatedComplexity: 'medium', steps: ['Inspect auth'],
+          action: 'fix', summary: 'Fix login', estimatedComplexity: 'medium', steps: [{ description: 'Inspect auth' }],
           affectedFiles: ['repo-a/src/auth.ts'], affectedRepositories: ['repo-a'],
         },
       } as any);
@@ -1539,7 +1539,7 @@ describe('IssuePlanCommand', () => {
         action: 'fix',
         summary: 'Fix',
         estimatedComplexity: 'low',
-        steps: ['Step 1'],
+        steps: [{ description: 'Step 1' }],
         affectedFiles: ['repo-a/src/a.ts'],
         affectedRepositories: ['repo-a'],
       },
@@ -1626,7 +1626,7 @@ describe('IssuePlanCommand', () => {
     planStageService.generatePlan.mockResolvedValue({
       plan: {
         action: 'fix', summary: 'Style the button', estimatedComplexity: 'low',
-        steps: ['Update styles'], affectedFiles: ['repo-a/src/Button.vue'],
+        steps: [{ description: 'Update styles' }], affectedFiles: ['repo-a/src/Button.vue'],
         affectedRepositories: ['repo-a'],
       },
     } as any);
@@ -1659,7 +1659,7 @@ describe('IssuePlanCommand', () => {
     planStageService.generatePlan.mockResolvedValue({
       plan: {
         action: 'fix', summary: 'Style the button', estimatedComplexity: 'low',
-        steps: ['Update styles'], affectedFiles: ['repo-a/src/Button.vue'],
+        steps: [{ description: 'Update styles' }], affectedFiles: ['repo-a/src/Button.vue'],
         affectedRepositories: ['repo-a'],
       },
     } as any);
@@ -1732,7 +1732,7 @@ describe('IssuePlanCommand', () => {
     planStageService.generatePlan.mockResolvedValue({
       plan: {
         action: 'fix', summary: 'Style the card', estimatedComplexity: 'low',
-        steps: ['Match the frame'], affectedFiles: ['repo-a/src/Card.vue'],
+        steps: [{ description: 'Match the frame' }], affectedFiles: ['repo-a/src/Card.vue'],
         affectedRepositories: ['repo-a'],
       },
     } as any);
@@ -1763,7 +1763,7 @@ describe('IssuePlanCommand', () => {
     planStageService.generatePlan.mockResolvedValue({
       plan: {
         action: 'fix', summary: 'Style button', estimatedComplexity: 'low',
-        steps: ['Update CSS'], affectedFiles: ['repo-a/src/Button.vue'],
+        steps: [{ description: 'Update CSS' }], affectedFiles: ['repo-a/src/Button.vue'],
         affectedRepositories: ['repo-a'],
       },
     } as any);
@@ -1807,7 +1807,7 @@ describe('IssuePlanCommand', () => {
     planStageService.generatePlan.mockResolvedValue({
       plan: {
         action: 'fix', summary: 'Style footer', estimatedComplexity: 'low',
-        steps: ['Update CSS'], affectedFiles: ['repo-a/src/Footer.vue'],
+        steps: [{ description: 'Update CSS' }], affectedFiles: ['repo-a/src/Footer.vue'],
         affectedRepositories: ['repo-a'],
       },
     } as any);

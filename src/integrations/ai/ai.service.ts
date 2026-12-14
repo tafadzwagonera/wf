@@ -30,7 +30,6 @@ import {
   type PackageManager,
   type RepoConventionsContext,
 } from '../../common/utils/detect-repo-conventions';
-import { formatRunnerInvocation } from '../../common/utils/verification-commands';
 import { isUiRelevantTicket } from '../../common/utils/detect-ui-relevance';
 import {
   formatPriorPlansPromptSection,
@@ -75,6 +74,8 @@ import {
   planChangePrinciple,
   reviewScopeRule,
   planStepPrinciples,
+  buildPlanReferenceExample,
+  buildQualityRetryFeedback,
 } from './prompt-fragments';
 import { UiDesignScreenshotsStageService } from '../../review/ui-design-screenshots-stage.service';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
@@ -641,10 +642,9 @@ const buildPlanFeedbackBlocks = (context?: Record<string, unknown>): PlanFeedbac
     ? `Affected repositories (hint): ${repos.join(', ')}\n\n`
     : '';
   const qualityFeedback = context?.planQualityFeedback;
-  const retryFeedbackBlock
-    = Array.isArray(qualityFeedback) && (qualityFeedback as string[]).length > 0
-      ? `Previous plan attempt was rejected for these exact reasons:\n${(qualityFeedback as string[]).join('\n')}\n\nRegenerate the full plan and fix every listed problem. Do not repeat any rejected step wording.\n\n`
-      : '';
+  const retryFeedbackBlock = buildQualityRetryFeedback(
+    Array.isArray(qualityFeedback) ? qualityFeedback as string[] : []
+  );
   return { repoHint, retryFeedbackBlock };
 };
 
@@ -691,7 +691,7 @@ const buildPlanOutputSchema = (
   packageManager: PackageManager = 'npm',
 ): string => {
   return `Return ONLY a valid JSON object. Reference:
-{"action":"${action}","summary":"Extract shared auth guard into a reusable middleware.","steps":[{"description":"Write a failing spec in ${repoExample}/src/auth/shared-auth-guard.spec.ts asserting SharedAuthGuard rejects unauthenticated requests"},{"description":"Rename AuthGuard to SharedAuthGuard in ${repoExample}/src/auth/guard.ts","intent":"guard.ts declares SharedAuthGuard and no longer declares AuthGuard"},{"description":"Update all import paths in ${repoExample}/src/controllers/"}],"affectedFiles":[{"filePath":"${repoExample}/src/auth/guard.ts","status":"found"},{"filePath":"${repoExample}/src/auth/shared-auth-guard.spec.ts","status":"to-create"},{"filePath":"${repoExample}/src/middleware/auth.middleware.ts","status":"to-create"}],"affectedFilesContext":[{"filePath":"${repoExample}/package.json","status":"found"}],"affectedRepositories":["${repoExample}"],"newRepositories":[],"risks":[{"description":"Renaming may break downstream consumers","severity":"medium","risk":0.4,"evidence":[{"file":"${repoExample}/src/controllers/user.controller.ts","line":12,"note":"imports AuthGuard from ../auth/guard"}]}],"verification":{"targeted":[{"id":"manual-review","run":"${formatRunnerInvocation(packageManager, 'test:manual', 'test-auth-guard')}","policy":"enforced","reason":"Verify guard behaviour after rename"}]}}
+${buildPlanReferenceExample(action, repoExample, packageManager)}
 
 When an optional field has no value, omit it from the JSON entirely. Do not use null.
 

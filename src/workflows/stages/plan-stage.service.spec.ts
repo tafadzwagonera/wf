@@ -1033,6 +1033,33 @@ describe('PlanStageService', () => {
     consoleSpy.mockRestore();
   });
 
+  it('logs how many violations the first attempt had as a baseline', async () => {
+    jest.spyOn(console, 'log').mockImplementation();
+    const logFileWriter = require('../../common/logger/log-file-writer');
+    const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+    const { service, aiService } = await buildService();
+    (aiService.generatePlan as jest.Mock)
+      .mockResolvedValueOnce({
+        ...mockPlan,
+        steps: [{ description: 'Rename AuthService in src/auth.ts' }],
+        affectedRepositories: ['repo-a'],
+      })
+      .mockResolvedValueOnce({
+        ...mockPlan,
+        steps: [{ description: 'Rename `AuthService` to `AuthSessionService` in src/auth.ts' }],
+        affectedRepositories: ['repo-a'],
+      });
+
+    await service.generatePlan('Ticket body', { action: 'fix', ticketKey: 'PROJ-404', affectedRepositories: ['repo-a'] });
+
+    const lines = appendSpy.mock.calls
+      .map(call => String(call[1]))
+      .filter(line => line.includes('plan-stage.quality_first_attempt'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('plan-stage.quality_first_attempt count=1');
+    expect(lines[0]).toContain('rules=rename-target-required');
+  });
+
   it('includes detected yarn runner forms in verification retry feedback', async () => {
     const { service, aiService } = await buildService();
     (aiService.generatePlan as jest.Mock)

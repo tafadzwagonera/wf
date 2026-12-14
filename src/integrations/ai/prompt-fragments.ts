@@ -4,6 +4,8 @@ import type { ResolutionHistory } from '../../agents/interfaces';
 import type { CodeIssue } from '../../common/types/review.schema';
 import { REVIEW_RISK_EXPOSURE } from '../../common/constant';
 import { JSON_OUTPUT_RULES } from './json-output-rules';
+import { formatRunnerInvocation } from '../../common/utils/verification-commands';
+import type { PackageManager } from '../../common/utils/detect-repo-conventions';
 import { FigmaFrameContext, FigmaNodeLayout } from '../figma/figma-rest.client';
 
 export const reviewScopeRule = `Review application source code only. Skip JSON and Markdown files under \`.wf/\` and the
@@ -104,7 +106,35 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
      only when the step prescribes a literal (a call chain, signature, regex, or test name), stated as a goal
      checkable from the diff. Omit \`intent\` for every other step.
    - When a step would add a field, flag, or parameter that tracks the same real-world state as an existing one
-     ${consolidateStateGuidance}`;
+     ${consolidateStateGuidance}
+   - Three plan-quality rules each trigger one repair retry when a step trips them, and each has a waiver id for a
+     step that cannot comply. Write the passing wording up front:
+     - \`needle-search-required\`: a removal or rename step naming a backticked term needs a \`verification.targeted\`
+       entry with the removed or old term filled in (waive with this id).
+       Example: step 'Remove \`OLD_FLAG\` from src/a.ts' paired with
+       the entry "bash -c '! git grep -I -i -q -F OLD_FLAG'".
+     - \`rename-target-required\`: write a replacement step as 'Rename \`Old\` to \`New\` in path' and add the
+       needle entry for \`Old\` (waive with \`rename-target-required\`).
+     - \`test-call-assertion-required\`: end a spec step that mocks a collaborator with
+       'asserted called after the act step, arguments read from \`mock.calls\`'. Example: 'Write src/a.spec.ts using
+       \`jest.fn\` for the client, with the client asserted called after the act step, arguments read from
+       \`mock.calls\`' (waive with \`test-call-assertion-required\`).`;
+
+const retryFeedbackFooter = 'Regenerate the full plan and fix every listed problem.';
+
+export const buildQualityRetryFeedback = (messages: string[]): string =>
+  messages.length > 0
+    ? `Previous plan attempt was rejected for these exact reasons:\n${messages.join('\n')}\n\n${retryFeedbackFooter}\n\n`
+    : '';
+
+export const buildPlanReferenceExample = (
+  action: string,
+  repoExample: string,
+  packageManager: PackageManager,
+): string => {
+  const manualRun = formatRunnerInvocation(packageManager, 'test:manual', 'test-auth-guard');
+  return `{"action":"${action}","summary":"Extract shared auth guard into a reusable middleware.","steps":[{"description":"Write a failing spec in ${repoExample}/src/auth/shared-auth-guard.spec.ts asserting SharedAuthGuard rejects unauthenticated requests"},{"description":"Rename \`LegacyGuard\` to \`SharedAuthGuard\` in ${repoExample}/src/auth/guard.ts","intent":"guard.ts declares SharedAuthGuard and no longer declares LegacyGuard"},{"description":"Update all import paths in ${repoExample}/src/controllers/"}],"affectedFiles":[{"filePath":"${repoExample}/src/auth/guard.ts","status":"found"},{"filePath":"${repoExample}/src/auth/shared-auth-guard.spec.ts","status":"to-create"},{"filePath":"${repoExample}/src/middleware/auth.middleware.ts","status":"to-create"}],"affectedFilesContext":[{"filePath":"${repoExample}/package.json","status":"found"}],"affectedRepositories":["${repoExample}"],"newRepositories":[],"risks":[{"description":"Renaming may break downstream consumers","severity":"medium","risk":0.4,"evidence":[{"file":"${repoExample}/src/controllers/user.controller.ts","line":12,"note":"imports LegacyGuard from ../auth/guard"}]}],"verification":{"targeted":[{"id":"manual-review","run":"${manualRun}","policy":"enforced","reason":"Verify guard behaviour after rename"},{"id":"no-legacy-guard","run":"bash -c '! git grep -I -i -q -F LegacyGuard'","policy":"enforced","reason":"LegacyGuard no longer appears anywhere"}]}}`;
+};
 
 export const subAgentSplitRule = `Sub-agents investigate and the main agent judges. Sub-agents are
      only responsible for discovery: inspect the code, collect file:line evidence and citations, including refuting

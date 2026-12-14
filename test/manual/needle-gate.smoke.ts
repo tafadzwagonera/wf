@@ -38,12 +38,13 @@ const assert = (label: string, condition: boolean, detail?: string): void =>
 const term = 'NUXT_POWERREVIEWS_API_KEY';
 const NEEDLE_TAG = '[needle-search-required]';
 const ALLOWLIST_TAG = '[verification-allowlist]';
-const removalStep = `Remove ${term} from repo/src/env.ts.`;
+const removalStep = `Remove \`${term}\` from repo/src/env.ts.`;
+const editOnlyStep = 'Edit repo/src/env.ts to add a parameter to the loader.';
 
-const buildPlan = (verification?: Record<string, unknown>): Record<string, unknown> => ({
+const buildPlan = (verification?: Record<string, unknown>, step = removalStep): Record<string, unknown> => ({
   action: 'fix',
   summary: 'Remove the PowerReviews API key',
-  steps: [removalStep],
+  steps: [step],
   estimatedComplexity: 'low',
   affectedFiles: [{ filePath: 'repo/src/env.ts', status: 'found' }],
   affectedRepositories: ['repo'],
@@ -101,11 +102,19 @@ function verifyWaiverSuppresses(): void {
   });
 }
 
+function verifyEditOnlyStepIsNotFlagged(): void {
+  withHarness(buildPlan(undefined, editOnlyStep), (harness, { output }) => {
+    assert('edit-only step carries no needle tag', !output.includes(NEEDLE_TAG), output.slice(-800));
+    assert('edit-only step needs no repair retry', countPlanSpawns(harness) === 1, `spawns=${countPlanSpawns(harness)}`);
+  });
+}
+
 const verifyNeedleGate = (): void => {
   verifyUnguardedPlanIsFlagged();
   verifyCaseInsensitiveCommandPasses();
   verifyMissingIgnoreCaseIsFlagged();
   verifyWaiverSuppresses();
+  verifyEditOnlyStepIsNotFlagged();
   summarise(counts);
 };
 

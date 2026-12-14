@@ -462,7 +462,7 @@ describe('AiService', () => {
         'Return ONLY a valid JSON object. Reference:\n',
         '{"action":"fix","summary":"Extract shared auth guard into a reusable middleware.",',
         '"steps":[{"description":"Write a failing spec in repo-a/src/auth/shared-auth-guard.spec.ts asserting SharedAuthGuard rejects unauthenticated requests"},',
-        '{"description":"Rename AuthGuard to SharedAuthGuard in repo-a/src/auth/guard.ts","intent":"guard.ts declares SharedAuthGuard and no longer declares AuthGuard"},',
+        '{"description":"Rename `LegacyGuard` to `SharedAuthGuard` in repo-a/src/auth/guard.ts","intent":"guard.ts declares SharedAuthGuard and no longer declares LegacyGuard"},',
         '{"description":"Update all import paths in repo-a/src/controllers/"}],',
         '"affectedFiles":[{"filePath":"repo-a/src/auth/guard.ts","status":"found"},',
         '{"filePath":"repo-a/src/auth/shared-auth-guard.spec.ts","status":"to-create"},',
@@ -470,8 +470,8 @@ describe('AiService', () => {
         '"affectedFilesContext":[{"filePath":"repo-a/package.json","status":"found"}],',
         '"affectedRepositories":["repo-a"],',
         '"newRepositories":[],',
-        '"risks":[{"description":"Renaming may break downstream consumers","severity":"medium","risk":0.4,"evidence":[{"file":"repo-a/src/controllers/user.controller.ts","line":12,"note":"imports AuthGuard from ../auth/guard"}]}],',
-        '"verification":{"targeted":[{"id":"manual-review","run":"npm run test:manual -- test-auth-guard","policy":"enforced","reason":"Verify guard behaviour after rename"}]}}',
+        '"risks":[{"description":"Renaming may break downstream consumers","severity":"medium","risk":0.4,"evidence":[{"file":"repo-a/src/controllers/user.controller.ts","line":12,"note":"imports LegacyGuard from ../auth/guard"}]}],',
+        '"verification":{"targeted":[{"id":"manual-review","run":"npm run test:manual -- test-auth-guard","policy":"enforced","reason":"Verify guard behaviour after rename"},{"id":"no-legacy-guard","run":"bash -c \'! git grep -I -i -q -F LegacyGuard\'","policy":"enforced","reason":"LegacyGuard no longer appears anywhere"}]}}',
       ].join('');
 
       expect(adapter.execute).toHaveBeenCalledWith(

@@ -55,6 +55,9 @@ function verifyPrompt(prompt: string): void {
   assert('.gitignore note mentions Grep honouring .gitignore', prompt.includes('honours .gitignore'));
   assert('to-delete status is listed', prompt.includes('"to-delete" for orphaned files the plan deletes'));
   assert('step principles block is intact', prompt.includes('Plan step principles'));
+  const hasNeedleExample = prompt.includes("Remove `OLD_FLAG` from src/a.ts' paired with")
+    && prompt.includes("bash -c '! git grep -I -i -q -F OLD_FLAG'");
+  assert('needle example sentence is in the prompt', hasNeedleExample);
 }
 
 function verifyPlanPrompt(): void {

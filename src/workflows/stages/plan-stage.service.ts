@@ -26,7 +26,11 @@ import { AiProviderError, AppError, isAiProviderErrorLike, PlanArtifactNotFoundE
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { detectTestInfra, type TestInfraContext } from '../../common/utils/detect-test-infra';
 import { detectPackageManager, detectRepoConventions } from '../../common/utils/detect-repo-conventions';
-import { reportPlanQualityViolations, validatePlanQualityWithLookups } from '../../common/utils/plan-quality';
+import {
+  reportPlanQualityViolations,
+  validatePlanQualityWithLookups,
+  type PlanQualityViolation,
+} from '../../common/utils/plan-quality';
 import { DUPLICATE_RESOLVER_RULE_ID } from '../../common/utils/plan-quality-duplicate-resolver';
 import type { RepoConventionsContext,
   PriorPlanContext,
@@ -76,16 +80,16 @@ interface GeneratePlanOptions {
 }
 
 interface PlanQualityViolations {
-  blocking: string[];
-  advisory: string[];
+  blocking: PlanQualityViolation[];
+  advisory: PlanQualityViolation[];
 }
 
 const formatViolations = (violations: { ruleId: string; message: string }[]): string[] =>
   violations.map(v => `[${v.ruleId}] ${v.message}`);
 
-const splitViolations = (violations: { ruleId: string; message: string }[]): PlanQualityViolations => ({
-  blocking: formatViolations(violations.filter(v => v.ruleId !== DUPLICATE_RESOLVER_RULE_ID)),
-  advisory: formatViolations(violations.filter(v => v.ruleId === DUPLICATE_RESOLVER_RULE_ID)),
+const splitViolations = (violations: PlanQualityViolation[]): PlanQualityViolations => ({
+  blocking: violations.filter(v => v.ruleId !== DUPLICATE_RESOLVER_RULE_ID),
+  advisory: violations.filter(v => v.ruleId === DUPLICATE_RESOLVER_RULE_ID),
 });
 
 const toQualityRisk = (violation: string): PlanRisk => ({
@@ -128,11 +132,14 @@ export class PlanStageService {
   private async generateValidatedPlan(ctx: PlanGenerationContext): Promise<PlanResult> {
     const firstAttempt = await this.generatePlanAttempt(ctx);
     const first = await this.validateAttemptViolations(firstAttempt, ctx);
-    if (first.blocking.length === 0) return this.withAdvisoryRisks(firstAttempt, first.advisory);
-    reportPlanQualityViolations(first.blocking, 'Plan quality violations (retrying with feedback)');
-    const retryAttempt = await this.generatePlanAttempt(this.withoutFork(ctx, firstAttempt), first.blocking);
+    if (first.blocking.length === 0) return this.withAdvisoryRisks(firstAttempt, formatViolations(first.advisory));
+    const firstBlocking = formatViolations(first.blocking);
+    reportPlanQualityViolations(firstBlocking, 'Plan quality violations (retrying with feedback)');
+    const ruleIds = [...new Set(first.blocking.map(violation => violation.ruleId))].join(',');
+    appendToLogFile('INFO', `plan-stage.quality_first_attempt count=${first.blocking.length} rules=${ruleIds}`, 'plan-stage');
+    const retryAttempt = await this.generatePlanAttempt(this.withoutFork(ctx, firstAttempt), firstBlocking);
     const retry = await this.validateAttemptViolations(retryAttempt, ctx);
-    return this.withAdvisoryRisks(retryAttempt, [...retry.blocking, ...retry.advisory]);
+    return this.withAdvisoryRisks(retryAttempt, formatViolations([...retry.blocking, ...retry.advisory]));
   }
 
   private withoutFork(ctx: PlanGenerationContext, firstAttempt: PlanResult): PlanGenerationContext {
@@ -513,7 +520,7 @@ export class PlanStageService {
     const violations = await this.validatePlanViolations(attempt.plan, ctx);
     this.logDelegationCount(attempt);
     const delegation = findMissingRiskEvidenceDelegation(attempt.plan.risks, attempt.subAgentDispatches);
-    if (delegation) violations.blocking.push(...formatViolations([delegation]));
+    if (delegation) violations.blocking.push(delegation);
     return violations;
   }
 

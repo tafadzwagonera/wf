@@ -794,7 +794,7 @@ describe('validatePlanQuality — needle-search-required', () => {
     jest.restoreAllMocks();
   });
 
-  const removalStep = 'Delete the NUXT_POWERREVIEWS env vars from wf/src/config/env.ts.';
+  const removalStep = 'Delete the `NUXT_POWERREVIEWS` env vars from wf/src/config/env.ts.';
   const needleViolations = (plan: Parameters<typeof validatePlanQuality>[0]['plan']) =>
     validatePlanQuality({ plan }).filter(v => v.ruleId === 'needle-search-required');
 
@@ -963,6 +963,283 @@ describe('validatePlanQuality — test-call-assertion-required', () => {
       steps: [{ description: step }],
       verification: { waivers: [{ id: 'test-call-assertion-required', reason: 'output-only check' }] },
     })).toEqual([]);
+  });
+});
+
+describe('validatePlanQuality — precise triggers', () => {
+  const violationsFor = (ruleId: string, plan: Parameters<typeof validatePlanQuality>[0]['plan']) =>
+    validatePlanQuality({ plan }).filter(v => v.ruleId === ruleId);
+  const renameViolations = (description: string, verification?: Parameters<typeof validatePlanQuality>[0]['plan']['verification']) =>
+    violationsFor('rename-target-required', { steps: [{ description }], verification });
+
+  it.each([
+    'Rename nothing in src/a.ts',
+    'Keep the helper as it was before the refactor',
+    'Rename `A` → `B` in src/a.ts',
+    'Rename `A` -> `B` in src/a.ts',
+  ])('does not flag the replacement-target rule for: %s', step => {
+    expect(renameViolations(step)).toEqual([]);
+  });
+
+  it('suppresses the replacement-target rule with a waiver', () => {
+    const verification = { waivers: [{ id: 'rename-target-required', reason: 'target is in the ticket' }] };
+    expect(renameViolations('Rename the helper function', verification)).toEqual([]);
+  });
+
+  it('gives a ready replacement-target sentence and names the waiver', () => {
+    const [violation] = renameViolations('Rename AuthService in src/a.ts');
+    expect(violation.message).toContain('Rename `Old` to `New` in <path>');
+    expect(violation.message).toContain('rename-target-required');
+  });
+
+  it('does not run the needle rule for an edit-only step', () => {
+    expect(violationsFor('needle-search-required', {
+      steps: [{ description: 'Edit src/a.ts to add a parameter' }],
+    })).toEqual([]);
+  });
+
+  it('runs the needle rule for a removal step naming a backticked term and quotes the term in the command', () => {
+    const [violation] = violationsFor('needle-search-required', {
+      steps: [{ description: 'Remove `OLD_FLAG` from src/a.ts' }],
+    });
+    expect(violation.message).toContain('`OLD_FLAG`');
+    expect(violation.message).toContain("bash -c '! git grep -I -i -q -F OLD_FLAG'");
+  });
+
+  it.each([
+    ['Update the spec in src/a.spec.ts with mock inputs for the parser', 0],
+    ['Write src/a.spec.ts using jest.fn for the client', 1],
+    ['Write src/a.spec.ts using jest.fn for the client; the client was called after the act step', 0],
+    ['Write src/a.spec.ts using jest.fn for the client; the client is asserted called after the act step', 0],
+  ])('call-assertion rule for "%s" yields %i violations', (description, count) => {
+    expect(violationsFor('test-call-assertion-required', { steps: [{ description }] })).toHaveLength(count);
+  });
+
+  it.each([
+    ['Write src/a.spec.ts with mock inputs for the parser and assert the parsed output', 0],
+    ['Write src/a.spec.ts using jest.fn for the client, with the client asserted called after the act step', 0],
+    ['Write src/a.spec.ts using jest.fn for the client and the client was called once', 0],
+  ])('call-assertion rule for the issue input "%s" yields %i violations', (description, count) => {
+    const violations = violationsFor('test-call-assertion-required', { steps: [{ description }] });
+    expect(violations.map(v => v.ruleId)).toEqual(Array(count).fill('test-call-assertion-required'));
+    expect(violations.map(v => v.message)).toEqual([]);
+  });
+
+  it('quotes only the matched clause in the replacement-target message', () => {
+    const violations = renameViolations('Rename AuthService in src/auth.ts. Then run the build for the repo.');
+    expect(violations.map(v => v.ruleId)).toEqual(['rename-target-required']);
+    expect(violations[0].message).toContain('Rename AuthService in src/auth.ts');
+    expect(violations[0].message).not.toContain('Then run the build');
+  });
+
+  it('does not run the needle rule for an unbackticked update step', () => {
+    const violations = validatePlanQuality({ plan: { steps: [{ description: 'Update the parser in src/a.ts' }] } });
+    expect(violations.map(v => v.ruleId)).not.toContain('needle-search-required');
+    expect(violations.filter(v => v.ruleId === 'needle-search-required').map(v => v.message)).toEqual([]);
+  });
+
+  it('gives a ready call-assertion sentence', () => {
+    const [violation] = violationsFor('test-call-assertion-required', {
+      steps: [{ description: 'Write src/a.spec.ts using jest.fn for the client' }],
+    });
+    expect(violation.ruleId).toBe('test-call-assertion-required');
+    expect(violation.message).toContain('jest.fn');
+    expect(violation.message).toContain('Assert the collaborator was called after the act step');
+  });
+
+  it.each([
+    'Rename LegacyGuard to `SharedAuthGuard` in src/a.ts',
+    'Replace the timeout literal with `DEFAULT_TIMEOUT` in src/a.ts',
+  ])('does not run the needle rule when the only backticked span is the replacement: %s', description => {
+    expect(violationsFor('needle-search-required', { steps: [{ description }] })).toEqual([]);
+  });
+
+  it.each([
+    ['Rename `LegacyGuard` to `SharedAuthGuard` in src/a.ts', 'LegacyGuard', 'SharedAuthGuard'],
+    ['Replace `OLD_TIMEOUT` with `DEFAULT_TIMEOUT` in src/a.ts', 'OLD_TIMEOUT', 'DEFAULT_TIMEOUT'],
+    ['Delete in src/config/env.ts the `OLD_FLAG` var', 'OLD_FLAG', 'env.ts`'],
+  ])('names the removed term for "%s"', (description, removed, other) => {
+    const violations = violationsFor('needle-search-required', { steps: [{ description }] });
+    expect(violations).toHaveLength(1);
+    expect(violations[0].message).toContain(`\`${removed}\``);
+    expect(violations[0].message).toContain(`bash -c '! git grep -I -i -q -F ${removed}'`);
+    expect(violations[0].message).not.toContain(other);
+  });
+
+  it('names every flagged step and term in one needle violation', () => {
+    const violations = violationsFor('needle-search-required', {
+      steps: [{ description: 'Remove `A` from src/a.ts' }, { description: 'Delete `B` from src/b.ts' }],
+    });
+    expect(violations).toHaveLength(1);
+    expect(violations[0].message).toContain('step 1 (`A`)');
+    expect(violations[0].message).toContain('step 2 (`B`)');
+    expect(violations[0].message).toContain("bash -c '! git grep -I -i -q -F A'");
+    expect(violations[0].message).toContain("bash -c '! git grep -I -i -q -F B'");
+  });
+
+  it.each([
+    ['Remove `--legacy flag` from src/a.ts', '--legacy flag', '-F --legacy flag'],
+    ["Remove `it's` from src/a.ts", "it's", "-F it's"],
+  ])('offers only the quoted placeholder command for the unsafe term in "%s"', (description, term, rawCommand) => {
+    const violations = violationsFor('needle-search-required', { steps: [{ description }] });
+    expect(violations).toHaveLength(1);
+    expect(violations[0].message).toContain(`step 1 (\`${term}\`)`);
+    expect(violations[0].message).toContain('`bash -c \'! git grep -I -i -q -F -e "<term>"\'`');
+    expect(violations[0].message).toContain('quoting each term for the shell');
+    expect(violations[0].message).not.toContain(rawCommand);
+  });
+
+  it('checks the second removal verb in a step', () => {
+    const violations = violationsFor('needle-search-required', {
+      steps: [{ description: 'Replace the literal with `X` and remove `OLD` from src/a.ts' }],
+    });
+    expect(violations).toHaveLength(1);
+    expect(violations[0].message).toContain('step 1 (`OLD`)');
+    expect(violations[0].message).not.toContain('(`X`)');
+  });
+
+  it('names both terms when one step removes two things', () => {
+    const violations = violationsFor('needle-search-required', {
+      steps: [{ description: 'Delete `A` and drop `B` from src/a.ts' }],
+    });
+    expect(violations).toHaveLength(1);
+    expect(violations[0].message).toContain('step 1 (`A`)');
+    expect(violations[0].message).toContain('step 1 (`B`)');
+  });
+
+  it.each([
+    'The loader removes `OLD_KEY` from src/a.ts',
+    'Deleting `OLD_KEY` from src/a.ts',
+  ])('flags the inflected removal verb in "%s"', description => {
+    const violations = violationsFor('needle-search-required', { steps: [{ description }] });
+    expect(violations).toHaveLength(1);
+    expect(violations[0].message).toContain('step 1 (`OLD_KEY`)');
+  });
+
+  it.each([
+    'Edit `src/delete-user.ts` and `src/b.ts` to add a parameter',
+    'Edit src/delete-user.ts and `src/b.ts` to add a parameter',
+    'Add `cache.delete()` coverage and `cache.has()` checks to src/cache.spec.ts',
+    'Run yarn delete:cache and edit `src/b.ts`',
+  ])('does not run the needle rule for a verb inside an identifier: %s', description => {
+    expect(violationsFor('needle-search-required', { steps: [{ description }] })).toEqual([]);
+  });
+
+  it('flags only the prose removal when an identifier also contains a removal verb', () => {
+    const violations = violationsFor('needle-search-required', {
+      steps: [{ description: 'Edit src/delete-user.ts, then remove `OLD_FLAG` from src/a.ts' }],
+    });
+    expect(violations).toHaveLength(1);
+    expect(violations[0].message).toContain('step 1 (`OLD_FLAG`)');
+    expect(violations[0].message).not.toContain('step 1 (` and `)');
+    expect(violations[0].message).not.toContain('(`src/b.ts`)');
+  });
+
+  it('names every flagged step and mock in one call-assertion violation', () => {
+    const violations = violationsFor('test-call-assertion-required', {
+      steps: [
+        { description: 'Write src/a.spec.ts using jest.fn for the client' },
+        { description: 'Write src/b.spec.ts using a stub for the server' },
+      ],
+    });
+    expect(violations).toHaveLength(1);
+    expect(violations[0].message).toContain('Step 1 (`jest.fn`)');
+    expect(violations[0].message).toContain('step 2 (`stub`)');
+  });
+
+  it.each([
+    'The loader removed `OLD_KEY` from src/a.ts',
+    'Deleted `OLD_KEY` from src/a.ts',
+    'Dropped `OLD_KEY` from src/a.ts',
+    'Replaced `OLD_KEY` with `NEW_KEY` in src/a.ts',
+  ])('flags the past-tense removal verb in "%s"', description => {
+    const violations = violationsFor('needle-search-required', { steps: [{ description }] });
+    expect(violations).toHaveLength(1);
+    expect(violations[0].message).toContain('step 1 (`OLD_KEY`)');
+    expect(violations[0].message).not.toContain('NEW_KEY');
+  });
+
+  it('does not run the needle rule for an unbackticked removal term by design', () => {
+    expect(violationsFor('needle-search-required', {
+      steps: [{ description: 'Remove NUXT_POWERREVIEWS from src/env.ts' }],
+    })).toEqual([]);
+  });
+
+  it.each([
+    ['Delete `A` and `B` from src/a.ts', ['A', 'B']],
+    ['Delete `A`, `B` and `C` from src/a.ts', ['A', 'B', 'C']],
+    ['Remove `A`, `B`, or `C` from src/a.ts', ['A', 'B', 'C']],
+  ])('names every listed term after one verb in "%s"', (description, terms) => {
+    const violations = violationsFor('needle-search-required', { steps: [{ description }] });
+    expect(violations).toHaveLength(1);
+    for (const term of terms) {
+      expect(violations[0].message).toContain(`step 1 (\`${term}\`)`);
+      expect(violations[0].message).toContain(`bash -c '! git grep -I -i -q -F ${term}'`);
+    }
+  });
+
+  it.each([
+    '`oldName` is replaced by `newName` in src/a.ts',
+    '`oldName` was deleted from src/a.ts',
+  ])('checks the subject of the passive removal in "%s"', description => {
+    const violations = violationsFor('needle-search-required', { steps: [{ description }] });
+    expect(violations).toHaveLength(1);
+    expect(violations[0].message).toContain('step 1 (`oldName`)');
+    expect(violations[0].message).not.toContain('newName');
+  });
+
+  it('checks the removed term after an earlier "to" in the clause', () => {
+    const violations = violationsFor('needle-search-required', {
+      steps: [{ description: 'Replace the call to `oldFn` with `newFn` in src/a.ts' }],
+    });
+    expect(violations).toHaveLength(1);
+    expect(violations[0].message).toContain('step 1 (`oldFn`)');
+    expect(violations[0].message).not.toContain('newFn');
+  });
+
+  it('checks a backticked term that contains a separator word', () => {
+    const violations = violationsFor('needle-search-required', {
+      steps: [{ description: 'Remove `fetch with retry` from src/a.ts' }],
+    });
+    expect(violations).toHaveLength(1);
+    expect(violations[0].message).toContain('step 1 (`fetch with retry`)');
+    expect(violations[0].message).toContain('-e "<term>"');
+  });
+
+  it('does not chain a backticked location after "from" as a removed term', () => {
+    const violations = violationsFor('needle-search-required', {
+      steps: [{ description: 'Remove `OLD_FLAG` from `src/a.ts`' }],
+    });
+    expect(violations).toHaveLength(1);
+    expect(violations[0].message).toContain('step 1 (`OLD_FLAG`)');
+    expect(violations[0].message).not.toContain('(`src/a.ts`)');
+  });
+
+  it.each([
+    'Renamed AuthService in src/a.ts',
+    'Renames AuthService in src/a.ts',
+    'Renaming AuthService in src/a.ts',
+    'Moved the helper in src/a.ts',
+  ])('flags the inflected verb without a target: %s', description => {
+    expect(renameViolations(description).map(v => v.ruleId)).toEqual(['rename-target-required']);
+  });
+
+  it.each([
+    'Renamed `A` to `B` in src/a.ts',
+    'Moves `a.ts` into `lib/a.ts`',
+  ])('accepts the inflected verb with a target: %s', description => {
+    expect(renameViolations(description)).toEqual([]);
+  });
+
+  it('does not accept a to from the following sentence as the target', () => {
+    const violations = renameViolations('Rename AuthService. Then run the build to verify.');
+    expect(violations.map(v => v.ruleId)).toEqual(['rename-target-required']);
+    expect(violations[0].message).toContain('"Rename AuthService"');
+    expect(violations[0].message).not.toContain('to verify');
+  });
+
+  it('accepts a named target in a later sentence', () => {
+    expect(renameViolations('Rename the helper. The new name is `readSkillContent`.')).toEqual([]);
   });
 });
 
