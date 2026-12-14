@@ -3475,6 +3475,36 @@ describe('StageAgentService', () => {
       );
     });
 
+    it('skips the epilogue turn when the caller defers it', async () => {
+      spawnCli.mockImplementationOnce(makeClaudeStream({
+        type: 'result', subtype: 'success', result: validReviewJson, session_id: 'claude-review-session-42',
+      }));
+      const service = new StageAgentService(createClaudeCliReviewConfigService());
+
+      const result = await service.reviewCode(
+        'diff --git a/f b/f', [], undefined, undefined, undefined, undefined, { deferEpilogue: true },
+      );
+
+      expect(result.sessionId).toBe('claude-review-session-42');
+      expect(spawnCli).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends a deferred epilogue to the given session on request', async () => {
+      spawnCli.mockImplementationOnce(makeClaudeStream({
+        type: 'assistant', message: { content: [{ type: 'text', text: 'Approved.' }] },
+      }));
+      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      buildCliArgs.mockClear();
+
+      await service.sendReviewEpilogue({ sessionId: 'claude-review-session-42', repoDir: '/repo' });
+
+      expect(spawnCli).toHaveBeenCalledTimes(1);
+      expect(buildCliArgs.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ sessionId: 'claude-review-session-42' }));
+      const [, cwd, prompt] = spawnCli.mock.calls[0];
+      expect(cwd).toBe('/repo');
+      expect(prompt).toContain('Summarize the review for the developer');
+    });
+
     it('sends epilogue turn after successful Claude CLI review', async () => {
       spawnCli
         .mockImplementationOnce(

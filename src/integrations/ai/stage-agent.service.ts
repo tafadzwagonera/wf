@@ -528,6 +528,11 @@ type ReviewCodeOpts = {
   forkSession?: boolean; figmaContextSection?: string; screenshots?: UiDesignScreenshot[];
   contextRepoDirs?: string[];
   onProviderSessionId?: ProviderSessionIdCallback;
+  deferEpilogue?: boolean;
+};
+
+type ReviewEpilogueRequest = {
+  sessionId?: string; repoDir?: string; priorStageSummary?: string; screenshots?: UiDesignScreenshot[];
 };
 
 type StagePromptParams = {
@@ -1742,12 +1747,19 @@ export class StageAgentService {
     const prompt = buildReviewPrompt({ diff, guidelines, figmaContextSection: opts?.figmaContextSection });
     const base = { prompt, systemPrompt, repoDir, priorStageSummary, resumeProviderSessionId, onProgress };
     const tally = createDispatchTally();
-    const stagePrompt = await this.runReviewStagePrompt(base, opts, tally.record);
-    const { content: response, sessionId, modelUsed } = stagePrompt;
-    const parsed = await this.parseStageReviewResponse(
-      diff, response, sessionId, repoDir, systemPrompt, priorStageSummary
+    const { content: response, sessionId, modelUsed } = await this.runReviewStagePrompt(base, opts, tally.record);
+    const review = this.parseStageReviewResponse(diff, response, sessionId);
+    if (!opts?.deferEpilogue) {
+      await this.sendReviewEpilogue({ sessionId, repoDir, priorStageSummary, screenshots: opts?.screenshots });
+    }
+    return { review, sessionId, modelUsed, subAgentDispatches: tally.total() };
+  }
+
+  async sendReviewEpilogue(request: ReviewEpilogueRequest): Promise<void> {
+    await this.trySendReviewEpilogue(
+      this.resolveStageBackend('review'), request.sessionId, request.repoDir,
+      this.buildReviewSystemPrompt(request.screenshots), request.priorStageSummary,
     );
-    return { ...parsed, modelUsed, subAgentDispatches: tally.total() };
   }
 
   private async runReviewStagePrompt(
@@ -1761,15 +1773,10 @@ export class StageAgentService {
     });
   }
 
-  private async parseStageReviewResponse(
-    diff: string, response: string, sessionId: string | undefined, repoDir: string | undefined,
-    systemPrompt: string, priorStageSummary: string | undefined
-  ): Promise<{ review: CodeReview; sessionId?: string }> {
+  private parseStageReviewResponse(diff: string, response: string, sessionId: string | undefined): CodeReview {
     try {
       const review = this.parseAndProcessReview(diff, response);
-      const backend = this.resolveStageBackend('review');
-      await this.trySendReviewEpilogue(backend, sessionId, repoDir, systemPrompt, priorStageSummary);
-      return { review: { ...review, executionMode: backend === 'cli' ? 'cli' : 'agent' }, sessionId };
+      return { ...review, executionMode: this.resolveStageBackend('review') === 'cli' ? 'cli' : 'agent' };
     } catch (error) {
       if (isAiProviderErrorLike(error)) throw error;
       return throwStageParseFailure('review', response, sessionId, error, this.presenter);

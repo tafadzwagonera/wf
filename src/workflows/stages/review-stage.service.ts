@@ -392,19 +392,29 @@ export class ReviewStageService {
   private async reviewViaAgent(diff: string, guidelines: string[], options: ReviewDiffOptions
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
     try {
-      const first = await this.runAgentReview(diff, guidelines, options);
+      const first = await this.runAgentReview(diff, guidelines, options, { deferEpilogue: true });
       const result = await this.retryShortReviewDelegation(first, diff, guidelines, options);
+      if (result === first) await this.sendFirstReviewEpilogue(first, options);
       return { review: result.review, sessionId: result.sessionId, modelUsed: result.modelUsed };
     } catch (error) {
       return this.recoverFromReviewError(error, diff);
     }
   }
 
-  private runAgentReview(diff: string, guidelines: string[], options: ReviewDiffOptions) {
+  private runAgentReview(
+    diff: string, guidelines: string[], options: ReviewDiffOptions, epilogue?: { deferEpilogue: boolean },
+  ) {
     return this.stageAgentService.reviewCode(
       diff, guidelines, options.repoDir, options.priorStageSummary,
-      options.resumeProviderSessionId, options.onProgress, toAgentReviewOpts(options),
+      options.resumeProviderSessionId, options.onProgress, { ...toAgentReviewOpts(options), ...epilogue },
     );
+  }
+
+  private sendFirstReviewEpilogue(first: AgentReviewResult, options: ReviewDiffOptions): Promise<void> {
+    return this.stageAgentService.sendReviewEpilogue({
+      sessionId: first.sessionId, repoDir: options.repoDir,
+      priorStageSummary: options.priorStageSummary, screenshots: options.screenshots,
+    });
   }
 
   private findReviewShortfall(result: AgentReviewResult) {

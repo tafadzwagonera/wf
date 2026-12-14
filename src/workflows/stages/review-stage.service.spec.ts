@@ -197,6 +197,7 @@ describe('ReviewStageService', () => {
               },
             }),
             chatTurn: jest.fn().mockResolvedValue({ content: '- agent summary', session: {} }),
+            sendReviewEpilogue: jest.fn().mockResolvedValue(undefined),
           },
         },
       ],
@@ -803,7 +804,7 @@ describe('ReviewStageService', () => {
       undefined,
       undefined,
       undefined,
-      { skillNames: undefined, forkSession: undefined }
+      { skillNames: undefined, forkSession: undefined, deferEpilogue: true }
     );
     expect(aiService.reviewCode).not.toHaveBeenCalled();
     expect(review.executionMode).toBe('agent');
@@ -844,7 +845,7 @@ describe('ReviewStageService', () => {
       undefined,
       undefined,
       undefined,
-      { skillNames: undefined, forkSession: undefined }
+      { skillNames: undefined, forkSession: undefined, deferEpilogue: true }
     );
     expect(aiService.reviewCode).not.toHaveBeenCalled();
     expect(review.executionMode).toBe('cli');
@@ -1178,7 +1179,7 @@ describe('ReviewStageService', () => {
       undefined,
       undefined,
       onProgress,
-      { skillNames: undefined, forkSession: undefined }
+      { skillNames: undefined, forkSession: undefined, deferEpilogue: true }
     );
   });
 
@@ -1330,6 +1331,49 @@ describe('ReviewStageService', () => {
       });
 
       afterEach(() => jest.restoreAllMocks());
+
+      it('defers the first epilogue and sends it once when the review meets the requirement', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        reviewCode.mockResolvedValue({ ...shortReview(), subAgentDispatches: 2 });
+        const sendReviewEpilogue = stageAgentService.sendReviewEpilogue as jest.Mock;
+
+        await service.reviewDiff('diff', { context: 'ticket PROJ-EPI1: enough', repoDir: '/repo' });
+
+        expect(reviewCode).toHaveBeenCalledTimes(1);
+        expect(reviewCode.mock.calls[0][6]).toEqual(expect.objectContaining({ deferEpilogue: true }));
+        expect(sendReviewEpilogue).toHaveBeenCalledTimes(1);
+        expect(sendReviewEpilogue.mock.calls[0][0]).toEqual(expect.objectContaining({
+          sessionId: 'review-sess-3', repoDir: '/repo',
+        }));
+      });
+
+      it('lets only the retried review send an epilogue', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        reviewCode.mockResolvedValueOnce({ ...shortReview(), subAgentDispatches: 1 });
+        reviewCode.mockResolvedValueOnce({ ...shortReview(), subAgentDispatches: 1 });
+
+        await service.reviewDiff('diff', { context: 'ticket PROJ-EPI2: retried' });
+
+        expect(reviewCode).toHaveBeenCalledTimes(2);
+        expect(reviewCode.mock.calls[1][6]?.deferEpilogue).toBeFalsy();
+        expect(stageAgentService.sendReviewEpilogue).not.toHaveBeenCalled();
+      });
+
+      it('sends the first review epilogue when the retry fails', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        reviewCode.mockResolvedValueOnce({ ...shortReview(), subAgentDispatches: 1 });
+        reviewCode.mockRejectedValueOnce(new Error('retry failed'));
+        jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        const sendReviewEpilogue = stageAgentService.sendReviewEpilogue as jest.Mock;
+
+        await service.reviewDiff('diff', { context: 'ticket PROJ-EPI3: retry fails' });
+
+        expect(sendReviewEpilogue).toHaveBeenCalledTimes(1);
+        expect(sendReviewEpilogue.mock.calls[0][0]).toEqual(expect.objectContaining({ sessionId: 'review-sess-3' }));
+      });
 
       it('resumes the session once when fewer investigators ran than required', async () => {
         const { service, stageAgentService } = await buildService({ agentEnabled: true });

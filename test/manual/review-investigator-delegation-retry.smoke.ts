@@ -6,8 +6,8 @@
  *
  * Scenario: `node dist/main.js issue:review --silent --skip-verification` on an uncommitted change in a temp git
  * repo, with the review stage on the claude CLI backend. The fake `claude` returns two warnings on every turn.
- * Each review call is a main turn followed by an epilogue turn, so a retried review spawns: main 1, epilogue 2,
- * retry 3, epilogue 4.
+ * The first review's epilogue is deferred until wf knows which review it keeps, so a retried review spawns:
+ * main 1, retry 2, then one epilogue 3 for the retried review only.
  *   - Scenario A: turn 1 streams one `wf-investigator` dispatch (needs 2, saw 1); the resumed turn streams one more.
  *   - Scenario B: no turn streams a dispatch, so the shortfall survives the single retry.
  *
@@ -16,10 +16,10 @@
  *
  * Verify:
  *   1. The review command exits 0 in both scenarios.
- *   2. Scenario A, spawn 3 resumes `sess-1` and its prompt carries `[review-evidence-delegation-required]`,
+ *   2. Scenario A, spawn 2 resumes `sess-1` and its prompt carries `[review-evidence-delegation-required]`,
  *      `expected 2, saw 1` and `wf-investigator`; spawn 1's prompt does not carry the rule id.
- *   3. Main turns (spawns 1 and 3) receive the `wf-investigator` --agents definition; epilogues (2 and 4) do not.
- *   4. The fake claude spawns exactly 4 times: one retry, never two, and the retried review reaches its epilogue.
+ *   3. Main turns (spawns 1 and 2) receive the `wf-investigator` --agents definition; the epilogue (3) does not.
+ *   4. The fake claude spawns exactly 3 times: one retry and a single epilogue, never one per review call.
  *   5. Scenario A logs `review.delegation.count required=2 seen=1`, one `review.delegation.shortfall` line and no
  *      `review.delegation.shortfall-persisted` line, because 1 + 1 dispatches across the resumed session meet it.
  *   6. Scenario B logs one WARN `review.delegation.shortfall-persisted` line with `expected 2, saw 0`, and the
@@ -81,8 +81,8 @@ const withHarness = (
   }
 };
 
-const MAIN_SPAWNS = [1, 3];
-const EPILOGUE_SPAWNS = [2, 4];
+const MAIN_SPAWNS = [1, 2];
+const EPILOGUE_SPAWNS = [3];
 
 const verifySpawnArgs = (label: string, harness: ReviewHarness): void => {
   for (const call of MAIN_SPAWNS) {
@@ -94,12 +94,12 @@ const verifySpawnArgs = (label: string, harness: ReviewHarness): void => {
     assert(`${label}: epilogue spawn ${call} receives no --agents`,
       readRecordedArg(readReviewPrompt(harness, call), '--agents') === undefined);
   }
-  assert(`${label}: fake claude spawned exactly 4 times`, countReviewSpawns(harness) === 4,
+  assert(`${label}: fake claude spawned exactly 3 times`, countReviewSpawns(harness) === 3,
     `spawns=${countReviewSpawns(harness)}`);
 };
 
 const verifyRetryPrompt = (harness: ReviewHarness): void => {
-  const retry = readReviewPrompt(harness, 3);
+  const retry = readReviewPrompt(harness, 2);
   const resumeId = readRecordedArg(retry, '--resume');
   assert('A: retry resumes sess-1', resumeId === 'sess-1', `--resume=${resumeId}`);
   assert('A: retry prompt carries the rule id', retry.includes(RULE_ID), retry.slice(-600));
@@ -119,7 +119,7 @@ const verifyRetryLog = (log: string): void => {
 
 const verifyRetryMeetsRequirement = (): void => {
   const turns = [
-    reviewTurn([investigatorDispatch]), reviewTurn([]), reviewTurn([investigatorDispatch]), reviewTurn([]),
+    reviewTurn([investigatorDispatch]), reviewTurn([investigatorDispatch]), reviewTurn([]),
   ];
   withHarness('wf-review-deleg-a-', turns, (harness, { exitCode, output }) => {
     assert('A: review command exits 0', exitCode === 0, output.slice(-800));
@@ -130,7 +130,7 @@ const verifyRetryMeetsRequirement = (): void => {
 };
 
 const verifyShortfallPersists = (): void => {
-  const turns = [reviewTurn([]), reviewTurn([]), reviewTurn([]), reviewTurn([])];
+  const turns = [reviewTurn([]), reviewTurn([]), reviewTurn([])];
   withHarness('wf-review-deleg-b-', turns, (harness, { exitCode, output }) => {
     assert('B: review command exits 0', exitCode === 0, output.slice(-800));
     verifySpawnArgs('B', harness);
