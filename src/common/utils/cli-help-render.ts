@@ -58,12 +58,14 @@ const expandLongTokensForWrapping = (tokens: string[], maxTokenWidth: number): s
     return splitPlainLongToken(token, maxTokenWidth);
   });
 
+const wordSeparator = (line: string): string => line === '' || line.endsWith(' ') ? '' : ' ';
+
 export function buildWrappedLines(tokens: string[], initialIndent: string, subsequentIndent: string): string[] {
   const lines: string[] = [];
   let currentLine = initialIndent;
 
   for (const token of tokens) {
-    const nextLine = `${currentLine}${currentLine.trim().length === 0 ? '' : ' '}${token}`;
+    const nextLine = `${currentLine}${wordSeparator(currentLine)}${token}`;
 
     if (getVisibleLength(nextLine) <= MAX_HELP_WIDTH || currentLine === initialIndent) {
       currentLine = nextLine;

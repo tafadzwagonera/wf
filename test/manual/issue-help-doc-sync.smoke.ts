@@ -41,23 +41,21 @@ const run = (command: string): string =>
  * @param helpOutput Full rendered CLI help output
  * @returns Unique starting columns for option descriptions
  */
+const leadingSpaces = (line: string): number => line.length - line.trimStart().length;
+
+const getDescriptionColumn = (line: string, nextLine: string): number => {
+  const flagSection = /^ {2}.+?(?= {2,}\S)/.exec(line);
+  if (flagSection) {
+    return flagSection[0].length + leadingSpaces(line.slice(flagSection[0].length));
+  }
+  const isWrappedContinuation = nextLine.trim().length > 0 && !nextLine.trimStart().startsWith('-');
+  return isWrappedContinuation ? leadingSpaces(nextLine) : -1;
+};
+
 const getDescriptionColumns = (helpOutput: string): number[] => {
   const lines = helpOutput.split('\n');
-  const optionLines = lines.filter(line => line.startsWith('  --') || line.startsWith('  -'));
-
-  return optionLines.map(line => {
-    const flagSection = /^ {2}.+?(?= {2,}\S)/.exec(line);
-    if (!flagSection) {
-      return -1;
-    }
-
-    let index = flagSection[0].length;
-    while (index < line.length && line[index] === ' ') {
-      index += 1;
-    }
-
-    return index;
-  });
+  return lines.flatMap((line, index) =>
+    line.startsWith('  -') ? [getDescriptionColumn(line, lines[index + 1] ?? '')] : []);
 };
 
 function verifyRequiredFlags(helpOutput: string): void {

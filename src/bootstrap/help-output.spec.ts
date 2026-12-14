@@ -78,17 +78,16 @@ describe('getHelpText', () => {
     const issueGenerateEntry = catalog['issue:generate'];
     const descriptionColumns
       = issueGenerateEntry.options?.map(option => {
-        const line = plainLines.find(candidate => candidate.startsWith(`  ${option.flags}`));
-        if (!line) {
+        const lineIndex = plainLines.findIndex(candidate => candidate.startsWith(`  ${option.flags}`));
+        if (lineIndex === -1) {
           return -1;
         }
 
-        let index = 2 + option.flags.length;
-        while (index < line.length && line[index] === ' ') {
-          index += 1;
-        }
-
-        return index;
+        const line = plainLines[lineIndex];
+        const flagsEnd = 2 + option.flags.length;
+        const descriptionLine = line.length > flagsEnd ? line : plainLines[lineIndex + 1] ?? '';
+        const descriptionStart = line.length > flagsEnd ? flagsEnd : 0;
+        return descriptionStart + descriptionLine.slice(descriptionStart).search(/\S/);
       }) ?? [];
 
     expect(descriptionColumns.length).toBeGreaterThan(0);

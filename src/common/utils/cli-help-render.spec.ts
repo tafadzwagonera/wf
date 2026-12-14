@@ -65,6 +65,16 @@ describe('buildWrappedLines', () => {
     expect(lines[1].startsWith('    ')).toBe(true);
   });
 
+  it('starts the first word at the same column as overflow lines when the initial indent holds a label', () => {
+    const long = 'x'.repeat(40);
+    const lines = buildWrappedLines([long, long], '  --flag  ', ' '.repeat(10));
+    expect(lines).toStrictEqual([`  --flag  ${long}`, `${' '.repeat(10)}${long}`]);
+  });
+
+  it('keeps a space after an initial indent that ends in a non-space label', () => {
+    expect(buildWrappedLines(['note'], '  #', '    ')).toStrictEqual(['  # note']);
+  });
+
   it('always emits at least one line even for an empty token list', () => {
     const lines = buildWrappedLines([], '  ', '  ');
     expect(lines.length).toBeGreaterThanOrEqual(1);
