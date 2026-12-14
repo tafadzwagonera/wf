@@ -611,9 +611,9 @@ describe('ReviewStageService', () => {
     );
   });
 
-  it.each(['Contracts', 'Ripple effects', 'Documentation', 'Testing', 'Accessibility', 'Scope & necessity'])(
+  it.each(['Contracts & ripple effects:', 'Documentation:', 'Testing:', 'Accessibility:', 'Scope & necessity:'])(
     'includes the %s criterion in the assembled guidelines',
-    async criterion => {
+    async criterionPrefix => {
       const { service, aiService } = await buildService();
 
       await service.reviewDiff('diff --git a/file b/file', {
@@ -622,11 +622,20 @@ describe('ReviewStageService', () => {
 
       expect(aiService.reviewCode).toHaveBeenCalledWith(
         'diff --git a/file b/file',
-        expect.arrayContaining([expect.stringContaining(criterion)]),
+        expect.arrayContaining([expect.stringMatching(new RegExp(`^${criterionPrefix}`))]),
         undefined
       );
     }
   );
+
+  it.each(['Contracts:', 'Ripple effects:'])('has no standalone %s criterion', async removedPrefix => {
+    const { service, aiService } = await buildService();
+
+    await service.reviewDiff('diff --git a/file b/file', { context: 'ticket PROJ-200: Smoke test' });
+
+    const guidelines: string[] = (aiService.reviewCode as jest.Mock).mock.calls[0][1];
+    expect(guidelines.filter(g => g.startsWith(removedPrefix))).toEqual([]);
+  });
 
   it('keeps ticket and Sonar context when replaceCriteria is enabled', async () => {
     const { service, aiService } = await buildService();

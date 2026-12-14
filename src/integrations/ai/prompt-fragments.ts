@@ -9,9 +9,8 @@ import { FigmaFrameContext, FigmaNodeLayout } from '../figma/figma-rest.client';
 export const reviewScopeRule = `Review application source code only. Skip JSON and Markdown files under \`.wf/\` and the
   tracker directories (jira/, bitbucket/, github/), because they record the work and are not part of the change.`;
 
-export const patternGroundingRule = `Before flagging a naming, structural, or convention issue, check whether the pattern
-  you're recommending actually exists in the codebase by reading the relevant files listed in the repository
-  conventions. Do not assert that something diverges from an established pattern if you have only read the diff.`;
+export const patternGroundingRule = `Before flagging a naming, structural, or convention issue, confirm the pattern
+  actually exists in the codebase. Never claim a divergence when you have only read the diff.`;
 
 export const headlessPipelineInstruction = `You run headless inside an automated CLI pipeline — no user reads or
   answers mid-run output, so a question ends the run unanswered. Resolve ambiguity yourself using this prompt, the
@@ -328,16 +327,26 @@ type ReviewApprovalIssue = Pick<
   CodeIssue, 'severity' | 'risk' | 'file' | 'line' | 'message' | 'unverified' | 'evidenceDemotion' | 'origin'
 >;
 
+const formatApprovalIssueLocation = (issue: ReviewApprovalIssue): string => {
+  if (!issue.file) return '';
+  if (issue.line === undefined) return ` ${issue.file}`;
+  return ` ${issue.file}:${issue.line}`;
+};
+
+const formatApprovalIssueFlags = (issue: ReviewApprovalIssue): string => {
+  const flags: string[] = [];
+  if (issue.origin === 'documentation') flags.push('documentation');
+  if (issue.unverified) flags.push('unverified');
+  if (issue.evidenceDemotion) flags.push(`evidence-demoted-to-${issue.evidenceDemotion}`);
+  if (flags.length === 0) return '';
+  return ` [${flags.join(', ')}]`;
+};
+
 const formatReviewApprovalIssue = (issue: ReviewApprovalIssue, index: number): string => {
-  const location = issue.file ? ` ${issue.file}${issue.line === undefined ? '' : `:${issue.line}`}` : '';
-  const flags = [
-    issue.origin === 'documentation' ? 'documentation' : undefined,
-    issue.unverified ? 'unverified' : undefined,
-    issue.evidenceDemotion ? `evidence-demoted-to-${issue.evidenceDemotion}` : undefined,
-  ].filter(flag => flag !== undefined);
-  const risk = issue.risk === undefined ? 'none' : issue.risk;
-  const flagText = flags.length > 0 ? ` [${flags.join(', ')}]` : '';
-  return `${index + 1}. ${issue.severity} (risk ${risk})${location}${flagText}: ${issue.message}`;
+  const risk = issue.risk ?? 'none';
+  const location = formatApprovalIssueLocation(issue);
+  const flags = formatApprovalIssueFlags(issue);
+  return `${index + 1}. ${issue.severity} (risk ${risk})${location}${flags}: ${issue.message}`;
 };
 
 export const buildReviewApprovalPrompt = (params: { issues: ReviewApprovalIssue[]; diff: string }): string => {

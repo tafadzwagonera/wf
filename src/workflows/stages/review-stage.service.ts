@@ -46,27 +46,36 @@ const batchSummarisationSystemPrompt
     + 'Otherwise precede each file\'s summary with a line containing exactly `=== FILE: <path> ===`. '
     + 'Summarise every file. Output nothing else and perform no other task.';
 
-const batchSummarisationUserInstruction
-  = 'Summarize the diff for each file below as concise Markdown bullets, following the output format from your instructions. '
-    + 'Cover every file listed. Do not review, plan, or investigate — summarise only.';
+const batchSummarisationUserInstruction = `Summarise the diff for each file below as concise Markdown bullets, in the
+  output format from your instructions. Cover every file listed, so none is missing from the result. Summarise only,
+  because the review runs in a later step: do not review, plan or investigate.`;
 
 const batchSummaryJsonSchema = buildSanitisedJsonSchema(z.toJSONSchema(batchSummarySchema));
 
 const defaultReviewGuidelines = [
-  "Accessibility: Verify interactive elements have correct roles, labels, and focus states; check that keyboard and screen-reader operability isn't regressed (e.g. aria-hidden on a focusable element, missing alt text, a removed native affordance); flag contrast or motion-reduction regressions in visual changes.",
-  'Boundaries: Verify logic is placed in the correct module, layer, or service and cross-module dependencies are justified.',
-  'Clarity: Verify every changed line is immediately understandable without author context.',
-  "Comments: Flag any newly added comment in the diff as a [warning]. New comments need human approval except JSDoc where a symbol's complexity genuinely warrants it. Preexisting comments may stay.",
-  'Contracts: Flag changes to function signatures, return types, event payloads, or public APIs that break existing callers or tests.',
-  'Conventions: Confirm naming, formatting, import order, and file placement match established codebase patterns.',
-  'Documentation: Ensure changed public APIs, config options, and behaviour have matching doc, JSDoc, or comment updates.',
-  'Failure handling: Identify how each new code path fails and whether the failure is surfaced, retried, or silently swallowed.',
-  'Naming fit: Flag a file/component/class/method/utility name that describes a narrower scope than its actual call sites (e.g. a page-scoped component reused on an unrelated page, or a single-purpose helper generalized to a second caller without renaming). This is a name-to-scope mismatch, not a style deviation — raise it even with no existing pattern to compare against; the "Pattern grounding" guideline below does not gate this one.',
+  `Accessibility: Flag changed interactive elements that lose role, label, focus state or keyboard/screen-reader use
+  (aria-hidden on focusable elements, missing alt text, removed native affordances), and contrast or motion-reduction
+  regressions.`,
+  `Boundaries: Flag logic placed outside the module that owns its domain concept, and unjustified cross-module
+  dependencies. Follow the repository's existing structure.`,
+  `Clarity: Flag changed lines unclear without the author's context, and names narrower than their call sites (e.g. a
+  page-scoped component reused elsewhere). Pattern grounding does not gate narrow names.`,
+  `Comments: Flag every newly added comment as a [warning]; new comments need human approval. JSDoc is exempt where a
+  symbol's complexity warrants it; preexisting comments may stay.`,
+  `Contracts & ripple effects: Flag changed signatures, return types, event payloads or public APIs that break callers
+  or tests, and behaviour changes that break downstream consumers or compound over time.`,
+  `Conventions: Confirm naming, formatting and import order match the surrounding code.`,
+  `Documentation: Flag changed public APIs, config options or behaviour whose docs, specs, JSDoc or comments now
+  contradict the code.`,
+  `Failure handling: Flag new code paths whose failures are swallowed instead of surfaced or retried.`,
   `Pattern grounding: ${patternGroundingRule}`,
-  'Ripple effects: Identify subtle breakage across module boundaries, in downstream consumers, or that compounds over time.',
-  'Scope & necessity: Reject unrelated refactors, unnecessary abstractions, and changes beyond the stated objective; flag added code, parameters, or abstractions that are unused, speculative, or unreachable.',
-  'Security: Check for exposed secrets, injection vectors, missing auth/authz guards, and unsafe deserialization.',
-  'Testing: Require tests for new code paths, edge cases, and failure scenarios. Hold test code to production standards: flag assertions that mirror current output rather than a requirement, and tests that would still pass with the behaviour broken.',
+  `Scope & necessity: Reject changes unrelated to the diff's evident purpose. Flag unused, speculative or unreachable
+  code, parameters and abstractions.`,
+  `Security: Flag committed secrets; unvalidated external input; string-concatenated queries; secrets or PII in logs;
+  over-broad credentials or IAM roles; missing auth/authz guards; unsafe deserialization; network services lacking
+  HTTPS or security headers.`,
+  `Testing: Require tests for new code paths, edge cases and failures. Flag assertions that mirror current output
+  instead of a requirement, and tests that pass with the behaviour broken.`,
 ];
 
 const formatContextReposSection = (contextDirs: string[]): string =>

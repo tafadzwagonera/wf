@@ -105,6 +105,23 @@ describe('buildReviewApprovalPrompt', () => {
     expect(prompt).toContain('The review found no issues.');
     expect(prompt).toContain('Diff:\nthe-diff');
   });
+
+  it.each([
+    ['no file, no risk, no flags', { severity: 'info', message: 'm' }, '1. info (risk none): m'],
+    ['file without line', { severity: 'warning', risk: 0.5, file: 'a.ts', message: 'm' }, '1. warning (risk 0.5) a.ts: m'],
+    ['file with line', { severity: 'error', risk: 0, file: 'a.ts', line: 7, message: 'm' }, '1. error (risk 0) a.ts:7: m'],
+    [
+      'every flag',
+      {
+        severity: 'info', risk: 1, message: 'm', origin: 'documentation', unverified: true, evidenceDemotion: 'info',
+      },
+      '1. info (risk 1) [documentation, unverified, evidence-demoted-to-info]: m',
+    ],
+  ] as const)('formats an issue with %s', (_name, issue, expected) => {
+    const prompt = buildReviewApprovalPrompt({ issues: [{ ...issue }], diff: 'd' });
+
+    expect(prompt).toContain(`Issues found by the review:\n${expected}\n`);
+  });
 });
 
 describe('reviewApprovalSystemPrompt', () => {
