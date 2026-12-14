@@ -69,6 +69,7 @@ interface GeneratePlanOptions {
   onProgress?: (line: string) => void;
   priorStageSummary?: string;
   resumeProviderSessionId?: string;
+  forkSession?: boolean;
   loadedSkills?: string[];
   testInfra?: TestInfraContext;
   resolutionHistory?: ResolutionHistory;
@@ -129,9 +130,17 @@ export class PlanStageService {
     const first = await this.validateAttemptViolations(firstAttempt, ctx);
     if (first.blocking.length === 0) return this.withAdvisoryRisks(firstAttempt, first.advisory);
     reportPlanQualityViolations(first.blocking, 'Plan quality violations (retrying with feedback)');
-    const retryAttempt = await this.generatePlanAttempt(ctx, first.blocking);
+    const retryAttempt = await this.generatePlanAttempt(this.withoutFork(ctx, firstAttempt), first.blocking);
     const retry = await this.validateAttemptViolations(retryAttempt, ctx);
     return this.withAdvisoryRisks(retryAttempt, [...retry.blocking, ...retry.advisory]);
+  }
+
+  private withoutFork(ctx: PlanGenerationContext, firstAttempt: PlanResult): PlanGenerationContext {
+    if (!ctx.options.forkSession) return ctx;
+    const forkedSessionId = firstAttempt.sessionId;
+    if (!forkedSessionId || forkedSessionId === ctx.options.resumeProviderSessionId) return ctx;
+    const options = { ...ctx.options, resumeProviderSessionId: forkedSessionId, forkSession: false };
+    return { ...ctx, options };
   }
 
   /**
@@ -286,7 +295,8 @@ export class PlanStageService {
       affectedRepositories: options.affectedRepositories, onProgress: options.onProgress,
       figmaLinks, uiDesignScreenshots: options.uiDesignScreenshots, repoDir: options.repoDir,
       contextRepoDirs: options.contextRepoDirs,
-      resumeProviderSessionId: options.resumeProviderSessionId, loadedSkills: options.loadedSkills,
+      resumeProviderSessionId: options.resumeProviderSessionId, forkSession: options.forkSession,
+      loadedSkills: options.loadedSkills,
       resolutionHistory: options.resolutionHistory,
     };
   }
@@ -568,11 +578,11 @@ export class PlanStageService {
       contextRepoDirs: o.contextRepoDirs, conventions: o.conventions, priorPlans: o.priorPlans,
       planCorrelation: o.planCorrelation,
       crossRepoPatterns: o.crossRepoPatterns, figmaLinks: o.figmaLinks, uiDesignScreenshots: o.uiDesignScreenshots,
-      reuseCandidates: o.reuseCandidates,
-      skillNames: skillIds.length ? skillIds : undefined,
+      reuseCandidates: o.reuseCandidates, skillNames: skillIds.length ? skillIds : undefined,
       loadedSkillNames: loadedSkillIds.length ? loadedSkillIds : undefined,
       onProgress: o.onProgress, priorStageSummary: o.priorStageSummary,
-      resumeProviderSessionId: o.resumeProviderSessionId, resolutionHistory: o.resolutionHistory,
+      resumeProviderSessionId: o.resumeProviderSessionId, forkSession: o.forkSession,
+      resolutionHistory: o.resolutionHistory,
     };
   }
 

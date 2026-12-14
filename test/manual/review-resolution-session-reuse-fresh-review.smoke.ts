@@ -49,16 +49,18 @@ const steps = [
 const describe = (prompt: SpawnPrompt | undefined): string =>
   prompt ? `spawn ${prompt.spawn} (${prompt.role}) resumes ${prompt.resumes ?? 'nothing'}` : 'no prompt found';
 
+const forksSessionOf = (prompt: SpawnPrompt | undefined, parentSpawn: number | undefined): boolean =>
+  prompt?.resumes === `sess-${parentSpawn}` && /^--fork-session$/m.test(prompt.text);
+
 const assertPrompts = (prompts: SpawnPrompt[]): void => {
   const resolutionPlan = prompts.find(prompt => prompt.role === 'plan');
   const firstReview = prompts.find(prompt => prompt.role === 'review');
   const resolutionImplement = resolutionPlan && prompts.find(prompt => prompt.spawn === resolutionPlan.spawn + 1);
-  assert('resolution plan resumes the review session',
-    resolutionPlan !== undefined && firstReview !== undefined && resolutionPlan.resumes === `sess-${firstReview.spawn}`,
+  assert('resolution plan forks the review session', forksSessionOf(resolutionPlan, firstReview?.spawn),
     `${describe(resolutionPlan)}; first review ${describe(firstReview)}`);
   assert('resolution plan loads writing-plans in full', resolutionPlan?.text.includes(PLAN_SKILL_SECTION) ?? false);
-  assert('resolution implement resumes the resolution plan session',
-    resolutionImplement?.role === 'implement' && resolutionImplement.resumes === `sess-${resolutionPlan?.spawn}`,
+  assert('resolution implement forks the resolution plan session',
+    resolutionImplement?.role === 'implement' && forksSessionOf(resolutionImplement, resolutionPlan?.spawn),
     describe(resolutionImplement));
   assert('resolution implement omits the writing-plans section',
     resolutionImplement !== undefined && !resolutionImplement.text.includes(PLAN_SKILL_SECTION));

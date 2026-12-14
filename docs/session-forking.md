@@ -9,7 +9,7 @@ The resume candidate is recorded during earlier stages and recovered by fingerpr
 ```
 ## Call Stack: executeReviewStage(...) — resolving the resume candidate
 executeReviewStage(ticketArtifact, planArtifact, ...)              // issue.command.ts:1705
-  └── resolveReviewFork(sessionState, implementerResult, planArtifact)   // issue.command.ts:1732
+  └── resolveReviewFork(sessionState, implementerResult, planArtifact)   // issue.command.ts:1954
         └── prepareReviewSession(sessionState)                     // issue.command.ts:1982
               └── prepareStageSession(sessionState, 'review')      // issue.command.ts:1424
                     ├── sessionService.validateForStage(...)       // session.service.ts:329
@@ -47,10 +47,10 @@ resolveReviewFork(...)                                             // issue.comm
         └── reviewer.execute → reviewCode → runStagePrompt         // reviewer.agent.ts:179,
               │                                                    //   review-stage.service.ts:261,
               │                                                    //   stage-agent.service.ts:1274
-              └── runCliStagePass: forkSession only on pass 1      // stage-agent.service.ts:1900
+              └── runCliStagePass: forkSession only on pass 1      // stage-agent.service.ts:2454
                     └── buildCliArgs(params)                       // claude-cli-runner.ts:244
-                          ├── appendOptionalArg('--resume', sessionId)        // claude-cli-runner.ts:249
-                          └── forkSession && sessionId → '--fork-session'     // claude-cli-runner.ts:250
+                          ├── appendOptionalArg('--resume', sessionId)        // claude-cli-runner.ts:268
+                          └── forkSession && sessionId → '--fork-session'     // claude-cli-runner.ts:269
 ```
 
 ## State Transitions

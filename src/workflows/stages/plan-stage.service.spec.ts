@@ -962,6 +962,50 @@ describe('PlanStageService', () => {
     );
   });
 
+  it('passes forkSession to the first attempt and retries the fork itself without forking again', async () => {
+    jest.spyOn(console, 'log').mockImplementation();
+    const { service, stageAgentService } = await buildService(true);
+    (stageAgentService.generatePlan as jest.Mock)
+      .mockResolvedValueOnce({
+        plan: { ...mockPlan, steps: [{ description: 'Rename AuthService in repo-a/src/auth.ts.' }], affectedRepositories: ['repo-a'] },
+        sessionId: 'forked-session',
+      })
+      .mockResolvedValueOnce({ plan: mockPlan, sessionId: 'retry-session' });
+
+    await service.generatePlan('Ticket body', {
+      action: 'fix', ticketKey: 'PROJ-404', affectedRepositories: ['repo-a'],
+      resumeProviderSessionId: 'review-session', forkSession: true,
+    });
+
+    const { calls } = (stageAgentService.generatePlan as jest.Mock).mock;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][0]).toMatchObject({ resumeProviderSessionId: 'review-session', forkSession: true });
+    expect(calls[1][0]).toMatchObject({ resumeProviderSessionId: 'forked-session', forkSession: false });
+  });
+
+  it.each([
+    ['the parent session id', 'review-session'],
+    ['no session id', undefined],
+  ])('forks again on retry when the forked first attempt returns %s', async (_label, firstAttemptSessionId) => {
+    jest.spyOn(console, 'log').mockImplementation();
+    const { service, stageAgentService } = await buildService(true);
+    (stageAgentService.generatePlan as jest.Mock)
+      .mockResolvedValueOnce({
+        plan: { ...mockPlan, steps: [{ description: 'Rename AuthService in repo-a/src/auth.ts.' }], affectedRepositories: ['repo-a'] },
+        sessionId: firstAttemptSessionId,
+      })
+      .mockResolvedValueOnce({ plan: mockPlan, sessionId: 'retry-session' });
+
+    await service.generatePlan('Ticket body', {
+      action: 'fix', ticketKey: 'PROJ-404', affectedRepositories: ['repo-a'],
+      resumeProviderSessionId: 'review-session', forkSession: true,
+    });
+
+    const { calls } = (stageAgentService.generatePlan as jest.Mock).mock;
+    expect(calls).toHaveLength(2);
+    expect(calls[1][0]).toMatchObject({ resumeProviderSessionId: 'review-session', forkSession: true });
+  });
+
   it('prints the blocking violations before retrying plan generation with feedback', async () => {
     const consoleSpy = jest.spyOn(console, 'log').mockImplementation();
     const { service, aiService } = await buildService();

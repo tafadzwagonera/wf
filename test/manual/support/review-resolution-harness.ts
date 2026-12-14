@@ -10,7 +10,7 @@ export const distMainPath = path.join(projectRoot, 'dist', 'main.js');
 export const REPO_NAME = 'repo';
 export const CUSTOM_SOURCE_FILE = 'spec.md';
 
-export type ScenarioResponse = { text: string; editFile?: string };
+export type ScenarioResponse = { text: string; editFile?: string; sessionId?: 'resumed' };
 export type ScenarioRole = 'review' | 'plan' | 'implement';
 export type Scenario = Record<ScenarioRole, ScenarioResponse[]>;
 
@@ -56,6 +56,9 @@ const roleCount = fs.readFileSync(roleCountFile, 'utf8').length;
 const roleResponses = scenario[role];
 const response = roleResponses[Math.min(roleCount, roleResponses.length) - 1];
 const emit = (message) => console.log(JSON.stringify(message));
+const resumeFlagIndex = process.argv.indexOf('--resume');
+const resumedSessionId = resumeFlagIndex === -1 ? undefined : process.argv[resumeFlagIndex + 1];
+const sessionId = response.sessionId === 'resumed' ? resumedSessionId : 'sess-' + n;
 if (response.editFile) {
   fs.appendFileSync(response.editFile, '// resolved\\n');
   emit({
@@ -63,7 +66,7 @@ if (response.editFile) {
     message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: path.resolve(response.editFile) } }] },
   });
 }
-emit({ type: 'result', subtype: 'success', is_error: false, result: response.text, session_id: 'sess-' + n, num_turns: 1 });
+emit({ type: 'result', subtype: 'success', is_error: false, result: response.text, session_id: sessionId, num_turns: 1 });
 `;
 
 const buildConfig = (options: HarnessOptions): string => [
@@ -147,13 +150,16 @@ export const buildReviewResponse = (issues: Record<string, unknown>[]): Scenario
   }),
 });
 
-export const buildResolutionPlanResponse = (): ScenarioResponse => ({
+export const buildResolutionPlanResponse = (
+  overrides: Record<string, unknown> = {}, response: Partial<ScenarioResponse> = {}
+): ScenarioResponse => ({
   text: JSON.stringify({
     action: 'fix', summary: 'Resolve review findings',
     steps: [{ description: 'Edit repo/greeter.js to fix the issue' }],
     estimatedComplexity: 'low', affectedFiles: [{ filePath: `${REPO_NAME}/greeter.js`, status: 'found' }],
-    affectedRepositories: [REPO_NAME], risks: [],
+    affectedRepositories: [REPO_NAME], risks: [], ...overrides,
   }),
+  ...response,
 });
 
 export const buildImplementResponse = (): ScenarioResponse => ({ text: 'done', editFile: 'greeter.js' });

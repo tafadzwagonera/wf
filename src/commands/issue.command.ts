@@ -256,6 +256,7 @@ const logRepeatedIssues = (round: number, repeated: number, total: number): void
 
 type ResolutionSessionContext = {
   resumeProviderSessionId?: string;
+  forkSession?: boolean;
   loadedSkills: string[];
 };
 
@@ -2143,50 +2144,73 @@ export class IssueCommand extends CommandRunner {
     return saveResolutionDiff({ dir: diffDir, round, diff, logger });
   }
 
-  private implementReviewResolution(
+  private async implementReviewResolution(
     resolutionTicket: TicketArtifact, resolutionPlan: PlanArtifact, repo: string | undefined,
     options: IssueOptions, implementSession: ResolutionSessionContext
   ): Promise<ImplementStageResult> {
-    return this.runImplementStage(
+    const result = await this.runImplementStage(
       resolutionTicket, resolutionPlan, [repo], { ...options, noBranch: true, stayOnCurrentBranch: true },
       implementSession, repo, undefined
     );
+    this.logResolutionFork(implementSession, result.primaryRepoSessionId);
+    return result;
   }
 
-  private planReviewResolution(
+  private async planReviewResolution(
     resolutionTicket: TicketArtifact, reviewContext: ReviewRepoContext, repoDir: string,
     planSession: ResolutionSessionContext, resolutionHistory: ResolutionHistory | undefined
   ): Promise<PlanArtifact> {
     const { isCustomSource, options } = reviewContext;
-    return this.agents.planner.execute(resolutionTicket, {
+    const plan = await this.agents.planner.execute(resolutionTicket, {
       action: 'fix', skipExisting: false, repoDir, affectedRepositories: [path.basename(repoDir)],
       sourceKind: isCustomSource ? 'custom' : 'ticket', silent: options?.silent, resolutionHistory, ...planSession,
     });
+    this.logResolutionFork(planSession, plan.sessionId);
+    return plan;
+  }
+
+  private logResolutionFork(session: ResolutionSessionContext, forkedSessionId: string | undefined): void {
+    if (!session.forkSession) return;
+    appendToLogFile(
+      'INFO',
+      `issue.session.resolution-forked from=${session.resumeProviderSessionId} to=${forkedSessionId ?? 'unknown'}`,
+      'session'
+    );
   }
 
   private resolveResolutionPlanSession(
     repo: string | undefined, reviewArtifact: ReviewArtifact, reviewContext: ReviewRepoContext
   ): ResolutionSessionContext {
-    if (!reviewArtifact.sessionId || !this.canContinueStageSession('review', 'plan')) return { loadedSkills: [] };
+    if (!reviewArtifact.sessionId || !this.canForkStageSession('review', 'plan')) {
+      return this.startFreshResolutionSession('plan');
+    }
     const reviewSession = this.scopeSessionContextToRepo(reviewContext.sessionContext, repo, reviewContext.primaryRepo);
     const loadedSkills = reviewSession.resumeProviderSessionId ? reviewSession.loadedSkills ?? [] : [];
-    return { resumeProviderSessionId: reviewArtifact.sessionId, loadedSkills };
+    return { resumeProviderSessionId: reviewArtifact.sessionId, forkSession: true, loadedSkills };
   }
 
   private resolveResolutionImplementSession(
     resolutionPlan: PlanArtifact, planSession: ResolutionSessionContext
   ): ResolutionSessionContext {
-    if (!resolutionPlan.sessionId || !this.canContinueStageSession('plan', 'implement')) return { loadedSkills: [] };
+    if (!resolutionPlan.sessionId || !this.canForkStageSession('plan', 'implement')) {
+      return this.startFreshResolutionSession('implement');
+    }
     const planSkills = getLoadedWfConfig().stages?.plan?.skills ?? [];
     const priorSkills = planSession.resumeProviderSessionId ? planSession.loadedSkills : [];
     const loadedSkills = [...new Set([...priorSkills, ...planSkills])];
-    return { resumeProviderSessionId: resolutionPlan.sessionId, loadedSkills };
+    return { resumeProviderSessionId: resolutionPlan.sessionId, forkSession: true, loadedSkills };
   }
 
-  private canContinueStageSession(fromStage: string, toStage: string): boolean {
+  private startFreshResolutionSession(stage: string): ResolutionSessionContext {
+    const { backend } = this.resolveStageFingerprint(stage);
+    appendToLogFile('INFO', `issue.session.resolution-fresh reason=${backend}`, 'session');
+    return { loadedSkills: [] };
+  }
+
+  private canForkStageSession(fromStage: string, toStage: string): boolean {
     const from = this.resolveStageFingerprint(fromStage);
     const to = this.resolveStageFingerprint(toStage);
-    return isResumableBackend(to) && from.provider === to.provider && from.backend === to.backend;
+    return [from, to].every(({ provider, backend }) => provider === 'anthropic' && backend === 'cli');
   }
 
   /**

@@ -593,6 +593,40 @@ describe('ClaudeCliAdapter', () => {
       expect(fixPrompt).not.toContain('## Skill:');
       expect(mockRunProgrammaticVerification).toHaveBeenCalledTimes(2);
     });
+
+    describe('forking the resumed session', () => {
+      const runForkedImplement = async () => {
+        mockSpawnCli.mockImplementation(() => (async function* () {
+          yield { type: 'result', result: 'done', session_id: 'forked-session', num_turns: 1 } as never;
+        })());
+        return (await createAdapter()).generateAndVerify({
+          ...buildParams([]),
+          options: {
+            trackerName: 'jira', repoDir: '/repo', resumeProviderSessionId: 'plan-session', forkSession: true,
+          },
+        } as never);
+      };
+
+      it('passes forkSession and the resumed id to the CLI arguments', async () => {
+        await runForkedImplement();
+
+        expect(mockBuildCliArgs.mock.calls[0][0]).toMatchObject({ sessionId: 'plan-session', forkSession: true });
+      });
+
+      it('returns the forked session id instead of the resumed one', async () => {
+        const result = await runForkedImplement();
+
+        expect(result.sessionId).toBe('forked-session');
+      });
+
+      it('resumes the forked id without forking again on continuation passes', async () => {
+        await runForkedImplement();
+
+        const [continuationArgs] = mockBuildCliArgs.mock.calls[1];
+        expect(continuationArgs.sessionId).toBe('forked-session');
+        expect(continuationArgs.forkSession).toBeFalsy();
+      });
+    });
   });
 
   it('includes progress, goal, plan steps, and verification in continuation prompts', async () => {
