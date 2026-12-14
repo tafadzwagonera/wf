@@ -859,6 +859,38 @@ describe('PlanStageService', () => {
     ]));
   });
 
+  it('logs the required and seen dispatch counts when the plan meets the requirement', async () => {
+    const { service, stageAgentService } = await buildService(true);
+    const risks = [{ description: 'First', severity: 'high' }, { description: 'Second', severity: 'low' }];
+    const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+    mockGeneratePlan.mockResolvedValue({ plan: { ...mockPlan, risks }, subAgentDispatches: 2 });
+    const logFileWriter = require('../../common/logger/log-file-writer');
+    const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+    await service.generatePlan('Ticket body', { action: 'fix' });
+
+    const countLines = appendSpy.mock.calls.filter(([, message]) => String(message).includes('plan.delegation.count'));
+    expect(countLines).toStrictEqual([['INFO', 'plan.delegation.count required=2 seen=2', 'plan-stage']]);
+  });
+
+  it('retries once when the dispatch count is short but not zero, then persists', async () => {
+    const { service, stageAgentService } = await buildService(true);
+    const risks = [
+      { description: 'First', severity: 'high' }, { description: 'Second', severity: 'high' },
+    ];
+    const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+    mockGeneratePlan.mockResolvedValue({ plan: { ...mockPlan, risks }, subAgentDispatches: 1 });
+
+    const result = await service.generatePlan('Ticket body', { action: 'fix' });
+
+    expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+    const feedback = mockGeneratePlan.mock.calls[1][0].planQualityFeedback as string[];
+    expect(feedback.some(item => item.includes('risk-evidence-delegation-required'))).toBe(true);
+    expect(result.plan.risks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ description: expect.stringContaining('expected 2, saw 1') }),
+    ]));
+  });
+
   it.each([
     { count: 1, risks: mockPlan.risks },
     { count: undefined, risks: mockPlan.risks },

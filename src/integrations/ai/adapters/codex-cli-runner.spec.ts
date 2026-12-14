@@ -137,6 +137,20 @@ describe('codex-cli-runner', () => {
       expect(args).not.toContain('--full-auto');
     });
 
+    it.each([
+      ['a new session', undefined],
+      ['a resumed session', 'session-1'],
+    ])('appends the config overrides for %s', (_label, sessionId) => {
+      const configOverrides = ['-c', 'agents.wf_investigator.description="d"'];
+      const args = buildCodexCliArgs({
+        prompt: 'test', model: 'gpt-5.4-mini', cwd: '/repo', sessionId, configOverrides,
+      });
+
+      const idx = args.indexOf('-c');
+      expect(idx).toBeGreaterThan(-1);
+      expect(args.slice(idx, idx + 2)).toStrictEqual(configOverrides);
+    });
+
     it('omits auto-approval flags when permissionMode is not set', () => {
       const args = buildCodexCliArgs({
         prompt: 'test',

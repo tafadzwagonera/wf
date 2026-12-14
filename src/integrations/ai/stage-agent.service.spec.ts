@@ -16,6 +16,9 @@ import {
   reviewScopeRule,
 } from './prompt-fragments';
 import { z } from 'zod';
+import { restoreEnv, withEnv } from '../../common/testing/env';
+import { Agent } from '@openai/agents';
+import { DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constant';
 import { planModelOutputSchema } from '../../common/types/ai.schema';
 import { batchSummarySchema } from '../../common/types/batch-summary.schema';
 import { reviewApprovalResponseJsonSchema } from '../../common/types/review.schema';
@@ -118,6 +121,15 @@ describe('StageAgentService', () => {
       expect(options.canUseTool).toBeDefined();
     });
 
+    it('defines the read-only haiku wf-investigator agent when allowSubAgents is set', () => {
+      const options = buildAnthropicBaseOptions({ ...baseOpts, allowSubAgents: true }, 'sys');
+      expect(options.agents?.['wf-investigator']).toMatchObject({ model: 'haiku', tools: ['Read', 'Glob', 'Grep'] });
+    });
+
+    it('omits agents when sub-agents are not allowed', () => {
+      expect(buildAnthropicBaseOptions(baseOpts, 'sys')).not.toHaveProperty('agents');
+    });
+
     it('omits sub-agent tools by default', () => {
       const options = buildAnthropicBaseOptions(baseOpts, 'sys');
       expect(options.tools).not.toContain('Task');
@@ -218,6 +230,15 @@ describe('StageAgentService', () => {
       expect(await buildToolNames('review')).toEqual([]);
     });
 
+    it('builds the investigator tool with the cheap OpenAI model, not the stage model', async () => {
+      const asTool = jest.spyOn(Agent.prototype, 'asTool');
+      await buildToolNames('review', '/tmp/repo');
+      const investigators = asTool.mock.contexts.filter(agent => agent.name === 'wf investigator sub-agent');
+      expect(investigators).toHaveLength(1);
+      expect(investigators[0].model).toBe(DEFAULT_OPENAI_MECHANICAL_MODEL);
+      asTool.mockRestore();
+    });
+
     it('requires description and prompt in the Task tool parameters', async () => {
       const service = new StageAgentService(createConfigService());
       const build = (service as unknown as {
@@ -316,6 +337,30 @@ describe('StageAgentService', () => {
         ['  [openai-agent] Tool completed: Task'],
       ]);
       expect(subAgentLogs()).toEqual([]);
+    });
+
+    it('counts only completed briefed Task calls and ignores ordinary or un-briefed tools', async () => {
+      const onSubAgentDispatches = jest.fn();
+      const events = [
+        toolCalled('c1', 'Task', { description: 'Trace callers', prompt: brief }),
+        toolCalled('c2', 'read_file', { path: 'src/a.ts' }),
+        toolOutput('c2', 'read_file', 'contents'),
+        toolOutput('c9', 'Task', report),
+        toolOutput('c1', 'Task', report),
+      ];
+      const fakeRunner = {
+        run: jest.fn().mockResolvedValue(Object.assign(
+          (async function* () { yield* events; })(), { finalOutput: 'done', error: undefined }
+        )),
+      };
+      const service = new StageAgentService(createConfigService());
+
+      await (service as any).processOpenAiStageResult(
+        {}, fakeRunner, { repoDir: '/tmp/repo' }, 'input', 16, undefined, { onSubAgentDispatches }
+      );
+
+      expect(fakeRunner.run).toHaveBeenCalledTimes(1);
+      expect(onSubAgentDispatches).toHaveBeenCalledWith(1);
     });
 
     it('serializes a non-string Task output as JSON in the logged sub-agent report', async () => {
@@ -2031,6 +2076,83 @@ describe('StageAgentService', () => {
       expect(result.plan.summary).toBe('Test summary');
     });
 
+    it('counts only completed spawn_agent collab tool calls and logs that the role is unverified', async () => {
+      const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      spawnCodex.mockImplementation(
+        makeCodexStream(
+          { type: 'item.started', item: { type: 'collab_tool_call', tool: 'spawn_agent' } },
+          { type: 'item.completed', item: { type: 'collab_tool_call', tool: 'spawn_agent' } },
+          { type: 'item.completed', item: { type: 'collab_tool_call', tool: 'wait' } },
+          { type: 'item.completed', item: { type: 'agent_message', text: validPlanJson } }
+        )
+      );
+
+      const service = new StageAgentService(createCodexConfigService());
+      const result = await service.generatePlan({ action: 'fix', issueContent: 'Test issue' });
+
+      expect(result.subAgentDispatches).toBe(1);
+      expect(logSpy).toHaveBeenCalledWith('WARN', expect.stringContaining('role unverified'), expect.any(String));
+      logSpy.mockRestore();
+    });
+
+    it('removes the Codex role file when the pass throws', async () => {
+      const rm = jest.spyOn(fs.promises, 'rm');
+      spawnCodex.mockImplementation(async function* () {
+        yield { type: 'turn.failed', error: { message: 'boom' } };
+      });
+      const service = new StageAgentService(createCodexConfigService());
+
+      await service.generatePlan({ action: 'fix', issueContent: 'Test issue' }).catch(() => undefined);
+
+      const overrides: string[] = buildCodexCliArgs.mock.calls.at(-1)?.[0].configOverrides ?? [];
+      const roleFile = overrides.find(entry => entry.includes('config_file'))?.split('=').at(1)?.replaceAll('"', '');
+      expect(roleFile).toBeDefined();
+      expect(rm).toHaveBeenCalledWith(roleFile, { force: true });
+      rm.mockRestore();
+    });
+
+    it('counts only spawn_agent calls whose rollout agent_role is wf_investigator', async () => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-codex-home-'));
+      const today = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const sessions = path.join(
+        home, '.codex', 'sessions', String(today.getFullYear()), pad(today.getMonth() + 1), pad(today.getDate())
+      );
+      fs.mkdirSync(sessions, { recursive: true });
+      fs.writeFileSync(path.join(sessions, 'rollout-t-ok.jsonl'), '{"agent_role":"wf_investigator"}');
+      fs.writeFileSync(path.join(sessions, 'rollout-t-other.jsonl'), '{"agent_role":"explorer"}');
+      withEnv({ CODEX_HOME: path.join(home, '.codex') });
+      spawnCodex.mockImplementation(
+        makeCodexStream(
+          { type: 'item.completed', item: { type: 'collab_tool_call', tool: 'spawn_agent', receiver_thread_ids: ['t-ok'] } },
+          { type: 'item.completed', item: { type: 'collab_tool_call', tool: 'spawn_agent', receiver_thread_ids: ['t-other'] } },
+          { type: 'item.completed', item: { type: 'agent_message', text: validPlanJson } }
+        )
+      );
+
+      const service = new StageAgentService(createCodexConfigService());
+      const result = await service.generatePlan({ action: 'fix', issueContent: 'Test issue' });
+
+      expect(result.subAgentDispatches).toBe(1);
+      restoreEnv();
+      fs.rmSync(home, { recursive: true, force: true });
+    });
+
+    it('removes the Codex schema file when the pass throws', async () => {
+      const rm = jest.spyOn(fs.promises, 'rm');
+      spawnCodex.mockImplementation(async function* () {
+        yield { type: 'turn.failed', error: { message: 'boom' } };
+      });
+      const service = new StageAgentService(createCodexConfigService());
+
+      await service.generatePlan({ action: 'fix', issueContent: 'Test issue' }).catch(() => undefined);
+
+      const schemaPath = buildCodexCliArgs.mock.calls.at(-1)?.[0].outputSchemaPath;
+      expect(schemaPath).toEqual(expect.stringContaining('wf-codex-schema-'));
+      expect(rm).toHaveBeenCalledWith(schemaPath, { force: true });
+      rm.mockRestore();
+    });
+
     it('extracts session ID from a thread.started event', async () => {
       spawnCodex.mockImplementation(
         makeCodexStream(
@@ -2639,6 +2761,30 @@ describe('StageAgentService', () => {
       expect(options.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'Task', 'Agent']);
       expect(options.allowedTools).toEqual(options.tools);
     });
+
+    it('counts only top-level wf-investigator dispatches from the SDK stream', async () => {
+      const mockQuery = jest.fn().mockReturnValue(Object.assign(
+        (async function* () {
+          yield { type: 'assistant', message: { content: [
+            { type: 'tool_use', id: 'a', name: 'Task', input: { subagent_type: 'wf-investigator' } },
+            { type: 'tool_use', id: 'b', name: 'Agent', input: { subagent_type: 'general-purpose' } },
+            { type: 'tool_use', id: 'c', name: 'Task', input: {} },
+          ] } };
+          yield { type: 'assistant', parent_tool_use_id: 'a', message: { content: [
+            { type: 'tool_use', id: 'd', name: 'Task', input: { subagent_type: 'wf-investigator' } },
+          ] } };
+          yield { type: 'result', subtype: 'success', result: validPlanJson };
+        })(),
+        { close: jest.fn() }
+      ));
+      mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+      const service = new StageAgentService(createAnthropicAgentPlanConfigService());
+
+      const result = await service.generatePlan({ action: 'fix', issueContent: 'Fix callback handling' });
+
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+      expect(result.subAgentDispatches).toBe(1);
+    });
   });
 
   describe('Anthropic stage tool activity narration', () => {
@@ -3087,7 +3233,7 @@ describe('StageAgentService', () => {
       const response = JSON.stringify({ action: 'fix', summary: 'bad' });
       spawnCli.mockImplementation(async function* () {
         yield { type: 'assistant', message: { content: Array.from({ length: count / 2 }, () => ({
-          type: 'tool_use', name: 'Agent', input: {},
+          type: 'tool_use', name: 'Agent', input: { subagent_type: 'wf-investigator' },
         })) } };
         yield { type: 'result', subtype: 'success', result: response, session_id: 'count-session' };
       });
@@ -3106,7 +3252,7 @@ describe('StageAgentService', () => {
       const response = { action: 'fix' };
       spawnCli.mockReturnValue((async function* () {
         yield { type: 'assistant', message: { content: Array.from({ length: count }, () => ({
-          type: 'tool_use', name: 'Agent', input: {},
+          type: 'tool_use', name: 'Agent', input: { subagent_type: 'wf-investigator' },
         })) } };
         yield { type: 'result', subtype: 'success', structured_output: response, session_id: 'structured-session' };
       })());
@@ -3134,15 +3280,17 @@ describe('StageAgentService', () => {
       expect(result.details).toEqual({ response: 'invalid' });
     });
 
-    it('counts only top-level sub-agent dispatches', async () => {
+    it('counts only top-level wf-investigator dispatches', async () => {
       spawnCli.mockReturnValue((async function* () {
         yield { type: 'assistant', message: { content: [
+          { type: 'tool_use', name: 'Agent', input: { subagent_type: 'wf-investigator' } },
+          { type: 'tool_use', name: 'Task', input: { subagent_type: 'wf-investigator' } },
+          { type: 'tool_use', name: 'Task', input: { subagent_type: 'general-purpose' } },
           { type: 'tool_use', name: 'Agent', input: {} },
-          { type: 'tool_use', name: 'Task', input: {} },
           { type: 'tool_use', name: 'Read', input: {} },
         ] } };
         yield { type: 'assistant', parent_tool_use_id: 'parent', message: { content: [
-          { type: 'tool_use', name: 'Agent', input: {} },
+          { type: 'tool_use', name: 'Agent', input: { subagent_type: 'wf-investigator' } },
         ] } };
         yield { type: 'result', subtype: 'success', result: JSON.stringify({
           action: 'fix', summary: 'Fix it', steps: ['step 1'], affectedFiles: [], risks: [],
@@ -3224,6 +3372,24 @@ describe('StageAgentService', () => {
       await service.generatePlan({ action: 'fix', issueContent: 'Fix callback handling' });
 
       expect(buildCliArgs.mock.calls[0][0].tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'Skill', 'Task', 'Agent']);
+    });
+
+    it('passes the wf-investigator agents definition to the plan CLI', async () => {
+      spawnCli.mockReturnValue((async function* () {
+        yield {
+          type: 'result', subtype: 'success',
+          result: JSON.stringify({
+            action: 'fix', summary: 'Fix it', steps: ['step 1'], estimatedComplexity: 'low',
+            affectedFiles: [], risks: [],
+          }),
+        };
+      })());
+      const service = new StageAgentService(createClaudeCliPlanConfigService());
+
+      await service.generatePlan({ action: 'fix', issueContent: 'Fix callback handling' });
+
+      const agents = JSON.parse(buildCliArgs.mock.calls[0][0].agents);
+      expect(agents['wf-investigator']).toMatchObject({ model: 'haiku', tools: ['Read', 'Glob', 'Grep'] });
     });
 
     it('puts the repeated issues of a resolution round into the plan prompt', async () => {
@@ -3369,6 +3535,32 @@ describe('StageAgentService', () => {
 
       expect(buildCliArgs.mock.calls[0][0].tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'Skill', 'Task', 'Agent']);
       expect(buildCliArgs.mock.calls.at(-1)?.[0].tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'Skill']);
+    });
+
+    it('returns the wf-investigator dispatch count and passes the agents definition on review', async () => {
+      buildCliArgs.mockClear();
+      spawnCli
+        .mockImplementationOnce(
+          makeClaudeStream(
+            {
+              type: 'assistant',
+              message: { content: [{ type: 'tool_use', name: 'Task', input: { subagent_type: 'wf-investigator' } }] },
+            },
+            { type: 'result', subtype: 'success', result: validReviewJson, session_id: 'claude-review-session-42' }
+          )
+        )
+        .mockImplementationOnce(
+          makeClaudeStream({ type: 'assistant', message: { content: [{ type: 'text', text: 'Approved.' }] } })
+        );
+      const service = new StageAgentService(createClaudeCliReviewConfigService());
+
+      const result = await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo');
+
+      expect(result.subAgentDispatches).toBe(1);
+      expect(JSON.parse(buildCliArgs.mock.calls[0][0].agents)['wf-investigator']).toMatchObject({
+        model: 'haiku', tools: ['Read', 'Glob', 'Grep'],
+      });
+      expect(buildCliArgs.mock.calls.at(-1)?.[0].agents).toBeUndefined();
     });
 
     it('grants context repositories to the main review turn with --add-dir', async () => {

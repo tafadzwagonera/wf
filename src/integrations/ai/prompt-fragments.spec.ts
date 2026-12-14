@@ -24,6 +24,7 @@ import {
   reviewSubAgentGuidance,
   resumedReviewDelegationReminder,
   investigatorSubAgentInstructions,
+  investigatorLaunchSuffix,
   reviewOutputSchema,
   buildReviewApprovalPrompt,
   reviewApprovalSystemPrompt,
@@ -435,7 +436,7 @@ describe('resumedReviewDelegationReminder', () => {
 describe('reviewSubAgentGuidance', () => {
   it('delegates call stack, state transition, and flow-anomaly tracing to parallel read-only sub-agents', () => {
     expect(reviewSubAgentGuidance).toContain('sub-agent');
-    expect(reviewSubAgentGuidance).toContain('Task');
+    expect(reviewSubAgentGuidance).toContain('wf-investigator');
     expect(reviewSubAgentGuidance).toContain('parallel');
     expect(reviewSubAgentGuidance).toContain('call stack');
     expect(reviewSubAgentGuidance).toContain('state captures and mutations');
@@ -485,7 +486,7 @@ describe('reviewSubAgentGuidance', () => {
   it('asks for low-cost sub-agents in every review dispatch instruction', () => {
     const flattened = reviewSubAgentGuidance.replaceAll(/\s+/g, ' ');
 
-    expect(flattened).toContain('Dispatch the low-cost sub-agents described');
+    expect(flattened).toContain('Dispatch the low-cost wf-investigator sub-agents described');
     expect(flattened).toContain('investigation to parallel low-cost read-only sub-agents');
     expect(flattened).toContain('dispatch a low-cost read-only sub-agent to validate');
   });
@@ -503,8 +504,29 @@ describe('reviewSubAgentGuidance', () => {
 describe('planSubAgentGuidance', () => {
   it('scopes delegation to multi-repo or multi-area tickets', () => {
     expect(planSubAgentGuidance).toContain('sub-agent');
-    expect(planSubAgentGuidance).toContain('Task');
+    expect(planSubAgentGuidance).toContain('wf-investigator');
     expect(planSubAgentGuidance).toContain('multiple repositories or distinct areas');
+  });
+
+  it.each([
+    ['plan guidance', planSubAgentGuidance],
+    ['review guidance', reviewSubAgentGuidance],
+    ['resumed review reminder', resumedReviewDelegationReminder],
+  ])('keeps %s free of provider tool names', (_label, text) => {
+    expect(text).not.toMatch(/Task or Agent|subagent_type|agent_type|fork_turns/);
+  });
+
+  it.each([
+    ['claude', 'subagent_type', ['fork_turns', 'wf_investigator']],
+    ['codex', 'agent_type=wf_investigator', ['subagent_type']],
+    ['openai', 'Task tool', ['subagent_type', 'agent_type']],
+  ] as const)('shows the %s launch suffix only for its backend', (backend, expected, absent) => {
+    expect(investigatorLaunchSuffix[backend]).toContain(expected);
+    for (const fragment of absent) expect(investigatorLaunchSuffix[backend]).not.toContain(fragment);
+  });
+
+  it('tells Codex to fork no turns when spawning the investigator', () => {
+    expect(investigatorLaunchSuffix.codex).toContain('fork_turns=none');
   });
 
   it('asks for low-cost sub-agents in every plan dispatch instruction', () => {

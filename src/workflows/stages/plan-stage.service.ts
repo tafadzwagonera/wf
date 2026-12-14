@@ -37,7 +37,7 @@ import type { ReuseCandidateContext } from '../../common/utils/detect-reuse-cand
 import { gatherPlanCorrelation } from '../../common/utils/detect-prior-plans';
 import { executeAsyncWithCatch } from '../../common/utils/execute-with-catch';
 import { PromptService } from '../../common/presentation/prompt.service';
-import { findMissingRiskEvidenceDelegation, withDelegationReminder } from './risk-evidence-delegation';
+import { findMissingRiskEvidenceDelegation, requiredPlanDispatches, withDelegationReminder } from './risk-evidence-delegation';
 
 type PlanResult = {
   plan: ResolutionPlan; sessionId?: string; modelUsed?: string; planCorrelation?: PlanCorrelationResult;
@@ -501,9 +501,18 @@ export class PlanStageService {
     attempt: PlanResult, ctx: PlanGenerationContext
   ): Promise<PlanQualityViolations> {
     const violations = await this.validatePlanViolations(attempt.plan, ctx);
+    this.logDelegationCount(attempt);
     const delegation = findMissingRiskEvidenceDelegation(attempt.plan.risks, attempt.subAgentDispatches);
     if (delegation) violations.blocking.push(...formatViolations([delegation]));
     return violations;
+  }
+
+  private logDelegationCount(attempt: PlanResult): void {
+    if (attempt.subAgentDispatches === undefined) return;
+    const required = requiredPlanDispatches(attempt.plan.risks);
+    appendToLogFile(
+      'INFO', `plan.delegation.count required=${required} seen=${attempt.subAgentDispatches}`, 'plan-stage',
+    );
   }
 
   private async validatePlanViolations(

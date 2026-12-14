@@ -289,6 +289,21 @@ describe('claude-cli-runner', () => {
       expect(args[idx + 1]).toBe(schema);
     });
 
+    it('passes --agents and its JSON as two separate argv elements', () => {
+      const agents = '{"wf-investigator":{"description":"d","prompt":"p","tools":["Read"],"model":"haiku"}}';
+      const args = buildCliArgs({ prompt: 'test', model: 'claude-sonnet-4-6', cwd: '/repo', agents });
+
+      const idx = args.indexOf('--agents');
+      expect(idx).toBeGreaterThan(-1);
+      expect(args[idx + 1]).toBe(agents);
+    });
+
+    it('omits --agents when no agents are provided', () => {
+      const args = buildCliArgs({ prompt: 'test', model: 'claude-sonnet-4-6', cwd: '/repo' });
+
+      expect(args).not.toContain('--agents');
+    });
+
     it('omits --json-schema when jsonSchema is not provided', () => {
       const args = buildCliArgs({
         prompt: 'test',

@@ -34,7 +34,13 @@ let input = '';
 process.stdin.on('data', chunk => { input += chunk; });
 process.stdin.on('end', () => {
   fs.writeFileSync(path.join(promptDir, n + '.txt'), process.argv.slice(2).join('\\n') + '\\n' + input);
-  const reviewForCall = Array.isArray(review) ? review[Math.min(n, review.length) - 1] : review;
+  const entryForCall = Array.isArray(review) ? review[Math.min(n, review.length) - 1] : review;
+  const { toolUses = [], ...reviewForCall } = entryForCall;
+  if (toolUses.length) {
+    console.log(JSON.stringify({ type: 'assistant', session_id: 'sess-' + n, message: { content: toolUses.map((input, i) => (
+      { type: 'tool_use', id: 'agent-' + n + '-' + i, name: 'Agent', input }
+    )) } }));
+  }
   console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify({ traceProvenance: 'unavailable', ...reviewForCall }), session_id: 'sess-' + n, num_turns: 1 }));
 });
 `;
@@ -105,6 +111,7 @@ export const runReviewCli = (harness: ReviewHarness, args: string[], timeoutMs =
   const env = {
     ...process.env,
     HOME: harness.homeDir,
+    WF_HOME: path.join(harness.homeDir, '.wf'),
     PATH: `${harness.binDir}${path.delimiter}${process.env['PATH'] ?? ''}`,
     WF_SKIP_CLI_VERSION_CHECK: '1',
   };
@@ -129,6 +136,19 @@ export const readAllowedTools = (recordedCall: string): string => {
   const lines = recordedCall.split('\n');
   const flagIndex = lines.indexOf('--allowedTools');
   return flagIndex >= 0 ? lines[flagIndex + 1] ?? '' : '';
+};
+
+export const readRecordedArg = (recordedCall: string, flag: string): string | undefined => {
+  const lines = recordedCall.split('\n');
+  const flagIndex = lines.indexOf(flag);
+  return flagIndex >= 0 ? lines[flagIndex + 1] : undefined;
+};
+
+export const readWfLog = (harness: ReviewHarness): string => {
+  const logDir = path.join(harness.homeDir, '.wf', 'logs');
+  if (!fs.existsSync(logDir)) return '';
+  return fs.readdirSync(logDir).filter(name => name.startsWith('agent-'))
+    .map(name => fs.readFileSync(path.join(logDir, name), 'utf-8')).join('');
 };
 
 export const cleanupReviewHarness = (harness: ReviewHarness): void => {

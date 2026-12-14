@@ -1318,6 +1318,167 @@ describe('ReviewStageService', () => {
 
       expect(result.sessionId).toBe('review-sess-2');
     });
+
+    describe('delegation shortfall', () => {
+      const warning = (file: string) => ({
+        severity: 'warning' as const, message: 'm', file, line: 1, quote: 'q',
+        evidence: [{ file, line: 1, quote: 'q', note: 'n' }],
+      });
+      const shortReview = () => ({
+        review: { ...mockReview, executionMode: 'agent' as const, issues: [warning('a.ts'), warning('b.ts')] },
+        sessionId: 'review-sess-3',
+      });
+
+      afterEach(() => jest.restoreAllMocks());
+
+      it('resumes the session once when fewer investigators ran than required', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        reviewCode.mockResolvedValueOnce({ ...shortReview(), subAgentDispatches: 1 });
+        reviewCode.mockResolvedValueOnce({ ...shortReview(), subAgentDispatches: 2 });
+
+        await service.reviewDiff('diff', { context: 'ticket PROJ-DEL: delegation retry' });
+
+        expect(reviewCode).toHaveBeenCalledTimes(2);
+        const [, retryGuidelines, , , resumeId] = reviewCode.mock.calls[1];
+        expect(resumeId).toBe('review-sess-3');
+        expect(retryGuidelines.at(-1)).toContain('review-evidence-delegation-required');
+        expect(retryGuidelines.at(-1)).toContain('expected 2, saw 1');
+      });
+
+      it('retries without a resume id when the first review returned no session', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        const { sessionId: _omitted, ...noSession } = shortReview();
+        reviewCode.mockResolvedValue({ ...noSession, subAgentDispatches: 0 });
+
+        await service.reviewDiff('diff', { context: 'ticket PROJ-DEL4: no session' });
+
+        expect(reviewCode).toHaveBeenCalledTimes(2);
+        expect(reviewCode.mock.calls[1][4]).toBeUndefined();
+      });
+
+      it('logs the required and seen dispatch counts when the review meets the requirement', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        reviewCode.mockResolvedValue({ ...shortReview(), subAgentDispatches: 3 });
+        const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+        await service.reviewDiff('diff', { context: 'ticket PROJ-COUNT: enough dispatches' });
+
+        expect(reviewCode).toHaveBeenCalledTimes(1);
+        const countLines = logSpy.mock.calls.filter(([, message]) => String(message).includes('review.delegation.count'));
+        expect(countLines).toStrictEqual([['INFO', 'review.delegation.count required=2 seen=3', 'review-stage']]);
+      });
+
+      it('does not retry when the dispatch count is unknown', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        reviewCode.mockResolvedValue(shortReview());
+
+        const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+        await service.reviewDiff('diff', { context: 'ticket PROJ-DEL2: no count' });
+
+        expect(reviewCode).toHaveBeenCalledTimes(1);
+        const unverifiable = logSpy.mock.calls.filter(call => String(call[1]).includes('review.delegation.unverifiable'));
+        expect(unverifiable).toHaveLength(1);
+        logSpy.mockRestore();
+      });
+
+      it('keeps the review after a single retry when still short', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        reviewCode.mockResolvedValue({ ...shortReview(), subAgentDispatches: 0 });
+
+        const result = await service.reviewDiff('diff', { context: 'ticket PROJ-DEL3: still short' });
+
+        expect(reviewCode).toHaveBeenCalledTimes(2);
+        expect(result.sessionId).toBe('review-sess-3');
+      });
+
+      it('keeps the first review and logs a WARN when the retry call fails', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        reviewCode.mockResolvedValueOnce({ ...shortReview(), subAgentDispatches: 1 });
+        reviewCode.mockRejectedValueOnce(new Error('retry failed'));
+        const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        const baseline = await buildService({ agentEnabled: true });
+        (baseline.stageAgentService.reviewCode as jest.Mock).mockResolvedValueOnce({
+          ...shortReview(), subAgentDispatches: 2,
+        });
+        const firstReview = await baseline.service.reviewDiff('diff', { context: 'ticket PROJ-DEL5: retry fails' });
+
+        const result = await service.reviewDiff('diff', { context: 'ticket PROJ-DEL5: retry fails' });
+
+        expect(reviewCode).toHaveBeenCalledTimes(2);
+        expect(reviewCode.mock.calls[1][4]).toBe('review-sess-3');
+        expect(result).toEqual(firstReview);
+        const retryFailed = logSpy.mock.calls.filter(
+          ([level, message]) => level === 'WARN' && String(message).includes('review.delegation.retry-failed retry failed'),
+        );
+        expect(retryFailed).toHaveLength(1);
+      });
+
+      it('sums dispatch counts from first and retry turns when both have a session id', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        reviewCode.mockResolvedValueOnce({ ...shortReview(), subAgentDispatches: 1 });
+        reviewCode.mockResolvedValueOnce({ ...shortReview(), subAgentDispatches: 1 });
+        const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+        await service.reviewDiff('diff', { context: 'ticket PROJ-SUM: both turns' });
+
+        expect(reviewCode).toHaveBeenCalledTimes(2);
+        const [, retryGuidelines, , , resumeId] = reviewCode.mock.calls[1];
+        expect(resumeId).toBe('review-sess-3');
+        expect(retryGuidelines.at(-1)).toContain('review-evidence-delegation-required');
+        const persisted = logSpy.mock.calls.filter(call => String(call[1]).includes('review.delegation.shortfall-persisted'));
+        expect(persisted).toHaveLength(0);
+        logSpy.mockRestore();
+      });
+
+      it('counts only the retry turn when the first has no session id', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        const { sessionId: _omitted, ...noSession } = shortReview();
+        reviewCode.mockResolvedValueOnce({ ...noSession, subAgentDispatches: 0 });
+        reviewCode.mockResolvedValueOnce({ ...shortReview(), subAgentDispatches: 1 });
+        const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+        await service.reviewDiff('diff', { context: 'ticket PROJ-FRESH: no session' });
+
+        expect(reviewCode).toHaveBeenCalledTimes(2);
+        expect(reviewCode.mock.calls[1][4]).toBeUndefined();
+        const persisted = logSpy.mock.calls.filter(call => call[0] === 'WARN' && String(call[1]).includes('review.delegation.shortfall-persisted'));
+        expect(persisted).toHaveLength(1);
+        expect(persisted[0][1]).toContain('expected 2, saw 1');
+        logSpy.mockRestore();
+      });
+
+      it('logs shortfall when the sum is still below required', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        const threeWarnings = {
+          review: { ...mockReview, executionMode: 'agent' as const, issues: [warning('a.ts'), warning('b.ts'), warning('c.ts')] },
+          sessionId: 'review-sess-4',
+        };
+        reviewCode.mockResolvedValueOnce({ ...threeWarnings, subAgentDispatches: 0 });
+        reviewCode.mockResolvedValueOnce({ ...threeWarnings, subAgentDispatches: 1 });
+        const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+        await service.reviewDiff('diff', { context: 'ticket PROJ-MULTI: three warnings' });
+
+        expect(reviewCode).toHaveBeenCalledTimes(2);
+        const [, retryGuidelines, , , resumeId] = reviewCode.mock.calls[1];
+        expect(resumeId).toBe('review-sess-4');
+        expect(retryGuidelines.at(-1)).toContain('review-evidence-delegation-required');
+        const persisted = logSpy.mock.calls.filter(call => call[0] === 'WARN' && String(call[1]).includes('review.delegation.shortfall-persisted'));
+        expect(persisted).toHaveLength(1);
+        expect(persisted[0][1]).toContain('expected 3, saw 1');
+        logSpy.mockRestore();
+      });
+    });
   });
 
   describe('Comments guideline and commentPolicyEnabled suppression', () => {

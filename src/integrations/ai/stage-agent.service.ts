@@ -42,8 +42,19 @@ import {
   resolutionHistoryGuidance,
   resumedReviewDelegationReminder,
   reviewScopeRule,
+  INVESTIGATOR_AGENT_NAME,
+  investigatorLaunchSuffix,
   investigatorSubAgentInstructions,
+  type InvestigatorLaunchBackend,
 } from './prompt-fragments';
+import {
+  CODEX_ROLE_KEY,
+  renderClaudeCliAgents,
+  renderClaudeSdkAgents,
+  renderCodexRoleConfigArgs,
+  renderCodexRoleToml,
+  resolveInvestigatorModel,
+} from './evidence-investigator';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { DEFAULT_ANTHROPIC_MODEL, DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constant';
@@ -273,14 +284,28 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 type SubAgentDispatchCallback = (count: number) => void;
 
-const countSubAgentDispatches = (message: ClaudeCliMessage): number => {
+const createDispatchTally = () => {
+  let total: number | undefined;
+  const record: SubAgentDispatchCallback = count => {
+    total = (total ?? 0) + count;
+  };
+  return { record, total: () => total };
+};
+
+const isInvestigatorDispatch = (block: Record<string, unknown>): boolean =>
+  block.type === 'tool_use' && typeof block.name === 'string' && subAgentToolNames.has(block.name)
+  && isRecord(block.input) && block.input.subagent_type === INVESTIGATOR_AGENT_NAME;
+
+const countSubAgentDispatches = (message: Record<string, unknown>): number => {
   if (message.type !== 'assistant' || message.parent_tool_use_id || !isRecord(message.message)) return 0;
   const content = message.message.content;
   if (!Array.isArray(content)) return 0;
-  return content.filter(isRecord).filter(block =>
-    block.type === 'tool_use' && typeof block.name === 'string' && subAgentToolNames.has(block.name)
-  ).length;
+  return content.filter(isRecord).filter(isInvestigatorDispatch).length;
 };
+
+const isCodexSpawnAgentCompletion = (message: CodexCliMessage): boolean =>
+  message.type === 'item.completed' && message.item?.type === 'collab_tool_call'
+  && message.item.tool === 'spawn_agent';
 
 type ToolActivityContext = { label: string; subAgentBriefs?: SubAgentBriefs };
 
@@ -324,9 +349,15 @@ const logOpenAiSubAgentActivity = (event: unknown, context: ToolActivityContext)
   if (result) logSubAgentReport(result.id, result.text, context);
 };
 
+const countOpenAiCompletedDispatches = (event: unknown, subAgentBriefs: Map<string, string>): number => {
+  const result = readOpenAiFunctionResult(event);
+  return result && subAgentBriefs.has(result.id) ? 1 : 0;
+};
+
 const createOpenAiStreamProgress = (): OpenAiStreamProgress => ({
   counts: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
   toolActivity: { label: OPENAI_AGENT_LABEL, subAgentBriefs: new Map() },
+  subAgentDispatches: 0,
 });
 
 const formatAnthropicToolUseBlock = (block: Record<string, unknown>, context: ToolActivityContext): string[] => {
@@ -490,6 +521,7 @@ type OpenAiStreamEventInput = {
 type OpenAiStreamProgress = {
   counts: { inputTokens: number; outputTokens: number; cachedInputTokens: number };
   toolActivity: { label: string; subAgentBriefs: Map<string, string> };
+  subAgentDispatches: number;
 };
 
 type ReviewCodeOpts = {
@@ -555,6 +587,14 @@ type OpenAiStageAgentOptions = {
   model?: string;
   structuredOutput?: AIRequest['structuredOutput'];
 };
+
+const pickOpenAiStageAgentOptions = (
+  params: Omit<OpenAiStageAgentOptions, 'apiKey'>
+): Omit<OpenAiStageAgentOptions, 'apiKey'> => ({
+  stage: params.stage, systemPrompt: params.systemPrompt, repoDir: params.repoDir,
+  priorStageSummary: params.priorStageSummary, jsonSchema: params.jsonSchema,
+  structuredOutput: params.structuredOutput,
+});
 
 type AgentChatTurnResult = { content: string; costUsd?: number; session: AgentChatSession };
 type StagePromptResult = { content: string; sessionId?: string; modelUsed?: string };
@@ -787,6 +827,7 @@ export const buildAnthropicBaseOptions = (opts: AnthropicStageOpts, systemAppend
   const tools = resolveAnthropicStageToolset(opts, canEdit);
   return {
     ...(canEdit ? {} : { canUseTool: anthropicReadOnlyToolGuard }),
+    ...(opts.allowSubAgents ? { agents: renderClaudeSdkAgents() } : {}),
     cwd: opts.repoDir ?? process.cwd(), model: opts.model, tools, allowedTools: tools,
     env: { ...process.env, ANTHROPIC_API_KEY: opts.apiKey },
     permissionMode: 'acceptEdits' as const,
@@ -858,6 +899,7 @@ type CodexStageResultState = {
   outputTokens: number;
   result: string;
   sessionId?: string;
+  spawnedAgentThreads: string[][];
   stopReason?: string;
 };
 
@@ -930,6 +972,7 @@ const accumulateCodexStageResult = (
   const stopReason = extractCodexStopReason(message);
   if (stopReason) state.stopReason = stopReason;
   accumulateCodexTokenUsage(state, message);
+  if (isCodexSpawnAgentCompletion(message)) state.spawnedAgentThreads.push(message.item?.receiver_thread_ids ?? []);
   emitCodexProgressLine(message, onProgress);
   updateCodexAgentMessageState(state, message);
 };
@@ -967,7 +1010,48 @@ interface CodexStageResultOpts {
   onProgress?: StageProgressCallback;
   timeoutMs?: number;
   inactivityTimeoutMs?: number;
+  onSubAgentDispatches?: SubAgentDispatchCallback;
 }
+
+const CODEX_SESSION_LOOKBACK_DAYS = 2;
+const CODEX_AGENT_ROLE_PATTERN = /"agent_role"\s*:\s*"([^"]+)"/;
+
+const listCodexSessionDirs = (): string[] =>
+  Array.from({ length: CODEX_SESSION_LOOKBACK_DAYS }, (_, daysAgo) => {
+    const [year, month, day] = dayjs().subtract(daysAgo, 'day').format('YYYY-MM-DD').split('-');
+    return path.join(process.env.CODEX_HOME ?? path.join(os.homedir(), '.codex'), 'sessions', year, month, day);
+  });
+
+const findCodexRollout = async (threadId: string): Promise<string | undefined> => {
+  for (const dir of listCodexSessionDirs()) {
+    const names = await fs.readdir(dir).catch(() => [] as string[]);
+    const match = names.find(name => name.includes(threadId));
+    if (match) return path.join(dir, match);
+  }
+  return undefined;
+};
+
+const readCodexAgentRole = async (threadIds: string[]): Promise<string | undefined> => {
+  for (const threadId of threadIds) {
+    const rollout = await findCodexRollout(threadId);
+    const content = rollout ? await fs.readFile(rollout, 'utf8').catch(() => '') : '';
+    const role = CODEX_AGENT_ROLE_PATTERN.exec(content)?.[1];
+    if (role) return role;
+  }
+  return undefined;
+};
+
+const reportCodexSpawnedAgents = async (
+  state: CodexStageResultState, onSubAgentDispatches?: SubAgentDispatchCallback
+): Promise<void> => {
+  if (!onSubAgentDispatches) return;
+  const roles = await Promise.all(state.spawnedAgentThreads.map(readCodexAgentRole));
+  const unverified = roles.filter(role => role === undefined).length;
+  if (unverified > 0) {
+    appendToLogFile('WARN', `codex.sub-agents role unverified: ${unverified} spawn_agent call(s) without rollout`, CODEX_STAGE_LABEL);
+  }
+  onSubAgentDispatches(roles.filter(role => role === undefined || role === CODEX_ROLE_KEY).length);
+};
 
 const estimateOpenAiStageCostUsd = (
   model: string,
@@ -987,12 +1071,13 @@ const processCodexStageResult = async (
   opts?: CodexStageResultOpts,
 ): Promise<{ content: string; sessionId?: string; costUsd?: number }> => {
   const state: CodexStageResultState = {
-    sessionId: opts?.sessionId, result: '', agentMessageCount: 0, inputTokens: 0, outputTokens: 0,
+    sessionId: opts?.sessionId, result: '', agentMessageCount: 0, inputTokens: 0, outputTokens: 0, spawnedAgentThreads: [],
   };
   const stream = spawnCodex(args, repoDir, fullPrompt, undefined, opts?.timeoutMs, opts?.inactivityTimeoutMs);
   for await (const message of stream) {
     accumulateCodexStageResult(state, message, stage, opts?.onProgress);
   }
+  await reportCodexSpawnedAgents(state, opts?.onSubAgentDispatches);
   return { ...finalizeCodexStageResult(state, stage, presenter), costUsd: computeCodexCostUsd(opts?.model, state) };
 };
 
@@ -1260,9 +1345,10 @@ const buildOpenAiStageTools = () => [
 
 const investigatorBriefSchema = z.object({ description: z.string(), prompt: z.string() });
 
-const buildOpenAiInvestigatorTool = (model: string) =>
+const buildOpenAiInvestigatorTool = () =>
   new Agent<OpenAiStageContext>({
-    name: 'wf investigator sub-agent', instructions: investigatorSubAgentInstructions, model,
+    name: 'wf investigator sub-agent', instructions: investigatorSubAgentInstructions,
+    model: resolveInvestigatorModel('openai'),
     tools: buildOpenAiStageTools(), toolUseBehavior: 'run_llm_again', resetToolChoice: true,
   }).asTool({
     toolName: subAgentTaskToolName,
@@ -1274,10 +1360,10 @@ const buildOpenAiInvestigatorTool = (model: string) =>
     runOptions: { maxTurns: OPENAI_INVESTIGATOR_MAX_TURNS },
   });
 
-const buildOpenAiStageToolset = (opts: { stage: AgentStageName; repoDir?: string; model: string }) => {
+const buildOpenAiStageToolset = (opts: { stage: AgentStageName; repoDir?: string }) => {
   if (!opts.repoDir) return [];
   const tools = buildOpenAiStageTools();
-  return subAgentEligibleStages.has(opts.stage) ? [...tools, buildOpenAiInvestigatorTool(opts.model)] : tools;
+  return subAgentEligibleStages.has(opts.stage) ? [...tools, buildOpenAiInvestigatorTool()] : tools;
 };
 
 type AnthropicSession = AsyncIterable<Record<string, unknown>> & { close: () => void };
@@ -1460,6 +1546,13 @@ type CodexPassBase = {
   onProgress?: StageProgressCallback; timeoutMs?: number; inactivityTimeoutMs?: number;
   responseValidator?: ResponseValidator;
   jsonSchema?: string;
+  onSubAgentDispatches?: SubAgentDispatchCallback;
+};
+
+type CodexPassOpts = {
+  stage: AgentStageName; model: string; repoDir: string; prompt: string; sessionId?: string;
+  onProgress?: StageProgressCallback; timeoutMs?: number; inactivityTimeoutMs?: number;
+  jsonSchema?: string; onSubAgentDispatches?: SubAgentDispatchCallback;
 };
 
 const nonRetryableCodexErrorCategories = new Set(['stall', 'truncation']);
@@ -1507,6 +1600,23 @@ const withResumedReviewReminder = (
   const resumesProviderSession = backend === 'cli' || provider === 'anthropic';
   if (params.stage !== 'review' || !params.resumeProviderSessionId || !resumesProviderSession) return params;
   return { ...params, prompt: `${params.prompt}\n\n${resumedReviewDelegationReminder}` };
+};
+
+const resolveInvestigatorLaunchBackend = (
+  backend: WfBackendMode, provider: WfAiProviderName,
+): InvestigatorLaunchBackend => {
+  if (provider === 'openai') return backend === 'cli' ? 'codex' : 'openai';
+  return 'claude';
+};
+
+const withInvestigatorLaunchSuffix = (
+  params: StagePromptParams,
+  backend: WfBackendMode,
+  provider: WfAiProviderName,
+): StagePromptParams => {
+  if (!subAgentEligibleStages.has(params.stage) || !params.prompt.includes(INVESTIGATOR_AGENT_NAME)) return params;
+  const suffix = investigatorLaunchSuffix[resolveInvestigatorLaunchBackend(backend, provider)];
+  return { ...params, prompt: `${params.prompt}\n\n${suffix}` };
 };
 
 @Injectable()
@@ -1627,24 +1737,27 @@ export class StageAgentService {
   async reviewCode(
     diff: string, guidelines: string[], repoDir?: string, priorStageSummary?: string,
     resumeProviderSessionId?: string, onProgress?: StageProgressCallback, opts?: ReviewCodeOpts,
-  ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
+  ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string; subAgentDispatches?: number }> {
     const systemPrompt = this.buildReviewSystemPrompt(opts?.screenshots);
     const prompt = buildReviewPrompt({ diff, guidelines, figmaContextSection: opts?.figmaContextSection });
     const base = { prompt, systemPrompt, repoDir, priorStageSummary, resumeProviderSessionId, onProgress };
-    const { content: response, sessionId, modelUsed } = await this.runReviewStagePrompt(base, opts);
+    const tally = createDispatchTally();
+    const stagePrompt = await this.runReviewStagePrompt(base, opts, tally.record);
+    const { content: response, sessionId, modelUsed } = stagePrompt;
     const parsed = await this.parseStageReviewResponse(
       diff, response, sessionId, repoDir, systemPrompt, priorStageSummary
     );
-    return { ...parsed, modelUsed };
+    return { ...parsed, modelUsed, subAgentDispatches: tally.total() };
   }
 
   private async runReviewStagePrompt(
     base: Pick<StagePromptParams, 'prompt' | 'systemPrompt' | 'repoDir' | 'priorStageSummary' | 'resumeProviderSessionId' | 'onProgress'>,
-    opts?: ReviewCodeOpts,
+    opts?: ReviewCodeOpts, onSubAgentDispatches?: SubAgentDispatchCallback,
   ) {
     return this.runStagePrompt({
       stage: 'review', ...base, forkSession: opts?.forkSession, screenshots: opts?.screenshots,
       readDirs: opts?.contextRepoDirs, onProviderSessionId: opts?.onProviderSessionId,
+      onSubAgentDispatches,
     });
   }
 
@@ -1906,7 +2019,9 @@ export class StageAgentService {
   private async dispatchToBackend(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {
     const backend = params.backendOverride ?? this.resolveStageBackend(params.stage);
     const provider = params.providerOverride ?? this.resolveStageProvider(params.stage);
-    const reminded = withResumedReviewReminder(params, backend, provider);
+    const reminded = withResumedReviewReminder(
+      withInvestigatorLaunchSuffix(params, backend, provider), backend, provider
+    );
     if (backend === 'cli') return provider === 'openai' ? this.runCodexCliStagePrompt(reminded) : this.runCliStagePrompt(reminded);
     const enriched = { ...reminded, prompt: appendAgentSdkScreenshotPaths(reminded.prompt, reminded.screenshots) };
     if (provider === 'anthropic') return this.runAnthropicStagePrompt(enriched);
@@ -1919,7 +2034,9 @@ export class StageAgentService {
     const anthropicContext = await loadAiContextConfig(path.join(os.homedir(), '.claude', 'CLAUDE.md'), 'CLAUDE.md', 'anthropic', true);
     const options = this.buildAnthropicStagePromptOptions(params, apiKey, anthropicContext);
     const { query } = await loadAnthropicAgentSdk();
-    return this.processAnthropicStageResult(query(options), params.onProgress, params.onProviderSessionId);
+    return this.processAnthropicStageResult(
+      query(options), params.onProgress, params.onProviderSessionId, params.onSubAgentDispatches
+    );
   }
 
   private buildAnthropicStagePromptOptions(
@@ -1954,9 +2071,12 @@ export class StageAgentService {
 
   private async processAnthropicStageResult(
     session: AsyncIterable<Record<string, unknown>> & { close: () => void }, onProgress?: StageProgressCallback,
-    onProviderSessionId?: ProviderSessionIdCallback
+    onProviderSessionId?: ProviderSessionIdCallback, onSubAgentDispatches?: SubAgentDispatchCallback
   ): Promise<{ content: string; sessionId?: string }> {
+    onSubAgentDispatches?.(0);
     return drainAnthropicSession(session, msg => {
+      const dispatches = countSubAgentDispatches(msg);
+      if (dispatches > 0) onSubAgentDispatches?.(dispatches);
       const outcome = extractAnthropicResultMessage(msg, onProgress);
       return outcome ? { content: outcome.trim() } : undefined;
     }, `  [${ANTHROPIC_AGENT_LABEL}] Provider session: `, this.presenter, onProviderSessionId);
@@ -1968,12 +2088,11 @@ export class StageAgentService {
     if (params.resumeProviderSessionId) this.logOpenAiResumeUnsupported(params.resumeProviderSessionId);
     const resolvedModel = this.resolveModelForStage(params.stage, params.modelOverride);
     const { agent, runner, context } = await this.buildOpenAiStageAgent({
-      stage: params.stage, systemPrompt: params.systemPrompt, repoDir: params.repoDir,
-      priorStageSummary: params.priorStageSummary, apiKey, jsonSchema: params.jsonSchema,
-      structuredOutput: params.structuredOutput, model: resolvedModel,
+      ...pickOpenAiStageAgentOptions(params), apiKey, model: resolvedModel,
     });
     const { content } = await this.processOpenAiStageResult(
-      agent, runner, context, params.prompt, OPENAI_STAGE_MAX_TURNS, params.onProgress, resolvedModel
+      agent, runner, context, params.prompt, OPENAI_STAGE_MAX_TURNS, params.onProgress,
+      { model: resolvedModel, onSubAgentDispatches: params.onSubAgentDispatches }
     );
     return content;
   }
@@ -2004,7 +2123,7 @@ export class StageAgentService {
     const agent = new Agent<OpenAiStageContext>({
       name: `wf ${opts.stage} openai agent backend`,
       handoffDescription: 'Uses read-only tools to inspect the repository and answer the current stage prompt.',
-      instructions, model, tools: buildOpenAiStageToolset({ ...opts, model }), toolUseBehavior: 'run_llm_again',
+      instructions, model, tools: buildOpenAiStageToolset(opts), toolUseBehavior: 'run_llm_again',
       resetToolChoice: true,
       ...buildOpenAiStructuredSettings(resolveOpenAiStageStructuredOutput(opts)),
     });
@@ -2014,6 +2133,7 @@ export class StageAgentService {
 
   private accumulateOpenAiStreamEvent({ event, onProgress, progress }: OpenAiStreamEventInput): void {
     const { counts, toolActivity } = progress;
+    progress.subAgentDispatches += countOpenAiCompletedDispatches(event, toolActivity.subAgentBriefs);
     logOpenAiSubAgentActivity(event, toolActivity);
     const adapterMessage = formatOpenAiProgressMessage(event)?.message;
     if (onProgress && adapterMessage) onProgress(adapterMessage);
@@ -2026,16 +2146,17 @@ export class StageAgentService {
 
   private async processOpenAiStageResult(
     agent: Agent<OpenAiStageContext>, runner: Runner, context: OpenAiStageContext,
-    input: string, maxTurns: number, onProgress?: StageProgressCallback, model?: string
+    input: string, maxTurns: number, onProgress?: StageProgressCallback,
+    run?: { model?: string; onSubAgentDispatches?: SubAgentDispatchCallback }
   ): Promise<{ content: string; costUsd?: number }> {
+    const { model, onSubAgentDispatches } = run ?? {};
     const streamedRun = await runner.run(agent, input, { stream: true, context, maxTurns });
     const progress = createOpenAiStreamProgress();
-    const { counts } = progress;
     for await (const event of streamedRun) this.accumulateOpenAiStreamEvent({ event, onProgress, progress });
+    onSubAgentDispatches?.(progress.subAgentDispatches);
     if (streamedRun.error) throw new AiProviderError(`OpenAI agent run failed: ${this.extractStreamError(streamedRun.error)}`);
-    const content = serializeOpenAiFinalOutput(streamedRun.finalOutput);
-    const costUsd = model ? estimateOpenAiStageCostUsd(model, counts) : undefined;
-    return { content, costUsd };
+    const costUsd = model ? estimateOpenAiStageCostUsd(model, progress.counts) : undefined;
+    return { content: serializeOpenAiFinalOutput(streamedRun.finalOutput), costUsd };
   }
 
   private async chatTurnOnce(params: ChatTurnParams): Promise<AgentChatTurnResult> {
@@ -2117,7 +2238,7 @@ export class StageAgentService {
     const { agent, runner, context } = await this.resolveOpenAiChatAgent(params, apiKey, resolvedModel);
     const runInput = (params.session?.runState ?? params.userMessage) as string;
     const { content, costUsd } = await this.processOpenAiStageResult(
-      agent, runner, context, runInput, OPENAI_CHAT_MAX_TURNS, undefined, resolvedModel
+      agent, runner, context, runInput, OPENAI_CHAT_MAX_TURNS, undefined, { model: resolvedModel }
     );
     return this.buildOpenAiChatResult(content, costUsd, agent, runner);
   }
@@ -2323,6 +2444,7 @@ export class StageAgentService {
       permissionMode: 'plan', sessionId: isResume ? opts.sessionId : undefined,
       jsonSchema: opts.jsonSchema, forkSession: opts.passNumber === 1 ? opts.forkSession : undefined,
       screenshots: opts.screenshots, addDirs: opts.readDirs?.length ? opts.readDirs : undefined,
+      agents: subAgentEligibleStages.has(opts.stage) ? renderClaudeCliAgents() : undefined,
     });
   }
 
@@ -2387,42 +2509,40 @@ export class StageAgentService {
       inactivityTimeoutMs: this.resolveStageInactivityTimeoutMs(params.stage),
       jsonSchema: this.resolveCodexStageJsonSchema(params),
       responseValidator: params.responseValidator,
+      onSubAgentDispatches: params.onSubAgentDispatches,
     });
   }
 
-  private async runCodexStagePass(opts: {
-    stage: AgentStageName; model: string; repoDir: string; prompt: string;
-    sessionId?: string;
-    onProgress?: StageProgressCallback;
-    timeoutMs?: number;
-    inactivityTimeoutMs?: number;
-    jsonSchema?: string;
-  }): Promise<{ content: string; sessionId?: string; costUsd?: number }> {
+  private async runCodexStagePass(
+    opts: CodexPassOpts
+  ): Promise<{ content: string; sessionId?: string; costUsd?: number }> {
     const schemaPath = await this.createCodexSchemaFile(opts.jsonSchema);
     return this.executeCodexStagePassWithCleanup(opts, schemaPath);
   }
 
   private async executeCodexStagePassWithCleanup(
-    opts: { stage: AgentStageName; model: string; repoDir: string; prompt: string; sessionId?: string;
-      onProgress?: StageProgressCallback; timeoutMs?: number; inactivityTimeoutMs?: number; },
+    opts: CodexPassOpts,
     schemaPath?: string,
   ): Promise<{ content: string; sessionId?: string; costUsd?: number }> {
+    let rolePath: string | undefined;
     try {
-      const args = this.buildCodexStageArgs(opts, schemaPath);
+      rolePath = await this.createCodexRoleFile(opts.stage);
+      const args = this.buildCodexStageArgs(opts, schemaPath, rolePath);
       return await this.executeCodexStagePass(opts, args);
     } finally {
       if (schemaPath) await fs.rm(schemaPath, { force: true });
+      if (rolePath) await fs.rm(rolePath, { force: true });
     }
   }
 
   private executeCodexStagePass(
-    opts: { stage: AgentStageName; model: string; repoDir: string; prompt: string; sessionId?: string;
-      onProgress?: StageProgressCallback; timeoutMs?: number; inactivityTimeoutMs?: number; },
+    opts: CodexPassOpts,
     args: string[],
   ): Promise<{ content: string; sessionId?: string; costUsd?: number }> {
     return processCodexStageResult(args, opts.repoDir, opts.prompt, opts.stage, this.presenter, {
       sessionId: opts.sessionId, model: opts.model, onProgress: opts.onProgress,
       timeoutMs: opts.timeoutMs, inactivityTimeoutMs: opts.inactivityTimeoutMs,
+      onSubAgentDispatches: opts.onSubAgentDispatches,
     });
   }
 
@@ -2433,21 +2553,26 @@ export class StageAgentService {
     return schemaPath;
   }
 
-  private buildCodexStageArgs(
-    opts: { prompt: string; model: string; repoDir: string; sessionId?: string }, outputSchemaPath?: string,
-  ): string[] {
-    return buildCodexCliArgs({ ...opts, cwd: opts.repoDir, outputSchemaPath });
+  private async createCodexRoleFile(stage: AgentStageName): Promise<string | undefined> {
+    if (!subAgentEligibleStages.has(stage)) return undefined;
+    const rolePath = path.join(os.tmpdir(), `wf-codex-role-${process.pid}-${Date.now()}.toml`);
+    await fs.writeFile(rolePath, renderCodexRoleToml(), 'utf8');
+    return rolePath;
   }
 
-  private async runCodexRetryLoop(opts: {
-    stage: AgentStageName; model: string; repoDir: string; initialPrompt: string;
-    initialSessionId?: string;
-    onProgress?: StageProgressCallback;
-    responseValidator?: ResponseValidator;
-    timeoutMs?: number;
-    inactivityTimeoutMs?: number;
-    jsonSchema?: string;
-  }): Promise<{ content: string; sessionId?: string; costUsd?: number }> {
+  private buildCodexStageArgs(
+    opts: { prompt: string; model: string; repoDir: string; sessionId?: string },
+    outputSchemaPath?: string, rolePath?: string,
+  ): string[] {
+    const configOverrides = rolePath ? renderCodexRoleConfigArgs(rolePath) : undefined;
+    return buildCodexCliArgs({ ...opts, cwd: opts.repoDir, outputSchemaPath, configOverrides });
+  }
+
+  private async runCodexRetryLoop(
+    opts: Omit<CodexPassOpts, 'prompt' | 'sessionId'> & {
+      initialPrompt: string; initialSessionId?: string; responseValidator?: ResponseValidator;
+    }
+  ): Promise<{ content: string; sessionId?: string; costUsd?: number }> {
     const passBase = this.buildCodexPassBase(opts);
     let sessionId = opts.initialSessionId;
     const pass1 = await this.runCodexStagePass({ ...passBase, prompt: opts.initialPrompt, sessionId });
@@ -2458,11 +2583,13 @@ export class StageAgentService {
   private buildCodexPassBase(opts: {
     stage: AgentStageName; model: string; repoDir: string; onProgress?: StageProgressCallback;
     responseValidator?: ResponseValidator; timeoutMs?: number; inactivityTimeoutMs?: number; jsonSchema?: string;
+    onSubAgentDispatches?: SubAgentDispatchCallback;
   }): CodexPassBase {
     return {
       stage: opts.stage, model: opts.model, repoDir: opts.repoDir, onProgress: opts.onProgress,
       responseValidator: opts.responseValidator, timeoutMs: opts.timeoutMs,
       inactivityTimeoutMs: opts.inactivityTimeoutMs, jsonSchema: opts.jsonSchema,
+      onSubAgentDispatches: opts.onSubAgentDispatches,
     };
   }
 

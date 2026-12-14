@@ -79,6 +79,7 @@ export interface CliRunnerParams {
   jsonSchema?: string;
   forkSession?: boolean;
   screenshots?: UiDesignScreenshot[];
+  agents?: string;
 }
 
 export const CLI_TIMEOUT_MS = 15 * 60 * 1000;
@@ -269,6 +270,7 @@ export const buildCliArgs = (params: CliRunnerParams): string[] => {
   if (params.tools?.length) args.push('--allowedTools', params.tools.join(','));
   appendAddDirs(args, params.addDirs);
   appendOptionalArg(args, '--json-schema', params.jsonSchema);
+  appendOptionalArg(args, '--agents', params.agents);
   appendScreenshotDirs(args, params.screenshots);
   args.push('--mcp-config', resolveNoMcpConfigPath(), '--strict-mcp-config');
   return args;

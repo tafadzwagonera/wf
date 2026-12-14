@@ -36,6 +36,7 @@ import { deriveReviewArtifactPath } from '../../common/utils/plan-artifact';
 import { ProviderSessionIdCallback, StageProgressCallback } from '../../common/types/agent.schema';
 import { isAiProviderErrorLike } from '../../common/utils/errors';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
+import { findMissingReviewEvidenceDelegation, requiredReviewDispatches } from './risk-evidence-delegation';
 import { buildMultiRepoFileReader, buildRepoFileReader } from '../../common/utils/build-repo-file-reader';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
 
@@ -75,6 +76,7 @@ const formatContextReposSection = (contextDirs: string[]): string =>
   + contextDirs.map(dir => `- ${path.basename(dir)}: ${dir}`).join('\n');
 
 type AgentReviewOpts = Parameters<StageAgentService['reviewCode']>[6];
+type AgentReviewResult = Awaited<ReturnType<StageAgentService['reviewCode']>>;
 
 const toAgentReviewOpts = (options: ReviewDiffOptions): AgentReviewOpts => ({
   forkSession: options.forkSession, figmaContextSection: options.figmaContextSection,
@@ -390,14 +392,68 @@ export class ReviewStageService {
   private async reviewViaAgent(diff: string, guidelines: string[], options: ReviewDiffOptions
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
     try {
-      const result = await this.stageAgentService.reviewCode(
-        diff, guidelines, options.repoDir, options.priorStageSummary,
-        options.resumeProviderSessionId, options.onProgress, toAgentReviewOpts(options),
-      );
+      const first = await this.runAgentReview(diff, guidelines, options);
+      const result = await this.retryShortReviewDelegation(first, diff, guidelines, options);
       return { review: result.review, sessionId: result.sessionId, modelUsed: result.modelUsed };
     } catch (error) {
       return this.recoverFromReviewError(error, diff);
     }
+  }
+
+  private runAgentReview(diff: string, guidelines: string[], options: ReviewDiffOptions) {
+    return this.stageAgentService.reviewCode(
+      diff, guidelines, options.repoDir, options.priorStageSummary,
+      options.resumeProviderSessionId, options.onProgress, toAgentReviewOpts(options),
+    );
+  }
+
+  private findReviewShortfall(result: AgentReviewResult) {
+    if (result.subAgentDispatches !== undefined) {
+      const required = requiredReviewDispatches(result.review.issues);
+      appendToLogFile(
+        'INFO', `review.delegation.count required=${required} seen=${result.subAgentDispatches}`, 'review-stage',
+      );
+      return findMissingReviewEvidenceDelegation(result.review.issues, result.subAgentDispatches);
+    }
+    appendToLogFile('INFO', 'review.delegation.unverifiable dispatch count unavailable, skipping check', 'review-stage');
+    return undefined;
+  }
+
+  private async runDelegationRetry(
+    first: AgentReviewResult, shortfall: { ruleId: string; message: string },
+    diff: string, guidelines: string[], options: ReviewDiffOptions,
+  ): Promise<AgentReviewResult> {
+    try {
+      return await this.runAgentReview(
+        diff, [...guidelines, `[${shortfall.ruleId}] ${shortfall.message}`],
+        { ...options, resumeProviderSessionId: first.sessionId, forkSession: false },
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      appendToLogFile('WARN', `review.delegation.retry-failed ${message}`, 'review-stage');
+      return first;
+    }
+  }
+
+  private countSessionDispatches(first: AgentReviewResult, retried: AgentReviewResult): number | undefined {
+    if (retried.subAgentDispatches === undefined) return undefined;
+    if (!first.sessionId) return retried.subAgentDispatches;
+    return (first.subAgentDispatches ?? 0) + retried.subAgentDispatches;
+  }
+
+  private async retryShortReviewDelegation(
+    first: AgentReviewResult,
+    diff: string, guidelines: string[], options: ReviewDiffOptions,
+  ): Promise<AgentReviewResult> {
+    const shortfall = this.findReviewShortfall(first);
+    if (!shortfall) return first;
+    appendToLogFile('WARN', `review.delegation.shortfall ${shortfall.message}`, 'review-stage');
+    const retried = await this.runDelegationRetry(first, shortfall, diff, guidelines, options);
+    if (retried === first) return first;
+    const count = this.countSessionDispatches(first, retried);
+    const remaining = findMissingReviewEvidenceDelegation(retried.review.issues, count);
+    if (remaining) appendToLogFile('WARN', `review.delegation.shortfall-persisted ${remaining.message}`, 'review-stage');
+    return retried;
   }
 
   private async recoverFromReviewError(error: unknown, diff: string) {

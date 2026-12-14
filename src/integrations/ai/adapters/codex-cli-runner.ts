@@ -28,6 +28,8 @@ export interface CodexCliMessage {
   item?: {
     id?: string;
     type?: string;
+    tool?: string;
+    receiver_thread_ids?: string[];
     text?: string;
     command?: string;
     exit_code?: number | null;
@@ -48,6 +50,7 @@ export interface CodexCliRunnerParams {
   env?: Record<string, string>;
   screenshots?: UiDesignScreenshot[];
   outputSchemaPath?: string;
+  configOverrides?: string[];
 }
 
 export const buildCodexStdinPrompt = (params: Pick<CodexCliRunnerParams, 'prompt' | 'screenshots'>): string => {
@@ -158,12 +161,14 @@ export const buildCodexCliArgs = (params: CodexCliRunnerParams): string[] => {
     const args = ['exec', '--json', 'resume', params.sessionId];
     if (params.model) args.push('--model', params.model);
     if (params.outputSchemaPath) args.push('--output-schema', params.outputSchemaPath);
+    args.push(...(params.configOverrides ?? []));
     return args;
   }
 
   const args: string[] = ['exec', '--json'];
   if (params.model) args.push('--model', params.model);
   if (params.outputSchemaPath) args.push('--output-schema', params.outputSchemaPath);
+  args.push(...(params.configOverrides ?? []));
   if (params.permissionMode === 'full-auto') args.push('--sandbox', 'workspace-write');
   return args;
 };

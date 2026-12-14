@@ -135,7 +135,17 @@ const issueQuoteRule = `Report one issue per location: never merge findings from
      the line it points at, copied from the file after re-reading it. The tool drops the line number when the quote
      is not found on or within ten lines of it.`;
 
-export const planSubAgentGuidance = `   Sub-agent delegation — apply when a sub-agent tool (Task or Agent)
+export const INVESTIGATOR_AGENT_NAME = 'wf-investigator';
+
+export type InvestigatorLaunchBackend = 'claude' | 'codex' | 'openai';
+
+export const investigatorLaunchSuffix: Record<InvestigatorLaunchBackend, string> = {
+  claude: `To dispatch it, call the Task tool with subagent_type "${INVESTIGATOR_AGENT_NAME}".`,
+  codex: 'To dispatch it, spawn an agent with agent_type=wf_investigator and fork_turns=none.',
+  openai: 'To dispatch it, call the Task tool; it runs the wf-investigator sub-agent.',
+};
+
+export const planSubAgentGuidance = `   Sub-agent delegation — apply when the ${INVESTIGATOR_AGENT_NAME} sub-agent
    is available and the ticket spans multiple repositories or distinct areas of one repository:
    - ${subAgentSplitRule}
    - ${subAgentBriefRule}
@@ -174,7 +184,7 @@ const existingArtefactLines = (history: ResolutionHistory): string[] => [
   existingArtefactLine('Previous implement diff', history.previousDiffPath),
 ].filter(Boolean);
 
-const resolutionHistorySubAgentSteps = `   Dispatch one low-cost read-only sub-agent (Task or Agent) to read the earlier round artefacts named above and
+const resolutionHistorySubAgentSteps = `   Dispatch the low-cost read-only ${INVESTIGATOR_AGENT_NAME} sub-agent once to read the earlier round artefacts named above and
    report, with file:line citations, (a) why each repeated issue was not fixed, (b) regressions in code the
    previous diff changed, and (c) approaches that did not work. The main agent decides what to change and records
    its reasoning in the plan risks with that evidence.
@@ -428,9 +438,9 @@ Refuting or partial evidence: entries with file:line, quote, note.
 Recommendations: further places to look or checks to run.
 Unverified: anything you could not confirm with a cited line.`;
 
-export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a sub-agent tool (Task or Agent)
+export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever the ${INVESTIGATOR_AGENT_NAME} sub-agent
    is available, delegation is mandatory:
-   - Do not investigate inline when a sub-agent tool is available. Dispatch the low-cost sub-agents described
+   - Do not investigate inline when it is available. Dispatch the low-cost ${INVESTIGATOR_AGENT_NAME} sub-agents described
      below before composing the trace and before validating any candidate issue, even when the diff
      is small or the repository has few files.
    - ${subAgentSplitRule}
@@ -467,7 +477,7 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever a su
    - Without a sub-agent tool, perform the same tracing, anomaly hunt, and hypothesis
      validation inline with your read-only tools.`;
 
-export const resumedReviewDelegationReminder = `This review continues an earlier session. Work done inline in earlier turns does not exempt it: the sub-agent delegation rules above apply in full, so dispatch the sub-agents before reading code yourself.`;
+export const resumedReviewDelegationReminder = `This review continues an earlier session. Work done inline in earlier turns does not exempt it: the sub-agent delegation rules above apply in full, so dispatch the ${INVESTIGATOR_AGENT_NAME} sub-agent before reading code yourself.`;
 
 export const reviewOutputSchema = `Return ONLY a valid JSON object. Reference:
 {"summary":"Rename display label from X to Y across all user-facing text.","issues":[{"severity":"warning","risk":0.8,"message":"Missing null check on result of repository.find() before property access.","file":"src/service.ts","line":42,"quote":"const user = await repository.find(id);","suggestion":"Guard against an undefined result before reading its fields.","entryPointTrace":{"entryPoint":"POST /api/users/:id","steps":[{"file":"src/controller.ts","line":10,"quote":"async handleRequest(id)"},{"file":"src/service.ts","line":35,"quote":"const user = repository.find(id);"}]},"evidence":[{"file":"src/repository.ts","line":88,"quote":"return rows.find(row => row.id === id);","note":"find() returns undefined when no row matches"}]},{"severity":"error","risk":0.9,"message":"Array index not bounds-checked before access.","file":"src/parser.ts","line":55,"quote":"return items[index];","suggestion":"Add bounds check before accessing the array.","entryPointTrace":{"entryPoint":"parse(data)","steps":[{"file":"src/parser.ts","line":40,"quote":"function parse(data)"},{"file":"src/parser.ts","line":50,"quote":"for (const item of data)"}]},"concreteTrigger":{"input":"items=[1,2,3], index=10","expectedOutput":"RangeError for an out-of-bounds index","actualOutput":"undefined, because the index is never bounds-checked","triggerPath":[{"file":"src/parser.ts","line":55,"quote":"return items[index];"}]},"evidence":[{"file":"src/parser.ts","line":55,"quote":"return items[index];","note":"array access without bounds check"}]},{"severity":"info","risk":0.4,"message":"Unused import spans multiple lines.","file":"src/utils.ts","line":10,"endLine":14},{"severity":"info","risk":0.2,"message":"Log message change loses diagnostic value."},{"severity":"warning","origin":"documentation","message":"New comment restates the code instead of explaining a non-obvious constraint.","file":"src/service.ts","line":55,"evidence":[{"file":"src/service.ts","line":55,"quote":"// Increment the counter by one","note":"the comment repeats the statement below it"}]},{"severity":"warning","risk":0.15,"message":"Retry handler is missing for the payment webhook, which is only reached when the gated legacy-billing flag is enabled for a single market.","file":"src/billing.ts","line":120,"evidence":[{"file":"src/billing.ts","line":120,"quote":"await client.post(webhookUrl, payload);","note":"the webhook call has no retry wrapper"}]},{"severity":"info","risk":0.2,"message":"Badge insertion causes a brief layout shift below the first screen, seen only by in-market visitors about a second after load.","file":"src/badge.ts","line":30}],"traceProvenance":"evidence-based","callStack":[{"frame":"Service.method(params)","children":[{"frame":"Helper.transform(input)","children":[]}]}],"stateTransition":{"from":"entry-frame","to":"exit-frame","steps":[{"frame":"Service.method(params)","captured":[{"name":"dep","value":"Dep { ... }"}],"changes":[{"name":"dep","before":"old","after":"new"}],"children":[{"frame":"Helper.transform(input)","captured":[],"changes":[{"name":"result","before":null,"after":"transformed"}],"children":[]}]}]},"suggestions":["Extract predicate into a named helper for readability."],"approvalReason":"...","approved":true}
