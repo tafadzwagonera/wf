@@ -312,6 +312,7 @@ const isCodexSpawnAgentCompletion = (message: CodexCliMessage): boolean =>
 type ToolActivityContext = { label: string; subAgentBriefs?: SubAgentBriefs; structuredOutputCalls?: Set<string> };
 
 const SUB_AGENT_LOG_CONTEXT = 'sub-agent';
+const SUB_AGENT_DISPATCH_LOG_CONTEXT = 'sub-agent-dispatch';
 const TOOL_FAILURE_LOG_CONTEXT = 'tool-failure';
 const STRUCTURED_OUTPUT_TOOL_NAME = 'StructuredOutput';
 const STRUCTURED_OUTPUT_LOG_CONTEXT = 'structured-output';
@@ -324,6 +325,11 @@ const logSubAgentBrief = (
   context.subAgentBriefs.set(block.id, description);
   appendToLogFile(
     'INFO', `  [${context.label}] Sub-agent brief (${description}):\n${block.input.prompt}`, SUB_AGENT_LOG_CONTEXT
+  );
+  const runInBackground = typeof block.input.run_in_background === 'boolean' ? block.input.run_in_background : 'unset';
+  appendToLogFile(
+    'INFO', `  [${context.label}] Sub-agent dispatch (${description}) runInBackground=${runInBackground}`,
+    SUB_AGENT_DISPATCH_LOG_CONTEXT
   );
 };
 
@@ -390,7 +396,12 @@ const BACKGROUND_LAUNCH_ACK_PREFIX = 'Async agent launched successfully';
 const logSubAgentReport = (toolUseId: string, text: string, context: ToolActivityContext): void => {
   const description = context.subAgentBriefs?.get(toolUseId);
   if (description === undefined) return;
-  if (text.startsWith(BACKGROUND_LAUNCH_ACK_PREFIX)) return;
+  if (text.startsWith(BACKGROUND_LAUNCH_ACK_PREFIX)) {
+    appendToLogFile(
+      'INFO', `  [${context.label}] Sub-agent launch ack (${description}): ${text}`, SUB_AGENT_DISPATCH_LOG_CONTEXT
+    );
+    return;
+  }
   context.subAgentBriefs?.delete(toolUseId);
   appendToLogFile('INFO', `  [${context.label}] Sub-agent report (${description}):\n${text}`, SUB_AGENT_LOG_CONTEXT);
 };

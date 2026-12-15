@@ -2954,6 +2954,36 @@ describe('StageAgentService', () => {
       );
     });
 
+    it.each([
+      ['true', { run_in_background: true }],
+      ['false', { run_in_background: false }],
+      ['unset', {}],
+    ])('logs runInBackground=%s for a sub-agent dispatch and the launch acknowledgement', async (expected, flags) => {
+      async function* dispatchStream() {
+        yield { type: 'assistant', message: { content: [
+          { type: 'tool_use', id: 'd1', name: 'Agent', input: { description: 'Trace callers', prompt: 'Trace.', ...flags } },
+        ] } };
+        yield { type: 'user', message: { content: [
+          { type: 'tool_result', tool_use_id: 'd1', content: 'Async agent launched successfully.\nagentId: abc' },
+        ] } };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      spawnCli.mockReturnValue(dispatchStream());
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
+
+      expect(appendSpy).toHaveBeenCalledWith(
+        'INFO', `  [claude-cli] Sub-agent dispatch (Trace callers) runInBackground=${expected}`, 'sub-agent-dispatch'
+      );
+      expect(appendSpy).toHaveBeenCalledWith(
+        'INFO', '  [claude-cli] Sub-agent launch ack (Trace callers): Async agent launched successfully.\nagentId: abc',
+        'sub-agent-dispatch'
+      );
+    });
+
     it('labels a main-agent StructuredOutput call as parent=main', async () => {
       async function* mainAgentStream() {
         yield { type: 'assistant', message: { content: [
