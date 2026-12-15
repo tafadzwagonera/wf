@@ -19,6 +19,7 @@
  *   4. Neither schema contains `$schema`.
  *   5. Neither schema wraps an optional property in `anyOf` with a null type.
  *   6. Both spawned `claude` commands carry `--disallowedTools ScheduleWakeup`.
+ *   7. The review prompt tells the model to return the final review exactly once.
  *
  * Wire up: plan-cli-harness and review-cli-harness (temp repo, fake `claude`, isolated HOME) run against dist/.
  * Teardown: remove both temp harness trees.
@@ -80,6 +81,11 @@ const checkScheduleWakeupBlocked = (label: string, recordedCall: string): void =
   else fail(`${label}: expected --disallowedTools ScheduleWakeup`, String(disallowed));
 };
 
+const checkReviewSubmitOnce = (recordedCall: string): void => {
+  if (recordedCall.includes('Return the final review exactly once')) pass('review: prompt says to return the review once');
+  else fail('review: prompt should say to return the final review exactly once', recordedCall.slice(0, 300));
+};
+
 const checkPlanStage = (): void => {
   const harness = setupPlanHarness('wf-schema-optional-plan-', validPlan);
   try {
@@ -96,17 +102,22 @@ const checkPlanStage = (): void => {
   }
 };
 
+const checkReviewCall = (recordedCall: string): void => {
+  checkScheduleWakeupBlocked('review', recordedCall);
+  checkReviewSubmitOnce(recordedCall);
+  const schema = parseSchema(recordedCall, 'review');
+  if (!schema) return;
+  checkOptionalFieldsNotRequired('review', schema, ['approvalReason', 'callStack', 'stateTransition']);
+  checkNoDraftKeyOrForcedNull('review', schema);
+};
+
 const checkReviewStage = (): void => {
   const harness = setupReviewHarness('wf-schema-optional-review-', validReview);
   try {
     const { exitCode, output } = runReview(harness);
     if (exitCode === 0) pass('review: issue:review exits 0');
     else fail('review: issue:review should exit 0', output);
-    checkScheduleWakeupBlocked('review', readReviewPrompt(harness, 1));
-    const schema = parseSchema(readReviewPrompt(harness, 1), 'review');
-    if (!schema) return;
-    checkOptionalFieldsNotRequired('review', schema, ['approvalReason', 'callStack', 'stateTransition']);
-    checkNoDraftKeyOrForcedNull('review', schema);
+    checkReviewCall(readReviewPrompt(harness, 1));
   } finally {
     cleanupReviewHarness(harness);
   }

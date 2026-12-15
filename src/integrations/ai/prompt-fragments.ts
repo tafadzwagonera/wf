@@ -539,6 +539,8 @@ ${citationQuoteRule}
 ${issueQuoteRule}
 When an optional field has no value, omit it from the JSON entirely. Do not use null.
 
+Return the final review exactly once, after every sub-agent report has arrived. A successful return, including one made through a structured-output tool, ends the review: do not return it again to revise, extend or polish it.
+
 ${JSON_OUTPUT_RULES}`;
 
 type ReviewPromptParams = {

@@ -251,6 +251,13 @@ describe('buildReviewPrompt', () => {
     expect(prompt).not.toContain('reject only with clear justification');
   });
 
+  it('tells the model to return the final review once, after every sub-agent report, and not to resubmit', () => {
+    const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
+    expect(prompt).toContain('Return the final review exactly once, after every sub-agent report has arrived.');
+    expect(prompt).toContain('do not return it again to revise, extend or polish it');
+    expect(prompt.indexOf('Return the final review exactly once')).toBeLessThan(prompt.indexOf('Minify the JSON'));
+  });
+
   it('reviewOutputSchema example JSON line is valid and has nested stateTransition with entry arrays', () => {
     const prompt = buildReviewPrompt({ diff: 'DIFF', guidelines: [] });
     const schemaLineStart = prompt.indexOf('{"summary"');
