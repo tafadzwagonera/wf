@@ -174,8 +174,14 @@ export const investigatorLaunchSuffix: Record<InvestigatorLaunchBackend, string>
   openai: 'To dispatch it, call the Task tool; it runs the wf-investigator sub-agent.',
 };
 
-export const planSubAgentGuidance = `   Sub-agent delegation — apply when the ${INVESTIGATOR_AGENT_NAME} sub-agent
-   is available:
+const planBandDispatchRule = `one ${INVESTIGATOR_AGENT_NAME} sub-agent per high-severity risk, one shared by all medium-severity
+     risks, and one shared by all low-severity risks`;
+
+export const planSubAgentGuidance = `   Sub-agent delegation — whenever the ${INVESTIGATOR_AGENT_NAME} sub-agent
+   is available, delegation is mandatory:
+   - Do not validate risks or step assumptions inline when it is available. Dispatch the low-cost
+     ${INVESTIGATOR_AGENT_NAME} sub-agents described below before you return the plan, even when the ticket is small
+     or touches one file.
    - ${subAgentSplitRule}
    - ${subAgentBriefRule}
    - Before finalizing affectedFiles and steps, dispatch parallel low-cost read-only sub-agents to verify the
@@ -184,9 +190,8 @@ export const planSubAgentGuidance = `   Sub-agent delegation — apply when the 
      touches, one verifies the cited repository conventions still hold for the files being changed.
    - Treat every entry under "risks", and every assumption a plan step rests on, as a
      working hypothesis, not a finding: before it may appear in the plan, dispatch a low-cost read-only
-     sub-agent to report the file:line evidence that confirms or refutes it. Dispatch one
-     ${INVESTIGATOR_AGENT_NAME} sub-agent per high-severity risk, one shared by all medium-severity risks, and one
-     shared by all low-severity risks, so every high-severity risk is validated in an isolated context and each
+     sub-agent to report the file:line evidence that confirms or refutes it. Dispatch
+     ${planBandDispatchRule}, so every high-severity risk is validated in an isolated context and each
      shared sub-agent reports every risk's evidence separately. Fold step assumptions into the band of the risk
      they would become. Include the evidence that bounds frequency and exposure:
      call sites traced, consumers found, and tests covering them.
@@ -198,6 +203,9 @@ export const planSubAgentGuidance = `   Sub-agent delegation — apply when the 
      Populate each surviving risk's "evidence" array with the citations that substantiated it.
    - ${subAgentEvidenceRule}
    - Compose affectedFiles, affectedFilesContext, and step descriptions only from substantiated findings.`;
+
+export const planDelegationOutputCheck = `Before you return the plan, check every risk you list: you must already have dispatched
+     ${planBandDispatchRule}. If a band has no dispatch yet, dispatch it now and only then return the plan.`;
 
 const formatRepeatedIssue = (issue: CodeIssue): string => {
   const location = issue.line ? `${issue.file}:${issue.line}` : issue.file;

@@ -938,7 +938,10 @@ describe('PlanStageService', () => {
     );
   });
 
-  it('retries a plan-quality violation against the supplied session, not the first attempt session', async () => {
+  it.each([
+    ['a supplied session', 'supplied-session'],
+    ['no supplied session', undefined],
+  ])('retries a plan-quality violation in the first attempt session given %s', async (_label, suppliedSessionId) => {
     jest.spyOn(console, 'log').mockImplementation();
     const { service, stageAgentService } = await buildService(true);
     (stageAgentService.generatePlan as jest.Mock)
@@ -949,13 +952,13 @@ describe('PlanStageService', () => {
       .mockResolvedValueOnce({ plan: mockPlan, sessionId: 'retry-session' });
 
     await service.generatePlan('Ticket body', {
-      action: 'fix', ticketKey: 'PROJ-404', affectedRepositories: ['repo-a'], resumeProviderSessionId: 'supplied-session',
+      action: 'fix', ticketKey: 'PROJ-404', affectedRepositories: ['repo-a'], resumeProviderSessionId: suppliedSessionId,
     });
 
     const { calls } = (stageAgentService.generatePlan as jest.Mock).mock;
     expect(calls).toHaveLength(2);
-    expect(calls[0][0].resumeProviderSessionId).toBe('supplied-session');
-    expect(calls[1][0].resumeProviderSessionId).toBe('supplied-session');
+    expect(calls[0][0].resumeProviderSessionId).toBe(suppliedSessionId);
+    expect(calls[1][0]).toMatchObject({ resumeProviderSessionId: 'first-attempt-session', forkSession: false });
     expect(calls[1][0].planQualityFeedback).toEqual(expect.arrayContaining([expect.stringContaining('[rename-target-required]')]));
     expect(calls[1][0].planQualityFeedback).toEqual(
       expect.arrayContaining([expect.stringContaining('[risk-evidence-delegation-required]')])
@@ -2075,6 +2078,34 @@ describe('PlanStageService', () => {
         skillNames: ['writing-plans'], loadedSkillNames: ['test-driven-development'],
         resumeProviderSessionId: 'review-session',
       }));
+    });
+
+    it('treats the first attempt skills as loaded when the retry continues its session', async () => {
+      jest.spyOn(console, 'log').mockImplementation();
+      registerSkill({ id: 'test-driven-development', stages: ['plan', 'implement'] });
+      registerSkill({ id: 'writing-plans', stages: ['plan'] });
+      const { service, stageAgentService } = await buildService(true);
+      const configService = (service as any).configService as { get: jest.Mock };
+      configService.get.mockImplementation((key: string) =>
+        key === 'stages.plan.skills' ? ['test-driven-development', 'writing-plans'] : undefined
+      );
+      (stageAgentService.generatePlan as jest.Mock)
+        .mockResolvedValueOnce({
+          plan: { ...mockPlan, steps: [{ description: 'Rename AuthService in repo-a/src/auth.ts.' }], affectedRepositories: ['repo-a'] },
+          sessionId: 'first-attempt-session',
+        })
+        .mockResolvedValueOnce({ plan: mockPlan, sessionId: 'retry-session' });
+
+      await service.generatePlan('# PROJ-RETRY: Test', { action: 'fix', affectedRepositories: ['repo-a'] });
+
+      const { calls } = (stageAgentService.generatePlan as jest.Mock).mock;
+      expect(calls).toHaveLength(2);
+      expect(calls[0][0]).toMatchObject({
+        skillNames: ['test-driven-development', 'writing-plans'], loadedSkillNames: undefined,
+      });
+      expect(calls[1][0]).toMatchObject({
+        skillNames: undefined, loadedSkillNames: ['test-driven-development', 'writing-plans'],
+      });
     });
 
     it('loads every skill when loadedSkills is given without a resumed provider session', async () => {

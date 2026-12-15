@@ -21,6 +21,7 @@
  *   5. Both spawns receive `--agents` whose JSON defines `wf-investigator` on haiku with Read, Glob and Grep only.
  *   6. A plan artifact was saved, with no `[plan-quality]` delegation risk because the retry met the requirement.
  *   7. Short-count scenario: the wf log records `plan.delegation.count required=2 seen=1`, then `required=2 seen=2`.
+ *   8. Spawn 1 starts without `--resume`; spawn 2 continues the first attempt with `--resume sess-1`.
  *
  * Wire up: own temp root (repo, bin, home, prompts) and stub `claude`; PATH, HOME, WF_HOME and
  * WF_SKIP_CLI_VERSION_CHECK are set with withEnv/restoreEnv. Requires `yarn build`.
@@ -169,11 +170,13 @@ const savedPlanArtifacts = (layout: Layout): string[] => {
   return fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => name.endsWith('-plan.json')).map(name => path.join(dir, name)) : [];
 };
 
-const readAgentsArg = (recordedCall: string): string => {
+const readFlagValue = (recordedCall: string, flag: string): string | undefined => {
   const lines = recordedCall.split('\n');
-  const flagIndex = lines.indexOf('--agents');
-  return flagIndex >= 0 ? lines[flagIndex + 1] ?? '' : '';
+  const flagIndex = lines.indexOf(flag);
+  return flagIndex >= 0 ? lines[flagIndex + 1] ?? '' : undefined;
 };
+
+const readAgentsArg = (recordedCall: string): string => readFlagValue(recordedCall, '--agents') ?? '';
 
 const isInvestigatorDefinition = (agentsJson: string): boolean => {
   try {
@@ -229,9 +232,17 @@ function verifyCommonOutcome(label: string, layout: Layout, { exitCode, output }
   }
 }
 
+function verifySessionContinuation(label: string, layout: Layout): void {
+  const firstResume = readFlagValue(readPrompt(layout, 1), '--resume');
+  const retryResume = readFlagValue(readPrompt(layout, 2), '--resume');
+  assert(`${label}: spawn 1 starts a new session`, firstResume === undefined, String(firstResume));
+  assert(`${label}: spawn 2 continues the first attempt session`, retryResume === 'sess-1', String(retryResume));
+}
+
 function verifyLowRiskRetry(): void {
   withScenario(lowRiskScenario, (layout, run) => {
     verifyCommonOutcome('low risk', layout, run);
+    verifySessionContinuation('low risk', layout);
     const retryPrompt = readPrompt(layout, 2);
     assert('low risk: second prompt carries the rule id', retryPrompt.includes(RULE_ID), retryPrompt.slice(-600));
     assert('low risk: second prompt groups all low risks in one sub-agent', retryPrompt.includes(LOW_SEVERITY_SENTENCE));
@@ -242,6 +253,7 @@ function verifyLowRiskRetry(): void {
 function verifyShortCountRetry(): void {
   withScenario(shortCountScenario, (layout, run) => {
     verifyCommonOutcome('short count', layout, run);
+    verifySessionContinuation('short count', layout);
     const retryPrompt = readPrompt(layout, 2);
     assert('short count: second prompt carries the rule id', retryPrompt.includes(RULE_ID), retryPrompt.slice(-600));
     assert('short count: second prompt reports expected 2, saw 1', retryPrompt.includes('expected 2, saw 1'), retryPrompt.slice(-600));

@@ -511,8 +511,12 @@ Commands:
                          (observable on the Claude CLI, Claude Agent SDK, OpenAI
                          Agent SDK and Codex CLI backends). The first plan
                          attempt is already told this per-band count, so the
-                         retry is only a fallback. Repositories after the first
-                         in `--repos` are readable by the planner as read-only
+                         retry is only a fallback. When the first attempt
+                         reports a provider session, the retry continues that
+                         session instead of starting over, so it keeps what the
+                         first attempt already read and does not resend the
+                         skills it loaded. Repositories after the first in
+                         `--repos` are readable by the planner as read-only
                          context; `--custom-plan` still uses only the first.
                          Steps that delete, drop, remove, replace or rename a
                          backticked term also need a case-insensitive zero-match

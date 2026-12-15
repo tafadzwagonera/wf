@@ -137,17 +137,17 @@ export class PlanStageService {
     reportPlanQualityViolations(firstBlocking, 'Plan quality violations (retrying with feedback)');
     const ruleIds = [...new Set(first.blocking.map(violation => violation.ruleId))].join(',');
     appendToLogFile('INFO', `plan-stage.quality_first_attempt count=${first.blocking.length} rules=${ruleIds}`, 'plan-stage');
-    const retryAttempt = await this.generatePlanAttempt(this.withoutFork(ctx, firstAttempt), firstBlocking);
+    const retryCtx = this.continueFirstAttemptSession(ctx, firstAttempt);
+    const retryAttempt = await this.generatePlanAttempt(retryCtx, firstBlocking);
     const retry = await this.validateAttemptViolations(retryAttempt, ctx);
     return this.withAdvisoryRisks(retryAttempt, formatViolations([...retry.blocking, ...retry.advisory]));
   }
 
-  private withoutFork(ctx: PlanGenerationContext, firstAttempt: PlanResult): PlanGenerationContext {
-    if (!ctx.options.forkSession) return ctx;
-    const forkedSessionId = firstAttempt.sessionId;
-    if (!forkedSessionId || forkedSessionId === ctx.options.resumeProviderSessionId) return ctx;
-    const options = { ...ctx.options, resumeProviderSessionId: forkedSessionId, forkSession: false };
-    return { ...ctx, options };
+  private continueFirstAttemptSession(ctx: PlanGenerationContext, firstAttempt: PlanResult): PlanGenerationContext {
+    const firstSessionId = firstAttempt.sessionId;
+    if (!firstSessionId || firstSessionId === ctx.options.resumeProviderSessionId) return ctx;
+    const options = { ...ctx.options, resumeProviderSessionId: firstSessionId, forkSession: false };
+    return { ...ctx, options, skillIds: [], loadedSkillIds: [...ctx.loadedSkillIds, ...ctx.skillIds] };
   }
 
   /**

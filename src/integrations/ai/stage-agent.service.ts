@@ -38,6 +38,7 @@ import {
   planFileListingInstructions,
   planChangePrinciple,
   planStepPrinciples,
+  planDelegationOutputCheck,
   planSubAgentGuidance,
   resolutionHistoryGuidance,
   resumedReviewDelegationReminder,
@@ -732,7 +733,8 @@ Create a detailed resolution plan with:
 ${planStepPrinciples}
 ${planFileListingInstructions}`;
 
-const buildPlanJsonSchemaExample = (opts: PlanPromptBodyOpts): string => `
+const buildPlanOutputSection = (opts: PlanPromptBodyOpts): string => `${planDelegationOutputCheck}
+
 Return ONLY a valid JSON object. Reference:
 ${buildPlanReferenceExample(opts.action, opts.repoExample, opts.packageManager)}
 
@@ -754,7 +756,7 @@ const buildPlanPromptBody = async (opts: PlanPromptBodyOpts): Promise<string> =>
     buildPlanVerificationBlock(opts.hasNodeInfra),
     planSubAgentGuidance,
     resolutionHistoryGuidance(opts.resolutionHistory, { hasSubAgentTool: true }),
-    buildPlanJsonSchemaExample(opts),
+    buildPlanOutputSection(opts),
     skillFragment,
     buildSkillReminder(opts.loadedSkillNames),
   ].join('\n');

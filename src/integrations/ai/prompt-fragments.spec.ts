@@ -16,6 +16,7 @@ import {
   buildQualityRetryFeedback,
   buildPlanReferenceExample,
   planSubAgentGuidance,
+  planDelegationOutputCheck,
   implementerSearchRule,
   implementerDeleteOrphanRule,
   generatedNamingGuidance,
@@ -529,6 +530,14 @@ describe('planSubAgentGuidance', () => {
     expect(planSubAgentGuidance).not.toContain('multiple repositories or distinct areas');
   });
 
+  it('makes delegation mandatory and forbids inline risk validation, even for small tickets', () => {
+    const flattened = planSubAgentGuidance.replaceAll(/\s+/g, ' ');
+
+    expect(flattened).toContain('whenever the wf-investigator sub-agent is available, delegation is mandatory');
+    expect(flattened).toContain('Do not validate risks or step assumptions inline when it is available.');
+    expect(flattened).toContain('even when the ticket is small or touches one file');
+  });
+
   it.each([
     ['plan guidance', planSubAgentGuidance],
     ['review guidance', reviewSubAgentGuidance],
@@ -598,6 +607,19 @@ describe('planSubAgentGuidance', () => {
     expect(planSubAgentGuidance).toContain('suggestions and recommendations');
     expect(planSubAgentGuidance).toContain('main agent must assess');
     expect(planSubAgentGuidance).toContain('classify a plan risk as an assumption');
+  });
+});
+
+describe('planDelegationOutputCheck', () => {
+  it('asks for the missing per-band dispatches before the plan is returned', () => {
+    const flattened = planDelegationOutputCheck.replaceAll(/\s+/g, ' ');
+
+    expect(flattened).toContain('Before you return the plan');
+    expect(flattened).toContain(
+      'one wf-investigator sub-agent per high-severity risk, one shared by all medium-severity risks, and one shared by all low-severity risks',
+    );
+    expect(flattened).toContain('dispatch it now and only then return the plan');
+    expect(planDelegationOutputCheck).not.toContain('risk-evidence-delegation-required');
   });
 });
 

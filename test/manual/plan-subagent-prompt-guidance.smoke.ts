@@ -18,7 +18,9 @@
  *   4. It names the three verification threads: reuse-candidate scope, call sites and consumers,
  *      and cited repository conventions.
  *   5. It requires file:line evidence and discards sub-agent reports without it.
- *   6. It states the per-band dispatch count instead of an inline fallback.
+ *   6. It states the per-band dispatch count instead of an inline fallback, calls delegation
+ *      mandatory and forbids inline risk validation, and repeats the per-band check right before
+ *      the plan JSON example.
  *   7. The section sits after the verification principles block and before "Return ONLY a valid
  *      JSON object" (the plan JSON schema example).
  *   8. It tells the main agent to delegate the investigation and keep the judgment, and explains
@@ -69,6 +71,17 @@ function verifyDelegationScope(prompt: string): void {
   assert('prompt states the per-band dispatch count',
     prompt.replaceAll(/\s+/g, ' ').includes(
       'one shared by all medium-severity risks, and one shared by all low-severity risks'));
+  assert('prompt makes delegation mandatory',
+    prompt.replaceAll(/\s+/g, ' ').includes('is available, delegation is mandatory'));
+  assert('prompt forbids inline risk validation', prompt.includes('Do not validate risks or step assumptions inline'));
+}
+
+function verifyOutputCheck(prompt: string): void {
+  const checkIndex = prompt.indexOf('Before you return the plan, check every risk you list');
+  assert('prompt repeats the delegation check', checkIndex >= 0);
+  assert('delegation check follows the delegation section', checkIndex > prompt.indexOf('Sub-agent delegation —'));
+  assert('delegation check precedes the plan JSON example',
+    checkIndex < prompt.indexOf('Return ONLY a valid JSON object'));
 }
 
 function verifyJudgmentSplit(prompt: string): void {
@@ -86,7 +99,7 @@ function verifyJudgmentSplit(prompt: string): void {
 
 function verifyGuidancePosition(prompt: string): void {
   const verificationPosition = prompt.indexOf('Verification principles');
-  const guidancePosition = prompt.indexOf('Sub-agent delegation');
+  const guidancePosition = prompt.indexOf('Sub-agent delegation —');
   const schemaPosition = prompt.indexOf('Return ONLY a valid JSON object');
   assert('sub-agent guidance follows the verification principles',
     verificationPosition >= 0 && guidancePosition > verificationPosition,
@@ -104,6 +117,7 @@ function verifyPlanPromptGuidance(): void {
     const prompt = readPlanPrompt(harness, 1);
     verifyGuidanceContent(prompt);
     verifyDelegationScope(prompt);
+    verifyOutputCheck(prompt);
     verifyJudgmentSplit(prompt);
     verifyGuidancePosition(prompt);
   } finally {

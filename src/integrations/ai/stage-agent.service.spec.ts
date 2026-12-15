@@ -11,6 +11,7 @@ import { AiProviderError, ExecutionError } from '../../common/utils/errors';
 import { discoverDirAgentConfigs } from './adapters/discover-dir-agent-configs';
 import {
   headlessPipelineInstruction,
+  planDelegationOutputCheck,
   planSubAgentGuidance,
   resumedReviewDelegationReminder,
   reviewScopeRule,
@@ -1218,6 +1219,24 @@ describe('StageAgentService', () => {
     expect(prompt.indexOf(planSubAgentGuidance)).toBeLessThan(
       prompt.indexOf('Return ONLY a valid JSON object. Reference:')
     );
+  });
+
+  it('repeats the delegation check after the guidance and right before the plan example block', async () => {
+    const service = new StageAgentService(createConfigService());
+    const mockRunStagePrompt = jest.fn().mockResolvedValue({
+      content: JSON.stringify({
+        action: 'fix', summary: 'Fix it', steps: ['step 1'], estimatedComplexity: 'low', affectedFiles: [], risks: [],
+      }),
+    });
+    (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
+
+    await service.generatePlan({ action: 'fix', issueContent: 'Fix callback handling', affectedRepositories: ['repo-a'] });
+
+    const prompt = mockRunStagePrompt.mock.calls[0]?.[0]?.prompt as string;
+    const checkIndex = prompt.indexOf(planDelegationOutputCheck);
+    expect(checkIndex).toBeGreaterThan(prompt.indexOf(planSubAgentGuidance));
+    expect(prompt.slice(checkIndex + planDelegationOutputCheck.length).trimStart())
+      .toMatch(/^Return ONLY a valid JSON object\. Reference:/);
   });
 
   it('uses a test-first plan example that parses against planModelOutputSchema', async () => {
