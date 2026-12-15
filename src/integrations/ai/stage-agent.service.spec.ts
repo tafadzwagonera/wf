@@ -2928,6 +2928,49 @@ describe('StageAgentService', () => {
       expect(appendSpy).toHaveBeenCalledWith('WARN', expect.stringContaining(failureText), expect.any(String));
     });
 
+    it('logs each StructuredOutput call with its author and the CLI answer, even on success', async () => {
+      async function* structuredOutputStream() {
+        yield { type: 'assistant', parent_tool_use_id: 'agent-9', message: { content: [
+          { type: 'tool_use', id: 'so-1', name: 'StructuredOutput', input: { summary: 'abc' } },
+        ] } };
+        yield { type: 'user', message: { content: [
+          { type: 'tool_result', tool_use_id: 'so-1', content: 'Structured output provided successfully' },
+        ] } };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      spawnCli.mockReturnValue(structuredOutputStream());
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
+
+      expect(appendSpy).toHaveBeenCalledWith(
+        'INFO', expect.stringMatching(/StructuredOutput call parent=agent-9 inputChars=\d+/), expect.any(String)
+      );
+      expect(appendSpy).toHaveBeenCalledWith(
+        'INFO', expect.stringContaining('StructuredOutput result: Structured output provided successfully'),
+        expect.any(String)
+      );
+    });
+
+    it('labels a main-agent StructuredOutput call as parent=main', async () => {
+      async function* mainAgentStream() {
+        yield { type: 'assistant', message: { content: [
+          { type: 'tool_use', id: 'so-2', name: 'StructuredOutput', input: {} },
+        ] } };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      spawnCli.mockReturnValue(mainAgentStream());
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
+
+      expect(appendSpy).toHaveBeenCalledWith('INFO', expect.stringContaining('parent=main'), expect.any(String));
+    });
+
     it('emits no tool lines for malformed, empty, or unrelated blocks', async () => {
       async function* malformedStream() {
         yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash' }, { type: 'tool_use', id: 't9', name: 'Bash', input: {} }, { type: 'text', text: 'hi' }, null] } };

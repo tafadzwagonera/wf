@@ -18,6 +18,7 @@
  *      and `stateTransition`.
  *   4. Neither schema contains `$schema`.
  *   5. Neither schema wraps an optional property in `anyOf` with a null type.
+ *   6. Both spawned `claude` commands carry `--disallowedTools ScheduleWakeup`.
  *
  * Wire up: plan-cli-harness and review-cli-harness (temp repo, fake `claude`, isolated HOME) run against dist/.
  * Teardown: remove both temp harness trees.
@@ -73,12 +74,19 @@ const checkNoDraftKeyOrForcedNull = (label: string, schema: SchemaShape): void =
   else fail(`${label}: optional properties forced nullable`, forcedNull.join(', '));
 };
 
+const checkScheduleWakeupBlocked = (label: string, recordedCall: string): void => {
+  const disallowed = readRecordedArg(recordedCall, '--disallowedTools');
+  if (disallowed === 'ScheduleWakeup') pass(`${label}: ScheduleWakeup is disallowed`);
+  else fail(`${label}: expected --disallowedTools ScheduleWakeup`, String(disallowed));
+};
+
 const checkPlanStage = (): void => {
   const harness = setupPlanHarness('wf-schema-optional-plan-', validPlan);
   try {
     const { exitCode, output } = runPlan(harness);
     if (exitCode === 0) pass('plan: issue:plan exits 0');
     else fail('plan: issue:plan should exit 0', output);
+    checkScheduleWakeupBlocked('plan', readPlanPrompt(harness, 1));
     const schema = parseSchema(readPlanPrompt(harness, 1), 'plan');
     if (!schema) return;
     checkOptionalFieldsNotRequired('plan', schema, ['risks']);
@@ -94,6 +102,7 @@ const checkReviewStage = (): void => {
     const { exitCode, output } = runReview(harness);
     if (exitCode === 0) pass('review: issue:review exits 0');
     else fail('review: issue:review should exit 0', output);
+    checkScheduleWakeupBlocked('review', readReviewPrompt(harness, 1));
     const schema = parseSchema(readReviewPrompt(harness, 1), 'review');
     if (!schema) return;
     checkOptionalFieldsNotRequired('review', schema, ['approvalReason', 'callStack', 'stateTransition']);

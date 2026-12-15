@@ -309,10 +309,12 @@ const isCodexSpawnAgentCompletion = (message: CodexCliMessage): boolean =>
   message.type === 'item.completed' && message.item?.type === 'collab_tool_call'
   && message.item.tool === 'spawn_agent';
 
-type ToolActivityContext = { label: string; subAgentBriefs?: SubAgentBriefs };
+type ToolActivityContext = { label: string; subAgentBriefs?: SubAgentBriefs; structuredOutputCalls?: Set<string> };
 
 const SUB_AGENT_LOG_CONTEXT = 'sub-agent';
 const TOOL_FAILURE_LOG_CONTEXT = 'tool-failure';
+const STRUCTURED_OUTPUT_TOOL_NAME = 'StructuredOutput';
+const STRUCTURED_OUTPUT_LOG_CONTEXT = 'structured-output';
 
 const logSubAgentBrief = (
   block: { id: string; name: string; input: Record<string, unknown> }, context: ToolActivityContext
@@ -475,6 +477,28 @@ const logAnthropicToolFailure = (block: Record<string, unknown>, context: ToolAc
   if (text !== '') appendToLogFile('WARN', `  [${context.label}] Tool failed: ${text}`, TOOL_FAILURE_LOG_CONTEXT);
 };
 
+const logAnthropicStructuredOutputCall = (
+  message: Record<string, unknown>, block: Record<string, unknown>, context: ToolActivityContext
+): void => {
+  if (block.type !== 'tool_use' || block.name !== STRUCTURED_OUTPUT_TOOL_NAME || typeof block.id !== 'string') return;
+  context.structuredOutputCalls?.add(block.id);
+  const parent = typeof message.parent_tool_use_id === 'string' ? message.parent_tool_use_id : 'main';
+  const inputChars = JSON.stringify(block.input ?? {}).length;
+  appendToLogFile(
+    'INFO', `  [${context.label}] StructuredOutput call parent=${parent} inputChars=${inputChars}`,
+    STRUCTURED_OUTPUT_LOG_CONTEXT
+  );
+};
+
+const logAnthropicStructuredOutputResult = (block: Record<string, unknown>, context: ToolActivityContext): void => {
+  if (block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') return;
+  if (!context.structuredOutputCalls?.delete(block.tool_use_id)) return;
+  appendToLogFile(
+    'INFO', `  [${context.label}] StructuredOutput result: ${readToolResultText(block.content).trim()}`,
+    STRUCTURED_OUTPUT_LOG_CONTEXT
+  );
+};
+
 const logAnthropicSubAgentActivity = (message: Record<string, unknown>, context: ToolActivityContext): void => {
   const content = isRecord(message.message) ? message.message.content : undefined;
   if (!Array.isArray(content)) return;
@@ -482,6 +506,8 @@ const logAnthropicSubAgentActivity = (message: Record<string, unknown>, context:
   for (const block of blocks) logAnthropicSubAgentBrief(block, context);
   for (const block of blocks) logAnthropicSubAgentReport(block, context);
   for (const block of blocks) logAnthropicToolFailure(block, context);
+  for (const block of blocks) logAnthropicStructuredOutputCall(message, block, context);
+  for (const block of blocks) logAnthropicStructuredOutputResult(block, context);
 };
 
 const formatAnthropicToolActivity = (message: Record<string, unknown>, context: ToolActivityContext): string[] => {
@@ -1115,6 +1141,7 @@ type CliPassAccumulator = {
   source: CliPassResult['source'];
   stopReason: string | undefined;
   subAgentBriefs: SubAgentBriefs;
+  structuredOutputCalls: Set<string>;
 };
 
 const applyCliResultToAcc = (acc: CliPassAccumulator, message: ClaudeCliMessage): void => {
@@ -1151,10 +1178,17 @@ const emitAnthropicProgressLines = (
 };
 
 const emitCliProgress = (
-  message: ClaudeCliMessage, subAgentBriefs: SubAgentBriefs, onProgress?: StageProgressCallback
+  message: ClaudeCliMessage, tracking: Pick<CliPassAccumulator, 'subAgentBriefs' | 'structuredOutputCalls'>,
+  onProgress?: StageProgressCallback
 ): void =>
   emitAnthropicProgressLines(
-    message as Record<string, unknown>, { label: CLI_STAGE_LABEL, subAgentBriefs }, onProgress
+    message as Record<string, unknown>,
+    {
+      label: CLI_STAGE_LABEL,
+      subAgentBriefs: tracking.subAgentBriefs,
+      structuredOutputCalls: tracking.structuredOutputCalls,
+    },
+    onProgress
   );
 
 const accumulateCliMessage = (
@@ -1163,7 +1197,7 @@ const accumulateCliMessage = (
 ): void => {
   acc.sessionId = observeProviderSessionId(message.session_id, acc.sessionId, onProviderSessionId);
   acc.costUsd = (message as { total_cost_usd?: number }).total_cost_usd ?? acc.costUsd;
-  emitCliProgress(message, acc.subAgentBriefs, onProgress);
+  emitCliProgress(message, acc, onProgress);
   acc.subAgentDispatches += countSubAgentDispatches(message);
   const assistantText = extractAssistantText(message);
   if (assistantText) acc.lastAssistantText = assistantText;
@@ -1186,7 +1220,7 @@ const finalizeCliPass = (acc: CliPassAccumulator): CliPassResult => {
 
 const createCliPassAccumulator = (): CliPassAccumulator => ({
   result: '', source: undefined, stopReason: undefined, sessionId: undefined, lastAssistantText: '', diagnostics: [],
-  subAgentBriefs: new Map(), subAgentDispatches: 0,
+  subAgentBriefs: new Map(), structuredOutputCalls: new Set(), subAgentDispatches: 0,
 });
 
 const processCliPassMessages = async (

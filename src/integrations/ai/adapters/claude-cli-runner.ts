@@ -237,6 +237,13 @@ export const assertClaudeCliAvailable = (): void => {
   });
 };
 
+const disallowedCliTools = ['ScheduleWakeup'];
+
+const appendToolPolicyArgs = (args: string[], allowedTools: string[] | undefined): void => {
+  if (allowedTools?.length) args.push('--allowedTools', allowedTools.join(','));
+  args.push('--disallowedTools', disallowedCliTools.join(','));
+};
+
 const appendOptionalArg = (args: string[], flag: string, value: string | undefined): void => {
   if (value) args.push(flag, value);
 };
@@ -267,7 +274,7 @@ export const buildCliArgs = (params: CliRunnerParams): string[] => {
   appendOptionalArg(args, '--append-system-prompt', params.appendSystemPrompt);
   appendOptionalArg(args, '--resume', params.sessionId);
   if (params.forkSession && params.sessionId) args.push('--fork-session');
-  if (params.tools?.length) args.push('--allowedTools', params.tools.join(','));
+  appendToolPolicyArgs(args, params.tools);
   appendAddDirs(args, params.addDirs);
   appendOptionalArg(args, '--json-schema', params.jsonSchema);
   appendOptionalArg(args, '--agents', params.agents);

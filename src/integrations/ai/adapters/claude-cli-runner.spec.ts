@@ -247,6 +247,12 @@ describe('claude-cli-runner', () => {
       expect(args).toContain('Read,Glob,Grep');
     });
 
+    it('always disallows ScheduleWakeup so a one-shot run cannot schedule itself', () => {
+      const args = buildCliArgs({ prompt: 'test', model: 'claude-sonnet-4-6', cwd: '/repo' });
+
+      expect(args[args.indexOf('--disallowedTools') + 1]).toBe('ScheduleWakeup');
+    });
+
     it('omits allowedTools when tools array is empty', () => {
       const args = buildCliArgs({
         prompt: 'test',
