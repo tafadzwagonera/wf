@@ -35,11 +35,16 @@ process.stdin.on('data', chunk => { input += chunk; });
 process.stdin.on('end', () => {
   fs.writeFileSync(path.join(promptDir, n + '.txt'), process.argv.slice(2).join('\\n') + '\\n' + input);
   const entryForCall = Array.isArray(review) ? review[Math.min(n, review.length) - 1] : review;
-  const { toolUses = [], ...reviewForCall } = entryForCall;
+  const { toolUses = [], toolFailure, ...reviewForCall } = entryForCall;
   if (toolUses.length) {
     console.log(JSON.stringify({ type: 'assistant', session_id: 'sess-' + n, message: { content: toolUses.map((input, i) => (
       { type: 'tool_use', id: 'agent-' + n + '-' + i, name: 'Agent', input }
     )) } }));
+  }
+  if (toolFailure) {
+    console.log(JSON.stringify({ type: 'user', session_id: 'sess-' + n, message: { content: [
+      { type: 'tool_result', tool_use_id: 'failed-' + n, is_error: true, content: toolFailure }
+    ] } }));
   }
   console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify({ traceProvenance: 'unavailable', ...reviewForCall }), session_id: 'sess-' + n, num_turns: 1 }));
 });

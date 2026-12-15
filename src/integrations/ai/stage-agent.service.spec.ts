@@ -2912,6 +2912,22 @@ describe('StageAgentService', () => {
       ]);
     });
 
+    it('logs the full text of a failed tool result even when no progress callback prints it', async () => {
+      const failureText = `Output does not match required schema: root: must have required property 'approvalReason' ${'x'.repeat(80)}`;
+      async function* failingStream() {
+        yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: failureText }] } };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      spawnCli.mockReturnValue(failingStream());
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
+
+      expect(appendSpy).toHaveBeenCalledWith('WARN', expect.stringContaining(failureText), expect.any(String));
+    });
+
     it('emits no tool lines for malformed, empty, or unrelated blocks', async () => {
       async function* malformedStream() {
         yield { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash' }, { type: 'tool_use', id: 't9', name: 'Bash', input: {} }, { type: 'text', text: 'hi' }, null] } };
@@ -5288,6 +5304,15 @@ describe('StageAgentService', () => {
         .resolveStageJsonSchema('generate');
       expect(typeof schema).toBe('string');
       expect((schema as string).length).toBeGreaterThan(0);
+    });
+
+    it('keeps optional review fields out of the required list sent to the Claude CLI', () => {
+      const service = new StageAgentService(createConfigService());
+      const passOpts = (service as unknown as {
+        buildCliStagePassOpts: (p: Record<string, unknown>) => { jsonSchema?: string };
+      }).buildCliStagePassOpts({ stage: 'review', prompt: 'p', systemPrompt: 's' });
+      const required = (JSON.parse(passOpts.jsonSchema as string) as { required: string[] }).required;
+      expect(required).not.toContain('approvalReason');
     });
 
     it('rejects with a parse-category error whose message references "ticket" when both CLI passes emit schema-invalid content', async () => {

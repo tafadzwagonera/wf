@@ -312,6 +312,7 @@ const isCodexSpawnAgentCompletion = (message: CodexCliMessage): boolean =>
 type ToolActivityContext = { label: string; subAgentBriefs?: SubAgentBriefs };
 
 const SUB_AGENT_LOG_CONTEXT = 'sub-agent';
+const TOOL_FAILURE_LOG_CONTEXT = 'tool-failure';
 
 const logSubAgentBrief = (
   block: { id: string; name: string; input: Record<string, unknown> }, context: ToolActivityContext
@@ -468,12 +469,19 @@ const logAnthropicSubAgentReport = (block: Record<string, unknown>, context: Too
   if (text !== '') logSubAgentReport(block.tool_use_id, text, context);
 };
 
+const logAnthropicToolFailure = (block: Record<string, unknown>, context: ToolActivityContext): void => {
+  if (block.type !== 'tool_result' || block.is_error !== true) return;
+  const text = readToolResultText(block.content).trim();
+  if (text !== '') appendToLogFile('WARN', `  [${context.label}] Tool failed: ${text}`, TOOL_FAILURE_LOG_CONTEXT);
+};
+
 const logAnthropicSubAgentActivity = (message: Record<string, unknown>, context: ToolActivityContext): void => {
   const content = isRecord(message.message) ? message.message.content : undefined;
   if (!Array.isArray(content)) return;
   const blocks = content.filter(isRecord);
   for (const block of blocks) logAnthropicSubAgentBrief(block, context);
   for (const block of blocks) logAnthropicSubAgentReport(block, context);
+  for (const block of blocks) logAnthropicToolFailure(block, context);
 };
 
 const formatAnthropicToolActivity = (message: Record<string, unknown>, context: ToolActivityContext): string[] => {
@@ -1453,6 +1461,17 @@ const stageResponseSchemas: Partial<Record<AgentStageName, string>> = {
   generate: buildSanitisedJsonSchema(z.toJSONSchema(generateTicketSchema)),
 };
 
+const serializeClaudeCliJsonSchema = (schema: z.ZodType): string => {
+  const { $schema: _draftUri, ...rest } = z.toJSONSchema(schema);
+  return JSON.stringify(rest);
+};
+
+const claudeCliStageResponseSchemas: Partial<Record<AgentStageName, string>> = {
+  plan: serializeClaudeCliJsonSchema(planModelOutputSchema),
+  review: serializeClaudeCliJsonSchema(codeReviewModelOutputSchema),
+  generate: serializeClaudeCliJsonSchema(generateTicketSchema),
+};
+
 const resolveOpenAiStageStructuredOutput = (
   opts: Pick<OpenAiStageAgentOptions, 'stage' | 'structuredOutput' | 'jsonSchema'>,
 ): AIRequest['structuredOutput'] => {
@@ -2291,7 +2310,7 @@ export class StageAgentService {
       model: this.resolveModelForStage(params.stage, params.modelOverride), repoDir: params.repoDir,
       jsonSchema: params.structuredOutput
         ? JSON.stringify(params.structuredOutput.schema)
-        : params.jsonSchema ?? this.resolveStageJsonSchema(params.stage),
+        : params.jsonSchema ?? claudeCliStageResponseSchemas[params.stage],
       resumeProviderSessionId: params.resumeProviderSessionId, onProgress: params.onProgress,
       onProviderSessionId: params.onProviderSessionId, responseValidator: params.responseValidator,
       onSubAgentDispatches: params.onSubAgentDispatches,
