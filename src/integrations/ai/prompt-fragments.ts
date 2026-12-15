@@ -120,7 +120,8 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
      - \`test-call-assertion-required\`: end a spec step that mocks a collaborator with
        'asserted called after the act step, arguments read from \`mock.calls\`'. Example: 'Write src/a.spec.ts using
        \`jest.fn\` for the client, with the client asserted called after the act step, arguments read from
-       \`mock.calls\`' (waive with \`test-call-assertion-required\`).`;
+       \`mock.calls\`' (waive with \`test-call-assertion-required\`).
+     - \`tdd-red-green-labels\` (when test-driven-development is listed in stages.plan.skills): start each spec-writing step with 'RED:' and the step right after it, which implements that spec, with 'GREEN:', upper-case at the very start of the step (waive with \`tdd-red-green-labels\`).`;
 
 const retryFeedbackFooter = 'Regenerate the full plan and fix every listed problem.';
 

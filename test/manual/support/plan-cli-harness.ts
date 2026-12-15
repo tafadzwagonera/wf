@@ -15,6 +15,8 @@ export type PlanHarness = {
   countFile: string;
 };
 
+export type PlanScenario = Record<string, unknown> | Record<string, unknown>[];
+
 export type PlanRunResult = { exitCode: number | null; output: string };
 
 const fakeClaudeSource = `#!/usr/bin/env node
@@ -28,21 +30,23 @@ if (process.argv[2] === '--version') {
 const { plan, countFile, promptDir } = JSON.parse(fs.readFileSync(path.join(here, 'scenario.json'), 'utf8'));
 fs.appendFileSync(countFile, 'x\\n');
 const n = fs.readFileSync(countFile, 'utf8').split('\\n').filter(Boolean).length;
+const planForCall = Array.isArray(plan) ? plan[Math.min(n, plan.length) - 1] : plan;
 let input = '';
 process.stdin.on('data', chunk => { input += chunk; });
 process.stdin.on('end', () => {
   fs.writeFileSync(path.join(promptDir, n + '.txt'), process.argv.slice(2).join('\\n') + '\\n' + input);
-  console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(plan), session_id: 'sess-' + n, num_turns: 1 }));
+  console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(planForCall), session_id: 'sess-' + n, num_turns: 1 }));
 });
 `;
 
-const buildConfig = (): string => [
+const buildConfig = (planSkills?: string[]): string => [
   'module.exports = {',
   '  ai: [',
   "    { provider: 'anthropic', model: 'claude-sonnet-4-6', default: true, apiKey: 'test-key' },",
   '  ],',
   '  stages: {',
-  "    plan: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6' },",
+  `    plan: { provider: 'anthropic', backend: 'cli', model: 'claude-sonnet-4-6'${
+    planSkills ? `, skills: ${JSON.stringify(planSkills)}` : ''} },`,
   '  },',
   '};',
   '',
@@ -65,15 +69,15 @@ const makeDirectories = (harness: PlanHarness): void => {
   for (const dir of dirs) fs.mkdirSync(dir, { recursive: true });
 };
 
-const installFakeClaude = (harness: PlanHarness, plan: Record<string, unknown>): void => {
+const installFakeClaude = (harness: PlanHarness, plan: PlanScenario): void => {
   const { countFile, promptDir } = harness;
   fs.writeFileSync(harness.countFile, '');
   fs.writeFileSync(path.join(harness.binDir, 'scenario.json'), JSON.stringify({ plan, countFile, promptDir }));
   fs.writeFileSync(path.join(harness.binDir, 'claude'), fakeClaudeSource, { mode: 0o755 });
 };
 
-const writeRepoFiles = (harness: PlanHarness, files: Record<string, string>): void => {
-  fs.writeFileSync(path.join(harness.repoDir, 'wf.config.js'), buildConfig(), 'utf-8');
+const writeRepoFiles = (harness: PlanHarness, files: Record<string, string>, planSkills?: string[]): void => {
+  fs.writeFileSync(path.join(harness.repoDir, 'wf.config.js'), buildConfig(planSkills), 'utf-8');
   fs.writeFileSync(path.join(harness.repoDir, 'source.md'), '# Smoke source\n\nForces the CLI plan backend.\n', 'utf-8');
   for (const [file, content] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(harness.repoDir, file)), { recursive: true });
@@ -82,12 +86,12 @@ const writeRepoFiles = (harness: PlanHarness, files: Record<string, string>): vo
 };
 
 export const setupPlanHarness = (
-  prefix: string, plan: Record<string, unknown>, files: Record<string, string> = {},
+  prefix: string, plan: PlanScenario, files: Record<string, string> = {}, planSkills?: string[],
 ): PlanHarness => {
   const harness = createLayout(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   makeDirectories(harness);
   installFakeClaude(harness, plan);
-  writeRepoFiles(harness, files);
+  writeRepoFiles(harness, files, planSkills);
   return harness;
 };
 

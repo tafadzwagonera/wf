@@ -89,6 +89,38 @@ describe('buildStepAssessorPrompt', () => {
     );
   });
 
+  it('adds the red/green rules when steps carry RED or GREEN labels', () => {
+    const prompt = buildStepAssessorPrompt(
+      [{ index: 0, text: 'RED: Add a.spec.ts' }, { index: 1, text: 'GREEN: Implement a.ts' }],
+      createMockEvidence(),
+    );
+    expect(prompt).toContain('Do not assume changes you cannot see.\n\n## Red/green rules');
+  });
+
+  it('separates the command evidence rules from the red/green rules with a blank line', () => {
+    const result = buildStepAssessorPrompt(
+      [{ index: 0, text: 'RED: Add a.spec.ts' }, { index: 1, text: 'GREEN: Implement a.ts' }],
+      createMockEvidence(),
+      { outcomes: [{ id: 'v1', command: 'yarn test', policy: 'enforced', status: 'passed' }], stagedFiles: [] },
+    );
+    expect(result).toContain('judge by the diff.\n\n## Command evidence rules');
+  });
+
+  it('judges a GREEN step listed without its RED step by its production change alone', () => {
+    const prompt = buildStepAssessorPrompt(
+      [{ index: 2, text: 'GREEN: Implement X in src/a.ts' }],
+      createMockEvidence(),
+    );
+    expect(prompt).toContain('## Red/green rules');
+    expect(prompt).toContain('judge the GREEN step by its production change alone');
+    expect(prompt).not.toContain('the preceding RED step' + ' is done');
+  });
+
+  it('omits the red/green rules for unlabelled steps', () => {
+    const prompt = buildStepAssessorPrompt([{ index: 0, text: 'Step A' }], createMockEvidence());
+    expect(prompt).not.toContain('## Red/green rules');
+  });
+
   it('omits execution evidence section when called with two args', () => {
     const result = buildStepAssessorPrompt([{ index: 0, text: 'Step A' }], createMockEvidence());
     expect(result).not.toContain('## Command execution evidence');
@@ -103,6 +135,7 @@ describe('buildStepAssessorPrompt', () => {
     expect(result.indexOf('## Per-file diffs')).toBeLessThan(result.indexOf('## Command execution evidence'));
     expect(result.indexOf('## Command execution evidence')).toBeLessThan(result.indexOf('## Status rules'));
     expect(result).toContain('## Command evidence rules');
+    expect(result).toContain('Do not assume changes you cannot see.\n\n## Command evidence rules');
   });
 });
 

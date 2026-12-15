@@ -690,6 +690,7 @@ export {
   createPlanQualityError,
   formatPlanQualityViolations,
   reportPlanQualityViolations,
+  SPEC_FILE_PATTERN,
   validatePlanQuality,
   validatePlanQualityWithLookups,
 };

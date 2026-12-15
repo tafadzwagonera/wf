@@ -34,6 +34,22 @@ describe('buildPullStepAssessorPrompt', () => {
     expect(prompt).toMatch(/unverifiable: ONLY/);
   });
 
+  it('adds the red/green rules when steps carry RED or GREEN labels', () => {
+    const steps = [{ index: 0, text: 'RED: Add a.spec.ts' }, { index: 1, text: 'GREEN: Implement a.ts' }];
+    expect(buildPrompt({ steps })).toContain('judge only the current repository portion.\n\n## Red/green rules');
+  });
+
+  it('judges a GREEN step listed without its RED step by its production change alone', () => {
+    const prompt = buildPrompt({ steps: [{ index: 2, text: 'GREEN: Implement X in src/a.ts' }] });
+    expect(prompt).toContain('## Red/green rules');
+    expect(prompt).toContain('judge the GREEN step by its production change alone');
+    expect(prompt).not.toContain('the preceding RED step' + ' is done');
+  });
+
+  it('omits the red/green rules for unlabelled steps', () => {
+    expect(buildPrompt()).not.toContain('## Red/green rules');
+  });
+
   it('renders the response example from the real indices and forbids renumbering', () => {
     const steps = [5, 6, 8, 9].map(index => ({ index, text: `Step ${index}` }));
     const prompt = buildPrompt({ steps });

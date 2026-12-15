@@ -54,7 +54,7 @@ Field notes:
 
 ## Step Quality Rules
 
-Four checks apply to plan steps (no-placeholders, the replacement-target rule, the needle rule, the call-assertion rule). Only `no-placeholders` is supplied by `writing-plans.skill.ts`'s `getQualityRules()`. `rename-target-required`, `needle-search-required` and `test-call-assertion-required` are enforced unconditionally by `src/common/utils/plan-quality.ts`, independent of this skill, and are not re-assessed by `plan-step-verification.service.ts`.
+Four checks apply to plan steps (no-placeholders, the replacement-target rule, the needle rule, the call-assertion rule). Only `no-placeholders` is supplied by `writing-plans.skill.ts`'s `getQualityRules()`. `rename-target-required`, `needle-search-required` and `test-call-assertion-required` are enforced unconditionally by `src/common/utils/plan-quality.ts`, independent of this skill, and are not re-assessed by `plan-step-verification.service.ts`. The `test-driven-development` skill's `getQualityRules()` adds `tdd-red-green-labels` when that skill is listed in `stages.plan.skills`.
 
 **(1) no-placeholders** — Step text must not match the `PLACEHOLDER_PATTERN` regex defined in `src/skills/writing-plans.skill.ts`. Write the actual before-and-after code change, not a description of intent. A step saying "add appropriate error handling" is rejected. A step saying "wrap the `readFile` call in a `try`/`catch` that returns `null` on `ENOENT`" is accepted.
 

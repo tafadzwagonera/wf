@@ -28,7 +28,7 @@ const EVIDENCE_GAP_CLAUSE
   = ', and for steps whose only doubt lies beyond a disclosed evidence gap (name the path in `missing`)';
 
 export const indexByStepTagRule = 'Index each step ONLY by its [Plan step N] tag. '
-  + 'A step\'s own text may contain other numbers (e.g. an internal "Step N (RED)/(GREEN)" label) — '
+  + 'A step\'s own text may contain other numbers (e.g. a "RED:"/"GREEN:" prefix) — '
   + 'those are part of that step\'s content, not separate steps to assess.';
 
 export const unverifiableRule = (subject: string, extraClause = ''): string =>

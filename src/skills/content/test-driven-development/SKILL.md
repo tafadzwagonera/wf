@@ -63,5 +63,9 @@ When writing a plan, order steps test-first:
 
 - For each behavior, the step that writes its failing spec immediately precedes the step that implements it.
 - Each spec step names the requirement (acceptance criterion, bug symptom) its assertions encode.
+- Start each spec-writing step with `RED:`, and start the step right after it, which implements that spec, with `GREEN:`.
+- Labels are case-sensitive, include the colon, and go at the very start of the step description.
+- An unlabelled step is flagged only when its Write, Create, Add, Extend, Update, Modify, Change or Edit verb is directly followed by a spec or test file path (optionally after words such as "a failing spec"), so steps that merely mention a spec stay unlabelled.
+- The `tdd-red-green-labels` check triggers one repair retry when a spec step is unlabelled or a pair is broken; a `verification.waivers` entry with that id suppresses it.
 - Declare each spec's run command under `verification.targeted`.
 - Plan steps never run commands: writing a spec file is a file change; running it belongs in `verification.targeted`.

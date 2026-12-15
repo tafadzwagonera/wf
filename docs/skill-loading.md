@@ -122,7 +122,7 @@ fragmentIncludesSkill(skillFragment, TDD_SKILL_ID) ? tddImplementTail : implemen
 
 Line references were verified against the source at the time of writing (commit `335d1f29`); treat them as orientation, not as a contract.
 
-Two stage-specific behaviours key off the loaded skills: the plan stage runs each skill's quality rules against the generated plan (for example `writing-plans`' `no-placeholders` rule), and the implement stage switches its closing instruction to a red-green loop on every backend when the inlined fragment contains `test-driven-development` (`fragmentIncludesSkill` in `src/skills/skill-content.ts`).
+Two stage-specific behaviours key off the loaded skills: the plan stage runs each skill's quality rules against the generated plan (for example `writing-plans`' `no-placeholders` rule and `test-driven-development`'s `tdd-red-green-labels` rule), and the implement stage switches its closing instruction to a red-green loop on every backend when the inlined fragment contains `test-driven-development` (`fragmentIncludesSkill` in `src/skills/skill-content.ts`).
 
 ## Skill Loading Once per Session
 

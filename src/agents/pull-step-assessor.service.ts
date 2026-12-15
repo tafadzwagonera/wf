@@ -9,6 +9,7 @@ import type { WfAiProviderName, WfBackendMode } from '../common/types/config.sch
 import type { PullStepAssessmentResponse } from '../common/types/step-verification.schema';
 import { ConfigurationError } from '../common/utils/errors';
 import { buildStepResponseShapeLines, indexByStepTagRule, unverifiableRule } from './plan-step-evidence-budget';
+import { redGreenStepRules } from './red-green-step-rules';
 import type { AssessableStep } from './step-spec-fidelity.service';
 
 export type PullStepAssessmentParams = {
@@ -74,6 +75,7 @@ export const buildPullStepAssessorPrompt = (args: PullPromptArgs): string => [
   '',
   ...(args.executionEvidenceSection ? [args.executionEvidenceSection, ''] : []),
   ...pullStatusRules,
+  ...redGreenStepRules(args.steps),
   '',
   ...buildPullResponseInstructions(args.steps.map(step => step.index)),
 ].join('\n');

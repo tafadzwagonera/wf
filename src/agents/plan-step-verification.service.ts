@@ -16,6 +16,7 @@ import { isAiProviderErrorLike } from '../common/utils/errors';
 import { mentionsPath } from '../common/utils/mentions-path';
 import type { WfAiProviderName, WfBackendMode, WfStepVerificationMode } from '../common/types/config.schema';
 import { PullStepAssessorService, type PullStepAssessmentParams } from './pull-step-assessor.service';
+import { redGreenStepRules } from './red-green-step-rules';
 import type { AssessableStep } from './step-spec-fidelity.service';
 import { collectUntrackedFiles, type UntrackedFile } from './untracked-files';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
@@ -369,7 +370,8 @@ export const buildStepAssessorPrompt = (
   const parts = [
     ...stepAssessorPreamble, numbered, buildPushEvidenceBody(evidence),
     ...(section ? [section, ''] : []), ...gapAwareStatusRules(evidence.budgetReport, steps.map(step => step.index)),
-    ...(section ? commandEvidenceRules : []),
+    ...redGreenStepRules(steps),
+    ...(section ? ['', ...commandEvidenceRules] : []),
   ];
   return parts.join('\n');
 };
