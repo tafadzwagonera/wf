@@ -175,7 +175,7 @@ export const investigatorLaunchSuffix: Record<InvestigatorLaunchBackend, string>
 };
 
 export const planSubAgentGuidance = `   Sub-agent delegation — apply when the ${INVESTIGATOR_AGENT_NAME} sub-agent
-   is available and the ticket spans multiple repositories or distinct areas of one repository:
+   is available:
    - ${subAgentSplitRule}
    - ${subAgentBriefRule}
    - Before finalizing affectedFiles and steps, dispatch parallel low-cost read-only sub-agents to verify the
@@ -184,10 +184,12 @@ export const planSubAgentGuidance = `   Sub-agent delegation — apply when the 
      touches, one verifies the cited repository conventions still hold for the files being changed.
    - Treat every entry under "risks", and every assumption a plan step rests on, as a
      working hypothesis, not a finding: before it may appear in the plan, dispatch a low-cost read-only
-     sub-agent to report the file:line evidence that confirms or refutes it. Give each candidate high-severity
-     risk its own sub-agent, so every one is validated in an isolated context; other risks and assumptions in
-     the same area may share one sub-agent that reports each one's evidence separately. Include the evidence
-     that bounds frequency and exposure: call sites traced, consumers found, and tests covering them.
+     sub-agent to report the file:line evidence that confirms or refutes it. Dispatch one
+     ${INVESTIGATOR_AGENT_NAME} sub-agent per high-severity risk, one shared by all medium-severity risks, and one
+     shared by all low-severity risks, so every high-severity risk is validated in an isolated context and each
+     shared sub-agent reports every risk's evidence separately. Fold step assumptions into the band of the risk
+     they would become. Include the evidence that bounds frequency and exposure:
+     call sites traced, consumers found, and tests covering them.
      For every candidate high-severity risk, also request a structured entry-point trace: the call chain from
      the route, handler or command to the code the risk concerns, one file:line plus exact quote per step.
      From that evidence the main agent decides whether to keep the risk, discard it,
@@ -195,10 +197,7 @@ export const planSubAgentGuidance = `   Sub-agent delegation — apply when the 
      A failed assumption is itself a risk — report it with the evidence that disproved it.
      Populate each surviving risk's "evidence" array with the citations that substantiated it.
    - ${subAgentEvidenceRule}
-   - Compose affectedFiles, affectedFilesContext, and step descriptions only from substantiated findings.
-   - For a single-repo, single-area ticket, perform the same verification and hypothesis
-     validation inline with your read-only tools instead — delegation only pays off when the
-     investigation threads are independent.`;
+   - Compose affectedFiles, affectedFilesContext, and step descriptions only from substantiated findings.`;
 
 const formatRepeatedIssue = (issue: CodeIssue): string => {
   const location = issue.line ? `${issue.file}:${issue.line}` : issue.file;
@@ -256,7 +255,8 @@ export const planFileListingInstructions = `3. Files that will be **modified** �
    "quote"} steps tracing the call chain from the route, handler or command to the code the risk concerns. wf checks
    every quote against the repository and lowers a risk's severity when the proof is missing or does not match.
    Treat each candidate risk as a working hypothesis: validate it against the actual code before listing it, omit
-   "evidence" only when no code citation applies. Judge severity by blast radius: shared modules, nullable fields,
+   "evidence" only when no code citation applies. Evidence for each risk is gathered by sub-agents as described
+   under Sub-agent delegation, when that section is present. Judge severity by blast radius: shared modules, nullable fields,
    config surfaces, and migration danger. Estimate risk from the call sites and consumers you traced: score low
    (<= 0.3) when one guarded caller or a rarely used path is affected, and high only when
    many dependents on a common path lack test coverage. Handle assumptions and candidate risks by outcome: an

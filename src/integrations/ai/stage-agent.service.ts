@@ -1124,12 +1124,15 @@ const observeProviderSessionId = (
   return observed;
 };
 
+const isTaskProgressMessage = (message: Record<string, unknown>): boolean =>
+  message.type === 'system' && message.subtype === 'task_progress';
+
 const emitAnthropicProgressLines = (
   message: Record<string, unknown>, context: ToolActivityContext, onProgress?: StageProgressCallback
 ): void => {
   logAnthropicSubAgentActivity(message, context);
   logSubAgentNotification(message, context);
-  if (!onProgress) return;
+  if (!onProgress || isTaskProgressMessage(message)) return;
   const curatedLine = formatAnthropicProgressMessage(message as never, context.label);
   const lines = [
     ...(curatedLine ? [curatedLine] : []),

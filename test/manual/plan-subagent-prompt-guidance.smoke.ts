@@ -1,6 +1,6 @@
 /**
  * Manual smoke test: the plan prompt delivered to the backend contains the sub-agent delegation
- * guidance scoped to multi-repo/multi-area tickets, with the file:line evidence requirement
+ * guidance applied to every ticket, with the file:line evidence requirement
  *
  * Run (after `yarn build`): nr test:manual plan-subagent-prompt-guidance.smoke
  *
@@ -14,11 +14,11 @@
  * Verify:
  *   1. The plan command exits 0.
  *   2. The plan-turn prompt contains the "Sub-agent delegation" section.
- *   3. It scopes delegation to tickets spanning "multiple repositories or distinct areas".
+ *   3. It applies delegation whenever the investigator is available, without a multi-repo/multi-area condition.
  *   4. It names the three verification threads: reuse-candidate scope, call sites and consumers,
  *      and cited repository conventions.
  *   5. It requires file:line evidence and discards sub-agent reports without it.
- *   6. It carries the inline fallback clause for single-repo, single-area tickets.
+ *   6. It states the per-band dispatch count instead of an inline fallback.
  *   7. The section sits after the verification principles block and before "Return ONLY a valid
  *      JSON object" (the plan JSON schema example).
  *   8. It tells the main agent to delegate the investigation and keep the judgment, and explains
@@ -53,16 +53,22 @@ const plan = {
 function verifyGuidanceContent(prompt: string): void {
   assert('prompt contains the Sub-agent delegation section', prompt.includes('Sub-agent delegation'),
     prompt.slice(0, 400));
-  assert('prompt scopes delegation to multi-repo/multi-area tickets',
-    prompt.includes('multiple repositories or distinct areas'));
   assert('prompt names reuse-candidate verification', prompt.includes('reuse candidate'));
   assert('prompt names call site and consumer tracing', prompt.includes('call sites and consumers'));
   assert('prompt names repository convention verification', prompt.includes('repository conventions'));
   assert('prompt requires file:line evidence', prompt.includes('file:line'));
   assert('prompt discards sub-agent reports without file:line evidence', prompt.includes('without file:line'));
-  assert('prompt carries the single-repo fallback clause', prompt.includes('single-repo, single-area ticket'));
   assert('prompt treats risks as working hypotheses', prompt.includes('working hypothesis'));
   assert('prompt asks for an evidence array', prompt.includes('"evidence"'));
+}
+
+function verifyDelegationScope(prompt: string): void {
+  assert('prompt no longer scopes delegation to multi-repo/multi-area tickets',
+    !prompt.includes('multiple repositories or distinct areas'));
+  assert('prompt drops the single-repo fallback clause', !prompt.includes('single-repo, single-area ticket'));
+  assert('prompt states the per-band dispatch count',
+    prompt.replaceAll(/\s+/g, ' ').includes(
+      'one shared by all medium-severity risks, and one shared by all low-severity risks'));
 }
 
 function verifyJudgmentSplit(prompt: string): void {
@@ -97,6 +103,7 @@ function verifyPlanPromptGuidance(): void {
     assert('plan command exits 0', exitCode === 0, output.slice(-600));
     const prompt = readPlanPrompt(harness, 1);
     verifyGuidanceContent(prompt);
+    verifyDelegationScope(prompt);
     verifyJudgmentSplit(prompt);
     verifyGuidancePosition(prompt);
   } finally {

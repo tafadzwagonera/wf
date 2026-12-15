@@ -2907,6 +2907,22 @@ describe('StageAgentService', () => {
       expect(onProgress.mock.calls).toEqual([]);
     });
 
+    it('omits sub-agent task progress lines from the stage output', async () => {
+      async function* taskProgressStream() {
+        yield { type: 'system', subtype: 'task_progress', task_id: 'task-1', description: 'Investigating', summary: 'Tracing call sites', last_tool_name: 'Grep' };
+        yield { type: 'system', subtype: 'status', status: 'compacting' };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      spawnCli.mockReturnValue(taskProgressStream());
+      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const onProgress = jest.fn();
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys', onProgress });
+
+      expect(onProgress.mock.calls).toEqual([['  [claude-cli] Status: compacting']]);
+    });
+
     it('skips tools with empty input other than Bash, Read, Grep, and Glob', async () => {
       async function* emptyInputStream() {
         yield { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'WebFetch', input: {} }] } };

@@ -1,8 +1,8 @@
 Usage: wf <command> [options]
 
 Commands:
-  config                  Configure agent settings
-  issue:commit            Create a git commit with an AI-generated message. Use
+  config                 Configure agent settings
+  issue:commit           Create a git commit with an AI-generated message. Use
                          -k for the ticket key, or the key is auto-detected from
                          the branch name. When -k differs from the
                          branch-embedded ticket key, warns and prompts to pick a
@@ -32,10 +32,10 @@ Commands:
                          the staged diff, one is generated inline. When running
                          from source, use yarn start issue:commit
                          --conventional.
-  issue:cowsay            Smoke-test command — verifies wf is installed and
+  issue:cowsay           Smoke-test command — verifies wf is installed and
                          invocable
-  issue:create            Create tickets from standardized input (file or
-                         stdin); Jira live runs enforce the ADF safety gate.
+  issue:create           Create tickets from standardized input (file or stdin);
+                         Jira live runs enforce the ADF safety gate.
                          `stages.create` is verification-only and rejects
                          provider, model, backend, or skills configuration.
                          Internal-only sections (`### Unit Test Scope`, `####
@@ -43,13 +43,13 @@ Commands:
                          Repositories`, `#### References`) are stripped before
                          posting. Both `--dry-run` and live creates run the ADF
                          safety analysis.
-  issue:fetch             Fetch ticket description from a tracker. NB: This
+  issue:fetch            Fetch ticket description from a tracker. NB: This
                          command will override the locally generated artifact
                          with the ticket description fetched from the specified
                          tracker
-  issue:generate:lookup   Lookup the original source list for a generated ticket
+  issue:generate:lookup  Lookup the original source list for a generated ticket
                          artifact hash.
-  issue:generate          Generate ticket descriptions from local files,
+  issue:generate         Generate ticket descriptions from local files,
                          repo-scoped artifacts via --repos, URLs, or ticket
                          keys. Tracker browse URLs (e.g.,
                          https://<org>.atlassian.net/browse/<KEY>) are
@@ -80,7 +80,7 @@ Commands:
                          Blank AI generate-stage responses fail fast with
                          provider-aware diagnostics. Can use an agent backend
                          when stages.generate.backend is set to agent
-  issue:implement         Carry out an implementation plan from a ticket-backed,
+  issue:implement        Carry out an implementation plan from a ticket-backed,
                          hashed, or custom plan artifact. Delegates the
                          generate-and-verify loop to the configured backend
                          (Anthropic Agent SDK, OpenAI Agents SDK, or Claude CLI
@@ -468,7 +468,7 @@ Commands:
                          (default: 3; 1 runs the check without any fix round).
                          designConformance accepts only enabled, maxScreenshots,
                          stallWindow, provider, model, and backend.
-  issue:plan              Plan ticket implementation from a local artifact or
+  issue:plan             Plan ticket implementation from a local artifact or
                          repo-scoped custom artifact. If a local artifact is not
                          found, the command will attempt to fetch it from the
                          primary tracker. Use --force to fetch and recreate
@@ -502,39 +502,42 @@ Commands:
                          explicit repair feedback when a draft omits rename
                          targets, uses a non-allowlisted verification command,
                          or contradicts detected test conventions. wf also
-                         retries once when a draft reports risks but no
-                         sub-agent was dispatched: the retry asks the planner to
-                         dispatch low-cost read-only sub-agents for their
-                         evidence, one per high-severity risk, one shared by the
-                         medium-severity risks and one for all the low-severity
-                         risks (only observable on the Claude CLI backend).
-                         Repositories after the first in `--repos` are readable
-                         by the planner as read-only context; `--custom-plan`
-                         still uses only the first. Steps that delete, drop,
-                         remove, replace or rename a backticked term also need a
-                         case-insensitive zero-match verification command such
-                         as `bash -c '! git grep -I -i -q -F <term>'` (or a
-                         `needle-search-required` waiver); a missing or
-                         `\\b`-only check triggers one repair retry and only a
-                         violation surviving the retry is reported as a quality
-                         risk. A step that writes a spec with a mocked
+                         retries once when a draft dispatches fewer
+                         `wf-investigator` sub-agents than its risks need: the
+                         retry asks the planner to dispatch the cheap read-only
+                         `wf-investigator` sub-agent for their evidence, one per
+                         high-severity risk, one shared by the medium-severity
+                         risks and one for all the low-severity risks
+                         (observable on the Claude CLI, Claude Agent SDK, OpenAI
+                         Agent SDK and Codex CLI backends). The first plan
+                         attempt is already told this per-band count, so the
+                         retry is only a fallback. Repositories after the first
+                         in `--repos` are readable by the planner as read-only
+                         context; `--custom-plan` still uses only the first.
+                         Steps that delete, drop, remove, replace or rename a
+                         backticked term also need a case-insensitive zero-match
+                         verification command such as `bash -c '! git grep -I -i
+                         -q -F <term>'` (or a `needle-search-required` waiver);
+                         a missing or `\\b`-only check triggers one repair retry
+                         and only a violation surviving the retry is reported as
+                         a quality risk. A step that writes a spec with a mocked
                          collaborator must also state that the collaborator is
                          asserted called after the act step (or carry a
                          `test-call-assertion-required` waiver); the same retry
                          rule applies, and a rename or move step without its
                          replacement target follows it too (waiver id
-                         `rename-target-required`). Each plan step is an
-                         object with a `description` and an optional `intent`:
-                         the planner is told to emit an intent only for steps
-                         that prescribe a literal (a call chain, signature,
-                         regex or test name), phrased as a goal checkable from
-                         the diff; legacy artifacts with flat string `steps` are
-                         converted to intent-less step objects on load,
-                         artifacts carrying the retired `stepIntents` array are
-                         rejected with a migration error, and markdown artifacts
-                         store each intent as an `Intent:` line directly under
-                         its numbered step. The planner is told to search the
-                         needle case-insensitively across the whole repository,
+                         `rename-target-required`). Each plan step is an object
+                         with a `description` and an optional `intent`: the
+                         planner is told to emit an intent only for steps that
+                         prescribe a literal (a call chain, signature, regex or
+                         test name), phrased as a goal checkable from the diff;
+                         legacy artifacts with flat string `steps` are converted
+                         to intent-less step objects on load, artifacts carrying
+                         the retired `stepIntents` array are rejected with a
+                         migration error, and markdown artifacts store each
+                         intent as an `Intent:` line directly under its numbered
+                         step. The planner is told to search the needle
+                         case-insensitively across the whole repository,
                          including docs, specs, config, env files and CI, and
                          may mark orphaned files it deletes with the `to-delete`
                          file status (rejected in affectedFilesContext). A step
@@ -566,9 +569,9 @@ Commands:
                          sessions; links supplied this way are stored in the
                          manifest but are not threaded into the AI generation
                          context.
-  issue:pr                Create a pull request from a plan artifact
+  issue:pr               Create a pull request from a plan artifact
                          (auto-detects ticket from branch).
-  issue:review            AI-powered code review of local changes,
+  issue:review           AI-powered code review of local changes,
                          ticket-associated pull requests, or PR diffs. Each
                          review includes nested trace provenance, issue-local
                          suggestions, and diff-aligned inline comment anchors.
@@ -686,7 +689,7 @@ Commands:
                          the console log with the first line of the extracted
                          diagnostic so the root cause is visible without opening
                          a log file.
-  issue                   Complete workflow: fetch, plan, implement, review, and
+  issue                  Complete workflow: fetch, plan, implement, review, and
                          commit. Use --from and --to to control stage range.
                          Pass --repos to specify repositories: the first repo
                          anchors artifact storage; remaining repos expand

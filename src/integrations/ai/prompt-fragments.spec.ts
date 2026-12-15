@@ -523,10 +523,10 @@ describe('reviewSubAgentGuidance', () => {
 });
 
 describe('planSubAgentGuidance', () => {
-  it('scopes delegation to multi-repo or multi-area tickets', () => {
+  it('applies delegation to every ticket when the investigator is available', () => {
     expect(planSubAgentGuidance).toContain('sub-agent');
     expect(planSubAgentGuidance).toContain('wf-investigator');
-    expect(planSubAgentGuidance).toContain('multiple repositories or distinct areas');
+    expect(planSubAgentGuidance).not.toContain('multiple repositories or distinct areas');
   });
 
   it.each([
@@ -557,14 +557,13 @@ describe('planSubAgentGuidance', () => {
     expect(flattened).toContain('dispatch a low-cost read-only sub-agent to report');
   });
 
-  it('gives each high-severity risk its own sub-agent and lets other risks and assumptions share one', () => {
+  it('states the per-band dispatch rule once with isolation and separate reporting', () => {
     const flattened = planSubAgentGuidance.replaceAll(/\s+/g, ' ');
 
-    expect(flattened).toContain('Give each candidate high-severity risk its own sub-agent');
-    expect(flattened).toContain('validated in an isolated context');
-    expect(flattened).toContain(
-      'other risks and assumptions in the same area may share one sub-agent that reports each one\'s evidence separately',
-    );
+    expect(flattened).toContain('so every high-severity risk is validated in an isolated context and each shared sub-agent reports every risk\'s evidence separately');
+    expect(flattened).toContain('Fold step assumptions into the band of the risk they would become.');
+    expect(flattened).not.toContain('Give each candidate high-severity risk its own sub-agent');
+    expect(flattened.split('one shared by all medium-severity risks').length - 1).toBe(1);
   });
 
   it('decomposes discovery verification into independent sub-agent tasks', () => {
@@ -583,8 +582,12 @@ describe('planSubAgentGuidance', () => {
     expect(planSubAgentGuidance).toContain('affectedFilesContext');
   });
 
-  it('falls back to inline verification for single-repo, single-area tickets', () => {
-    expect(planSubAgentGuidance).toContain('single-repo, single-area ticket');
+  it('states the per-band dispatch count instead of an inline fallback', () => {
+    expect(planSubAgentGuidance).not.toContain('single-repo, single-area ticket');
+    expect(planSubAgentGuidance.replaceAll(/\s+/g, ' ')).toContain(
+      'one wf-investigator sub-agent per high-severity risk, one shared by all medium-severity risks, and one shared by all low-severity risks',
+    );
+    expect(planSubAgentGuidance).not.toContain('risk-evidence-delegation-required');
     expect(planSubAgentGuidance).toContain('working hypothesis');
     expect(planSubAgentGuidance).toContain('"evidence"');
     expect(planSubAgentGuidance).toContain('A failed assumption is itself a risk');
@@ -602,6 +605,9 @@ describe('planFileListingInstructions evidence', () => {
   it('asks for evidence and hypothesis validation on a single line', () => {
     expect(planFileListingInstructions).toContain('"evidence"');
     expect(planFileListingInstructions).toContain('Treat each candidate risk as a working hypothesis');
+    expect(planFileListingInstructions.replaceAll(/\s+/g, ' ')).toContain(
+      'Evidence for each risk is gathered by sub-agents as described under Sub-agent delegation',
+    );
     expect(planFileListingInstructions).toContain('do not pre-discount severity by risk');
   });
 });
