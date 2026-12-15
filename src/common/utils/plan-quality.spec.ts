@@ -990,12 +990,10 @@ describe('validatePlanQuality — precise triggers', () => {
   });
 
   it('accepts the planner prompt relocation example', () => {
-    const exampleMatch = /Move `[^`]+` to `[^`]+`/.exec(planStepPrinciples);
-    expect(exampleMatch).not.toBeNull();
-    if (!exampleMatch) {
-      throw new Error('Expected to find example in planStepPrinciples');
-    }
-    expect(renameViolations(exampleMatch[0])).toEqual([]);
+    const example = /Move `[^`]+` to `[^`]+`/.exec(planStepPrinciples);
+    expect(example).not.toBeNull();
+    if (!example) return;
+    expect(renameViolations(example[0])).toEqual([]);
   });
 
   it('suppresses the replacement-target rule with a waiver', () => {
