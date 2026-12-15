@@ -871,7 +871,7 @@ export class ImplementerAgent {
   private buildFixRoundOptions(options: ImplementerOptions, sessionId: string, prompt: string): ImplementerOptions {
     const loadedSkills = [...new Set([...options.loadedSkills ?? [], ...this.latestResolvedSkills ?? []])];
     return {
-      ...options, resumeProviderSessionId: sessionId, forkSession: false, initialPromptOverride: prompt, loadedSkills,
+      ...options, resumeProviderSessionId: sessionId, initialPromptOverride: prompt, loadedSkills,
     };
   }
 

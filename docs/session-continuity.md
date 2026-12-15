@@ -39,13 +39,13 @@ IssueCommand.run(options.sessionId)                            # wf session ID (
 ├── PLAN ──────────────────────────────────────────────────────────────────
 │   ├── sessionService.validateForStage(session, 'plan', ...) # { resumableProviderSessionId, priorSummary }
 │   │
-│   ├── planStageService.generatePlan(content, { resumeProviderSessionId, forkSession, priorStageSummary })  # review resolution on anthropic/cli forks the review session
-│   │   └── stageAgentService.generatePlan({ resumeProviderSessionId, forkSession, priorStageSummary })
-│   │       └── runStagePrompt({ resumeProviderSessionId, forkSession, priorStageSummary })
+│   ├── planStageService.generatePlan(content, { resumeProviderSessionId, priorStageSummary })  # Review resolution always starts a new provider session for its plan and implement stages, on every backend.
+│   │   └── stageAgentService.generatePlan({ resumeProviderSessionId, priorStageSummary })
+│   │       └── runStagePrompt({ resumeProviderSessionId, priorStageSummary })
 │   │           ├── [anthropic/agent] → runAnthropicStagePrompt()
 │   │           │                       query({ options: { resume: id } })
 │   │           ├── [anthropic/cli]   → runCliStagePrompt()
-│   │           │                       buildCliArgs({ sessionId: id, forkSession })    # --resume <id> [--fork-session]
+│   │           │                       buildCliArgs({ sessionId: id })    # --resume <id>
 │   │           ├── [openai/agent]    → runOpenAiStagePrompt()
 │   │           │                       (WfDiskSession deferred — warns and starts fresh)
 │   │           ├── [openai/cli]      → runCodexCliStagePrompt()
@@ -61,7 +61,7 @@ IssueCommand.run(options.sessionId)                            # wf session ID (
 │   ├── implementer.execute(ticket, plan, { resumeProviderSessionId, priorStageSummary })
 │   │   └── adapter.generateAndVerify({ options: { resumeProviderSessionId, priorStageSummary } })
 │   │       ├── [AnthropicAgentAdapter]  query({ options: { resume: id } })
-│   │       ├── [ClaudeCliAdapter]       buildCliArgs({ sessionId: id, forkSession })
+│   │       ├── [ClaudeCliAdapter]       buildCliArgs({ sessionId: id })
 │   │       ├── [OpenAIAgentAdapter]     (WfDiskSession deferred — warns and starts fresh)
 │   │       └── [CodexCliAdapter]        buildCodexCliArgs({ sessionId: id })
 │   │

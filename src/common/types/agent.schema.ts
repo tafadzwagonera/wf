@@ -141,7 +141,6 @@ export const implementerOptionsSchema = z.object({
   branchNamePattern: z.string().optional(),
   priorStageSummary: z.string().optional(),
   resumeProviderSessionId: z.string().optional(),
-  forkSession: z.boolean().optional(),
   loadedSkills: z.array(z.string()).optional(),
   isNewRepo: z.boolean().optional(),
   initialPromptOverride: z.string().optional(),

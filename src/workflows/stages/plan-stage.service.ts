@@ -73,7 +73,6 @@ interface GeneratePlanOptions {
   onProgress?: (line: string) => void;
   priorStageSummary?: string;
   resumeProviderSessionId?: string;
-  forkSession?: boolean;
   loadedSkills?: string[];
   testInfra?: TestInfraContext;
   resolutionHistory?: ResolutionHistory;
@@ -146,7 +145,7 @@ export class PlanStageService {
   private continueFirstAttemptSession(ctx: PlanGenerationContext, firstAttempt: PlanResult): PlanGenerationContext {
     const firstSessionId = firstAttempt.sessionId;
     if (!firstSessionId || firstSessionId === ctx.options.resumeProviderSessionId) return ctx;
-    const options = { ...ctx.options, resumeProviderSessionId: firstSessionId, forkSession: false };
+    const options = { ...ctx.options, resumeProviderSessionId: firstSessionId };
     return { ...ctx, options, skillIds: [], loadedSkillIds: [...ctx.loadedSkillIds, ...ctx.skillIds] };
   }
 
@@ -302,7 +301,7 @@ export class PlanStageService {
       affectedRepositories: options.affectedRepositories, onProgress: options.onProgress,
       figmaLinks, uiDesignScreenshots: options.uiDesignScreenshots, repoDir: options.repoDir,
       contextRepoDirs: options.contextRepoDirs,
-      resumeProviderSessionId: options.resumeProviderSessionId, forkSession: options.forkSession,
+      resumeProviderSessionId: options.resumeProviderSessionId,
       loadedSkills: options.loadedSkills,
       resolutionHistory: options.resolutionHistory,
     };
@@ -588,7 +587,7 @@ export class PlanStageService {
       reuseCandidates: o.reuseCandidates, skillNames: skillIds.length ? skillIds : undefined,
       loadedSkillNames: loadedSkillIds.length ? loadedSkillIds : undefined,
       onProgress: o.onProgress, priorStageSummary: o.priorStageSummary,
-      resumeProviderSessionId: o.resumeProviderSessionId, forkSession: o.forkSession,
+      resumeProviderSessionId: o.resumeProviderSessionId,
       resolutionHistory: o.resolutionHistory,
     };
   }

@@ -71,7 +71,7 @@ describe('PlannerAgent', () => {
     );
   });
 
-  it('passes the resume id and forkSession through to PlanStageService', async () => {
+  it('passes the resume id through to PlanStageService', async () => {
     const module = await Test.createTestingModule({
       providers: [
         PlannerAgent,
@@ -102,13 +102,12 @@ describe('PlannerAgent', () => {
 
     await agent.execute(
       { ticketKey: 'PROJ-123', content: '# PROJ-123: Fix login', path: '/tmp/.wf/repo/jira/PROJ-123.md' },
-      { action: 'fix', silent: true, resumeProviderSessionId: 'review-session', forkSession: true }
+      { action: 'fix', silent: true, resumeProviderSessionId: 'review-session' }
     );
 
-    expect(planStageService.createPlanArtifact).toHaveBeenCalledWith(
-      expect.any(Object),
-      expect.objectContaining({ resumeProviderSessionId: 'review-session', forkSession: true })
-    );
+    expect(planStageService.createPlanArtifact).toHaveBeenCalledTimes(1);
+    const planOptions = (planStageService.createPlanArtifact as jest.Mock).mock.calls[0][1];
+    expect(planOptions.resumeProviderSessionId).toBe('review-session');
   });
 
   it('passes undefined onProgress when silent mode is active', async () => {

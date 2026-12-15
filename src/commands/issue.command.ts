@@ -254,12 +254,6 @@ const buildResolutionHistory = (
 const logRepeatedIssues = (round: number, repeated: number, total: number): void =>
   appendToLogFile('INFO', `review.history.repeated round=${round} repeated=${repeated} of=${total}`, 'review');
 
-type ResolutionSessionContext = {
-  resumeProviderSessionId?: string;
-  forkSession?: boolean;
-  loadedSkills: string[];
-};
-
 type SessionRef = {
   current: SessionState | undefined;
   pending: Promise<void>;
@@ -2102,7 +2096,7 @@ export class IssueCommand extends CommandRunner {
     const issues = filterReviewIssues(reviewArtifact.review.issues, severityFilter);
     const history = buildResolutionHistory(previousRound, issues);
     const resolutionPlan = await this.planAndImplementResolution(
-      { repo, repoDir, resolutionTicket, reviewArtifact, reviewContext }, history
+      { repo, repoDir, resolutionTicket, reviewContext }, history
     );
     const diffPath = await this.saveRoundDiff({ repoDir, round, diffDir });
     logRepeatedIssues(round, history?.repeatedIssues.length ?? 0, issues.length);
@@ -2110,21 +2104,18 @@ export class IssueCommand extends CommandRunner {
   }
 
   private async planAndImplementResolution(
-    { repo, repoDir, resolutionTicket, reviewArtifact, reviewContext }: {
-      repo: string | undefined; repoDir: string; resolutionTicket: TicketArtifact;
-      reviewArtifact: ReviewArtifact; reviewContext: ReviewRepoContext;
+    { repo, repoDir, resolutionTicket, reviewContext }: {
+      repo: string | undefined; repoDir: string; resolutionTicket: TicketArtifact; reviewContext: ReviewRepoContext;
     },
     history: ResolutionHistory | undefined
   ): Promise<PlanArtifact> {
     const lifecycleFields = { parent: 'review', ticket: resolutionTicket.ticketKey, repo: path.basename(repoDir) };
-    const planSession = this.resolveResolutionPlanSession(repo, reviewArtifact, reviewContext);
     const resolutionPlan = await runNestedStage(
       'plan', lifecycleFields,
-      () => this.planReviewResolution(resolutionTicket, reviewContext, repoDir, planSession, history)
+      () => this.planReviewResolution(resolutionTicket, reviewContext, repoDir, history)
     );
     await runNestedStage('implement', lifecycleFields, () => this.implementReviewResolution(
-      resolutionTicket, resolutionPlan, repo, reviewContext.options,
-      this.resolveResolutionImplementSession(resolutionPlan, planSession)
+      resolutionTicket, resolutionPlan, repo, reviewContext.options
     ));
     return resolutionPlan;
   }
@@ -2144,73 +2135,30 @@ export class IssueCommand extends CommandRunner {
     return saveResolutionDiff({ dir: diffDir, round, diff, logger });
   }
 
-  private async implementReviewResolution(
-    resolutionTicket: TicketArtifact, resolutionPlan: PlanArtifact, repo: string | undefined,
-    options: IssueOptions, implementSession: ResolutionSessionContext
+  private implementReviewResolution(
+    resolutionTicket: TicketArtifact, resolutionPlan: PlanArtifact, repo: string | undefined, options: IssueOptions
   ): Promise<ImplementStageResult> {
-    const result = await this.runImplementStage(
+    return this.runImplementStage(
       resolutionTicket, resolutionPlan, [repo], { ...options, noBranch: true, stayOnCurrentBranch: true },
-      implementSession, repo, undefined
+      this.startFreshResolutionSession('implement'), repo, undefined
     );
-    this.logResolutionFork(implementSession, result.primaryRepoSessionId);
-    return result;
   }
 
-  private async planReviewResolution(
+  private planReviewResolution(
     resolutionTicket: TicketArtifact, reviewContext: ReviewRepoContext, repoDir: string,
-    planSession: ResolutionSessionContext, resolutionHistory: ResolutionHistory | undefined
+    resolutionHistory: ResolutionHistory | undefined
   ): Promise<PlanArtifact> {
     const { isCustomSource, options } = reviewContext;
-    const plan = await this.agents.planner.execute(resolutionTicket, {
+    return this.agents.planner.execute(resolutionTicket, {
       action: 'fix', skipExisting: false, repoDir, affectedRepositories: [path.basename(repoDir)],
-      sourceKind: isCustomSource ? 'custom' : 'ticket', silent: options?.silent, resolutionHistory, ...planSession,
+      sourceKind: isCustomSource ? 'custom' : 'ticket', silent: options?.silent, resolutionHistory,
+      ...this.startFreshResolutionSession('plan'),
     });
-    this.logResolutionFork(planSession, plan.sessionId);
-    return plan;
   }
 
-  private logResolutionFork(session: ResolutionSessionContext, forkedSessionId: string | undefined): void {
-    if (!session.forkSession) return;
-    appendToLogFile(
-      'INFO',
-      `issue.session.resolution-forked from=${session.resumeProviderSessionId} to=${forkedSessionId ?? 'unknown'}`,
-      'session'
-    );
-  }
-
-  private resolveResolutionPlanSession(
-    repo: string | undefined, reviewArtifact: ReviewArtifact, reviewContext: ReviewRepoContext
-  ): ResolutionSessionContext {
-    if (!reviewArtifact.sessionId || !this.canForkStageSession('review', 'plan')) {
-      return this.startFreshResolutionSession('plan');
-    }
-    const reviewSession = this.scopeSessionContextToRepo(reviewContext.sessionContext, repo, reviewContext.primaryRepo);
-    const loadedSkills = reviewSession.resumeProviderSessionId ? reviewSession.loadedSkills ?? [] : [];
-    return { resumeProviderSessionId: reviewArtifact.sessionId, forkSession: true, loadedSkills };
-  }
-
-  private resolveResolutionImplementSession(
-    resolutionPlan: PlanArtifact, planSession: ResolutionSessionContext
-  ): ResolutionSessionContext {
-    if (!resolutionPlan.sessionId || !this.canForkStageSession('plan', 'implement')) {
-      return this.startFreshResolutionSession('implement');
-    }
-    const planSkills = getLoadedWfConfig().stages?.plan?.skills ?? [];
-    const priorSkills = planSession.resumeProviderSessionId ? planSession.loadedSkills : [];
-    const loadedSkills = [...new Set([...priorSkills, ...planSkills])];
-    return { resumeProviderSessionId: resolutionPlan.sessionId, forkSession: true, loadedSkills };
-  }
-
-  private startFreshResolutionSession(stage: string): ResolutionSessionContext {
-    const { backend } = this.resolveStageFingerprint(stage);
-    appendToLogFile('INFO', `issue.session.resolution-fresh reason=${backend}`, 'session');
+  private startFreshResolutionSession(stage: 'plan' | 'implement'): { loadedSkills: string[] } {
+    appendToLogFile('INFO', `issue.session.resolution-fresh stage=${stage}`, 'session');
     return { loadedSkills: [] };
-  }
-
-  private canForkStageSession(fromStage: string, toStage: string): boolean {
-    const from = this.resolveStageFingerprint(fromStage);
-    const to = this.resolveStageFingerprint(toStage);
-    return [from, to].every(({ provider, backend }) => provider === 'anthropic' && backend === 'cli');
   }
 
   /**

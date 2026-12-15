@@ -128,11 +128,11 @@ Two stage-specific behaviours key off the loaded skills: the plan stage runs eac
 
 Skill text is pasted into the prompt, so a skill the provider session already holds is not pasted again. Three rules decide what a prompt carries:
 
-- **First prompt**: skips skills in the resumed session's `loadedSkills`, but only when a resume ID is set. A new session, or a repo that does not resume, gets every skill in full. This applies to the implement stage and to the review-resolution plan, which forks the review's session on anthropic/cli (every other backend starts fresh) and sends a ``Follow the loaded skill: `a`.`` reminder for what it skipped.
+- **First prompt**: skips skills in the resumed session's `loadedSkills`, but only when a resume ID is set. A new session, or a repo that does not resume, gets every skill in full. This applies to the implement stage; the review-resolution plan and implement always start a new session and get every skill in full.
 - **Continuation passes**: re-send the full text, so a compacted session gets the skills back.
 - **Fix rounds**: send a one-line reminder, ``Follow the loaded skills: `a`, `b` and `c`.``, not the text.
 
-Only the primary repo forks or resumes the plan session in a multi-repo run. Every other repo starts its own session, so `scopeSessionContextToRepo` clears both the resume ID and `loadedSkills` for it. Without clearing `loadedSkills`, a non-primary repo's plan-step or design-conformance fix round would name plan-only skills that its session never received.
+Only the primary repo resumes the plan session in a multi-repo run. Every other repo starts its own session, so `scopeSessionContextToRepo` clears both the resume ID and `loadedSkills` for it. Without clearing `loadedSkills`, a non-primary repo's plan-step or design-conformance fix round would name plan-only skills that its session never received.
 
 ### Call Stacks
 

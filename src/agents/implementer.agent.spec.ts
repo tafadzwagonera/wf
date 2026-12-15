@@ -2203,30 +2203,6 @@ describe('ImplementerAgent', () => {
       expect(fixCall.options.loadedSkills).toEqual(['test-driven-development', 'coding-style']);
     });
 
-    it('forwards forkSession to the adapter on the first run and clears it in a verification fix round', async () => {
-      const configGet = configService.get as jest.Mock;
-      configGet.mockImplementation((key: string, fallback?: unknown) => {
-        if (key === 'stages.implement.provider') return 'anthropic';
-        if (key === 'stages.implement.verificationConditions') return undefined;
-        if (key === 'git.branchPrefixMapping') return { feature: 'feature', fix: 'bugfix', investigate: 'chore' };
-        return fallback;
-      });
-      const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify');
-      const options = {
-        trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true,
-        resumeProviderSessionId: 'plan-session', forkSession: true,
-      };
-      await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), options);
-      const resolved = { repoName: 'repo-a', repoDir: '/tmp/repo-a', repoFiles: ['repo-a/src/example.ts'], contextFiles: [] };
-
-      await (agent as any).runVerificationFixRound(
-        ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), options, resolved, 'fix prompt', 'forked-session',
-      );
-
-      expect(adapterSpy.mock.calls[0][0].options).toMatchObject({ resumeProviderSessionId: 'plan-session', forkSession: true });
-      expect(adapterSpy.mock.calls[1][0].options).toMatchObject({ resumeProviderSessionId: 'forked-session', forkSession: false });
-    });
-
     it('keeps every skill when there is no resume source', async () => {
       registerSkill({ id: 'test-driven-development', stages: ['plan', 'implement'] });
       const configGet = configService.get as jest.Mock;

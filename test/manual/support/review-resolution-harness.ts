@@ -4,13 +4,14 @@ import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { seedPlanArtifact } from './plan-artifact-seed';
 import type { PtyRunResult, PtyStep } from './plan-chat-pty-harness';
+import { readSkillContent } from '../../../src/skills/skill-content';
 
 export const projectRoot = path.resolve(__dirname, '../../..');
 export const distMainPath = path.join(projectRoot, 'dist', 'main.js');
 export const REPO_NAME = 'repo';
 export const CUSTOM_SOURCE_FILE = 'spec.md';
 
-export type ScenarioResponse = { text: string; editFile?: string; sessionId?: 'resumed' };
+export type ScenarioResponse = { text: string; editFile?: string };
 export type ScenarioRole = 'review' | 'plan' | 'implement';
 export type Scenario = Record<ScenarioRole, ScenarioResponse[]>;
 
@@ -56,9 +57,7 @@ const roleCount = fs.readFileSync(roleCountFile, 'utf8').length;
 const roleResponses = scenario[role];
 const response = roleResponses[Math.min(roleCount, roleResponses.length) - 1];
 const emit = (message) => console.log(JSON.stringify(message));
-const resumeFlagIndex = process.argv.indexOf('--resume');
-const resumedSessionId = resumeFlagIndex === -1 ? undefined : process.argv[resumeFlagIndex + 1];
-const sessionId = response.sessionId === 'resumed' ? resumedSessionId : 'sess-' + n;
+const sessionId = 'sess-' + n;
 if (response.editFile) {
   fs.appendFileSync(response.editFile, '// resolved\\n');
   emit({
@@ -150,16 +149,13 @@ export const buildReviewResponse = (issues: Record<string, unknown>[]): Scenario
   }),
 });
 
-export const buildResolutionPlanResponse = (
-  overrides: Record<string, unknown> = {}, response: Partial<ScenarioResponse> = {}
-): ScenarioResponse => ({
+export const buildResolutionPlanResponse = (): ScenarioResponse => ({
   text: JSON.stringify({
     action: 'fix', summary: 'Resolve review findings',
     steps: [{ description: 'Edit repo/greeter.js to fix the issue' }],
     estimatedComplexity: 'low', affectedFiles: [{ filePath: `${REPO_NAME}/greeter.js`, status: 'found' }],
-    affectedRepositories: [REPO_NAME], risks: [], ...overrides,
+    affectedRepositories: [REPO_NAME], risks: [],
   }),
-  ...response,
 });
 
 export const buildImplementResponse = (): ScenarioResponse => ({ text: 'done', editFile: 'greeter.js' });
@@ -185,6 +181,36 @@ export const listSpawnPrompts = (harness: ResolutionHarness): SpawnPrompt[] => f
     const text = fs.readFileSync(path.join(harness.tempRoot, `prompt-${spawn}.txt`), 'utf-8');
     return { spawn, role: classifyRole(text), text, resumes: /^--resume\n(sess-\d+)/m.exec(text)?.[1] };
   });
+
+export const LOADED_SKILL_TEXT = 'already loaded';
+export const LOADED_SKILL_REMINDER = 'Follow the loaded skill';
+
+export const resolutionErrorIssue = {
+  severity: 'error', risk: 1, message: 'greet is not friendly enough', file: 'greeter.js', line: 1,
+};
+
+export type SkillSections = { plan: string; implement: string };
+
+const loadSkillSection = async (skillId: string): Promise<string> => {
+  const content = await readSkillContent(skillId);
+  if (content === null) throw new Error(`SKILL.md not found for ${skillId}`);
+  return `## Skill: ${skillId}\n${content.trimEnd()}`;
+};
+
+export const loadSkillSections = async (): Promise<SkillSections> => ({
+  plan: await loadSkillSection('writing-plans'),
+  implement: await loadSkillSection('coding-style'),
+});
+
+export const hasNoLoadedSkillText = (prompt: SpawnPrompt | undefined): boolean =>
+  prompt !== undefined && !prompt.text.includes(LOADED_SKILL_REMINDER) && !prompt.text.includes(LOADED_SKILL_TEXT);
+
+export const startsNewSession = (prompt: SpawnPrompt | undefined): boolean =>
+  prompt !== undefined && prompt.resumes === undefined
+  && !/^--resume$/m.test(prompt.text) && !prompt.text.includes('--fork-session');
+
+export const describeSpawnPrompt = (prompt: SpawnPrompt | undefined): string =>
+  prompt ? `spawn ${prompt.spawn} (${prompt.role}) resumes ${prompt.resumes ?? 'nothing'}` : 'no prompt found';
 
 export const runIssueInPty = (
   harness: ResolutionHarness, steps: PtyStep[], timeoutSeconds = 120

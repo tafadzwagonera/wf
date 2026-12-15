@@ -626,7 +626,6 @@ type GeneratePlanParams = {
   conventions?: RepoConventionsContext;
   crossRepoPatterns?: CrossRepoContext;
   figmaLinks?: string[];
-  forkSession?: boolean;
   issueContent: string;
   planCorrelation?: PlanCorrelationResult;
   planQualityFeedback?: string[];
@@ -1673,7 +1672,6 @@ export class StageAgentService {
         stage: 'plan', prompt: await buildStagePlanPrompt(params, this.configService), systemPrompt: planSystemPrompt,
         repoDir: process.cwd(), readDirs: params.contextRepoDirs, onProgress: params.onProgress,
         priorStageSummary: params.priorStageSummary, resumeProviderSessionId: params.resumeProviderSessionId,
-        forkSession: params.forkSession,
         onSubAgentDispatches: count => { subAgentDispatches = (subAgentDispatches ?? 0) + count; },
         ...(screenshots.length ? { screenshots } : {}),
       });

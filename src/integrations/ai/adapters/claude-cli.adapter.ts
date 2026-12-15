@@ -503,7 +503,6 @@ const buildImplementCliArgs = (p: CliSessionParams) =>
     permissionMode: 'acceptEdits',
     addDirs: p.additionalRepoDirs.length > 0 ? p.additionalRepoDirs : undefined,
     sessionId: p.options.resumeProviderSessionId,
-    forkSession: p.options.forkSession,
     screenshots: p.uiDesignScreenshotPaths?.map(toScreenshot),
   });
 

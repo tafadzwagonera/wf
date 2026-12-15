@@ -631,7 +631,7 @@ describe('StageAgentService', () => {
     expect(result.plan.estimatedComplexity).toBe('high');
   });
 
-  it('forwards the resume id and forkSession to runStagePrompt when generating a plan', async () => {
+  it('forwards the resume id to runStagePrompt when generating a plan', async () => {
     const service = new StageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
@@ -641,12 +641,13 @@ describe('StageAgentService', () => {
     (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
 
     await service.generatePlan({
-      action: 'fix', issueContent: 'Fix callback handling', resumeProviderSessionId: 'review-session', forkSession: true,
+      action: 'fix', issueContent: 'Fix callback handling', resumeProviderSessionId: 'review-session',
     });
 
-    expect(mockRunStagePrompt).toHaveBeenCalledWith(
-      expect.objectContaining({ resumeProviderSessionId: 'review-session', forkSession: true })
-    );
+    expect(mockRunStagePrompt).toHaveBeenCalledTimes(1);
+    const runOptions = mockRunStagePrompt.mock.calls[0][0];
+    expect(runOptions.resumeProviderSessionId).toBe('review-session');
+    expect(runOptions).not.toHaveProperty('forkSession');
   });
 
   it('forwards onProgress callback to runStagePrompt when generating a plan', async () => {
@@ -1382,12 +1383,12 @@ describe('StageAgentService', () => {
       spawnCli.mockClear();
     });
 
-    it('passes the resume id and forkSession from generatePlan to the CLI runner arguments', async () => {
+    it('passes the resume id from generatePlan to the CLI runner arguments', async () => {
       const validResult = JSON.stringify({
         action: 'fix', summary: 'Test', steps: ['Step 1'], estimatedComplexity: 'low', affectedFiles: [], risks: [],
       });
       async function* fakeSpawn() {
-        yield { type: 'result', subtype: 'success', result: validResult, session_id: 'forked-session' };
+        yield { type: 'result', subtype: 'success', result: validResult, session_id: 'review-session' };
       }
       buildCliArgs.mockClear();
       spawnCli.mockReturnValue(fakeSpawn());
@@ -1395,10 +1396,12 @@ describe('StageAgentService', () => {
 
       const service = new StageAgentService(createCliConfigService());
       await service.generatePlan({
-        action: 'fix', issueContent: 'Fix it', resumeProviderSessionId: 'review-session', forkSession: true,
+        action: 'fix', issueContent: 'Fix it', resumeProviderSessionId: 'review-session',
       });
 
-      expect(buildCliArgs.mock.calls[0][0]).toMatchObject({ sessionId: 'review-session', forkSession: true });
+      expect(buildCliArgs).toHaveBeenCalled();
+      expect(buildCliArgs.mock.calls[0][0]).toMatchObject({ sessionId: 'review-session' });
+      expect(buildCliArgs.mock.calls[0][0].forkSession).toBeUndefined();
     });
 
     it('logs provider session ID when CLI backend returns one', async () => {

@@ -5120,16 +5120,7 @@ describe('IssueCommand', () => {
       expect(reviewArtifacts.at(-1)).toBe(second);
     });
 
-    describe('resolution stages continue the review provider session', () => {
-      const useResumableBackends = (command: unknown) => {
-        (command as any).configService.get = jest.fn((key: string, defaultValue?: unknown) => {
-          if (key === 'tracker') return 'jira';
-          if (key === 'ai.provider') return 'anthropic';
-          if (/^stages\.(?:plan|implement|review)\.backend$/.test(key)) return 'cli';
-          return defaultValue;
-        });
-      };
-
+    describe('resolution stages start new sessions', () => {
       const useStageBackend = (command: unknown, { provider, backend }: { provider: string; backend: string }) => {
         (command as any).configService.get = jest.fn((key: string, defaultValue?: unknown) => {
           if (key === 'tracker') return 'jira';
@@ -5155,62 +5146,31 @@ describe('IssueCommand', () => {
 
       afterEach(() => {
         jest.restoreAllMocks();
+        (getLoadedWfConfig as jest.Mock).mockReturnValue({ tracker: 'jira' });
       });
 
-      it('forks the review session for the plan and the plan session for the implement on anthropic/cli', async () => {
-        const first = { ...createMockReviewArtifact([errorIssue]), sessionId: 'review-session' };
-        const { command, planner, implementer } = await buildResolutionCommand([
-          first, createMockReviewArtifact([], 'second'),
-        ]);
-        useResumableBackends(command);
-        planner.execute.mockResolvedValue(resolutionPlanWithSession('resolution-plan-session'));
-        answer('resolve-all');
-
-        await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
-
-        expect(planner.execute.mock.calls[0][1]).toMatchObject({
-          resumeProviderSessionId: 'review-session', forkSession: true,
-        });
-        expect(implementer.execute.mock.calls[0][2]).toMatchObject({
-          resumeProviderSessionId: 'resolution-plan-session', forkSession: true,
-        });
-      });
-
-      it('logs the source and forked session ids for the plan and the implement', async () => {
-        const first = { ...createMockReviewArtifact([errorIssue]), sessionId: 'review-session' };
-        const { command, planner } = await buildResolutionCommand([first, createMockReviewArtifact([], 'second')]);
-        useResumableBackends(command);
-        planner.execute.mockResolvedValue(resolutionPlanWithSession('resolution-plan-session'));
-        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
-        answer('resolve-all');
-
-        await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
-
-        const messages = appendSpy.mock.calls.map(([, message]) => message);
-        expect(messages).toContain('issue.session.resolution-forked from=review-session to=resolution-plan-session');
-        expect(messages).toContainEqual(
-          expect.stringMatching(/^issue\.session\.resolution-forked from=resolution-plan-session to=\S+$/)
-        );
-      });
-
-      it('logs the backend when a resolution stage starts fresh', async () => {
+      it('logs the stage whenever a resolution stage starts fresh', async () => {
         const first = { ...createMockReviewArtifact([errorIssue]), sessionId: 'review-session' };
         const { command } = await buildResolutionCommand([first, createMockReviewArtifact([], 'second')]);
-        useStageBackend(command, { provider: 'anthropic', backend: 'agent' });
+        useStageBackend(command, { provider: 'anthropic', backend: 'cli' });
         const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
         answer('resolve-all');
 
         await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
 
         const messages = appendSpy.mock.calls.map(([, message]) => message);
-        expect(messages.filter(message => message === 'issue.session.resolution-fresh reason=agent')).toHaveLength(2);
+        expect(messages.filter(message => message.startsWith('issue.session.resolution-fresh'))).toEqual([
+          'issue.session.resolution-fresh stage=plan',
+          'issue.session.resolution-fresh stage=implement',
+        ]);
       });
 
       it.each([
+        { provider: 'anthropic', backend: 'cli' },
+        { provider: 'anthropic', backend: 'agent' },
         { provider: 'openai', backend: 'cli' },
         { provider: 'openai', backend: 'agent' },
-        { provider: 'anthropic', backend: 'agent' },
-      ])('starts fresh without forking on $provider/$backend', async ({ provider, backend }) => {
+      ])('starts new sessions and loads every skill on $provider/$backend', async ({ provider, backend }) => {
         const first = { ...createMockReviewArtifact([errorIssue]), sessionId: 'review-session' };
         const { command, planner, implementer } = await buildResolutionCommand([
           first, createMockReviewArtifact([], 'second'),
@@ -5219,21 +5179,28 @@ describe('IssueCommand', () => {
         planner.execute.mockResolvedValue(resolutionPlanWithSession('resolution-plan-session'));
         answer('resolve-all');
 
-        await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
+        await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext({
+          primaryRepo: 'repo-a',
+          sessionContext: { resumeProviderSessionId: 'review-session', loadedSkills: ['test-driven-development'] },
+        }), undefined);
 
+        expect(planner.execute).toHaveBeenCalledTimes(1);
         const planOptions = planner.execute.mock.calls[0][1];
-        const implementOptions = implementer.execute.mock.calls[0][2];
         expect(planOptions).not.toHaveProperty('resumeProviderSessionId');
         expect(planOptions).not.toHaveProperty('forkSession');
+        expect(planOptions.loadedSkills).toEqual([]);
+        expect(implementer.execute).toHaveBeenCalledTimes(1);
+        const implementOptions = implementer.execute.mock.calls[0][2];
         expect(implementOptions).not.toHaveProperty('resumeProviderSessionId');
         expect(implementOptions).not.toHaveProperty('forkSession');
+        expect(implementOptions.loadedSkills).toEqual([]);
       });
 
-      it('forks the review session again in round 2 instead of the round 1 plan session', async () => {
+      it('starts a fresh plan session again in round 2', async () => {
         const first = { ...createMockReviewArtifact([errorIssue]), sessionId: 'review-session' };
         const second = { ...createMockReviewArtifact([errorIssue], 'second'), sessionId: 'review-session-2' };
         const { command, planner } = await buildResolutionCommand([first, second, createMockReviewArtifact([], 'third')]);
-        useResumableBackends(command);
+        useStageBackend(command, { provider: 'anthropic', backend: 'cli' });
         planner.execute
           .mockResolvedValueOnce(resolutionPlanWithSession('round-1-plan-session'))
           .mockResolvedValueOnce(resolutionPlanWithSession('round-2-plan-session'));
@@ -5242,82 +5209,10 @@ describe('IssueCommand', () => {
         await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
 
         expect(planner.execute).toHaveBeenCalledTimes(2);
-        expect(planner.execute.mock.calls[1][1]).toMatchObject({
-          resumeProviderSessionId: 'review-session-2', forkSession: true,
-        });
-      });
-
-      afterEach(() => {
-        (getLoadedWfConfig as jest.Mock).mockReturnValue({ tracker: 'jira' });
-      });
-
-      it('resumes the review session for the plan and the plan session for the implement, skipping loaded skills', async () => {
-        const first = { ...createMockReviewArtifact([errorIssue]), sessionId: 'review-session' };
-        const { command, planner, implementer } = await buildResolutionCommand([
-          first, createMockReviewArtifact([], 'second'),
-        ]);
-        useResumableBackends(command);
-        planner.execute.mockResolvedValue({
-          plan: {
-            action: 'fix', summary: 'p', estimatedComplexity: 'low', steps: [],
-            affectedFiles: ['repo-a/src/a.ts'], affectedRepositories: ['repo-a'],
-          },
-          action: 'fix', path: '/p.json', sessionId: 'resolution-plan-session',
-        });
-        answer('resolve-all');
-
-        await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext({
-          primaryRepo: 'repo-a',
-          sessionContext: {
-            resumeProviderSessionId: 'review-session',
-            loadedSkills: ['test-driven-development', 'coding-style'],
-          },
-        }), undefined);
-
-        expect(planner.execute).toHaveBeenCalledTimes(1);
-        expect(planner.execute.mock.calls[0][1]).toMatchObject({
-          resumeProviderSessionId: 'review-session', loadedSkills: ['test-driven-development', 'coding-style'],
-        });
-        expect(implementer.execute).toHaveBeenCalledTimes(1);
-        expect(implementer.execute.mock.calls[0][2]).toMatchObject({
-          resumeProviderSessionId: 'resolution-plan-session',
-          loadedSkills: ['test-driven-development', 'coding-style', 'writing-plans'],
-        });
-      });
-
-      it('starts fresh sessions and loads every skill when the plan backend cannot resume', async () => {
-        const first = { ...createMockReviewArtifact([errorIssue]), sessionId: 'review-session' };
-        const { command, planner, implementer } = await buildResolutionCommand([
-          first, createMockReviewArtifact([], 'second'),
-        ]);
-        answer('resolve-all');
-
-        await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext({
-          sessionContext: { resumeProviderSessionId: 'review-session', loadedSkills: ['test-driven-development'] },
-        }), undefined);
-
-        expect(planner.execute).toHaveBeenCalledTimes(1);
-        expect(planner.execute.mock.calls[0][1]).not.toHaveProperty('resumeProviderSessionId');
-        expect(planner.execute.mock.calls[0][1].loadedSkills).toEqual([]);
-        expect(implementer.execute).toHaveBeenCalledTimes(1);
-        expect(implementer.execute.mock.calls[0][2]).not.toHaveProperty('resumeProviderSessionId');
-        expect(implementer.execute.mock.calls[0][2].loadedSkills).toEqual([]);
-      });
-
-      it('resumes the review session but loads every skill when the review itself ran in a fresh session', async () => {
-        const first = { ...createMockReviewArtifact([errorIssue]), sessionId: 'review-session' };
-        const { command, planner } = await buildResolutionCommand([first, createMockReviewArtifact([], 'second')]);
-        useResumableBackends(command);
-        answer('resolve-all');
-
-        await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext({
-          sessionContext: { loadedSkills: ['test-driven-development'] },
-        }), undefined);
-
-        expect(planner.execute).toHaveBeenCalledTimes(1);
-        expect(planner.execute.mock.calls[0][1]).toMatchObject({
-          resumeProviderSessionId: 'review-session', loadedSkills: [],
-        });
+        const roundTwoOptions = planner.execute.mock.calls[1][1];
+        expect(roundTwoOptions).not.toHaveProperty('resumeProviderSessionId');
+        expect(roundTwoOptions).not.toHaveProperty('forkSession');
+        expect(roundTwoOptions.loadedSkills).toEqual([]);
       });
     });
 
