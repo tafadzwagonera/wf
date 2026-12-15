@@ -9,6 +9,7 @@ import * as logFileWriter from '../logger/log-file-writer';
 import { findConfigReadClusters } from './find-existing-resolvers';
 import type { NodeInfra, TestInfraContext } from '../types/detection.schema';
 import { formatRunnerInvocation } from './verification-commands';
+import { planStepPrinciples } from '../../integrations/ai/prompt-fragments';
 
 jest.mock('./find-existing-resolvers');
 
@@ -977,8 +978,44 @@ describe('validatePlanQuality — precise triggers', () => {
     'Keep the helper as it was before the refactor',
     'Rename `A` → `B` in src/a.ts',
     'Rename `A` -> `B` in src/a.ts',
+    'Break the cycle without moving any type. Change imports in src/a.ts.',
+    'Update imports of the types moved there by step 0: A, B and C.',
+    'Do not move the helper.',
+    'Never rename the export.',
+    'Never  rename the export.',
+    'Never\trename the export.',
+    'Never\nrename the export.',
+    'The helper was moved in step 1.',
+    'The types were moved in step 0.',
+    'The file has been renamed in step 2.',
+    'The helper is already moved.',
+    'Update imports of the types moved here by step 0.',
+    "Don't move the helper.",
+    'Don’t move the helper.',
+    "The step doesn't rename the export.",
+    "We didn't refactor the parser.",
+    "You can't move the config loader.",
+    "It won't rename the file.",
+    'The planner cannot move the type.',
+    'Update the imports moved by step 2.',
   ])('does not flag the replacement-target rule for: %s', step => {
     expect(renameViolations(step)).toEqual([]);
+  });
+
+  it.each([
+    'Move there',
+    'Move here',
+  ])('flags a bare imperative relocation: %s', step => {
+    expect(renameViolations(step)).toHaveLength(1);
+  });
+
+  it('accepts the planner prompt relocation example', () => {
+    const exampleMatch = /Move `[^`]+` to `[^`]+`/.exec(planStepPrinciples);
+    expect(exampleMatch).not.toBeNull();
+    if (!exampleMatch) {
+      throw new Error('Expected to find example in planStepPrinciples');
+    }
+    expect(renameViolations(exampleMatch[0])).toEqual([]);
   });
 
   it('suppresses the replacement-target rule with a waiver', () => {
@@ -1220,6 +1257,9 @@ describe('validatePlanQuality — precise triggers', () => {
     'Renames AuthService in src/a.ts',
     'Renaming AuthService in src/a.ts',
     'Moved the helper in src/a.ts',
+    'Move the helper in src/a.ts.',
+    'Refactor by step 2.',
+    'Refactor by step order.',
   ])('flags the inflected verb without a target: %s', description => {
     expect(renameViolations(description).map(v => v.ruleId)).toEqual(['rename-target-required']);
   });
@@ -1227,6 +1267,7 @@ describe('validatePlanQuality — precise triggers', () => {
   it.each([
     'Renamed `A` to `B` in src/a.ts',
     'Moves `a.ts` into `lib/a.ts`',
+    'Move src/a.ts to src/lib/a.ts',
   ])('accepts the inflected verb with a target: %s', description => {
     expect(renameViolations(description)).toEqual([]);
   });

@@ -115,6 +115,8 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
        the entry "bash -c '! git grep -I -i -q -F OLD_FLAG'".
      - \`rename-target-required\`: write a replacement step as 'Rename \`Old\` to \`New\` in path' and add the
        needle entry for \`Old\` (waive with \`rename-target-required\`).
+       A relocation step names its destination, as in 'Move \`X\` to \`src/lib/x.ts\`'.
+       A step that describes earlier work or rules a change out avoids the words rename, move and refactor.
      - \`test-call-assertion-required\`: end a spec step that mocks a collaborator with
        'asserted called after the act step, arguments read from \`mock.calls\`'. Example: 'Write src/a.spec.ts using
        \`jest.fn\` for the client, with the client asserted called after the act step, arguments read from
