@@ -27,8 +27,7 @@ interface ValidatePlanQualityParams {
 
 const renameVerbSource = '(?:renam(?:e|es|ed|ing)|mov(?:e|es|ed|ing)|refactor(?:s|ed|ing)?)';
 const RENAME_STEP_PATTERN
-  = new RegExp(`(?<!\\b(?:the|a|before|after|without|not|never|cannot|(?:do|does|did|ca|wo)n['’]t|already|was|were|been)\\s)\\b${renameVerbSource}\\b`
-    + '(?!\\s+(?:nothing|none|no)\\b)(?!(?<=ed)\\s+(?:there|here|by\\s+step\\s+\\d+)\\b)', 'i');
+  = new RegExp(`(?<!\\b(?:the|a|before|after)\\s)\\b${renameVerbSource}\\b(?!\\s+(?:nothing|none|no)\\b)`, 'i');
 const INLINE_COMMAND_PATTERN = /^(node -e|sh -c|bash -c)\s/;
 const PYTHON_COMMAND_PATTERN = /^(pytest|python -m pytest)\b/;
 const GO_COMMAND_PATTERN = /^go (test|vet)\b/;
@@ -246,8 +245,7 @@ const normalizeRepoLocalVerificationCommand = (command: string, affectedReposito
 const renameViolationMessage = (stepNumber: number, step: string): string =>
   `Step ${stepNumber} must state the replacement target explicitly: "${renameClause(step)}". `
   + 'Write it as "Rename `Old` to `New` in <path>", '
-  + `or waive it with a verification.waivers entry with id "${RENAME_RULE_ID}". `
-  + 'A step that only relocates a file or declaration must name its destination with "to <path>".';
+  + `or waive it with a verification.waivers entry with id "${RENAME_RULE_ID}".`;
 
 // eslint-disable-next-line max-lines-per-function
 const detectRenameViolations = (
