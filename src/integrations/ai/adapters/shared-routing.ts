@@ -244,7 +244,8 @@ export const noChangeInstruction
 export const planProblemInstruction
   = 'Only when a plan step cannot or should not be implemented as written, include a final-message line '
     + '`PLAN-PROBLEM: <step number from the Plan steps list> | <reason> | <what you did instead>` '
-    + 'with a non-empty reason and alternative.';
+    + 'with a non-empty reason and alternative. '
+    + 'Before reporting a step as blocked by a tool, sandbox or permission limit, try the action and quote its exact error, so a guessed limit does not stop the run.';
 
 export const headlessOperationInstruction
   = headlessPipelineInstruction
@@ -434,6 +435,7 @@ const buildImplementerEditingRuleLines = (t: ImplementerToolNames): string[] => 
   'Modify existing functions in place rather than duplicating them — this applies to constructors, methods, and standalone functions.',
   'Fix lint violations in every file you touch rather than suppressing them with eslint-disable comments — suppression masks real problems.',
   'Before creating a file not listed in "Files to implement", check whether any verification command contains an inline allowlist of file paths. If one does, the new file must not trip it: the verification whitelist is frozen for this session, so a check that catches an unplanned file blocks you.',
+  'Move or rename files with plain `mv`, or by writing the new path and deleting the old one. Run no git command that writes to .git (`git mv`, `git add`, `git rm`), because the sandbox blocks it and wf stages changes after you finish.',
   consolidateStateRule,
   generatedNamingGuidance,
 ];

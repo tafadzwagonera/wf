@@ -120,6 +120,16 @@ describe('buildPlanContext', () => {
     expect(rules).toContain('verification whitelist is frozen');
   });
 
+  it('tells the implementer to move files without git commands that write to .git', () => {
+    const rules = buildImplementerRulesSection({
+      read: 'Read', write: 'Write', edit: 'Edit', search: 'Grep', glob: 'Glob', verify: 'Bash',
+    });
+    expect(rules).toContain('Move or rename files with plain `mv`');
+    expect(rules).toContain('git mv');
+    expect(rules).toContain('Run no git command that writes to .git');
+    expect(rules).toContain('`git rm`');
+  });
+
   it('tells the implementer to search broadly, not with word-boundary-only patterns', () => {
     const rules = buildImplementerRulesSection({
       read: 'Read', write: 'Write', edit: 'Edit', search: 'Grep', glob: 'Glob', verify: 'Bash',
@@ -844,6 +854,10 @@ describe('plan problem reports', () => {
   describe('instruction wording', () => {
     it('names the report format', () => {
       expect(planProblemInstruction).toContain('PLAN-PROBLEM: <step number');
+    });
+
+    it('requires running a command and quoting its error before blaming a tool limit', () => {
+      expect(planProblemInstruction).toContain('try the action and quote its exact error');
     });
 
     it('is carried by the continuation tail', () => {

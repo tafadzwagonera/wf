@@ -16,7 +16,7 @@ import { ConversationService } from '../integrations/ai/conversation/conversatio
 import { ConversationContext, WorkflowStage as ConvWorkflowStage } from '../integrations/ai/conversation/interfaces';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
 import { buildTicketMarkdownPreview } from '../common/preview/preview.helpers';
-import { ValidationError } from '../common/utils/errors';
+import { ExecutionError, ValidationError } from '../common/utils/errors';
 import { parsePositiveIntegerFlag } from './parse-positive-integer-flag';
 import { assertUsableBranchNamePattern } from '../integrations/git/branch-name';
 import { resolveCommitPolicy } from '../common/utils/implement-commit-policy';
@@ -238,6 +238,14 @@ type ResolveReviewIssuesArgs = {
   reviewArtifact: ReviewArtifact;
   severityFilter: ReviewSeverityFilter;
   reviewContext: ReviewRepoContext;
+};
+
+const assertNoUnresolvedPlanProblems = (implementerResult: ImplementerResult | undefined): void => {
+  if (implementerResult?.type !== 'implementation' || implementerResult.hasChanges) return;
+  const problems = implementerResult.planProblems ?? [];
+  if (problems.length === 0) return;
+  const reasons = problems.map(problem => `step ${problem.step}: ${problem.reason}`).join('; ');
+  throw new ExecutionError(`Implementation made no changes and reported plan problems — ${reasons}`);
 };
 
 const buildResolutionHistory = (
@@ -937,6 +945,8 @@ export class IssueCommand extends CommandRunner {
       ctx.repos = result.expandedRepos;
       if (result.earlyReturn) return { sessionState, earlyReturn: true };
     }
+
+    assertNoUnresolvedPlanProblems(implementerResult);
 
     const skipReview = implementerResult?.type === 'implementation'
       && !implementerResult.hasChanges;

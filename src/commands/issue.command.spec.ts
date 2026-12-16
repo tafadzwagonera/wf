@@ -2584,6 +2584,36 @@ describe('IssueCommand', () => {
       expect(logCalls.some(msg => msg.includes('Skipping review'))).toBe(true);
     });
 
+    it('fails the run when implementation made no changes and reported plan problems', async () => {
+      const mockOrchestrator = {
+        fetcher: {
+          loadFromDisk: jest.fn().mockReturnValue({
+            ticketKey: 'PROJ-SKIP', content: '# PROJ-SKIP\n\nTest',
+            path: path.join('/tmp/consumer-app', 'jira', 'PROJ-SKIP.md'),
+          }),
+        },
+        implementer: {
+          execute: jest.fn().mockResolvedValue({
+            type: 'implementation', hasChanges: false, branchName: null,
+            sessionId: undefined, verificationOutcomes: [],
+            planProblems: [{ step: 1, reason: 'git mv is blocked', instead: 'left the tree unchanged' }],
+          }),
+        },
+        reviewer: { execute: jest.fn(), persistArtifact: jest.fn() },
+      };
+
+      const command = await buildTestCommand(mockOrchestrator);
+      stubFs();
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
+      const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      await command.run([planFilename], { from: 'implement', to: 'review' });
+
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(consoleErrorSpy.mock.calls.map(call => call.join(' ')).join('\n')).toContain('git mv is blocked');
+    });
+
     it('runs review normally when implementerResult.hasChanges is true', async () => {
       const mockReviewerExecute = jest.fn().mockResolvedValue(null);
       const mockOrchestrator = {
