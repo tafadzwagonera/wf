@@ -3,8 +3,8 @@ import { parseJiraApiMode, setJiraApiModeOverride } from '../integrations/jira/j
 import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
 import type { PlanRisk } from '../common/types/ai.schema';
 import { formatPlanRisk } from '../common/utils/plan-risk';
-import { formatApprovalVerdict } from '../review/derive-approval';
-import { formatIssueSeverityLabel } from '../review/risk-adjusted-severity';
+import { formatApprovalVerdict } from '../common/presentation/approval-verdict';
+import { formatIssueSeverityLabel } from '../common/utils/risk-adjusted-severity';
 import {
   buildReviewResolutionTicket, filterReviewIssues, type ReviewSeverityFilter,
 } from '../review/build-review-resolution-ticket';

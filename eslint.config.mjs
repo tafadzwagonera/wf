@@ -84,6 +84,18 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/integrations/**/*.ts'],
+    ignores: ['**/*.spec.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{
+          group: ['**/review/**', '**/agents/**', '**/commands/**', '**/workflows/**'],
+          message: 'src/integrations is the lowest layer; import shared types from src/common or receive behaviour through an injected token.',
+        }],
+      }],
+    },
+  },
+  {
     files: [
       'src/main.ts',
       'src/bootstrap/anchor-repo.ts',

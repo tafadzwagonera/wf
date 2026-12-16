@@ -25,7 +25,7 @@ import type {
   ImplementerBackend,
   VerificationScript,
   VerificationOutcome,
-} from '../../../agents/interfaces';
+} from '../../../common/types/agent.schema';
 import { loadAnthropicAgentSdk } from './load-anthropic-agent-sdk';
 import { isNodeOnPath, locateClaudeExecutable } from './locate-claude-executable';
 import { isSeaRuntime } from '../../../common/utils/runtime-assets';

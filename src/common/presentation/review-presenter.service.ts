@@ -2,10 +2,10 @@ import { Injectable, Optional } from '@nestjs/common';
 import { ConsolaService } from './consola.service';
 import { colors, provenanceColors } from './theme';
 import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
-import { formatApprovalVerdict } from '../../review/derive-approval';
+import { formatApprovalVerdict } from './approval-verdict';
 import {
   formatIssueSeverityLabel, isBlockingIssue, resolveDisplayedSeverity,
-} from '../../review/risk-adjusted-severity';
+} from '../utils/risk-adjusted-severity';
 import { formatEvidenceCitation, formatIssueFileLocation } from '../types/review.schema';
 import { formatReviewCallStack, formatReviewStateTransition } from '../../integrations/ai/review-trace';
 import type { CodeIssue, CodeReview } from '../types/review.schema';

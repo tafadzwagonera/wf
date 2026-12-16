@@ -22,7 +22,6 @@ import {
   collectConventionalScopes,
   buildKnownScopesLine,
 } from '../../common/utils/commit-diff-stat';
-import { postProcessCodeReview } from '../../review/code-review-post-processing';
 import { colors } from '../../common/presentation/theme';
 import { buildSkillPromptFragment } from '../../skills';
 import {
@@ -77,7 +76,12 @@ import {
   buildPlanReferenceExample,
   buildQualityRetryFeedback,
 } from './prompt-fragments';
-import { UiDesignScreenshotsStageService } from '../../review/ui-design-screenshots-stage.service';
+import {
+  CODE_REVIEW_POST_PROCESSOR,
+  UI_SCREENSHOT_ENCODER,
+  type CodeReviewPostProcessor,
+  type UiScreenshotEncoder,
+} from './review-injection.tokens';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
 import { agentStageNameSchema } from '../../common/types/agent.schema';
 import { estimateLlmCostUsd } from './llm-cost';
@@ -105,7 +109,6 @@ export type {
   ResolutionPlan,
   PlanModelOutput,
 } from '../../common/types/ai.schema';
-export type { CodeIssue, CodeReview } from '../../common/types/review.schema';
 export { REVIEW_VERDICT_APPROVED, REVIEW_VERDICT_CHANGES_REQUESTED } from '../../common/types/review.schema';
 
 const DEFAULT_PLAN_MAX_TOKENS = 16384 as const;
@@ -1037,8 +1040,8 @@ const resolveStageModel = (configService: ConfigService, stage: string): string 
 @Injectable()
 export class AiService {
   @Optional()
-  @Inject(UiDesignScreenshotsStageService)
-  private readonly uiDesignScreenshotsStageService?: UiDesignScreenshotsStageService;
+  @Inject(UI_SCREENSHOT_ENCODER)
+  private readonly encodeScreenshots?: UiScreenshotEncoder;
 
   @Optional()
   @Inject(STAGE_AGENT_SERVICE_TOKEN)
@@ -1047,7 +1050,8 @@ export class AiService {
   constructor(
     private readonly logger: LoggerService,
     @Inject(LLM_ADAPTER) private readonly adapter: LlmAdapter,
-    private readonly configService: ConfigService
+    private readonly configService: ConfigService,
+    @Inject(CODE_REVIEW_POST_PROCESSOR) private readonly postProcessCodeReview: CodeReviewPostProcessor
   ) {}
 
   async execute(request: AIRequest): Promise<AIResponse> {
@@ -1162,8 +1166,12 @@ export class AiService {
 
   private encodeUiScreenshots(context?: Record<string, unknown>): UiDesignScreenshot[] {
     const paths = context?.uiDesignScreenshots as string[] | undefined;
-    if (!paths?.length || !this.uiDesignScreenshotsStageService) return [];
-    return this.uiDesignScreenshotsStageService.encodeFromPaths(paths).screenshots;
+    if (!paths?.length) return [];
+    if (!this.encodeScreenshots) {
+      this.logger.warn(`UI_SCREENSHOT_ENCODER is not provided; skipping ${paths.length} UI design screenshot(s)`);
+      return [];
+    }
+    return this.encodeScreenshots(paths);
   }
 
   /**
@@ -1492,7 +1500,7 @@ export class AiService {
     const raw = parseJsonResponse<unknown>(content);
     logRawReviewTrace(raw);
     const parsed = codeReviewModelOutputSchema.parse(raw);
-    const processedReview = postProcessCodeReview(sanitizeCodeReviewTrace(parsed, diff), diff);
+    const processedReview = this.postProcessCodeReview(sanitizeCodeReviewTrace(parsed, diff), diff);
     return { ...processedReview.review, executionMode: 'standard', repairStrategy: 'validation' };
   }
 

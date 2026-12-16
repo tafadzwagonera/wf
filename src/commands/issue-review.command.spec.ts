@@ -27,9 +27,9 @@ jest.mock('../config/wf-config-loader', () => ({
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { IssueReviewCommand } from './issue-review.command';
+import type { CodeReview } from '../common/types/review.schema';
 import {
   AiService,
-  CodeReview,
   REVIEW_VERDICT_APPROVED,
   REVIEW_VERDICT_CHANGES_REQUESTED,
 } from '../integrations/ai/ai.service';

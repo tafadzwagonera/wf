@@ -22,7 +22,7 @@ import type { z } from 'zod';
 import type { WfImplementStageModelRoutingThresholdsConfig } from '../../../common/types/config.schema';
 
 export type PlanPhase = z.infer<typeof planPhaseSchema>;
-import type { VerificationScript, ModelRouting } from '../../../agents/interfaces';
+import type { VerificationScript, ModelRouting } from '../../../common/types/agent.schema';
 import type { BuildTaskBriefParams, BuildPlanContextParams, PlanProblem } from '../../../common/types/agent.schema';
 export type { BuildTaskBriefParams, BuildPlanContextParams } from '../../../common/types/agent.schema';
 

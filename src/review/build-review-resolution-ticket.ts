@@ -5,7 +5,7 @@ import type { CodeIssue } from '../common/types/review.schema';
 import { formatEvidenceCitation, formatIssueFileLocation } from '../common/types/review.schema';
 import { normalizeFileEntries } from '../integrations/ai/ai.service';
 import { formatPlanRisk } from '../common/utils/plan-risk';
-import { formatIssueSeverityLabel, resolveDisplayedSeverity } from './risk-adjusted-severity';
+import { formatIssueSeverityLabel, resolveDisplayedSeverity } from '../common/utils/risk-adjusted-severity';
 
 export type ReviewSeverityFilter = 'all' | 'errors-warnings';
 

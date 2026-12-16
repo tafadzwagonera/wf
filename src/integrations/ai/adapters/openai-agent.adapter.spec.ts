@@ -19,7 +19,7 @@ import {
 } from './openai-agent.adapter';
 import { detectMechanicalTask, planProblemInstruction } from './shared-routing';
 import { loadAiContextConfig } from './load-ai-context-config';
-import type { VerificationScript } from '../../../agents/interfaces';
+import type { VerificationScript } from '../../../common/types/agent.schema';
 import type { PlanStep } from '../../../common/types/ai.schema';
 import { createTempDir as createManagedTempDir } from '../../../common/testing/temp-dir';
 

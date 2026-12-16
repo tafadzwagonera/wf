@@ -3,25 +3,25 @@ import { ConfigService } from '@nestjs/config';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
+import type { CodeIssueSeverity, CodeReview } from '../../common/types/review.schema';
 import {
   AiService,
-  CodeReview,
   requireAiResponseContent,
 } from '../../integrations/ai/ai.service';
-import type { CodeIssueSeverity } from '../../common/types/review.schema';
 import { patternGroundingRule } from '../../integrations/ai/prompt-fragments';
 import { formatReviewCallStack, formatReviewStateTransition } from '../../integrations/ai/review-trace';
 import { ReviewArtifact, TicketArtifact } from '../../agents/interfaces';
 import { StageAgentService, buildSanitisedJsonSchema } from '../../integrations/ai/stage-agent.service';
 import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
-import { deriveApproval, formatApprovalVerdict } from '../../review/derive-approval';
+import { formatApprovalVerdict } from '../../common/presentation/approval-verdict';
+import { deriveApproval } from '../../review/derive-approval';
 import { ModelApprovalService } from '../../review/model-approval.service';
 import { listDeletedDiffFiles } from '../../common/utils/commit-diff-stat';
 import { verifyReviewEvidence } from '../../review/verify-review-evidence';
 import type { ReadFileLines } from '../../review/verify-review-evidence';
 import { batchSummarySchema } from '../../common/types/batch-summary.schema';
 import { formatEvidenceCitation, formatIssueFileLocation } from '../../common/types/review.schema';
-import { formatIssueSeverityLabel } from '../../review/risk-adjusted-severity';
+import { formatIssueSeverityLabel } from '../../common/utils/risk-adjusted-severity';
 import {
   splitDiffByFile,
   summariseDiff,

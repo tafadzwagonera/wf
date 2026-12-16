@@ -18,7 +18,7 @@ import type {
   ImplementerBackend,
   VerificationScript,
   VerificationOutcome,
-} from '../../../agents/interfaces';
+} from '../../../common/types/agent.schema';
 import {
   printVerificationReport, getEnforcedFailures,
   advanceVerificationStall, buildVerificationFixPrompt, runProgrammaticVerification, type FailureSetHistory,

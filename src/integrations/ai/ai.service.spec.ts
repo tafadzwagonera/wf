@@ -1,5 +1,10 @@
+import { postProcessCodeReview } from '../../review/code-review-post-processing';
 import { ConfigService } from '@nestjs/config';
-import { AiService, parseJsonResponse, sanitizeCodeReviewTrace } from './ai.service';
+import {
+  AiService,
+  parseJsonResponse,
+  sanitizeCodeReviewTrace,
+} from './ai.service';
 import { LoggerService } from '../../common/logger/logger.service';
 import type { LlmAdapter } from './llm-adapter.interface';
 import { AiProviderError } from '../../common/utils/errors';
@@ -52,6 +57,9 @@ describe('trace diagnostics', () => {
     expect(mockAppendToLogFile.mock.calls[0][1]).toContain(`cleared=${!retained}`);
   });
 });
+
+const createAiService = (logger: LoggerService, adapter: LlmAdapter, configService: ConfigService): AiService =>
+  new AiService(logger, adapter, configService, postProcessCodeReview);
 
 describe('AiService', () => {
   const mockLogger = {
@@ -116,6 +124,20 @@ describe('AiService', () => {
       executeWithHistory: jest.fn().mockResolvedValue({ content: 'ok' }),
     }) as unknown as jest.Mocked<LlmAdapter>;
 
+  it('applies the constructor-injected post-processor to the parsed review', () => {
+    const postProcessor = jest.fn(postProcessCodeReview);
+    const service = new AiService(mockLogger, createAdapter(), createConfigService(), postProcessor);
+    const diff = '+function save() { return 1; }';
+    const payload = JSON.stringify({
+      summary: 'ok', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
+    });
+
+    (service as any).parseAndProcessReviewContent(payload, diff);
+
+    expect(postProcessor).toHaveBeenCalledTimes(1);
+    expect(postProcessor.mock.calls[0][1]).toBe(diff);
+  });
+
   describe('raw review diagnostics', () => {
     afterEach(() => {
       jest.restoreAllMocks();
@@ -124,7 +146,7 @@ describe('AiService', () => {
     it.each([true, false])('logs raw fields before %s validation', accepted => {
       const { appendToLogFile: mockAppendToLogFile } = jest.requireMock('../../common/logger/log-file-writer');
       mockAppendToLogFile.mockClear();
-      const service = new AiService(mockLogger, createAdapter(), createConfigService());
+      const service = createAiService(mockLogger, createAdapter(), createConfigService());
       const raw = {
         summary: 'ok', issues: [], suggestions: [], approved: true, traceProvenance: 'best-effort',
         callStack: accepted ? [{ frame: 'save()' }] : [], stateTransition: { steps: [{ frame: 'save()' }] },
@@ -154,7 +176,7 @@ describe('AiService', () => {
 
   describe('provider naming', () => {
     it('returns OpenAI display and short names when ai.provider is openai', () => {
-      const service = new AiService(mockLogger, createAdapter(), createConfigService());
+      const service = createAiService(mockLogger, createAdapter(), createConfigService());
 
       expect(service.getProviderDisplayName()).toBe('OpenAI');
       expect(service.getProviderShortName()).toBe('OpenAI');
@@ -162,37 +184,37 @@ describe('AiService', () => {
 
     describe('stage-aware provider names', () => {
       it('returns Gemini short name when stage is review with ai.stages.review.provider override', () => {
-        const service = new AiService(mockLogger, createAdapter(), createConfigService());
+        const service = createAiService(mockLogger, createAdapter(), createConfigService());
 
         expect(service.getProviderShortName('review')).toBe('Gemini');
       });
 
       it('returns Google Gemini display name when stage is review with ai.stages.review.provider override', () => {
-        const service = new AiService(mockLogger, createAdapter(), createConfigService());
+        const service = createAiService(mockLogger, createAdapter(), createConfigService());
 
         expect(service.getProviderDisplayName('review')).toBe('Google Gemini');
       });
 
       it('returns Claude short name when stage is implement with stages.implement.provider override', () => {
-        const service = new AiService(mockLogger, createAdapter(), createConfigService());
+        const service = createAiService(mockLogger, createAdapter(), createConfigService());
 
         expect(service.getProviderShortName('implement')).toBe('Claude');
       });
 
       it('returns Anthropic Claude display name when stage is implement with stages.implement.provider override', () => {
-        const service = new AiService(mockLogger, createAdapter(), createConfigService());
+        const service = createAiService(mockLogger, createAdapter(), createConfigService());
 
         expect(service.getProviderDisplayName('implement')).toBe('Anthropic Claude');
       });
 
       it('falls back to global OpenAI short name when stage is plan with no override configured', () => {
-        const service = new AiService(mockLogger, createAdapter(), createConfigService());
+        const service = createAiService(mockLogger, createAdapter(), createConfigService());
 
         expect(service.getProviderShortName('plan')).toBe('OpenAI');
       });
 
       it('falls back to global OpenAI display name when stage is plan with no override configured', () => {
-        const service = new AiService(mockLogger, createAdapter(), createConfigService());
+        const service = createAiService(mockLogger, createAdapter(), createConfigService());
 
         expect(service.getProviderDisplayName('plan')).toBe('OpenAI');
       });
@@ -202,7 +224,7 @@ describe('AiService', () => {
   describe('stage overrides', () => {
     it('routes review requests to the configured explicit stage target', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.reviewCode('diff', ['guideline']);
 
@@ -216,7 +238,7 @@ describe('AiService', () => {
 
     it('routes commit requests to the configured explicit stage target', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.execute({
         prompt: 'commit',
@@ -234,7 +256,7 @@ describe('AiService', () => {
 
     it('fails fast when only a model override is provided', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(
         service.execute({
@@ -247,7 +269,7 @@ describe('AiService', () => {
 
     it('rejects an override pair whose model prefix belongs to another provider', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(
         service.execute({ prompt: 'commit', stage: 'commit', provider: 'anthropic', model: 'gpt-5.4' })
@@ -257,7 +279,7 @@ describe('AiService', () => {
 
     it('accepts matched and unknown-prefix override pairs', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.execute({ prompt: 'commit', stage: 'commit', provider: 'openai', model: 'gpt-5.4' });
       await service.execute({ prompt: 'commit', stage: 'commit', provider: 'anthropic', model: 'custom-model' });
@@ -282,7 +304,7 @@ describe('AiService', () => {
         }),
         executeWithHistory: jest.fn().mockResolvedValue({ content: 'ok' }),
       } as unknown as jest.Mocked<LlmAdapter>;
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const plan = await service.generatePlan('fix', '# PROJ-123: Fix', { affectedRepositories: ['repo-a'] });
 
@@ -303,7 +325,7 @@ describe('AiService', () => {
         }),
         executeWithHistory: jest.fn().mockResolvedValue({ content: 'ok' }),
       } as unknown as jest.Mocked<LlmAdapter>;
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const plan = await service.generatePlan('fix', '# PROJ-123: Fix', { affectedRepositories: ['repo-a'] });
 
@@ -343,7 +365,7 @@ describe('AiService', () => {
         }),
         executeWithHistory: jest.fn().mockResolvedValue({ content: 'ok' }),
       } as unknown as jest.Mocked<LlmAdapter>;
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const plan = await service.generatePlan('fix', '# PROJ-123: Fix criteria resolution', {
         affectedRepositories: ['repo-a'],
@@ -411,7 +433,7 @@ describe('AiService', () => {
           return key in values ? values[key] : defaultValue;
         }),
       } as unknown as ConfigService;
-      const service = new AiService(mockLogger, adapter, configService);
+      const service = createAiService(mockLogger, adapter, configService);
 
       await service.generatePlan('fix', '# PROJ-123: Fix criteria resolution', {
         affectedRepositories: ['repo-a'],
@@ -439,7 +461,7 @@ describe('AiService', () => {
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.generatePlan('fix', '# PROJ-123: Fix criteria resolution', {
         affectedRepositories: ['repo-a'],
@@ -552,7 +574,7 @@ describe('AiService', () => {
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.generatePlan('fix', '# PROJ-456', {
         affectedRepositories: ['repo-a'],
@@ -584,7 +606,7 @@ describe('AiService', () => {
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.generatePlan('fix', '# PROJ-124: Tighten rename guidance', {
         affectedRepositories: ['repo-a'],
@@ -618,7 +640,7 @@ describe('AiService', () => {
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.generatePlan('fix', '# PROJ-127: Retry invalid plan', {
         affectedRepositories: ['repo-a'],
@@ -644,7 +666,7 @@ describe('AiService', () => {
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.generatePlan('fix', '# PROJ-128: Fresh plan', {
         affectedRepositories: ['repo-a'],
@@ -668,7 +690,7 @@ describe('AiService', () => {
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.generatePlan('fix', '# PROJ-126: Reuse prior plans', {
         affectedRepositories: ['repo-a'],
@@ -711,7 +733,7 @@ describe('AiService', () => {
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.generatePlan('fix', '# PROJ-129: Style the card', {
         affectedRepositories: ['repo-a'],
@@ -739,7 +761,7 @@ describe('AiService', () => {
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.generatePlan('fix', '# PROJ-125: Keep non-node prompts generic', {
         affectedRepositories: ['repo-a'],
@@ -775,7 +797,7 @@ describe('AiService', () => {
         provider: 'anthropic',
         model: 'claude-opus-4-6',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const plan = await service.generatePlan('fix', '# Fix metadata', {
         affectedRepositories: ['repo'],
@@ -797,7 +819,7 @@ describe('AiService', () => {
           affectedRepositories: ['repo'],
         }),
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const plan = await service.generatePlan('fix', '# Fix metadata fallback', {
         affectedRepositories: ['repo'],
@@ -820,7 +842,7 @@ describe('AiService', () => {
         }),
         provider: 'google',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const plan = await service.generatePlan('fix', '# Fix partial metadata', {
         affectedRepositories: ['repo'],
@@ -852,7 +874,7 @@ describe('AiService', () => {
           model: 'gpt-5.4',
           finishReason: 'stop',
         });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const plan = await service.generatePlan('fix', '# PROJ-123: Fix criteria resolution');
 
@@ -884,7 +906,7 @@ describe('AiService', () => {
           model: 'gpt-5.4',
           finishReason: 'stop',
         });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const plan = await service.generatePlan('fix', '# PROJ-123: Fix criteria resolution');
 
@@ -907,7 +929,7 @@ describe('AiService', () => {
           model: 'gpt-5.4',
           finishReason: 'stop',
         });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(service.generatePlan('fix', '# PROJ-123: Fix criteria resolution')).rejects.toMatchObject({
         message: 'AI provider returned a prose plan response without JSON',
@@ -927,7 +949,7 @@ describe('AiService', () => {
         }),
         executeWithHistory: jest.fn().mockResolvedValue({ content: 'ok' }),
       } as unknown as jest.Mocked<LlmAdapter>;
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(service.generatePlan('fix', '# PROJ-999: Truncation test')).rejects.toMatchObject({
         message: expect.stringContaining('stages.plan.maxTokens'),
@@ -943,7 +965,7 @@ describe('AiService', () => {
         }),
         executeWithHistory: jest.fn().mockResolvedValue({ content: 'ok' }),
       } as unknown as jest.Mocked<LlmAdapter>;
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(service.generatePlan('fix', '# PROJ-1000: OpenAI truncation')).rejects.toMatchObject({
         message: expect.stringContaining('stages.plan.maxTokens'),
@@ -959,7 +981,7 @@ describe('AiService', () => {
     ])('raises a truncation error for commit %s', async (_label, reason) => {
       const adapter = createAdapter();
       adapter.execute.mockResolvedValueOnce({ content: '', ...reason });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(service.generateCommitMessage('diff --git a/file b/file', [])).rejects.toMatchObject({
         category: 'truncation',
@@ -975,7 +997,7 @@ describe('AiService', () => {
       const config = createConfigService();
       (config.get as jest.Mock).mockImplementation((key: string, defaultValue?: unknown) =>
         key === 'stages.commit.maxTokens' ? 700 : defaultValue);
-      const service = new AiService(mockLogger, adapter, config);
+      const service = createAiService(mockLogger, adapter, config);
 
       await expect(service.generateCommitMessage('diff --git a/file b/file', [])).resolves.toBe('fix: commit');
       expect(adapter.execute).toHaveBeenCalledTimes(1);
@@ -990,7 +1012,7 @@ describe('AiService', () => {
         model: 'gpt-5.4',
         finishReason: 'stop',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(
         service.generateFindings({
@@ -1017,7 +1039,7 @@ describe('AiService', () => {
         model: 'gpt-5.4',
         finishReason: 'stop',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(service.generateCommitMessage('diff --git a/file b/file', [])).rejects.toMatchObject({
         message: 'AI provider returned an empty commit message response',
@@ -1039,7 +1061,7 @@ describe('AiService', () => {
       adapter.execute
         .mockResolvedValueOnce({ content: 'docs(review): document the thing' })
         .mockResolvedValueOnce({ content: 'fix(review): isolate verification in a worktree' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const message = await service.generateCommitMessage(nonDocsDiff, []);
 
@@ -1052,7 +1074,7 @@ describe('AiService', () => {
     it('does not retry when the changeset really is docs-only', async () => {
       const adapter = createAdapter();
       adapter.execute.mockResolvedValueOnce({ content: 'docs(review): document the thing' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.generateCommitMessage(docsOnlyDiff, []);
 
@@ -1062,7 +1084,7 @@ describe('AiService', () => {
     it('does not retry when the type is not docs/style/chore', async () => {
       const adapter = createAdapter();
       adapter.execute.mockResolvedValueOnce({ content: 'fix(review): isolate verification in a worktree' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.generateCommitMessage(nonDocsDiff, []);
 
@@ -1072,7 +1094,7 @@ describe('AiService', () => {
     it('instructs the model to use "feat" only for new behavior, not behavior-preserving fixes', async () => {
       const adapter = createAdapter();
       adapter.execute.mockResolvedValueOnce({ content: 'fix(review): isolate verification in a worktree' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.generateCommitMessage(nonDocsDiff, [], 'conventional');
 
@@ -1083,7 +1105,7 @@ describe('AiService', () => {
     it('surfaces scopes used anywhere in commit history, not just the displayed excerpt', async () => {
       const adapter = createAdapter();
       adapter.execute.mockResolvedValueOnce({ content: 'fix(review): isolate verification in a worktree' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const commitHistory = [
         'feat(ai): add stage routing',
         'fix(cli): correct help output',
@@ -1103,7 +1125,7 @@ describe('AiService', () => {
     it('omits the known-scopes line when no commit history declares a scope', async () => {
       const adapter = createAdapter();
       adapter.execute.mockResolvedValueOnce({ content: 'fix(review): isolate verification in a worktree' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.generateCommitMessage(nonDocsDiff, [], 'conventional');
 
@@ -1132,7 +1154,7 @@ describe('AiService', () => {
           model: 'gpt-5.4',
           finishReason: 'stop',
         });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(service.reviewCode('diff', ['guideline'])).rejects.toMatchObject({
         message: 'AI provider returned an empty review response',
@@ -1168,7 +1190,7 @@ describe('AiService', () => {
           model: 'gemini-2.5-pro',
           finishReason: 'stop',
         });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const review = await service.reviewCode('diff', ['guideline']);
 
@@ -1186,7 +1208,7 @@ describe('AiService', () => {
         finishReason: 'content_filter',
         refusal: 'Safety refusal',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(service.reviewCode('diff', ['guideline'])).rejects.toMatchObject({
         message: 'AI provider returned an empty review response',
@@ -1235,7 +1257,7 @@ review complete
 \`\`\`
 `,
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const review = await service.reviewCode(
         `
@@ -1264,7 +1286,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
     it('asks for code-path traces and rejects reviewer-analysis language in the prompt', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.reviewCode(
         `
@@ -1361,7 +1383,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           approved: true,
         }),
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const review = await service.reviewCode(
         `
@@ -1436,7 +1458,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           approved: true,
         }),
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const review = await service.reviewCode(
         `
@@ -1539,7 +1561,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           approved: true,
         }),
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const review = await service.reviewCode(
         `
@@ -1603,7 +1625,7 @@ diff --git a/src/error/error.handler.ts b/src/error/error.handler.ts
           approved: true,
         }),
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const review = await service.reviewCode(
         `
@@ -1623,7 +1645,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
     it('asks the model to return issue-local suggestions and detached global suggestions separately', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.reviewCode(
         `
@@ -1681,7 +1703,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           model: 'gpt-5.4',
           finishReason: 'stop',
         });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const review = await service.reviewCode('diff', ['guideline']);
 
@@ -1704,7 +1726,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           model: 'gpt-5.4',
           finishReason: 'stop',
         });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(service.reviewCode('diff', ['guideline'])).rejects.toMatchObject({
         message: 'AI provider returned a prose review response without JSON',
@@ -1724,7 +1746,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         model: 'gpt-5.4',
         finishReason: 'content_filter',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(service.reviewCode('diff', ['guideline'])).rejects.toMatchObject({
         message: 'AI provider returned a prose review response without JSON',
@@ -1755,7 +1777,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(service.reviewCode('diff', ['guideline'])).rejects.toMatchObject({
         message: expect.stringContaining('Review JSON could not be corrected'),
@@ -1775,7 +1797,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const review = await service.reviewCode('diff', ['guideline']);
 
@@ -1862,7 +1884,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
   describe('review progress callback', () => {
     it('should invoke onProgress with Synthesizing review message', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const onProgress = jest.fn();
 
       await service.reviewCode('diff', ['guideline'], onProgress);
@@ -1882,7 +1904,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
     it('does not include Skill() invocation directives in the review prompt', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.reviewCode('diff --git a/file', ['check style']);
 
@@ -1898,7 +1920,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
     it('returns a parsed CodeReview when the raw JSON is valid', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const rawJson = JSON.stringify({
         summary: 'All good',
         issues: [],
@@ -1928,7 +1950,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const rawJson = JSON.stringify({ message: 'unexpected shape' });
 
       const review = await service.validateReviewJson(rawJson, 'diff');
@@ -1951,7 +1973,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const rawJson = JSON.stringify({ summary: 'Good', issues: [], suggestions: [], verdict: true });
 
       const review = await service.validateReviewJson(rawJson, 'diff');
@@ -1967,7 +1989,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(service.validateReviewJson('not json at all', 'diff')).rejects.toMatchObject({
         message: expect.stringContaining('could not be corrected'),
@@ -1989,7 +2011,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const rawJson = JSON.stringify({
         summary: 'Bad',
         issues: [],
@@ -2015,7 +2037,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           provider: 'openai',
           model: 'gpt-5.4',
         });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const review = await service.reviewCode('diff', ['guideline']);
 
@@ -2038,7 +2060,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(service.validateReviewJson(stillInvalidJson, 'diff')).rejects.toMatchObject({
         message: expect.stringContaining('Review JSON could not be corrected'),
@@ -2048,7 +2070,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
     it('coerces null issue fields to undefined without throwing', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const rawJson = JSON.stringify({
         summary: 'Null fields',
         issues: [{ severity: 'info', message: 'x', file: null, line: null, endLine: null, suggestion: null }],
@@ -2073,7 +2095,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
     it('returns a stamped ResolutionPlan when the raw JSON is valid', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const rawJson = JSON.stringify({
         action: 'fix',
         summary: 'Valid plan',
@@ -2107,7 +2129,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const rawJson = JSON.stringify({
         summary: 'Missing action',
         steps: ['Step 1'],
@@ -2135,7 +2157,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const rawJson = JSON.stringify({
         action: 'fix',
         summary: 'Broken plan',
@@ -2164,7 +2186,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         provider: 'openai',
         model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await expect(service.validatePlanJson(stillInvalidJson)).rejects.toMatchObject({
         message: 'Plan JSON could not be corrected',
@@ -2175,7 +2197,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
     it('coerces null optional plan fields to undefined without throwing', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const rawJson = JSON.stringify({
         action: 'fix',
         summary: 'Null fields',
@@ -2213,7 +2235,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
     beforeEach(() => {
       adapter = createAdapter();
-      service = new AiService(mockLogger, adapter, createConfigService());
+      service = createAiService(mockLogger, adapter, createConfigService());
       mockStageAgent = {
         isEnabledForStage: jest.fn().mockReturnValue(true),
         resolveTargetForStage: jest.fn().mockReturnValue({ provider: 'anthropic', model: 'claude-sonnet-4-6' }),
@@ -2376,7 +2398,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
     it('strips normalization nulls from openai adapter responses', async () => {
       const adapter = createAdapter();
       adapter.execute.mockResolvedValue({ content: JSON.stringify(payloadWithNull), provider: 'openai', model: 'gpt-5.4' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const response = await service.execute({ prompt: 'assess', provider: 'openai', model: 'gpt-5.4', structuredOutput });
 
@@ -2385,7 +2407,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
     it('strips normalization nulls from fenced codex stage-agent responses', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const mockStageAgent = {
         isEnabledForStage: jest.fn().mockReturnValue(true),
         resolveTargetForStage: jest.fn().mockReturnValue({ provider: 'openai', model: 'gpt-5.4-codex' }),
@@ -2405,7 +2427,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
       const adapter = createAdapter();
       const content = JSON.stringify(payloadWithNull);
       adapter.execute.mockResolvedValue({ content, provider: 'anthropic', model: 'claude-sonnet-4-6' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const response = await service.execute({ prompt: 'assess', provider: 'anthropic', model: 'claude-sonnet-4-6', structuredOutput });
 
@@ -2416,7 +2438,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
       const adapter = createAdapter();
       const content = JSON.stringify(payloadWithNull);
       adapter.execute.mockResolvedValue({ content, provider: 'openai', model: 'gpt-5.4' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const response = await service.execute({ prompt: 'assess', provider: 'openai', model: 'gpt-5.4' });
 
@@ -2426,7 +2448,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
     it('returns unparseable structured-output content unchanged without throwing', async () => {
       const adapter = createAdapter();
       adapter.execute.mockResolvedValue({ content: 'not json at all', provider: 'openai', model: 'gpt-5.4' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const response = await service.execute({ prompt: 'assess', provider: 'openai', model: 'gpt-5.4', structuredOutput });
 
@@ -2437,7 +2459,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
       const adapter = createAdapter();
       const content = '```json\n{"statuses":[{"index":0,"status":"done","missing":"note"}]}\n```';
       adapter.execute.mockResolvedValue({ content, provider: 'openai', model: 'gpt-5.4' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const response = await service.execute({ prompt: 'assess', provider: 'openai', model: 'gpt-5.4', structuredOutput });
 
@@ -2449,7 +2471,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
       adapter.execute.mockResolvedValue({
         content: JSON.stringify({ statuses: [{ index: null, status: 'done' }] }), provider: 'openai', model: 'gpt-5.4',
       });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const response = await service.execute({ prompt: 'assess', provider: 'openai', model: 'gpt-5.4', structuredOutput });
 
@@ -2461,7 +2483,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
       adapter.execute
         .mockRejectedValueOnce(new AiProviderError('model invalid-model not found', { status: 404 }, true, 'api'))
         .mockResolvedValueOnce({ content: JSON.stringify(payloadWithNull), provider: 'openai', model: 'gpt-5.4' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const response = await service.execute({ prompt: 'assess', provider: 'openai', model: 'invalid-model', structuredOutput });
 
@@ -2473,7 +2495,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
       adapter.execute
         .mockRejectedValueOnce(new AiProviderError('model invalid-model not found', { status: 404 }, true, 'api'))
         .mockResolvedValueOnce({ content: JSON.stringify(payloadWithNull), provider: 'openai', model: 'gpt-5.4' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const { appendToLogFile: mockAppendToLogFile } = jest.requireMock('../../common/logger/log-file-writer');
       mockAppendToLogFile.mockClear();
 
@@ -2495,7 +2517,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         .mockResolvedValueOnce({
           content: JSON.stringify(payloadWithNull), provider: 'anthropic', model: 'claude-sonnet-4-6',
         });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const { appendToLogFile: mockAppendToLogFile } = jest.requireMock('../../common/logger/log-file-writer');
       mockAppendToLogFile.mockClear();
 
@@ -2511,7 +2533,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
     it('logs stripped paths to the llm-adapter log file', async () => {
       const adapter = createAdapter();
       adapter.execute.mockResolvedValue({ content: JSON.stringify(payloadWithNull), provider: 'openai', model: 'gpt-5.4' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       await service.execute({ prompt: 'assess', provider: 'openai', model: 'gpt-5.4', structuredOutput });
 
@@ -2525,7 +2547,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
     it('includes the real stage name in the log entry when stage is known', async () => {
       const adapter = createAdapter();
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const mockStageAgent = {
         isEnabledForStage: jest.fn().mockReturnValue(true),
         resolveTargetForStage: jest.fn().mockReturnValue({ provider: 'openai', model: 'gpt-5.4-codex' }),
@@ -2550,7 +2572,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
       const content = JSON.stringify({ findings: [{ severity: 'error', claim: 'c', deviation: 'd' }] });
       const adapter = createAdapter();
       adapter.execute.mockResolvedValue({ content, provider: 'openai', model: 'gpt-5.4' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
 
       const response = await service.execute({ prompt: 'check', provider: 'openai', model: 'gpt-5.4', structuredOutput: fidelityStructuredOutput });
 
@@ -2569,7 +2591,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
     beforeEach(() => {
       adapter = createAdapter();
-      service = new AiService(mockLogger, adapter, createConfigService());
+      service = createAiService(mockLogger, adapter, createConfigService());
       mockStageAgent = {
         isEnabledForStage: jest.fn().mockReturnValue(true),
         resolveTargetForStage: jest.fn().mockReturnValue({ provider: 'anthropic', model: 'claude-sonnet-4-6' }),
@@ -2631,7 +2653,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
       const { appendToLogFile: mockAppendToLogFile } = jest.requireMock('../../common/logger/log-file-writer');
       const adapter = createAdapter();
       adapter.executeWithHistory.mockResolvedValue({ content: 'ok', provider: 'openai', model: 'gpt-4o' });
-      const service = new AiService(mockLogger, adapter, createConfigService());
+      const service = createAiService(mockLogger, adapter, createConfigService());
       const infoSpy = jest.spyOn(mockLogger, 'info');
       infoSpy.mockClear();
       mockAppendToLogFile.mockClear();

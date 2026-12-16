@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { ResolutionHistory } from '../../agents/interfaces';
+import type { ResolutionHistory } from '../../common/types/agent.schema';
 import type { CodeIssue } from '../../common/types/review.schema';
 import { REVIEW_RISK_EXPOSURE } from '../../common/constant';
 import { JSON_OUTPUT_RULES } from './json-output-rules';

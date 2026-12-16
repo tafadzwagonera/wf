@@ -1,4 +1,4 @@
-import type { CodeReview } from '../integrations/ai/ai.service';
+import type { CodeReview } from '../common/types/review.schema';
 import { codeIssueSchema, codeReviewSchema } from '../common/types/review.schema';
 import { postProcessCodeReview } from './code-review-post-processing';
 

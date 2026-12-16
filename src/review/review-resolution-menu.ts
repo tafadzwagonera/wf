@@ -1,6 +1,6 @@
 import type { CodeIssue } from '../common/types/review.schema';
 import type { ReviewSeverityFilter } from './build-review-resolution-ticket';
-import { resolveDisplayedSeverity } from './risk-adjusted-severity';
+import { resolveDisplayedSeverity } from '../common/utils/risk-adjusted-severity';
 
 export type ReviewResolutionChoice = 'resolve-all' | 'resolve-errors-warnings' | 'discuss' | 'exit';
 

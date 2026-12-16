@@ -14,6 +14,7 @@
 import type { ConfigService } from '@nestjs/config';
 import { ConversationService } from '../../src/integrations/ai/conversation/conversation.service';
 import { StageAgentService } from '../../src/integrations/ai/stage-agent.service';
+import { postProcessCodeReview } from '../../src/review/code-review-post-processing';
 import { ConversationContext } from '../../src/common/types/conversation.schema';
 
 const assert = (condition: boolean, message: string): void => {
@@ -63,7 +64,7 @@ const testConversationForwardsFlags = async (): Promise<void> => {
 
 const buildChatArgs = (opts: Record<string, unknown>): string[] => {
   const configService = { get: (_key: string, defaultValue?: unknown) => defaultValue } as unknown as ConfigService;
-  const service = new StageAgentService(configService) as any;
+  const service = new StageAgentService(configService, postProcessCodeReview) as any;
   return service.buildCliChatPassArgs(
     { stage: 'plan', model: 'claude-sonnet-4-6', systemPrompt: 's', userMessage: 'hi', passNumber: 1, ...opts },
     'hi', false

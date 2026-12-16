@@ -1,6 +1,6 @@
-import type { CodeIssue, CodeIssueSeverity } from '../common/types/review.schema';
-import type { RiskTier } from '../common/types/risk.schema';
-import { assessRiskTier } from '../common/utils/risk-assessment';
+import type { CodeIssue, CodeIssueSeverity } from '../types/review.schema';
+import type { RiskTier } from '../types/risk.schema';
+import { assessRiskTier } from './risk-assessment';
 
 const tierBySeverity: Record<CodeIssueSeverity, RiskTier> = { error: 'high', warning: 'medium', info: 'low' };
 

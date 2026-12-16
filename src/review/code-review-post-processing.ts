@@ -1,4 +1,4 @@
-import type { CodeIssue, CodeReview } from '../integrations/ai/ai.service';
+import type { CodeIssue, CodeReview } from '../common/types/review.schema';
 import type { CodeReviewPresentation, ProcessedCodeReview } from '../common/types/review.schema';
 import { deriveApproval } from './derive-approval';
 

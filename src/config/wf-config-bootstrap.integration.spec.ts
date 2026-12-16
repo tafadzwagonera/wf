@@ -6,6 +6,9 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module';
 import { IssueImplementCommand } from '../commands/issue-implement.command';
 import { normalizedAiProviderConfigSchema, wfConfigSchema } from '../common/types/config.schema';
+import { postProcessCodeReview } from '../review/code-review-post-processing';
+import { AiService } from '../integrations/ai/ai.service';
+import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import { createTempDir } from '../common/testing/temp-dir';
 import { collectSchemaLeafPaths } from '../common/testing/zod-schema-paths';
 import { buildFixture, createFieldCases, FieldCase } from './wf-config-bootstrap.fixture';
@@ -81,6 +84,14 @@ describe('wf config bootstrap through the real AppModule', () => {
 
     expect((command as unknown as { configService: ConfigService }).configService).toBe(configService);
     expect(configService.get('tracker')).toBe('github');
+  });
+
+  it('wires the review post-processor and screenshot encoder through the global ReviewModule', () => {
+    const aiService = app.get(AiService);
+
+    expect(Reflect.get(aiService, 'postProcessCodeReview')).toBe(postProcessCodeReview);
+    expect(Reflect.get(aiService, 'encodeScreenshots')).toEqual(expect.any(Function));
+    expect(Reflect.get(app.get(StageAgentService), 'postProcessCodeReview')).toBe(postProcessCodeReview);
   });
 
   it('publishes ai.providers entries that satisfy normalizedAiProviderConfigSchema', () => {

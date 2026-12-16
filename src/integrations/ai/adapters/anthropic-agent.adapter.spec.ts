@@ -21,7 +21,7 @@ import * as skillContent from '../../../skills/skill-content';
 import { loadAnthropicAgentSdk } from './load-anthropic-agent-sdk';
 import { isNodeOnPath, locateClaudeExecutable } from './locate-claude-executable';
 import { isSeaRuntime } from '../../../common/utils/runtime-assets';
-import type { VerificationScript } from '../../../agents/interfaces';
+import type { VerificationScript } from '../../../common/types/agent.schema';
 import type { PlanStep } from '../../../common/types/ai.schema';
 import { createTempDir as createManagedTempDir } from '../../../common/testing/temp-dir';
 import type { CliPresenter } from '../../../common/presentation/cli-presenter.service';

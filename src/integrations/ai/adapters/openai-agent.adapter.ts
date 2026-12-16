@@ -40,7 +40,7 @@ import type {
   ImplementerBackend,
   VerificationScript,
   VerificationOutcome,
-} from '../../../agents/interfaces';
+} from '../../../common/types/agent.schema';
 import { resolveSkippedSteps, printVerificationReport, STALL_THRESHOLD } from './verification-report';
 import {
   buildVerificationCommandOrder,

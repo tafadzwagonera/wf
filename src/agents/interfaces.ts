@@ -1,15 +1,11 @@
 import type {
   ResolutionAction,
   FindingsArtifact,
-  TicketArtifact,
-  PlanArtifact,
-  ImplementerOptions,
   ProviderSessionIdCallback,
-  VerificationScript,
   VerificationOutcome,
   PlanProblem,
+  ResolutionHistory,
 } from '../common/types/agent.schema';
-import type { CodeIssue } from '../common/types/review.schema';
 import type { StepVerificationSummary } from '../common/types/step-verification.schema';
 
 export type {
@@ -30,6 +26,8 @@ export type {
   ModelRouting,
   FindingsArtifact,
   PlanProblem,
+  ResolutionHistory,
+  ImplementerBackend,
 } from '../common/types/agent.schema';
 
 export type ImplementerResult
@@ -48,12 +46,6 @@ export interface FetcherOptions {
   skipExisting?: boolean;
   baseDir?: string;
   silent?: boolean;
-}
-
-export interface ResolutionHistory {
-  previousPlanPath?: string;
-  previousDiffPath?: string;
-  repeatedIssues: CodeIssue[];
 }
 
 export interface PlannerOptions {
@@ -93,31 +85,4 @@ export interface ReviewerOptions {
   planArtifactPath?: string;
   commitDescriptionPath?: string;
   action?: ResolutionAction;
-}
-
-export interface ImplementerBackend {
-  generateAndVerify(params: {
-    ticket: TicketArtifact;
-    planArtifact: PlanArtifact;
-    options: ImplementerOptions;
-    verificationScripts: VerificationScript[];
-    repoFiles: string[];
-    contextFiles?: string[];
-    repoName: string;
-    trackedFilePaths: string[];
-    conventionsSection?: string;
-    skillNames?: string[];
-    allSkillNames?: string[];
-    tddConfigured?: boolean;
-    figmaContextSection?: string;
-    uiDesignScreenshotPaths?: string[];
-    verificationPassOffset?: number;
-  }): Promise<{
-    sessionId?: string;
-    verificationOutcomes: VerificationOutcome[];
-    passCount?: number;
-    modelsUsed?: string[];
-    verificationPassCount?: number;
-    planProblems?: PlanProblem[];
-  }>;
 }

@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Agent, OpenAIProvider, Runner, setTracingExportApiKey, tool } from '@openai/agents';
 import type { JsonSchemaDefinition } from '@openai/agents';
@@ -24,7 +24,7 @@ import {
 import { loadAnthropicAgentSdk } from './adapters/load-anthropic-agent-sdk';
 import { loadAiContextConfig } from './adapters/load-ai-context-config';
 import { discoverDirAgentConfigs } from './adapters/discover-dir-agent-configs';
-import type { ResolutionHistory } from '../../agents/interfaces';
+import type { ResolutionHistory } from '../../common/types/agent.schema';
 import { JSON_OUTPUT_RULES } from './json-output-rules';
 import {
   buildPlanTestConventionsBlock,
@@ -74,8 +74,8 @@ import {
 } from './adapters/codex-cli-runner';
 import type { WfBackendMode } from '../../config/public-config';
 import { resolveDefaultStageBackend } from '../../config/stage-backend-defaults';
+import type { CodeReview } from '../../common/types/review.schema';
 import {
-  CodeReview,
   normalizeFileEntries,
   parseJsonResponse,
   requireAiResponseContent,
@@ -96,7 +96,7 @@ import { formatZodError, isZodErrorLike } from '../../common/utils/zod-error.uti
 import type { TestInfraContext } from '../../common/types/detection.schema';
 import type { WfAiProviderName } from '../../common/types/config.schema';
 import { formatTestInfraPromptSection } from '../../common/utils/detect-test-infra';
-import { postProcessCodeReview } from '../../review/code-review-post-processing';
+import { CODE_REVIEW_POST_PROCESSOR, type CodeReviewPostProcessor } from './review-injection.tokens';
 import {
   formatRepoConventionsPromptSection,
   type PackageManager,
@@ -1695,6 +1695,7 @@ const withInvestigatorLaunchSuffix = (
 export class StageAgentService {
   constructor(
     private readonly configService: ConfigService,
+    @Inject(CODE_REVIEW_POST_PROCESSOR) private readonly postProcessCodeReview: CodeReviewPostProcessor,
     @Optional() private readonly presenter: CliPresenter = new CliPresenter(),
   ) {}
 
@@ -1856,7 +1857,7 @@ export class StageAgentService {
     );
     logRawReviewTrace(raw);
     const parsed = codeReviewModelOutputSchema.parse(raw);
-    return postProcessCodeReview(sanitizeCodeReviewTrace(parsed, diff), diff).review;
+    return this.postProcessCodeReview(sanitizeCodeReviewTrace(parsed, diff), diff).review;
   }
 
   private epilogueFailureOutcome(error: unknown): { sent: false; reason: string } {

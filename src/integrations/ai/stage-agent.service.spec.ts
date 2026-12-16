@@ -1,3 +1,5 @@
+import { postProcessCodeReview } from '../../review/code-review-post-processing';
+import { CODE_REVIEW_POST_PROCESSOR } from './review-injection.tokens';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { CliPresenter } from '../../common/presentation/cli-presenter.service';
@@ -60,6 +62,9 @@ jest.mock('./adapters/load-anthropic-agent-sdk', () => ({
   loadAnthropicAgentSdk: jest.fn(),
 }));
 const { loadAnthropicAgentSdk: mockLoadAnthropicAgentSdk }: { loadAnthropicAgentSdk: jest.Mock } = jest.requireMock('./adapters/load-anthropic-agent-sdk');
+
+const createStageAgentService = (configService: ConfigService, presenter?: CliPresenter): StageAgentService =>
+  new StageAgentService(configService, postProcessCodeReview, presenter);
 
 describe('StageAgentService', () => {
   it('normalizes Claude structured output before shared response parsing', () => {
@@ -144,7 +149,7 @@ describe('StageAgentService', () => {
   });
 
   it('normalizes OpenAI Agent SDK structured output without forcing a temperature', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const build = (service as unknown as {
       buildOpenAiStageAgent: (options: Record<string, unknown>) => Promise<{
         agent: { outputType: unknown; modelSettings: { temperature?: number } };
@@ -179,7 +184,7 @@ describe('StageAgentService', () => {
     type BuiltAgent = { outputType?: StructuredOutputType | string };
 
     const buildAgent = async (stage: string): Promise<BuiltAgent> => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const build = (service as unknown as {
         buildOpenAiStageAgent: (options: Record<string, unknown>) => Promise<{ agent: BuiltAgent }>;
       }).buildOpenAiStageAgent;
@@ -205,7 +210,7 @@ describe('StageAgentService', () => {
     const stageReadOnlyToolNames = ['read_file', 'list_files', 'search_files', 'run_readonly_command'];
 
     const buildToolNames = async (stage: string, repoDir?: string): Promise<string[]> => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const build = (service as unknown as {
         buildOpenAiStageAgent: (options: Record<string, unknown>) => Promise<{
           agent: { tools: Array<{ name: string }> };
@@ -241,7 +246,7 @@ describe('StageAgentService', () => {
     });
 
     it('requires description and prompt in the Task tool parameters', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const build = (service as unknown as {
         buildOpenAiStageAgent: (options: Record<string, unknown>) => Promise<{
           agent: { tools: Array<{ name: string; parameters: { required?: string[] } }> };
@@ -280,7 +285,7 @@ describe('StageAgentService', () => {
       const fakeRunner = {
         run: jest.fn().mockResolvedValue(Object.assign(stream(), { finalOutput: 'done', error: undefined })),
       };
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const onProgress = jest.fn();
       await (service as any).processOpenAiStageResult(
         {}, fakeRunner, { repoDir: '/tmp/repo' }, 'input', 16, withProgress ? onProgress : undefined
@@ -354,7 +359,7 @@ describe('StageAgentService', () => {
           (async function* () { yield* events; })(), { finalOutput: 'done', error: undefined }
         )),
       };
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
 
       await (service as any).processOpenAiStageResult(
         {}, fakeRunner, { repoDir: '/tmp/repo' }, 'input', 16, undefined, { onSubAgentDispatches }
@@ -396,7 +401,7 @@ describe('StageAgentService', () => {
   });
 
   it('throws config error when OpenAI Agent SDK receives array-root schema', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const build = (service as unknown as {
       buildOpenAiStageAgent: (options: Record<string, unknown>) => Promise<void>;
     }).buildOpenAiStageAgent;
@@ -412,7 +417,7 @@ describe('StageAgentService', () => {
   });
 
   it('normalizes structuredOutput schema in Codex stage by stripping $schema', () => {
-    const service = new StageAgentService(createCodexConfigService());
+    const service = createStageAgentService(createCodexConfigService());
     const resolveCodexStageJsonSchema = (service as unknown as {
       resolveCodexStageJsonSchema: (params: Record<string, unknown>) => string | undefined;
     }).resolveCodexStageJsonSchema;
@@ -434,7 +439,7 @@ describe('StageAgentService', () => {
   });
 
   it('throws config error when Codex stage receives array-root schema', () => {
-    const service = new StageAgentService(createCodexConfigService());
+    const service = createStageAgentService(createCodexConfigService());
     const resolveCodexStageJsonSchema = (service as unknown as {
       resolveCodexStageJsonSchema: (params: Record<string, unknown>) => string | undefined;
     }).resolveCodexStageJsonSchema;
@@ -533,7 +538,7 @@ describe('StageAgentService', () => {
   });
 
   it('raises an AiProviderError with provider metadata when the plan response is blank', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     (
       service as unknown as {
         runStagePrompt: jest.Mock;
@@ -555,7 +560,7 @@ describe('StageAgentService', () => {
   });
 
   it('raises an AiProviderError with provider metadata when generated content is blank', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     (
       service as unknown as {
         runStagePrompt: jest.Mock;
@@ -572,7 +577,7 @@ describe('StageAgentService', () => {
   });
 
   it('raises an AiProviderError with provider metadata when an OpenAI chat turn is blank', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     (
       service as unknown as {
         resolveStageBackend: jest.Mock;
@@ -614,7 +619,7 @@ describe('StageAgentService', () => {
   });
 
   it('ignores a model-supplied estimatedComplexity and computes it from plan size and risk severity', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix',
@@ -632,7 +637,7 @@ describe('StageAgentService', () => {
   });
 
   it('forwards the resume id to runStagePrompt when generating a plan', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix', summary: 'Fix it', steps: ['step 1'], estimatedComplexity: 'low', affectedFiles: [], risks: [],
@@ -651,7 +656,7 @@ describe('StageAgentService', () => {
   });
 
   it('forwards onProgress callback to runStagePrompt when generating a plan', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix',
@@ -683,7 +688,7 @@ describe('StageAgentService', () => {
     const screenshotPathsHeading = 'Design screenshots (accessible via filesystem)';
 
     it('passes context repositories to the plan prompt', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const mockRunStagePrompt = jest.fn().mockResolvedValue(createMockPlanResponse());
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
       const context = { contextRepoDirs: ['/tmp/repo-b', '/tmp/repo-c'] };
@@ -701,7 +706,7 @@ describe('StageAgentService', () => {
       ['CLI', createClaudeCliReviewConfigService],
       ['Codex', createCodexConfigService],
     ])('passes path and mediaType screenshots to the stage run on the %s backend', async (_name, createConfig) => {
-      const service = new StageAgentService(createConfig());
+      const service = createStageAgentService(createConfig());
       const mockRunStagePrompt = jest.fn().mockResolvedValue(createMockPlanResponse());
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
 
@@ -720,7 +725,7 @@ describe('StageAgentService', () => {
     });
 
     it('appends the screenshot paths section exactly once when dispatching to the SDK backend', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const mockRunOpenAi = jest.fn().mockResolvedValue(createMockPlanResponse().content);
       (service as unknown as { runOpenAiStagePrompt: jest.Mock }).runOpenAiStagePrompt = mockRunOpenAi;
 
@@ -733,7 +738,7 @@ describe('StageAgentService', () => {
     });
 
     it('omits screenshots when none are provided', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const mockRunStagePrompt = jest.fn().mockResolvedValue(createMockPlanResponse());
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
 
@@ -752,7 +757,7 @@ describe('StageAgentService', () => {
 
   describe('runApprovalPrompt stage and overrides', () => {
     it('runs the review stage with the given overrides and returns the reply content', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const runCliStagePrompt = jest.fn().mockResolvedValue({ content: 'approval-reply' });
       Object.assign(service as unknown as Record<string, unknown>, { runCliStagePrompt });
 
@@ -789,7 +794,7 @@ describe('StageAgentService', () => {
       });
 
     it('runs the Claude CLI for backend cli with provider anthropic and passes the model and screenshots', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const stubs = stubDispatch(service);
 
       const result = await run(service, {
@@ -805,7 +810,7 @@ describe('StageAgentService', () => {
     });
 
     it('runs Codex CLI for backend cli with provider openai', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const stubs = stubDispatch(service);
 
       const result = await run(service, {
@@ -818,7 +823,7 @@ describe('StageAgentService', () => {
     });
 
     it('runs the Anthropic agent for backend agent and appends the screenshot paths once', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const stubs = stubDispatch(service);
 
       const result = await run(service, {
@@ -832,7 +837,7 @@ describe('StageAgentService', () => {
     });
 
     it('rejects the OpenAI agent backend inside the service itself', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const stubs = stubDispatch(service);
 
       await expect(run(service, {
@@ -842,7 +847,7 @@ describe('StageAgentService', () => {
     });
 
     it('logs the screenshot directories it grants read access to, once per unique directory', () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
       const shots = [
         { path: '/designs/a.png', mediaType: 'image/png' as const, base64: '' },
@@ -860,7 +865,7 @@ describe('StageAgentService', () => {
     });
 
     it('does not fall back to another model when a provider override reports the model unavailable', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const stubs = stubDispatch(service);
       stubs.runCliStagePrompt.mockRejectedValue(new Error('model_not_found: unknown model'));
 
@@ -872,7 +877,7 @@ describe('StageAgentService', () => {
   });
 
   it('includes the prompt-quality rules when generating a plan', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix',
@@ -971,7 +976,7 @@ describe('StageAgentService', () => {
     });
 
     it('rejects a plan payload that passes JSON parsing but fails planModelOutputSchema', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const mockRunStagePrompt = jest.fn().mockResolvedValue({
         content: JSON.stringify({
           action: 'fix',
@@ -996,7 +1001,7 @@ describe('StageAgentService', () => {
   });
 
   it('adds retry feedback only when a prior plan attempt was rejected', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix',
@@ -1022,7 +1027,7 @@ describe('StageAgentService', () => {
   });
 
   it('omits retry feedback when no prior plan rejection exists', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix',
@@ -1046,7 +1051,7 @@ describe('StageAgentService', () => {
   });
 
   it('lists captured Figma links and defers exact values to the figma skills', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix', summary: 'Fix it', steps: ['step 1'],
@@ -1068,7 +1073,7 @@ describe('StageAgentService', () => {
   });
 
   it('warns when no Figma link was captured for a repo with a detected design system', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix', summary: 'Fix it', steps: ['step 1'],
@@ -1099,7 +1104,7 @@ describe('StageAgentService', () => {
   });
 
   it('omits the Figma section entirely when there are no links and no detected design system', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix', summary: 'Fix it', steps: ['step 1'],
@@ -1115,7 +1120,7 @@ describe('StageAgentService', () => {
   });
 
   it('omits Design system section for a non-UI-relevant ticket even when conventions include a design system', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix', summary: 'Fix it', steps: ['step 1'],
@@ -1145,7 +1150,7 @@ describe('StageAgentService', () => {
   });
 
   it('includes Design system section for a UI-relevant ticket when conventions include a design system', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix', summary: 'Fix it', steps: ['step 1'],
@@ -1174,7 +1179,7 @@ describe('StageAgentService', () => {
   });
 
   it('places the no-null instruction after the plan example block', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix',
@@ -1205,7 +1210,7 @@ describe('StageAgentService', () => {
   });
 
   it('includes planSubAgentGuidance before the plan example block', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix', summary: 'Fix it', steps: ['step 1'], estimatedComplexity: 'low', affectedFiles: [], risks: [],
@@ -1223,7 +1228,7 @@ describe('StageAgentService', () => {
   });
 
   it('repeats the delegation check after the guidance and right before the plan example block', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix', summary: 'Fix it', steps: ['step 1'], estimatedComplexity: 'low', affectedFiles: [], risks: [],
@@ -1241,7 +1246,7 @@ describe('StageAgentService', () => {
   });
 
   it('uses a test-first plan example that parses against planModelOutputSchema', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix', summary: 'Fix it', steps: ['step 1'], estimatedComplexity: 'low', affectedFiles: [], risks: [],
@@ -1265,7 +1270,7 @@ describe('StageAgentService', () => {
   });
 
   it('includes prior plan context in the generated plan prompt when provided', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix',
@@ -1308,7 +1313,7 @@ describe('StageAgentService', () => {
   });
 
   it('omits node-specific shell-safety guidance when generating a non-node plan', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         action: 'fix',
@@ -1344,7 +1349,7 @@ describe('StageAgentService', () => {
   });
 
   it('forwards onProgress callback to runStagePrompt when generating from prompt', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({ content: 'Generated content' });
     (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
 
@@ -1355,7 +1360,7 @@ describe('StageAgentService', () => {
   });
 
   it('does not pass onProgress when not provided', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({ content: 'Generated content' });
     (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
 
@@ -1379,6 +1384,25 @@ describe('StageAgentService', () => {
         }),
       }) as unknown as ConfigService;
 
+    it('applies the constructor-injected post-processor to the parsed review', () => {
+      const postProcessor = jest.fn(postProcessCodeReview);
+      const service = new StageAgentService(createCliConfigService(), postProcessor);
+      const diff = '+const a = 1;';
+      const validReviewJson = JSON.stringify({
+        summary: 'Looks good',
+        issues: [],
+        suggestions: [],
+        approved: true,
+        traceProvenance: 'unavailable',
+      });
+
+      const review = (service as any).parseAndProcessReview(diff, validReviewJson);
+
+      expect(postProcessor).toHaveBeenCalledTimes(1);
+      expect(postProcessor.mock.calls[0][1]).toBe(diff);
+      expect(review).toEqual(postProcessor.mock.results[0].value.review);
+    });
+
     beforeEach(() => {
       spawnCli.mockClear();
     });
@@ -1394,7 +1418,7 @@ describe('StageAgentService', () => {
       spawnCli.mockReturnValue(fakeSpawn());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       await service.generatePlan({
         action: 'fix', issueContent: 'Fix it', resumeProviderSessionId: 'review-session',
       });
@@ -1412,7 +1436,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockReturnValue(fakeSpawn());
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1435,7 +1459,7 @@ describe('StageAgentService', () => {
       const mockPresenter = { agentLine: jest.fn(), accent: jest.fn(), note: jest.fn() };
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const service = new StageAgentService(createCliConfigService(), mockPresenter as unknown as CliPresenter);
+      const service = createStageAgentService(createCliConfigService(), mockPresenter as unknown as CliPresenter);
       await (service as any).runCliStagePrompt({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
 
       expect(mockPresenter.agentLine).toHaveBeenCalledWith('claude-cli', `Provider session: ${sessionId}`, 'muted');
@@ -1450,6 +1474,7 @@ describe('StageAgentService', () => {
           StageAgentService,
           { provide: ConfigService, useValue: createCliConfigService() },
           { provide: CliPresenter, useValue: mockPresenter },
+          { provide: CODE_REVIEW_POST_PROCESSOR, useValue: postProcessCodeReview },
         ],
       }).compile();
 
@@ -1464,7 +1489,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockReturnValue(fakeSpawn());
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1483,7 +1508,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockReturnValue(fakeSpawn());
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1506,7 +1531,7 @@ describe('StageAgentService', () => {
       buildCliArgs.mockClear();
       spawnCli.mockImplementationOnce(firstPass).mockImplementationOnce(secondPass);
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1534,7 +1559,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockImplementationOnce(firstPass).mockImplementationOnce(secondPass);
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1557,7 +1582,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockImplementationOnce(firstPass).mockImplementationOnce(secondPass);
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1574,7 +1599,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockImplementationOnce(pass).mockImplementationOnce(pass);
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1603,7 +1628,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockImplementationOnce(pass).mockImplementationOnce(pass);
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1625,7 +1650,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockImplementationOnce(pass).mockImplementationOnce(pass);
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1647,7 +1672,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockImplementationOnce(firstPass).mockImplementationOnce(secondPass);
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1669,7 +1694,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockImplementationOnce(firstPass).mockImplementationOnce(secondPass);
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1689,7 +1714,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockReturnValue(fakeSpawn());
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1710,7 +1735,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockReturnValue(fakeSpawn());
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1731,7 +1756,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockReturnValue(fakeSpawn());
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1749,7 +1774,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockReturnValue(fakeSpawn());
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1772,7 +1797,7 @@ describe('StageAgentService', () => {
       }
       spawnCodex.mockReturnValue(fakeSpawn());
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCodexCliStagePrompt.bind(service);
@@ -1798,7 +1823,7 @@ describe('StageAgentService', () => {
       }
       spawnCodex.mockReturnValue(fakeSpawn());
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       const onProgress = jest.fn();
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -1821,7 +1846,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockReturnValue(fakeSpawn());
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1858,7 +1883,7 @@ describe('StageAgentService', () => {
         .mockImplementationOnce(firstPass)
         .mockImplementationOnce(secondPass);
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1903,7 +1928,7 @@ describe('StageAgentService', () => {
           }),
         }) as unknown as ConfigService;
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1939,7 +1964,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockImplementationOnce(firstPass).mockImplementationOnce(secondPass);
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -1964,7 +1989,7 @@ describe('StageAgentService', () => {
       }),
     } as unknown as ConfigService;
 
-    const service = new StageAgentService(configService);
+    const service = createStageAgentService(configService);
     const mockReviewJson = JSON.stringify({
       summary: 'Looks good',
       issues: [],
@@ -1981,7 +2006,7 @@ describe('StageAgentService', () => {
   });
 
   it('places the JSON minification instruction after the review example block', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockReviewJson = JSON.stringify({
       summary: 'Looks good',
       issues: [],
@@ -2001,7 +2026,7 @@ describe('StageAgentService', () => {
   });
 
   it('sets executionMode to agent when review backend is agent', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockReviewJson = JSON.stringify({
       summary: 'Looks good',
       issues: [],
@@ -2031,7 +2056,7 @@ describe('StageAgentService', () => {
       }),
     } as unknown as ConfigService;
 
-    const service = new StageAgentService(configService);
+    const service = createStageAgentService(configService);
 
     expect(service.isEnabledForStage('review')).toBe(true);
   });
@@ -2043,7 +2068,7 @@ describe('StageAgentService', () => {
 
     it('throws AiProviderError when LLM response is missing suggestions field', async () => {
       const configService = createConfigService();
-      const service = new StageAgentService(configService);
+      const service = createStageAgentService(configService);
       const mockReviewJson = JSON.stringify({
         summary: 'Review summary',
         issues: [],
@@ -2068,7 +2093,7 @@ describe('StageAgentService', () => {
           yield { type: 'result', subtype: 'success', result: 'not valid json', session_id: 'sess_review_789' };
         });
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       try {
@@ -2084,7 +2109,7 @@ describe('StageAgentService', () => {
 
     it('parses successfully when all required fields are present', async () => {
       const configService = createConfigService();
-      const service = new StageAgentService(configService);
+      const service = createStageAgentService(configService);
       const mockReviewJson = JSON.stringify({
         summary: 'Review complete',
         issues: [],
@@ -2125,7 +2150,7 @@ describe('StageAgentService', () => {
         })
       );
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       const result = await service.generatePlan({
         action: 'fix',
         issueContent: 'Test issue',
@@ -2146,7 +2171,7 @@ describe('StageAgentService', () => {
         )
       );
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       const result = await service.generatePlan({ action: 'fix', issueContent: 'Test issue' });
 
       expect(result.subAgentDispatches).toBe(1);
@@ -2159,7 +2184,7 @@ describe('StageAgentService', () => {
       spawnCodex.mockImplementation(async function* () {
         yield { type: 'turn.failed', error: { message: 'boom' } };
       });
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
 
       await service.generatePlan({ action: 'fix', issueContent: 'Test issue' }).catch(() => undefined);
 
@@ -2189,7 +2214,7 @@ describe('StageAgentService', () => {
         )
       );
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       const result = await service.generatePlan({ action: 'fix', issueContent: 'Test issue' });
 
       expect(result.subAgentDispatches).toBe(1);
@@ -2202,7 +2227,7 @@ describe('StageAgentService', () => {
       spawnCodex.mockImplementation(async function* () {
         yield { type: 'turn.failed', error: { message: 'boom' } };
       });
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
 
       await service.generatePlan({ action: 'fix', issueContent: 'Test issue' }).catch(() => undefined);
 
@@ -2220,7 +2245,7 @@ describe('StageAgentService', () => {
         )
       );
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       const result = await service.generatePlan({
         action: 'fix',
         issueContent: 'Test issue',
@@ -2232,7 +2257,7 @@ describe('StageAgentService', () => {
     it('throws AiProviderError containing "without returning a result" when no agent_message events are emitted', async () => {
       spawnCodex.mockImplementation(makeCodexStream({ type: 'thread.started', thread_id: 'tid-123' }));
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
 
       await expect(
         service.generatePlan({
@@ -2250,7 +2275,7 @@ describe('StageAgentService', () => {
         { type: 'error', subtype: 'context_window_exceeded', is_error: true, result: 'context window exceeded' }
       ));
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
 
       await expect(
         service.generatePlan({
@@ -2271,7 +2296,7 @@ describe('StageAgentService', () => {
         }
       ));
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
 
       await expect(
         service.generatePlan({ action: 'fix', issueContent: 'Test issue' })
@@ -2290,7 +2315,7 @@ describe('StageAgentService', () => {
         }
       ));
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
 
       await expect(service.generatePlan({ action: 'fix', issueContent: 'Test issue' }))
         .rejects.toMatchObject({ category: 'config' });
@@ -2302,7 +2327,7 @@ describe('StageAgentService', () => {
         { type: 'error', subtype: 'no_progress', is_error: true, result: 'aborted as stalled' }
       ));
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
 
       await expect(service.generatePlan({ action: 'fix', issueContent: 'Test issue' }))
         .rejects.toMatchObject({ category: 'stall' });
@@ -2336,7 +2361,7 @@ describe('StageAgentService', () => {
         )
       );
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       const result = await service.generatePlan({
         action: 'fix',
         issueContent: 'Test issue',
@@ -2354,7 +2379,7 @@ describe('StageAgentService', () => {
         })
       );
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
 
       await expect(
         service.generatePlan({
@@ -2372,7 +2397,7 @@ describe('StageAgentService', () => {
         )
       );
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       const result = await service.generatePlan({
         action: 'fix',
         issueContent: 'Test issue',
@@ -2445,7 +2470,7 @@ describe('StageAgentService', () => {
         )
       );
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCodexCliStagePrompt.bind(service);
@@ -2489,7 +2514,7 @@ describe('StageAgentService', () => {
         makeCodexStream({ type: 'item.completed', item: { type: 'agent_message', text: validTicket } })
       );
 
-      const service = new StageAgentService(createCodexGenerateConfigService());
+      const service = createStageAgentService(createCodexGenerateConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCodexCliStagePrompt.bind(service);
@@ -2515,7 +2540,7 @@ describe('StageAgentService', () => {
           )
         );
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const result = await service.generatePlan({ action: 'fix', issueContent: 'Test issue' });
@@ -2546,7 +2571,7 @@ describe('StageAgentService', () => {
           )
         );
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await expect(
@@ -2566,7 +2591,7 @@ describe('StageAgentService', () => {
         makeCodexStream({ type: 'item.completed', item: { type: 'agent_message', text: incidentShape } })
       );
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await expect(
@@ -2596,7 +2621,7 @@ describe('StageAgentService', () => {
           makeCodexStream({ type: 'item.completed', item: { type: 'agent_message', text: 'Summary.' } })
         );
 
-      const service = new StageAgentService(createCodexReviewConfigService());
+      const service = createStageAgentService(createCodexReviewConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const result = await service.reviewCode('diff --git a/f b/f', []);
@@ -2621,7 +2646,7 @@ describe('StageAgentService', () => {
           makeCodexStream({ type: 'item.completed', item: { type: 'agent_message', text: wrongReview } })
         );
 
-      const service = new StageAgentService(createCodexReviewConfigService());
+      const service = createStageAgentService(createCodexReviewConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await expect(service.reviewCode('diff --git a/f b/f', [])).rejects.toMatchObject({
@@ -2639,7 +2664,7 @@ describe('StageAgentService', () => {
         )
       );
 
-      const service = new StageAgentService(createCodexReviewConfigService());
+      const service = createStageAgentService(createCodexReviewConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const result = await service.runApprovalPrompt({
@@ -2664,7 +2689,7 @@ describe('StageAgentService', () => {
           makeCodexStream({ type: 'item.completed', item: { type: 'agent_message', text: reviewReply } })
         );
 
-      const service = new StageAgentService(createCodexReviewConfigService());
+      const service = createStageAgentService(createCodexReviewConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await expect(
@@ -2691,7 +2716,7 @@ describe('StageAgentService', () => {
           yield undefined;
         });
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await expect(
@@ -2717,7 +2742,7 @@ describe('StageAgentService', () => {
         )
         .mockImplementationOnce(makeCodexStream());
 
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await expect(
@@ -2768,7 +2793,7 @@ describe('StageAgentService', () => {
         { close: jest.fn() }
       ));
       mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
-      const service = new StageAgentService(createAnthropicAgentReviewConfigService());
+      const service = createStageAgentService(createAnthropicAgentReviewConfigService());
 
       await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo');
 
@@ -2812,7 +2837,7 @@ describe('StageAgentService', () => {
         { close: jest.fn() }
       ));
       mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
-      const service = new StageAgentService(createAnthropicAgentPlanConfigService());
+      const service = createStageAgentService(createAnthropicAgentPlanConfigService());
 
       await service.generatePlan({ action: 'fix', issueContent: 'Fix callback handling' });
 
@@ -2837,7 +2862,7 @@ describe('StageAgentService', () => {
         { close: jest.fn() }
       ));
       mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
-      const service = new StageAgentService(createAnthropicAgentPlanConfigService());
+      const service = createStageAgentService(createAnthropicAgentPlanConfigService());
 
       const result = await service.generatePlan({ action: 'fix', issueContent: 'Fix callback handling' });
 
@@ -2896,7 +2921,7 @@ describe('StageAgentService', () => {
 
     it('narrates tool starts and results for the Claude CLI stage runner', async () => {
       spawnCli.mockReturnValue(createMockToolStream());
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
       const onProgress = jest.fn();
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -2920,7 +2945,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockReturnValue(failingStream());
       const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
 
       const runner = (service as any).runCliStagePrompt.bind(service);
       await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
@@ -2940,7 +2965,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockReturnValue(structuredOutputStream());
       const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
 
       const runner = (service as any).runCliStagePrompt.bind(service);
       await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
@@ -2970,7 +2995,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockReturnValue(dispatchStream());
       const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
 
       const runner = (service as any).runCliStagePrompt.bind(service);
       await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
@@ -2993,7 +3018,7 @@ describe('StageAgentService', () => {
       }
       spawnCli.mockReturnValue(mainAgentStream());
       const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
 
       const runner = (service as any).runCliStagePrompt.bind(service);
       await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
@@ -3009,7 +3034,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: validPlanJson };
       }
       spawnCli.mockReturnValue(malformedStream());
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
       const onProgress = jest.fn();
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -3025,7 +3050,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: validPlanJson };
       }
       spawnCli.mockReturnValue(taskProgressStream());
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
       const onProgress = jest.fn();
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -3040,7 +3065,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: validPlanJson };
       }
       spawnCli.mockReturnValue(emptyInputStream());
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
       const onProgress = jest.fn();
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -3058,7 +3083,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: validPlanJson };
       }
       spawnCli.mockReturnValue(mixedStream());
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
       const onProgress = jest.fn();
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -3080,7 +3105,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: validPlanJson };
       }
       spawnCli.mockReturnValue(taskStream());
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
       const onProgress = jest.fn();
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -3104,7 +3129,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: validPlanJson };
       }
       spawnCli.mockReturnValue(taskStream());
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
 
       const runner = (service as any).runCliStagePrompt.bind(service);
       await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
@@ -3147,7 +3172,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: validPlanJson };
       }
       spawnCli.mockReturnValue(backgroundTaskStream());
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
       const onProgress = jest.fn();
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -3177,7 +3202,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: validPlanJson };
       }
       spawnCli.mockReturnValue(backgroundTaskStream());
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
       const onProgress = jest.fn();
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -3214,7 +3239,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: validPlanJson };
       }
       spawnCli.mockReturnValue(backgroundTaskStream());
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
 
       const runner = (service as any).runCliStagePrompt.bind(service);
       await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys', onProgress: jest.fn() });
@@ -3274,7 +3299,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: validPlanJson };
       }
       spawnCli.mockReturnValue(reversedStream());
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
 
       const runner = (service as any).runCliStagePrompt.bind(service);
       await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
@@ -3297,7 +3322,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: validPlanJson };
       }
       spawnCli.mockReturnValue(emptyReportStream());
-      const service = new StageAgentService(createAnthropicPlanConfigService('cli'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
       const onProgress = jest.fn();
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -3321,7 +3346,7 @@ describe('StageAgentService', () => {
       }
       const mockQuery = jest.fn().mockReturnValue(Object.assign(taskStream(), { close: jest.fn() }));
       mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
-      const service = new StageAgentService(createAnthropicPlanConfigService('agent'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('agent'));
       const onProgress = jest.fn();
 
       const runner = (service as any).runAnthropicStagePrompt.bind(service);
@@ -3343,7 +3368,7 @@ describe('StageAgentService', () => {
       const mockClose = jest.fn();
       const mockQuery = jest.fn().mockReturnValue(Object.assign(createMockToolStream(), { close: mockClose }));
       mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
-      const service = new StageAgentService(createAnthropicPlanConfigService('agent'));
+      const service = createStageAgentService(createAnthropicPlanConfigService('agent'));
       const onProgress = jest.fn();
 
       const runner = (service as any).runAnthropicStagePrompt.bind(service);
@@ -3401,7 +3426,7 @@ describe('StageAgentService', () => {
         })) } };
         yield { type: 'result', subtype: 'success', result: response, session_id: 'count-session' };
       });
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
 
       const error = await service.generatePlan({ action: 'fix', issueContent: 'Count failure' }).catch(err => err);
 
@@ -3420,7 +3445,7 @@ describe('StageAgentService', () => {
         })) } };
         yield { type: 'result', subtype: 'success', structured_output: response, session_id: 'structured-session' };
       })());
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
 
       const error = await service.generatePlan({ action: 'fix', issueContent: 'Structured failure' }).catch(err => err);
 
@@ -3432,7 +3457,7 @@ describe('StageAgentService', () => {
     });
 
     it.each(['parse', 'api'] as const)('preserves unobserved %s errors', async category => {
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
       const error = new AiProviderError('failure', { response: 'invalid' }, true, category);
       const mockRunStagePrompt = jest.spyOn(service as never, 'runStagePrompt').mockRejectedValue(error as never);
 
@@ -3460,7 +3485,7 @@ describe('StageAgentService', () => {
           action: 'fix', summary: 'Fix it', steps: ['step 1'], affectedFiles: [], risks: [],
         }) };
       })());
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
 
       const result = await service.generatePlan({ action: 'fix', issueContent: 'Fix callback' });
 
@@ -3476,7 +3501,7 @@ describe('StageAgentService', () => {
           action: 'fix', summary: 'Fix it', steps: ['step 1'], affectedFiles: [], risks: [],
         }) };
       })());
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
 
       const result = await service.generatePlan({ action: 'fix', issueContent: 'Fix callback' });
 
@@ -3486,7 +3511,7 @@ describe('StageAgentService', () => {
     });
 
     it('leaves the count undefined when the backend does not report it', async () => {
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
       const mockRunStagePrompt = jest.spyOn(service as never, 'runStagePrompt').mockResolvedValue({
         content: JSON.stringify({ action: 'fix', summary: 'Fix it', steps: ['step 1'], affectedFiles: [], risks: [] }),
       } as never);
@@ -3509,7 +3534,7 @@ describe('StageAgentService', () => {
           session_id: 'claude-plan-session-1',
         };
       })());
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
       const context = { contextRepoDirs: ['/tmp/repo-b'] };
 
       await service.generatePlan({ action: 'fix', issueContent: 'Fix callback', ...context });
@@ -3531,7 +3556,7 @@ describe('StageAgentService', () => {
         };
       })());
 
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
 
       await service.generatePlan({ action: 'fix', issueContent: 'Fix callback handling' });
 
@@ -3548,7 +3573,7 @@ describe('StageAgentService', () => {
           }),
         };
       })());
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
 
       await service.generatePlan({ action: 'fix', issueContent: 'Fix callback handling' });
 
@@ -3567,7 +3592,7 @@ describe('StageAgentService', () => {
           session_id: 'claude-plan-session-2',
         };
       })());
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
 
       await service.generatePlan({
         action: 'fix', issueContent: 'Fix callback handling',
@@ -3623,7 +3648,7 @@ describe('StageAgentService', () => {
           })
         );
 
-      const service = new StageAgentService(createCodexReviewConfigService());
+      const service = createStageAgentService(createCodexReviewConfigService());
 
       const result = await service.reviewCode('diff --git a/f b/f', []);
 
@@ -3643,7 +3668,7 @@ describe('StageAgentService', () => {
       spawnCli.mockImplementationOnce(makeClaudeStream({
         type: 'result', subtype: 'success', result: validReviewJson, session_id: 'claude-review-session-42',
       }));
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
 
       const result = await service.reviewCode(
         'diff --git a/f b/f', [], undefined, undefined, undefined, undefined, { deferEpilogue: true },
@@ -3657,7 +3682,7 @@ describe('StageAgentService', () => {
       spawnCli.mockImplementationOnce(makeClaudeStream({
         type: 'assistant', message: { content: [{ type: 'text', text: 'Approved.' }] },
       }));
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       buildCliArgs.mockClear();
 
       await service.sendReviewEpilogue({ sessionId: 'claude-review-session-42', repoDir: '/repo' });
@@ -3688,7 +3713,7 @@ describe('StageAgentService', () => {
           })
         );
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
 
       const result = await service.reviewCode('diff --git a/f b/f', []);
 
@@ -3723,7 +3748,7 @@ describe('StageAgentService', () => {
           })
         );
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
 
       await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo');
 
@@ -3746,7 +3771,7 @@ describe('StageAgentService', () => {
         .mockImplementationOnce(
           makeClaudeStream({ type: 'assistant', message: { content: [{ type: 'text', text: 'Approved.' }] } })
         );
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
 
       const result = await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo');
 
@@ -3769,7 +3794,7 @@ describe('StageAgentService', () => {
           makeClaudeStream({ type: 'assistant', message: { content: [{ type: 'text', text: 'Approved.' }] } })
         );
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
 
       await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo', undefined, undefined, undefined, {
         contextRepoDirs: ['/tmp/repo-b', '/tmp/repo-c'],
@@ -3797,7 +3822,7 @@ describe('StageAgentService', () => {
           })
         );
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
 
       await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo');
 
@@ -3836,7 +3861,7 @@ describe('StageAgentService', () => {
           })
         );
 
-      const service = new StageAgentService(createCodexReviewConfigService());
+      const service = createStageAgentService(createCodexReviewConfigService());
 
       await service.reviewCode('diff --git a/f b/f', []);
 
@@ -3865,7 +3890,7 @@ describe('StageAgentService', () => {
         );
       const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
 
       await service.reviewCode('diff --git a/f b/f', []);
 
@@ -3885,7 +3910,7 @@ describe('StageAgentService', () => {
           throw new Error('epilogue failed');
         });
 
-      const service = new StageAgentService(createCodexReviewConfigService());
+      const service = createStageAgentService(createCodexReviewConfigService());
 
       await expect(service.reviewCode('diff --git a/f b/f', [])).resolves.toMatchObject({
         review: expect.objectContaining({ approved: true }),
@@ -3908,7 +3933,7 @@ describe('StageAgentService', () => {
           throw new Error('epilogue failed');
         });
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
 
       await expect(service.reviewCode('diff --git a/f b/f', [])).resolves.toMatchObject({
         review: expect.objectContaining({ approved: true }),
@@ -3932,7 +3957,7 @@ describe('StageAgentService', () => {
         });
       const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       await service.reviewCode('diff --git a/f b/f', []);
 
       expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining('network timeout on epilogue'));
@@ -3959,7 +3984,7 @@ describe('StageAgentService', () => {
         );
       const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       await service.reviewCode('diff --git a/f b/f', []);
 
       expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining('timed out'));
@@ -3996,7 +4021,7 @@ describe('StageAgentService', () => {
         }),
       } as unknown as ConfigService;
 
-      const service = new StageAgentService(configService);
+      const service = createStageAgentService(configService);
       await service.reviewCode('diff --git a/f b/f', []);
 
       expect(spawnCodex).toHaveBeenLastCalledWith(
@@ -4041,7 +4066,7 @@ describe('StageAgentService', () => {
         }),
       } as unknown as ConfigService;
 
-      const service = new StageAgentService(configService);
+      const service = createStageAgentService(configService);
       await service.reviewCode('diff --git a/f b/f', []);
 
       expect(spawnCli).toHaveBeenLastCalledWith(
@@ -4063,7 +4088,7 @@ describe('StageAgentService', () => {
         })
       );
 
-      const service = new StageAgentService(createCodexReviewConfigService());
+      const service = createStageAgentService(createCodexReviewConfigService());
 
       const result = await service.reviewCode('diff --git a/f b/f', []);
 
@@ -4073,7 +4098,7 @@ describe('StageAgentService', () => {
     });
 
     it('skips epilogue when review backend is not cli', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       (
         service as unknown as {
           runStagePrompt: jest.Mock;
@@ -4116,7 +4141,7 @@ describe('StageAgentService', () => {
         { type: 'thread.started', thread_id: 'codex-chat-1' },
         { type: 'item.completed', item: { type: 'agent_message', text: 'assessed' } }
       ));
-      const service = new StageAgentService(createCodexImplementConfigService());
+      const service = createStageAgentService(createCodexImplementConfigService());
 
       const result = await service.chatTurn({
         stage: 'implement', userMessage: 'Assess steps', systemPrompt: 'sys', repoDir: '/tmp/repo',
@@ -4133,7 +4158,7 @@ describe('StageAgentService', () => {
       spawnCli.mockReturnValueOnce(makeStream({
         type: 'result', subtype: 'success', result: 'assessed', session_id: 'claude-chat-1',
       }));
-      const service = new StageAgentService(createCodexImplementConfigService());
+      const service = createStageAgentService(createCodexImplementConfigService());
 
       await service.chatTurn({
         stage: 'implement', userMessage: 'Assess steps', systemPrompt: 'sys', repoDir: '/tmp/repo',
@@ -4149,7 +4174,7 @@ describe('StageAgentService', () => {
         spawnCli.mockReturnValueOnce(makeStream({
           type: 'result', subtype: 'success', result: 'ok', session_id: 'claude-chat-1',
         }));
-        const service = new StageAgentService(createCodexImplementConfigService());
+        const service = createStageAgentService(createCodexImplementConfigService());
         await service.chatTurn({
           stage: 'implement', userMessage: 'hi', systemPrompt: 'sys',
           providerOverride: 'anthropic', modelOverride: 'claude-sonnet-4-6', ...extra,
@@ -4191,7 +4216,7 @@ describe('StageAgentService', () => {
         { type: 'thread.started', thread_id: 'codex-structured-1' },
         { type: 'item.completed', item: { type: 'agent_message', text: '{"value":"ok"}' } }
       ));
-      const service = new StageAgentService(createCodexImplementConfigService());
+      const service = createStageAgentService(createCodexImplementConfigService());
 
       await service.chatTurn({
         stage: 'implement', userMessage: 'Assess steps', systemPrompt: 'sys', repoDir: '/tmp/repo',
@@ -4218,7 +4243,7 @@ describe('StageAgentService', () => {
         { type: 'thread.started', thread_id: 'codex-fidelity-1' },
         { type: 'item.completed', item: { type: 'agent_message', text: '{"findings":[]}' } }
       ));
-      const service = new StageAgentService(createCodexReviewConfigService());
+      const service = createStageAgentService(createCodexReviewConfigService());
 
       const result = await service.chatTurn({
         stage: 'review', userMessage: 'Check the plan step', systemPrompt: 'Return fidelity findings', repoDir: '/tmp/repo',
@@ -4234,7 +4259,7 @@ describe('StageAgentService', () => {
         { type: 'thread.started', thread_id: 'codex-summary-1' },
         { type: 'item.completed', item: { type: 'agent_message', text: batchSummary } }
       ));
-      const service = new StageAgentService(createCodexReviewConfigService());
+      const service = createStageAgentService(createCodexReviewConfigService());
 
       const result = await service.chatTurn({
         stage: 'review', userMessage: 'Summarise the file', systemPrompt: 'Return batch summaries', repoDir: '/tmp/repo',
@@ -4255,7 +4280,7 @@ describe('StageAgentService', () => {
       spawnCli.mockReturnValueOnce(makeStream({
         type: 'result', subtype: 'success', result: '- summary', session_id: 'chat-1',
       }));
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
 
       const result = await service.chatTurn({
         stage: 'review', userMessage: 'hello', systemPrompt: 'sys', repoDir: '/tmp/repo',
@@ -4272,7 +4297,7 @@ describe('StageAgentService', () => {
         structured_output: { summaries: [{ file: 'a.ts', summary: '- x' }] },
         session_id: 'chat-2',
       }));
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
 
       const result = await service.chatTurn({
         stage: 'review', userMessage: 'File: a.ts', systemPrompt: 'sys', repoDir: '/tmp/repo',
@@ -4287,7 +4312,7 @@ describe('StageAgentService', () => {
       spawnCli.mockReturnValueOnce(makeStream({
         type: 'result', subtype: 'success', structured_output: { value: 'ok' }, session_id: 'chat-structured',
       }));
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       await service.chatTurn({
         stage: 'review', userMessage: 'hello', systemPrompt: 'sys', repoDir: '/tmp/repo',
         structuredOutput: { name: 'example', schema: { type: 'object' } },
@@ -4303,7 +4328,7 @@ describe('StageAgentService', () => {
         .mockReturnValueOnce(makeStream({
           type: 'result', subtype: 'success', structured_output: { summaries: [] }, session_id: 'chat-3',
         }));
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
 
       const result = await service.chatTurn({
         stage: 'review', userMessage: 'File: a.ts', systemPrompt: 'sys', repoDir: '/tmp/repo',
@@ -4330,7 +4355,7 @@ describe('StageAgentService', () => {
         .mockReturnValueOnce(makeStream({
           type: 'result', subtype: 'success', result: validReview, session_id: 'chat-custom-schema',
         }));
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
 
       await expect(service.chatTurn({
         stage: 'review', userMessage: 'File: a.ts', systemPrompt: 'sys', repoDir: '/tmp/repo',
@@ -4379,7 +4404,7 @@ describe('StageAgentService', () => {
     it('includes sessionId in the thrown AiProviderError when plan parsing fails', async () => {
       const fakeSessionId = 'sess_plan_fallback_test';
 
-      const service = new StageAgentService(createCliConfigService());
+      const service = createStageAgentService(createCliConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = jest.fn().mockResolvedValue({
         content: 'this is not json',
@@ -4413,7 +4438,7 @@ describe('StageAgentService', () => {
         summary: 's',
         phases: [{ name: 'p', steps: ['a'], verificationCheckpoint: 'v' }],
       });
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = jest.fn().mockResolvedValue({
         content: wrongShapeResponse,
         sessionId: 'sess_zod_test',
@@ -4432,7 +4457,7 @@ describe('StageAgentService', () => {
     it('prints the pretty-formatted parse failure to the terminal before throwing', async () => {
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
       const wrongShapeResponse = JSON.stringify({ action: 'fix', summary: 's' });
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = jest.fn().mockResolvedValue({
         content: wrongShapeResponse,
         sessionId: 'sess_terminal_surface',
@@ -4449,7 +4474,7 @@ describe('StageAgentService', () => {
       jest.spyOn(console, 'log').mockImplementation(() => {});
       const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       const wrongShapeResponse = JSON.stringify({ action: 'fix', summary: 's' });
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = jest.fn().mockResolvedValue({
         content: wrongShapeResponse,
         sessionId: 'sess_log_surface',
@@ -4468,7 +4493,7 @@ describe('StageAgentService', () => {
     });
 
     it('omits zodIssues from the plan parse error when response is not JSON', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = jest.fn().mockResolvedValue({
         content: 'this is plain prose, not JSON',
         sessionId: 'sess_syntax_test',
@@ -4481,7 +4506,7 @@ describe('StageAgentService', () => {
 
     it('includes Zod issue details in the review parse error when response is valid JSON but wrong shape', async () => {
       const wrongShapeResponse = JSON.stringify({ wrong: 'shape' });
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = jest.fn().mockResolvedValue({
         content: wrongShapeResponse,
         sessionId: 'sess_review_zod_test',
@@ -4498,7 +4523,7 @@ describe('StageAgentService', () => {
     });
 
     it('omits zodIssues from the review parse error when response is not JSON', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = jest.fn().mockResolvedValue({
         content: 'this is plain prose, not JSON',
         sessionId: 'sess_review_syntax_test',
@@ -4551,7 +4576,7 @@ describe('StageAgentService', () => {
     });
 
     it('appends the reminder after a blank line when a Claude CLI review resumes a session', async () => {
-      await run(new StageAgentService(createReminderConfigService()), {
+      await run(createStageAgentService(createReminderConfigService()), {
         ...claudeCliOverrides, resumeProviderSessionId: 'sid',
       });
 
@@ -4560,7 +4585,7 @@ describe('StageAgentService', () => {
     });
 
     it('leaves the prompt alone when a review starts a fresh session', async () => {
-      await run(new StageAgentService(createReminderConfigService()), claudeCliOverrides);
+      await run(createStageAgentService(createReminderConfigService()), claudeCliOverrides);
 
       expect(buildCliArgs).toHaveBeenCalledTimes(1);
       expect(buildCliArgs.mock.calls[0][0].prompt).toBe(reviewPrompt);
@@ -4571,7 +4596,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: JSON.stringify(planResult), session_id: 'sid' };
       });
 
-      await run(new StageAgentService(createReminderConfigService()), {
+      await run(createStageAgentService(createReminderConfigService()), {
         ...claudeCliOverrides, stage: 'plan', resumeProviderSessionId: 'sid',
       });
 
@@ -4580,7 +4605,7 @@ describe('StageAgentService', () => {
     });
 
     it('leaves the prompt alone when the OpenAI agent backend ignores the resume id', async () => {
-      const service = new StageAgentService(createReminderConfigService());
+      const service = createStageAgentService(createReminderConfigService());
       const mockRunOpenAi = jest.fn().mockResolvedValue('openai-agent');
       Object.assign(service as unknown as Record<string, unknown>, { runOpenAiStagePrompt: mockRunOpenAi });
 
@@ -4597,7 +4622,7 @@ describe('StageAgentService', () => {
       const mockQuery = jest.fn().mockReturnValue(Object.assign(resultStream(), { close: jest.fn() }));
       mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
 
-      await run(new StageAgentService(createReminderConfigService()), {
+      await run(createStageAgentService(createReminderConfigService()), {
         backendOverride: 'agent', providerOverride: 'anthropic', resumeProviderSessionId: 'sid',
       });
 
@@ -4606,7 +4631,7 @@ describe('StageAgentService', () => {
     });
 
     it('sends the fresh stale-resume retry without the reminder', async () => {
-      const service = new StageAgentService(createReminderConfigService());
+      const service = createStageAgentService(createReminderConfigService());
       spawnCli.mockReset()
         .mockImplementationOnce(async function* () {
           yield await Promise.reject(new Error('session_id not found'));
@@ -4630,7 +4655,7 @@ describe('StageAgentService', () => {
         yield { type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(unavailableTraceReview) } };
       });
 
-      await run(new StageAgentService(createReminderConfigService()), {
+      await run(createStageAgentService(createReminderConfigService()), {
         backendOverride: 'cli', providerOverride: 'openai', resumeProviderSessionId: 'sid',
       });
 
@@ -4696,7 +4721,7 @@ describe('StageAgentService', () => {
     });
 
     it('retries fresh when Anthropic agent backend throws a stale-resume error', async () => {
-      const service = new StageAgentService(createAnthropicAgentConfigService());
+      const service = createStageAgentService(createAnthropicAgentConfigService());
       const mockDispatch = jest.fn()
         .mockRejectedValueOnce(new Error('session_id not found'))
         .mockResolvedValueOnce({ content: 'fresh result', sessionId: 'new-sid' });
@@ -4721,7 +4746,7 @@ describe('StageAgentService', () => {
     });
 
     it('names the dropped session id in the stale-resume console and log output', async () => {
-      const service = new StageAgentService(createAnthropicAgentConfigService());
+      const service = createStageAgentService(createAnthropicAgentConfigService());
       (service as unknown as { dispatchToBackend: jest.Mock }).dispatchToBackend = jest.fn()
         .mockRejectedValueOnce(new Error('session_id not found'))
         .mockResolvedValueOnce({ content: 'fresh result' });
@@ -4739,7 +4764,7 @@ describe('StageAgentService', () => {
     });
 
     it('names the ignored session id and logs a WARN when the OpenAI agent backend cannot resume', async () => {
-      const service = new StageAgentService({
+      const service = createStageAgentService({
         get: jest.fn((key: string, defaultValue?: unknown) => (key === 'ai.openaiApiKey' ? 'key' : defaultValue)),
       } as unknown as ConfigService);
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -4758,7 +4783,7 @@ describe('StageAgentService', () => {
     });
 
     it('retries fresh when Claude CLI backend throws a stale-resume error', async () => {
-      const service = new StageAgentService(createClaudeCliConfigService());
+      const service = createStageAgentService(createClaudeCliConfigService());
       const mockDispatch = jest.fn()
         .mockRejectedValueOnce(new Error('invalid session for resume'))
         .mockResolvedValueOnce({ content: 'cli fresh result', sessionId: 'new-cli-sid' });
@@ -4775,7 +4800,7 @@ describe('StageAgentService', () => {
     });
 
     it('retries fresh when Codex CLI backend throws a stale-resume error', async () => {
-      const service = new StageAgentService(createCodexCliConfigService());
+      const service = createStageAgentService(createCodexCliConfigService());
       const mockDispatch = jest.fn()
         .mockRejectedValueOnce(new Error('thread not found'))
         .mockResolvedValueOnce({ content: 'codex fresh result', sessionId: 'new-codex-sid' });
@@ -4795,7 +4820,7 @@ describe('StageAgentService', () => {
       const originalIsTTY = process.stdout.isTTY;
       Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
 
-      const service = new StageAgentService(createAnthropicAgentConfigService());
+      const service = createStageAgentService(createAnthropicAgentConfigService());
       const mockDispatch = jest.fn()
         .mockRejectedValueOnce(new Error('session_id not found'))
         .mockResolvedValueOnce({ content: 'non-tty fresh result', sessionId: 'new-sid' });
@@ -4813,7 +4838,7 @@ describe('StageAgentService', () => {
     });
 
     it('throws ExecutionError without looping when retry also fails with stale-resume error', async () => {
-      const service = new StageAgentService(createAnthropicAgentConfigService());
+      const service = createStageAgentService(createAnthropicAgentConfigService());
       const mockDispatch = jest.fn()
         .mockRejectedValueOnce(new Error('session_id not found'))
         .mockRejectedValueOnce(new Error('invalid session ID on retry'));
@@ -4839,7 +4864,7 @@ describe('StageAgentService', () => {
     });
 
     it('does not retry when error is not a resume-continuity problem', async () => {
-      const service = new StageAgentService(createAnthropicAgentConfigService());
+      const service = createStageAgentService(createAnthropicAgentConfigService());
       const mockDispatch = jest.fn().mockRejectedValue(new Error('network timeout'));
       (service as unknown as { dispatchToBackend: jest.Mock }).dispatchToBackend = mockDispatch;
 
@@ -4852,7 +4877,7 @@ describe('StageAgentService', () => {
     });
 
     it('retries fresh when the CLI reports No conversation found with session ID', async () => {
-      const service = new StageAgentService(createClaudeCliConfigService());
+      const service = createStageAgentService(createClaudeCliConfigService());
       const mockDispatch = jest.fn()
         .mockRejectedValueOnce(new Error('No conversation found with session ID: 970121a4-fe3e-478f-84d6-7d1067c8ad2b'))
         .mockResolvedValueOnce({ content: 'fresh cli result', sessionId: 'new-sid' });
@@ -4937,7 +4962,7 @@ describe('StageAgentService', () => {
           };
         });
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo');
@@ -4970,7 +4995,7 @@ describe('StageAgentService', () => {
           };
         });
 
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo');
@@ -4982,7 +5007,7 @@ describe('StageAgentService', () => {
     });
 
     it('tryFinalizeCliPass returns completed outcome for a schema-valid plan result', () => {
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
       const passResult: CliPassResultLike = {
         result: JSON.stringify({ action: 'fix', summary: 'test', steps: ['Step 1'], estimatedComplexity: 'low' }),
@@ -5003,7 +5028,7 @@ describe('StageAgentService', () => {
     });
 
     it('tryFinalizeCliPass returns schema-retry outcome for a schema-invalid plan result', () => {
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
       const passResult: CliPassResultLike = {
         result: JSON.stringify({ action: 'fix' }),
@@ -5024,7 +5049,7 @@ describe('StageAgentService', () => {
     });
 
     it('tryFinalizeCliPass skips schema validation for structured_output source (Gate 2)', () => {
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
       const passResult: CliPassResultLike = {
         result: JSON.stringify({ action: 'fix' }),
@@ -5042,7 +5067,7 @@ describe('StageAgentService', () => {
     });
 
     it('keeps non-review structured output on the existing completion path', () => {
-      const service = new StageAgentService(createClaudeCliPlanConfigService());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
       const passResult: CliPassResultLike = {
         result: '{"action":"fix"}', source: 'structured_output', hadContent: true,
@@ -5056,7 +5081,7 @@ describe('StageAgentService', () => {
     });
 
     it('requests a retry for a structured review with an empty best-effort trace', () => {
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       const passResult: CliPassResultLike = {
         result: JSON.stringify({ summary: 'ok', issues: [], suggestions: [], approved: true,
@@ -5072,7 +5097,7 @@ describe('StageAgentService', () => {
     });
 
     it('logs malformed review JSON before requesting a retry', () => {
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       const passResult: CliPassResultLike = {
         result: '{broken', source: 'structured_output', hadContent: true, diagnostics: [],
@@ -5115,7 +5140,7 @@ describe('StageAgentService', () => {
       }).mockImplementationOnce(async function* () {
         yield { type: 'result', subtype: 'success', structured_output: validReview, session_id: 'trace-session' };
       });
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       jest.spyOn(service as any, 'trySendReviewEpilogue').mockResolvedValue(undefined);
       const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
 
@@ -5142,7 +5167,7 @@ describe('StageAgentService', () => {
       spawnCli.mockImplementation(async function* () {
         yield { type: 'result', subtype: 'success', structured_output: emptyReview, session_id: 'trace-session' };
       });
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
 
       await expect(service.reviewCode(diff, [])).rejects.toMatchObject({
@@ -5166,7 +5191,7 @@ describe('StageAgentService', () => {
           ...emptyReview, traceProvenance: 'unavailable', stateTransition: {},
         }, session_id: 'trace-session' };
       });
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       jest.spyOn(service as any, 'trySendReviewEpilogue').mockResolvedValue(undefined);
       const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
 
@@ -5192,7 +5217,7 @@ describe('StageAgentService', () => {
       ['other() analyzed', true, true, true],
       ['save()', false, false, false],
     ])('logs stage sanitizer decisions for %s', (frame, missing, analysis, cleared) => {
-      const service = new StageAgentService(createClaudeCliReviewConfigService());
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
       const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       const raw = { ...emptyReview, callStack: [{ frame }], stateTransition: { steps: [{ frame }] } };
       const parse = (service as any).parseAndProcessReview.bind(service);
@@ -5269,7 +5294,7 @@ describe('StageAgentService', () => {
           yield { type: 'result', subtype: 'success', result: validPlanResult, session_id: 'sess-s10' };
         });
 
-      const service = new StageAgentService(createClaudeCliPlanSvc());
+      const service = createStageAgentService(createClaudeCliPlanSvc());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const result = await service.generatePlan({ action: 'fix', issueContent: 'Issue content' });
@@ -5293,7 +5318,7 @@ describe('StageAgentService', () => {
           yield { type: 'result', subtype: 'success', result: schemaInvalidPlan, session_id: 'sess-s11' };
         });
 
-      const service = new StageAgentService(createClaudeCliPlanSvc());
+      const service = createStageAgentService(createClaudeCliPlanSvc());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await expect(
@@ -5314,7 +5339,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: fencedPlanResult, session_id: 'sess-s14' };
       });
 
-      const service = new StageAgentService(createClaudeCliPlanSvc());
+      const service = createStageAgentService(createClaudeCliPlanSvc());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const result = await service.generatePlan({ action: 'fix', issueContent: 'Issue content' });
@@ -5334,7 +5359,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', result: validTicket, session_id: 'sess-s12' };
       });
 
-      const service = new StageAgentService(createClaudeCliGenerateSvc());
+      const service = createStageAgentService(createClaudeCliGenerateSvc());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const runner = (service as any).runCliStagePrompt.bind(service);
@@ -5350,7 +5375,7 @@ describe('StageAgentService', () => {
         yield { type: 'result', subtype: 'success', structured_output: validStructuredOutput, session_id: 'sess-s13' };
       });
 
-      const service = new StageAgentService(createClaudeCliPlanSvc());
+      const service = createStageAgentService(createClaudeCliPlanSvc());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const result = await service.generatePlan({ action: 'fix', issueContent: 'Issue content' });
@@ -5372,7 +5397,7 @@ describe('StageAgentService', () => {
     });
 
     it('resolveStageJsonSchema returns a non-empty string for the generate stage', () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const schema = (service as unknown as { resolveStageJsonSchema: (s: string) => string | undefined })
         .resolveStageJsonSchema('generate');
       expect(typeof schema).toBe('string');
@@ -5380,7 +5405,7 @@ describe('StageAgentService', () => {
     });
 
     it('keeps optional review fields out of the required list sent to the Claude CLI', () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const passOpts = (service as unknown as {
         buildCliStagePassOpts: (p: Record<string, unknown>) => { jsonSchema?: string };
       }).buildCliStagePassOpts({ stage: 'review', prompt: 'p', systemPrompt: 's' });
@@ -5412,7 +5437,7 @@ describe('StageAgentService', () => {
           }),
         }) as unknown as ConfigService;
 
-      const service = new StageAgentService(createClaudeCliGenerateConfigService());
+      const service = createStageAgentService(createClaudeCliGenerateConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       await expect(
@@ -5424,7 +5449,7 @@ describe('StageAgentService', () => {
     });
 
     it('forwards resumeProviderSessionId to runStagePrompt when provided', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const validContent = JSON.stringify({ title: 'T', type: 'task', priority: 'medium', description: 'D' });
       const mockRunStagePrompt = jest.fn().mockResolvedValue({ content: validContent, sessionId: 'sess_resumed' });
       (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
@@ -5491,7 +5516,7 @@ describe('StageAgentService', () => {
           }),
         }) as unknown as ConfigService;
 
-      const service = new StageAgentService(createClaudeCliReviewSvc());
+      const service = createStageAgentService(createClaudeCliReviewSvc());
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
       const result = await service.reviewCode(minimalDiff, []);
@@ -5502,7 +5527,7 @@ describe('StageAgentService', () => {
   });
 
   it('forwards onProgress callback to runStagePrompt when reviewing code', async () => {
-    const service = new StageAgentService(createConfigService());
+    const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
       content: JSON.stringify({
         summary: 'Looks good',
@@ -5529,7 +5554,7 @@ describe('StageAgentService', () => {
 
     it('appends discovered config paths to plan.affectedFilesContext', () => {
       const config = createConfigService();
-      const service = new StageAgentService(config);
+      const service = createStageAgentService(config);
       const plan: any = {
         summary: 'test',
         steps: [],
@@ -5552,7 +5577,7 @@ describe('StageAgentService', () => {
 
     it('does not duplicate paths already in affectedFilesContext', () => {
       const config = createConfigService();
-      const service = new StageAgentService(config);
+      const service = createStageAgentService(config);
       const existing = { filePath: 'wf/src/agents/CLAUDE.md', status: 'found' as const };
       const plan: any = {
         summary: 'test',
@@ -5578,7 +5603,7 @@ describe('StageAgentService', () => {
           key === 'stages.implement.provider' ? 'openai' : undefined,
         ),
       } as unknown as ConfigService;
-      const service = new StageAgentService(config);
+      const service = createStageAgentService(config);
       const plan: any = {
         summary: 'test',
         steps: [],
@@ -5600,7 +5625,7 @@ describe('StageAgentService', () => {
 
     it('is a no-op when no config files are found', () => {
       const config = createConfigService();
-      const service = new StageAgentService(config);
+      const service = createStageAgentService(config);
       const plan: any = {
         summary: 'test',
         steps: [],
@@ -5618,7 +5643,7 @@ describe('StageAgentService', () => {
 
     it('initializes affectedFilesContext as [] when originally undefined', () => {
       const config = createConfigService();
-      const service = new StageAgentService(config);
+      const service = createStageAgentService(config);
       const plan: any = {
         summary: 'test',
         steps: [],
@@ -5645,7 +5670,7 @@ describe('StageAgentService', () => {
     });
 
     it('passes screenshots from opts into StagePromptParams', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const mockRunStagePrompt = jest.fn().mockResolvedValue({
         content: JSON.stringify({
           summary: 'ok', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
@@ -5663,7 +5688,7 @@ describe('StageAgentService', () => {
     });
 
     it('appends UI compliance section to systemPrompt when screenshots are present', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const mockRunStagePrompt = jest.fn().mockResolvedValue({
         content: JSON.stringify({
           summary: 'ok', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
@@ -5681,7 +5706,7 @@ describe('StageAgentService', () => {
     });
 
     it('appends screenshot paths to prompt for agent-SDK dispatch', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const mockResponse = JSON.stringify({
         summary: 'ok', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
       });
@@ -5707,7 +5732,7 @@ describe('StageAgentService', () => {
     });
 
     it('returns configured provider and model for a stage', () => {
-      const svc = new StageAgentService(
+      const svc = createStageAgentService(
         { get: (key: string) => {
           if (key === 'stages.implement.provider') return 'anthropic';
           if (key === 'stages.implement.model') return 'claude-sonnet-4-6';
@@ -5718,7 +5743,7 @@ describe('StageAgentService', () => {
     });
 
     it('uses the implement default model before the provider default', () => {
-      const svc = new StageAgentService(
+      const svc = createStageAgentService(
         { get: (key: string) => {
           if (key === 'stages.implement.provider') return 'openai';
           if (key === 'stages.implement.models') return { default: 'gpt-5.6-terra', mechanical: 'gpt-5.6-luna' };
@@ -5731,7 +5756,7 @@ describe('StageAgentService', () => {
     });
 
     it('falls back to the provider default model when no stage model is configured', () => {
-      const svc = new StageAgentService(
+      const svc = createStageAgentService(
         { get: (key: string) => {
           if (key === 'stages.implement.provider') return 'anthropic';
           return undefined;
@@ -5746,7 +5771,7 @@ describe('StageAgentService', () => {
       const logFileWriterModule = require('../../common/logger/log-file-writer');
       const appendSpy = jest.spyOn(logFileWriterModule, 'appendToLogFile').mockImplementation(() => undefined);
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-      const svc = new StageAgentService(
+      const svc = createStageAgentService(
         { get: (key: string) => {
           if (key === 'stages.implement.provider') return 'anthropic';
           if (key === 'stages.implement.model') return 'claude-sonnet-4-6';
@@ -5778,7 +5803,7 @@ describe('StageAgentService', () => {
       const logFileWriterModule = require('../../common/logger/log-file-writer');
       const appendSpy = jest.spyOn(logFileWriterModule, 'appendToLogFile').mockImplementation(() => undefined);
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-      const svc = new StageAgentService(createImplementAnthropicConfigService());
+      const svc = createStageAgentService(createImplementAnthropicConfigService());
 
       svc.logResolvedStageTarget('implement', { provider: 'openai', model: 'gpt-x' });
 
@@ -5796,7 +5821,7 @@ describe('StageAgentService', () => {
       const logFileWriterModule = require('../../common/logger/log-file-writer');
       const appendSpy = jest.spyOn(logFileWriterModule, 'appendToLogFile').mockImplementation(() => undefined);
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-      const svc = new StageAgentService(createImplementAnthropicConfigService());
+      const svc = createStageAgentService(createImplementAnthropicConfigService());
 
       svc.logResolvedStageTarget('implement', { model: 'gpt-x' });
 
@@ -5832,7 +5857,7 @@ describe('StageAgentService', () => {
       const logFileWriterModule = require('../../common/logger/log-file-writer');
       jest.spyOn(logFileWriterModule, 'appendToLogFile').mockImplementation(() => undefined);
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-      const svc = new StageAgentService(createGenerateCliConfigService('openai'));
+      const svc = createStageAgentService(createGenerateCliConfigService('openai'));
       jest.spyOn(svc as any, 'codexCliChatTurn').mockResolvedValue({ content: 'ok' });
 
       await svc.chatTurn({ stage: 'generate', systemPrompt: 'sys', userMessage: 'hi', modelOverride: 'gpt-x' });
@@ -5846,7 +5871,7 @@ describe('StageAgentService', () => {
       const logFileWriterModule = require('../../common/logger/log-file-writer');
       jest.spyOn(logFileWriterModule, 'appendToLogFile').mockImplementation(() => undefined);
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-      const svc = new StageAgentService(createGenerateCliConfigService('anthropic'));
+      const svc = createStageAgentService(createGenerateCliConfigService('anthropic'));
       jest.spyOn(svc as any, 'codexCliChatTurn').mockResolvedValue({ content: 'ok' });
 
       await svc.chatTurn({ stage: 'generate', systemPrompt: 'sys', userMessage: 'hi', providerOverride: 'openai' });
@@ -5877,7 +5902,7 @@ describe('StageAgentService', () => {
     });
 
     it('exposes costUsd extracted from the Anthropic SDK result message', async () => {
-      const service = new StageAgentService(createAnthropicAgentConfigService());
+      const service = createStageAgentService(createAnthropicAgentConfigService());
       const fakeSession = Object.assign(
         (async function* () {
           yield { type: 'result', subtype: 'success', is_error: false, result: 'hello world', total_cost_usd: 0.03 };
@@ -5890,7 +5915,7 @@ describe('StageAgentService', () => {
     });
 
     it('normalizes Anthropic structured_output into chat content', async () => {
-      const service = new StageAgentService(createAnthropicAgentConfigService());
+      const service = createStageAgentService(createAnthropicAgentConfigService());
       const fakeSession = Object.assign(
         (async function* () {
           yield { type: 'result', subtype: 'success', is_error: false, structured_output: { findings: [] } };
@@ -5910,7 +5935,7 @@ describe('StageAgentService', () => {
     });
 
     it('threads costUsd from processOpenAiStageResult through openAiChatTurn', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const mockAgent = {};
       const mockRunner = {};
       (service as any).requireOpenAiApiKey = jest.fn().mockReturnValue('sk-test');
@@ -5932,7 +5957,7 @@ describe('StageAgentService', () => {
     });
 
     it('accumulates costUsd from Codex CLI token usage', async () => {
-      const service = new StageAgentService(createCodexConfigService());
+      const service = createStageAgentService(createCodexConfigService());
       spawnCodex.mockImplementationOnce(async function* () {
         yield { type: 'thread.started', thread_id: 'thread-abc' };
         yield { type: 'item.completed', item: { type: 'agent_message', text: 'step result' } };
@@ -5952,7 +5977,7 @@ describe('StageAgentService', () => {
     });
 
     it('exposes costUsd from the CLI retry loop on the chatTurn result', async () => {
-      const svc = new StageAgentService(createClaudeCliReviewConfigService());
+      const svc = createStageAgentService(createClaudeCliReviewConfigService());
       (svc as unknown as { runCliChatRetryLoop: jest.Mock }).runCliChatRetryLoop = jest
         .fn()
         .mockResolvedValue({ content: 'ok', sessionId: 'sess-1', costUsd: 0.0421 });
@@ -5963,7 +5988,7 @@ describe('StageAgentService', () => {
     });
 
     it('sums costUsd across multiple retry passes', async () => {
-      const svc = new StageAgentService(createClaudeCliReviewConfigService());
+      const svc = createStageAgentService(createClaudeCliReviewConfigService());
       let call = 0;
       (svc as unknown as { runCliChatPass: jest.Mock }).runCliChatPass = jest.fn().mockImplementation(() => {
         call++;
@@ -6023,7 +6048,7 @@ describe('StageAgentService', () => {
     });
 
     it('retries generateFromPrompt with the fallback model when the configured model is unavailable', async () => {
-      const svc = new StageAgentService(createFallbackConfigService());
+      const svc = createStageAgentService(createFallbackConfigService());
       const runOnceSpy = jest.spyOn(svc as any, 'runStagePromptOnce')
         .mockRejectedValueOnce(mockModelUnavailableError)
         .mockResolvedValueOnce({ content: 'generated content' });
@@ -6039,7 +6064,7 @@ describe('StageAgentService', () => {
       const logFileWriter = require('../../common/logger/log-file-writer');
       jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-      const svc = new StageAgentService(createFallbackConfigService());
+      const svc = createStageAgentService(createFallbackConfigService());
       jest.spyOn(svc as any, 'dispatchToBackend')
         .mockRejectedValueOnce(mockModelUnavailableError)
         .mockResolvedValueOnce({ content: 'ok' });
@@ -6054,7 +6079,7 @@ describe('StageAgentService', () => {
     });
 
     it('re-throws when no same-backend alternative model is available', async () => {
-      const svc = new StageAgentService(createNoAlternativeConfigService());
+      const svc = createStageAgentService(createNoAlternativeConfigService());
       const runOnceSpy = jest.spyOn(svc as any, 'runStagePromptOnce')
         .mockRejectedValue(new AiProviderError('model gpt-4-mini not found', undefined, true, 'api'));
 
@@ -6063,7 +6088,7 @@ describe('StageAgentService', () => {
     });
 
     it('surfaces the second-attempt error when the fallback model also fails', async () => {
-      const svc = new StageAgentService(createFallbackConfigService());
+      const svc = createStageAgentService(createFallbackConfigService());
       const fallbackError = new Error('fallback model also unavailable');
       jest.spyOn(svc as any, 'runStagePromptOnce')
         .mockRejectedValueOnce(mockModelUnavailableError)
@@ -6073,7 +6098,7 @@ describe('StageAgentService', () => {
     });
 
     it('does not retry for an auth-category error', async () => {
-      const svc = new StageAgentService(createFallbackConfigService());
+      const svc = createStageAgentService(createFallbackConfigService());
       const runOnceSpy = jest.spyOn(svc as any, 'runStagePromptOnce')
         .mockRejectedValue(new AiProviderError('unauthorized', undefined, false, 'auth'));
 
@@ -6084,7 +6109,7 @@ describe('StageAgentService', () => {
     it('writes a WARN log entry with stage-agent.model.fallback and fallback-model on retry', async () => {
       const logFileWriter = require('../../common/logger/log-file-writer');
       const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
-      const svc = new StageAgentService(createFallbackConfigService());
+      const svc = createStageAgentService(createFallbackConfigService());
       jest.spyOn(svc as any, 'runStagePromptOnce')
         .mockRejectedValueOnce(mockModelUnavailableError)
         .mockResolvedValueOnce({ content: 'ok' });
@@ -6104,7 +6129,7 @@ describe('StageAgentService', () => {
     });
 
     it('retries chatTurn with the fallback model when chatTurnOnce gets a model-unavailable error', async () => {
-      const svc = new StageAgentService(createFallbackConfigService());
+      const svc = createStageAgentService(createFallbackConfigService());
       const chatOnceSpy = jest.spyOn(svc as any, 'chatTurnOnce')
         .mockRejectedValueOnce(mockModelUnavailableError)
         .mockResolvedValueOnce({ content: 'chat response', session: {}, costUsd: 0.01 });
@@ -6119,7 +6144,7 @@ describe('StageAgentService', () => {
     it('names the dropped resume session id in console and log output on stage model fallback', async () => {
       const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-      const svc = new StageAgentService(createFallbackConfigService());
+      const svc = createStageAgentService(createFallbackConfigService());
       jest.spyOn(svc as any, 'runStagePromptOnce')
         .mockRejectedValueOnce(mockModelUnavailableError)
         .mockResolvedValueOnce({ content: 'ok' });
@@ -6138,7 +6163,7 @@ describe('StageAgentService', () => {
     it('omits the dropped-session suffix when no resume session id is present', async () => {
       const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       jest.spyOn(console, 'log').mockImplementation(() => {});
-      const svc = new StageAgentService(createFallbackConfigService());
+      const svc = createStageAgentService(createFallbackConfigService());
       jest.spyOn(svc as any, 'runStagePromptOnce')
         .mockRejectedValueOnce(mockModelUnavailableError)
         .mockResolvedValueOnce({ content: 'ok' });
@@ -6151,7 +6176,7 @@ describe('StageAgentService', () => {
     it('names the dropped chat session id on chat model fallback', async () => {
       const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-      const svc = new StageAgentService(createFallbackConfigService());
+      const svc = createStageAgentService(createFallbackConfigService());
       jest.spyOn(svc as any, 'chatTurnOnce')
         .mockRejectedValueOnce(mockModelUnavailableError)
         .mockResolvedValueOnce({ content: 'chat response', session: {}, costUsd: 0.01 });
@@ -6165,7 +6190,7 @@ describe('StageAgentService', () => {
     });
 
     it('does not use the stage fallback model for a provider override', async () => {
-      const svc = new StageAgentService(createFallbackConfigService());
+      const svc = createStageAgentService(createFallbackConfigService());
       const chatOnceSpy = jest.spyOn(svc as any, 'chatTurnOnce').mockRejectedValue(mockModelUnavailableError);
       await expect(svc.chatTurn({
         stage: 'generate', systemPrompt: 'sys', userMessage: 'hi', providerOverride: 'anthropic', modelOverride: 'claude-sonnet-4-6',
@@ -6174,7 +6199,7 @@ describe('StageAgentService', () => {
     });
 
     it('chatTurn does not retry an auth-category error', async () => {
-      const svc = new StageAgentService(createFallbackConfigService());
+      const svc = createStageAgentService(createFallbackConfigService());
       jest.spyOn(svc as any, 'chatTurnOnce')
         .mockRejectedValue(new AiProviderError('unauthorized', undefined, false, 'auth'));
 
@@ -6261,7 +6286,7 @@ describe('StageAgentService', () => {
       });
 
       it('retries Codex CLI generateFromPrompt with fallback model when spawnCodex throws model-unavailable', async () => {
-        const svc = new StageAgentService(createCodexCliGenerateFallbackConfig());
+        const svc = createStageAgentService(createCodexCliGenerateFallbackConfig());
         spawnCodex.mockReturnValueOnce(makeThrowingIterable(new AiProviderError('model codex-v1 not found', undefined, true, 'api')));
         spawnCodex.mockReturnValueOnce((async function* () {
           yield { type: 'item.completed', item: { type: 'agent_message', text: validGenerateJson } };
@@ -6275,7 +6300,7 @@ describe('StageAgentService', () => {
       });
 
       it('retries Claude CLI generateFromPrompt with fallback model when spawnCli throws model-unavailable', async () => {
-        const svc = new StageAgentService(createClaudeCliGenerateFallbackConfig());
+        const svc = createStageAgentService(createClaudeCliGenerateFallbackConfig());
         spawnCli.mockReturnValueOnce(makeThrowingIterable(new AiProviderError('model claude-haiku-4-5 not found', undefined, true, 'api')));
         spawnCli.mockReturnValueOnce((async function* () {
           yield { type: 'result', structured_output: { title: 't', type: 'task', priority: 'medium', description: 'd' }, is_error: false };
@@ -6289,7 +6314,7 @@ describe('StageAgentService', () => {
       });
 
       it('retries Codex CLI chatTurn with fallback model when spawnCodex throws model-unavailable', async () => {
-        const svc = new StageAgentService(createCodexCliImplementFallbackConfig());
+        const svc = createStageAgentService(createCodexCliImplementFallbackConfig());
         spawnCodex.mockReturnValueOnce(makeThrowingIterable(new AiProviderError('model codex-v1 not found', undefined, true, 'api')));
         spawnCodex.mockReturnValueOnce((async function* () {
           yield { type: 'item.completed', item: { type: 'agent_message', text: 'chat response' } };
@@ -6303,7 +6328,7 @@ describe('StageAgentService', () => {
       });
 
       it('retries Anthropic CLI chatTurn with fallback model when spawnCli throws model-unavailable', async () => {
-        const svc = new StageAgentService(createClaudeCliReviewFallbackConfig());
+        const svc = createStageAgentService(createClaudeCliReviewFallbackConfig());
         spawnCli.mockReturnValueOnce(makeThrowingIterable(new AiProviderError('model claude-haiku-4-5 not found', undefined, true, 'api')));
         spawnCli.mockReturnValueOnce((async function* () {
           yield { type: 'result', result: 'chat response', is_error: false };
@@ -6349,7 +6374,7 @@ describe('StageAgentService', () => {
         }) as unknown as ConfigService;
 
       it('retries Anthropic Agent SDK generateFromPrompt with fallback model when query throws model-unavailable', async () => {
-        const svc = new StageAgentService(createAnthropicAgentSdkGenerateFallbackConfig());
+        const svc = createStageAgentService(createAnthropicAgentSdkGenerateFallbackConfig());
         const mockQuery = jest.fn();
         mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
 
@@ -6374,7 +6399,7 @@ describe('StageAgentService', () => {
       });
 
       it('retries OpenAI Agent SDK generateFromPrompt with fallback model when runner.run throws model-unavailable', async () => {
-        const svc = new StageAgentService(createOpenAiAgentSdkGenerateFallbackConfig());
+        const svc = createStageAgentService(createOpenAiAgentSdkGenerateFallbackConfig());
         const mockRunner = { run: jest.fn() };
         const buildOpenAiSpy = jest.spyOn(svc as any, 'buildOpenAiStageAgent').mockResolvedValue({
           agent: {}, runner: mockRunner, context: { repoDir: process.cwd() },
@@ -6398,7 +6423,7 @@ describe('StageAgentService', () => {
       });
 
       it('does not trigger model-unavailable fallback when spawnCodex throws a stale-session error', async () => {
-        const svc = new StageAgentService(createCodexCliGenerateFallbackConfig());
+        const svc = createStageAgentService(createCodexCliGenerateFallbackConfig());
         spawnCodex.mockReturnValueOnce(makeThrowingIterable(new Error('session_id not found')));
 
         await expect(svc.generateFromPrompt('generate a ticket')).rejects.toThrow('session_id not found');
@@ -6413,7 +6438,7 @@ describe('StageAgentService', () => {
     });
 
     it('uses npm separator (--) in JSON schema example when conventions.packageManager is npm', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const mockRunStagePrompt = jest.fn().mockResolvedValue({
         content: JSON.stringify({
           action: 'fix',
@@ -6444,7 +6469,7 @@ describe('StageAgentService', () => {
     });
 
     it('omits -- in JSON schema example when conventions.packageManager is yarn', async () => {
-      const service = new StageAgentService(createConfigService());
+      const service = createStageAgentService(createConfigService());
       const mockRunStagePrompt = jest.fn().mockResolvedValue({
         content: JSON.stringify({
           action: 'fix',

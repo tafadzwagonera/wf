@@ -14,7 +14,7 @@ import type {
   ImplementerBackend,
   VerificationScript,
   VerificationOutcome,
-} from '../../../agents/interfaces';
+} from '../../../common/types/agent.schema';
 import { DEFAULT_OPENAI_MODEL, DEFAULT_OPENAI_MECHANICAL_MODEL, resolveModelRouting, resolveProviderModel, discoverChangedFiles, redGreenWorkflowInstruction, collectPlanProblems, planProblemInstruction, buildTaskBrief, resolveLoadedSkillNames } from './shared-routing';
 import { buildSystemPrompt } from './anthropic-agent.adapter';
 import { formatUiDesignScreenshotPathsPromptSection } from '../prompt-fragments';

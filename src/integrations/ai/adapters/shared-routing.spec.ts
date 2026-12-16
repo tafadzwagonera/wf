@@ -3,7 +3,7 @@ import * as logFileWriter from '../../../common/logger/log-file-writer';
 import type { PlanProblem } from '../../../common/types/agent.schema';
 import { implementerDeleteOrphanRule, implementerSearchRule } from '../prompt-fragments';
 import { normalizeFileEntries } from '../ai.service';
-import type { VerificationScript } from '../../../agents/interfaces';
+import type { VerificationScript } from '../../../common/types/agent.schema';
 import type { ResolutionPlan } from '../ai.service';
 import { ConfigService } from '@nestjs/config';
 

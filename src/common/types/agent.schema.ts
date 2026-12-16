@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { isValidRegexPattern, verificationPolicySchema } from './verification.schema';
 import { planPhaseSchema, resolutionPlanSchema } from './ai.schema';
 import { codeReviewSchema } from './review.schema';
+import type { CodeIssue } from './review.schema';
 import { designConformanceFindingSchema } from './design-conformance.schema';
 import type { verificationOutcomeSchema } from './verification.schema';
 import type { StageRecordEntry } from './session.schema';
@@ -202,3 +203,36 @@ export type VerificationScript = z.infer<typeof verificationScriptSchema>;
 export type VerificationOutcome = z.infer<typeof verificationOutcomeSchema>;
 export type BuildTaskBriefParams = z.infer<typeof buildTaskBriefParamsSchema>;
 export type BuildPlanContextParams = z.infer<typeof buildPlanContextParamsSchema>;
+
+export type ResolutionHistory = {
+  previousPlanPath?: string;
+  previousDiffPath?: string;
+  repeatedIssues: CodeIssue[];
+};
+
+export type ImplementerBackend = {
+  generateAndVerify(params: {
+    ticket: TicketArtifact;
+    planArtifact: PlanArtifact;
+    options: ImplementerOptions;
+    verificationScripts: VerificationScript[];
+    repoFiles: string[];
+    contextFiles?: string[];
+    repoName: string;
+    trackedFilePaths: string[];
+    conventionsSection?: string;
+    skillNames?: string[];
+    allSkillNames?: string[];
+    tddConfigured?: boolean;
+    figmaContextSection?: string;
+    uiDesignScreenshotPaths?: string[];
+    verificationPassOffset?: number;
+  }): Promise<{
+    sessionId?: string;
+    verificationOutcomes: VerificationOutcome[];
+    passCount?: number;
+    modelsUsed?: string[];
+    verificationPassCount?: number;
+    planProblems?: PlanProblem[];
+  }>;
+};

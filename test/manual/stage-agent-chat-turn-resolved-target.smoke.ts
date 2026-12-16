@@ -9,6 +9,7 @@
  */
 import { colors } from './support/colors';
 import { StageAgentService } from '../../src/integrations/ai/stage-agent.service';
+import { postProcessCodeReview } from '../../src/review/code-review-post-processing';
 import type { AgentChatSession } from '../../src/integrations/ai/stage-agent.service';
 import type { ConfigService } from '@nestjs/config';
 import { createReporter, summarise } from './support/reporter';
@@ -55,6 +56,7 @@ function checkAnthropicResolvedLine(anthropicLines: string[]): void {
 async function runAnthropicBranch(): Promise<void> {
   const anthropicService = new StageAgentService(
     buildConfigService({ 'ai.provider': 'anthropic', 'ai.model': 'claude-sonnet-4-6', 'stages.plan.backend': 'agent' }),
+    postProcessCodeReview,
   );
   const anthropicInstance = anthropicService as unknown as Record<string, unknown>;
   const originalAnthropicChatTurn = anthropicInstance['anthropicChatTurn'];
@@ -85,6 +87,7 @@ function checkOpenaiResolvedLine(openaiLines: string[]): void {
 async function runOpenAiBranch(): Promise<void> {
   const openaiService = new StageAgentService(
     buildConfigService({ 'ai.provider': 'openai', 'ai.providers': [{ provider: 'openai', model: 'gpt-5.5' }], 'stages.plan.backend': 'agent' }),
+    postProcessCodeReview,
   );
   const openaiInstance = openaiService as unknown as Record<string, unknown>;
   const originalValidateAndReturn = openaiInstance['validateAndReturnOpenAiChat'];

@@ -5,15 +5,14 @@ import { Injectable, Inject, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createPackageManagerPrompts, ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
+import type { CodeIssue, CodeReview } from '../common/types/review.schema';
 import {
   AiService,
-  CodeIssue,
-  CodeReview,
   REVIEW_VERDICT_APPROVED,
 } from '../integrations/ai/ai.service';
 import { buildCodeReviewPresentation } from '../review/code-review-post-processing';
-import { formatApprovalVerdict } from '../review/derive-approval';
-import { deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isBlockingIssue } from '../review/risk-adjusted-severity';
+import { formatApprovalVerdict } from '../common/presentation/approval-verdict';
+import { deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isBlockingIssue } from '../common/utils/risk-adjusted-severity';
 import { formatReviewCallStack, formatReviewStateTransition } from '../integrations/ai/review-trace';
 import { ReviewPresenter } from '../common/presentation/review-presenter.service';
 import { GitService } from '../integrations/git/git.service';

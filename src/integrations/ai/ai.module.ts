@@ -12,7 +12,6 @@ import { OpenAIAgentAdapter } from './adapters/openai-agent.adapter';
 import { StageAgentService } from './stage-agent.service';
 import { ConversationService } from './conversation/conversation.service';
 import { ChatUIService } from './conversation/chat-ui.service';
-import { UiDesignScreenshotsStageService } from '../../review/ui-design-screenshots-stage.service';
 
 @Module({
   providers: [
@@ -30,7 +29,6 @@ import { UiDesignScreenshotsStageService } from '../../review/ui-design-screensh
     { provide: STAGE_AGENT_SERVICE_TOKEN, useExisting: StageAgentService },
     ConversationService,
     ChatUIService,
-    UiDesignScreenshotsStageService,
   ],
   exports: [AiService, StageAgentService, ConversationService, ChatUIService],
 })

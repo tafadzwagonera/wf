@@ -3,7 +3,7 @@ import { clearLine, createInterface, cursorTo, type Interface, type Key } from '
 import { ChatPresenter } from '../../../common/presentation/chat-presenter.service';
 import { colors } from '../../../common/presentation/theme';
 import { ConversationMessage, ConversationContext, WorkflowStage } from './interfaces';
-import { formatApprovalVerdict } from '../../../review/derive-approval';
+import { formatApprovalVerdict } from '../../../common/presentation/approval-verdict';
 import { AiService } from '../ai.service';
 
 const CLOSED_INPUT_ANSWER = 'exit';
