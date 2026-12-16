@@ -6,8 +6,10 @@ const redGreenRules = [
   '- A step starting with RED: is done only when the diff adds or changes the spec it names with assertions for the stated requirement.',
   `- A step starting with GREEN: is done only when its production change is in the diff.
 Its RED step is the step with the previous [Plan step N] tag, if that step starts with RED:.
-When that RED step is listed in this prompt and is not done,
-mark the GREEN step partially-done with missing "no RED spec for this change".
+When that RED step is listed in this prompt and is not-done (no spec for the requirement is in the diff at all),
+mark the GREEN step partially-done with missing "RED step N adds no spec to the diff", with N the RED step's tag.
+When that RED step is partially-done or done, judge the GREEN step by its production change alone;
+partially-done RED steps do not cascade.
 When that RED step is not listed in this prompt, it was settled earlier or is assessed elsewhere,
 so judge the GREEN step by its production change alone.
 Ignore any other RED step, wherever it is listed.`,

@@ -36,7 +36,11 @@ describe('redGreenStepRules', () => {
     );
     expect(rules.join('\n')).not.toContain('one below');
     expect(greenRule).toContain('partially-done');
-    expect(greenRule).toContain('no RED spec for this change');
+    expect(greenRule).toContain('mark the GREEN step partially-done with missing "RED step N adds no spec to the diff"');
+    expect(greenRule).toContain('is not-done (no spec for the requirement is in the diff at all)');
+    expect(greenRule).toContain('When that RED step is partially-done or done, judge the GREEN step by its production change alone');
+    expect(greenRule).toContain('partially-done RED steps do not cascade');
+    expect(greenRule).not.toContain('is not done');
     expect(greenRule).toContain('judge the GREEN step by its production change alone');
     expect(greenRule).toContain('Ignore any other RED step');
     expect(greenRule).not.toContain('listed just before');
