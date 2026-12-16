@@ -58,6 +58,7 @@ import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { StepSpecFidelityService } from '../../src/agents/step-spec-fidelity.service';
+import { DEFAULT_FIDELITY_CONCURRENCY } from '../../src/common/constant';
 import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();
@@ -121,8 +122,11 @@ const callVerifyAll = (service: StepSpecFidelityService, repoDir: string) =>
   service.verifyAll(
     [{ index: 0, text: 'Update src/foo.ts to export a named constant' }],
     repoDir,
-    'HEAD',
-    { assessorProvider: 'anthropic', assessorModel: 'claude-haiku-4-5-20251001', assessorBackend: 'cli' },
+    {
+      baseRef: 'HEAD',
+      assessorTarget: { assessorProvider: 'anthropic', assessorModel: 'claude-haiku-4-5-20251001', assessorBackend: 'cli' },
+      concurrency: DEFAULT_FIDELITY_CONCURRENCY,
+    },
   );
 
 const runFidelityWithCliBackend = async (repoDir: string): Promise<void> => {

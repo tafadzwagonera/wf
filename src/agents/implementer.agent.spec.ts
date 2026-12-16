@@ -2837,6 +2837,24 @@ describe('ImplementerAgent', () => {
       expect(refreshed?.get(0)).toContain('[IMPLEMENTER REPORTED PLAN PROBLEM - plan step 1]');
     });
 
+    it('logs step-fidelity.refresh-failed when the fidelity audit rejects', async () => {
+      setupWithChanges();
+      stepSpecFidelityService.verifyAll.mockRejectedValue(new Error('ai error'));
+      mockAdapter([reportOne]);
+      let refreshed: Map<number, string> | undefined;
+      planStepVerificationService.run.mockImplementation(async (params: {
+        refreshSteps: (indices: number[]) => Promise<Map<number, string>>;
+      }) => {
+        refreshed = await params.refreshSteps([0]);
+        return { sessionId: undefined, summary: undefined, extraPassCount: 0 };
+      });
+
+      await executeWith(['repo-a/src/example.ts: update handler']);
+
+      expect(appendToLogFile).toHaveBeenCalledWith('WARN', 'step-fidelity.refresh-failed error=ai error', 'step-verification');
+      expect(refreshed?.get(0)).toContain('[IMPLEMENTER REPORTED PLAN PROBLEM - plan step 1]');
+    });
+
     it('keeps the first report for a step across the first pass and fix rounds', async () => {
       setupWithChanges();
       const laterSameStep = { step: 1, reason: 'later reason', instead: 'later alternative' };
@@ -3833,8 +3851,11 @@ describe('ImplementerAgent', () => {
       expect(stepSpecFidelityService.verifyAll).toHaveBeenCalledWith(
         [{ index: 0, text: 'Update source file' }],
         expect.any(String),
-        expect.any(String),
-        { assessorProvider: undefined, assessorModel: undefined, assessorBackend: undefined },
+        {
+          baseRef: expect.any(String),
+          assessorTarget: { assessorProvider: undefined, assessorModel: undefined, assessorBackend: undefined },
+          concurrency: 2,
+        },
       );
     });
 
@@ -3913,8 +3934,11 @@ describe('ImplementerAgent', () => {
       expect(stepSpecFidelityService.verifyAll).toHaveBeenCalledWith(
         [{ index: 0, text: 'Update source file' }],
         expect.any(String),
-        undefined,
-        { assessorProvider: undefined, assessorModel: undefined, assessorBackend: undefined },
+        {
+          baseRef: undefined,
+          assessorTarget: { assessorProvider: undefined, assessorModel: undefined, assessorBackend: undefined },
+          concurrency: 2,
+        },
       );
     });
 
@@ -4126,8 +4150,7 @@ describe('ImplementerAgent', () => {
       expect(stepSpecFidelityService.verifyAll).toHaveBeenCalledWith(
         expect.any(Array),
         expect.any(String),
-        expect.any(String),
-        { assessorProvider: 'openai', assessorModel: 'gpt-5.6-terra', assessorBackend: undefined },
+        { baseRef: expect.any(String), assessorTarget: { assessorProvider: 'openai', assessorModel: 'gpt-5.6-terra', assessorBackend: undefined }, concurrency: 2 },
       );
     });
 
@@ -4150,8 +4173,7 @@ describe('ImplementerAgent', () => {
       expect(stepSpecFidelityService.verifyAll).toHaveBeenCalledWith(
         expect.any(Array),
         expect.any(String),
-        expect.any(String),
-        { assessorProvider: 'anthropic', assessorModel: 'claude-sonnet-4-6', assessorBackend: undefined },
+        { baseRef: expect.any(String), assessorTarget: { assessorProvider: 'anthropic', assessorModel: 'claude-sonnet-4-6', assessorBackend: undefined }, concurrency: 2 },
       );
     });
 
@@ -4174,9 +4196,30 @@ describe('ImplementerAgent', () => {
       expect(stepSpecFidelityService.verifyAll).toHaveBeenCalledWith(
         expect.any(Array),
         expect.any(String),
-        expect.any(String),
-        { assessorProvider: 'anthropic', assessorModel: 'claude-haiku-4-5-20251001', assessorBackend: 'cli' },
+        { baseRef: expect.any(String), assessorTarget: { assessorProvider: 'anthropic', assessorModel: 'claude-haiku-4-5-20251001', assessorBackend: 'cli' }, concurrency: 2 },
       );
+    });
+
+    it.each([
+      ['uses --fidelity-concurrency over config', { fidelityConcurrency: 4 }, { fidelityConcurrency: 3 }, 4],
+      ['uses config fidelityConcurrency over the default', {}, { fidelityConcurrency: 3 }, 3],
+    ])('%s', async (_name, extraOptions, cfg, expected) => {
+      setupWithChanges();
+      (configService.get as jest.Mock).mockImplementation((key: string, fallback?: unknown) => {
+        if (key === 'stages.implement.planStepVerification') return cfg;
+        if (key === 'git.branchPrefixMapping') return { feature: 'feature', fix: 'bugfix', investigate: 'chore' };
+        return fallback;
+      });
+      jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({
+        sessionId: 'sess-1', verificationOutcomes: [],
+      });
+      await agent.execute(
+        ticketArtifact,
+        buildPlan({ affectedFiles: ['repo-a/src/example.ts'], steps: [{ description: 'Update source file' }] }),
+        { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true, ...extraOptions },
+      );
+      expect(stepSpecFidelityService.verifyAll).toHaveBeenCalled();
+      expect(stepSpecFidelityService.verifyAll.mock.calls[0][2].concurrency).toBe(expected);
     });
   });
 

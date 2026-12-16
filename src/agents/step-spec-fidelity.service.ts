@@ -15,6 +15,7 @@ import type { WfAiProviderName, WfBackendMode } from '../common/types/config.sch
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { splitDiffIntoFileSections } from '../common/utils/commit-diff-stat';
+import { mapWithConcurrency } from '../common/utils/map-with-concurrency';
 import { mentionsPath } from '../common/utils/mentions-path';
 import {
   EVIDENCE_FLOOR_CHARS, allocateEvidence, type EvidenceSection,
@@ -157,6 +158,12 @@ const composeFidelityEvidence = (
   return trackedText ? `${trackedText}\n\n${untrackedBlock}` : untrackedBlock;
 };
 
+export type VerifyAllOptions = {
+  baseRef?: string;
+  assessorTarget?: { assessorProvider?: WfAiProviderName; assessorModel?: string; assessorBackend?: WfBackendMode };
+  concurrency: number;
+};
+
 @Injectable()
 export class StepSpecFidelityService {
   constructor(
@@ -167,14 +174,13 @@ export class StepSpecFidelityService {
   async verifyAll(
     steps: AssessableStep[],
     repoDir: string,
-    baseRef?: string,
-    assessorTarget?: { assessorProvider?: WfAiProviderName; assessorModel?: string; assessorBackend?: WfBackendMode },
+    options: VerifyAllOptions,
   ): Promise<StepFidelityVerificationResult> {
     const result = this.createVerificationResult(steps);
-    const diff = await this.captureDiffOrRecordFailure(result, repoDir, baseRef);
+    const diff = await this.captureDiffOrRecordFailure(result, repoDir, options.baseRef);
     if (diff === undefined) return result;
     const untracked = await collectUntrackedFiles(this.gitService, repoDir);
-    await this.processSteps(steps, diff, untracked, result, assessorTarget);
+    await this.processSteps(steps, diff, untracked, result, options);
     return result;
   }
 
@@ -198,16 +204,28 @@ export class StepSpecFidelityService {
 
   private async processSteps(
     steps: AssessableStep[], diff: string, untracked: UntrackedFile[], result: StepFidelityVerificationResult,
-    assessorTarget?: { assessorProvider?: WfAiProviderName; assessorModel?: string; assessorBackend?: WfBackendMode },
+    options: VerifyAllOptions,
   ): Promise<void> {
-    const { assessorProvider: provider, assessorModel: model, assessorBackend: backend } = assessorTarget ?? {};
+    const { assessorProvider: provider, assessorModel: model, assessorBackend: backend } = options.assessorTarget ?? {};
     const loggedGaps = new Set<string>();
-    for (const step of steps) {
-      const stepDiff = this.fitDiffToBudget(diff, untracked, step.text, loggedGaps);
-      const r = await this.run({ ...toRunParams(step, stepDiff), provider, model, backend });
-      result.findingsPerStep.set(step.index, r.findings);
-      if (r.failure) {
-        result.failures.push({ ...r.failure, stepIndex: step.index });
+    this.logBatch(steps.length, options.concurrency);
+    const runs = await mapWithConcurrency(steps, options.concurrency, step =>
+      this.run({
+        ...toRunParams(step, this.fitDiffToBudget(diff, untracked, step.text, loggedGaps)), provider, model, backend,
+      }),
+    );
+    this.mergeRuns(steps, runs, result);
+  }
+
+  private logBatch(stepCount: number, concurrency: number): void {
+    appendToLogFile('INFO', `step-fidelity.batch steps=${stepCount} concurrency=${concurrency}`, 'step-verification');
+  }
+
+  private mergeRuns(steps: AssessableStep[], runs: RunResult[], result: StepFidelityVerificationResult): void {
+    for (const [i, step] of steps.entries()) {
+      result.findingsPerStep.set(step.index, runs[i].findings);
+      if (runs[i].failure) {
+        result.failures.push({ ...runs[i].failure, stepIndex: step.index });
       }
     }
   }

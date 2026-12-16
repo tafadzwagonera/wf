@@ -58,6 +58,7 @@ import {
   renderCodexRoleToml,
   resolveInvestigatorModel,
 } from './evidence-investigator';
+import { codexTempFilePath } from './codex-temp-file-path';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { DEFAULT_ANTHROPIC_MODEL, DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constant';
@@ -2623,14 +2624,14 @@ export class StageAgentService {
 
   private async createCodexSchemaFile(schema?: string): Promise<string | undefined> {
     if (!schema) return undefined;
-    const schemaPath = path.join(os.tmpdir(), `wf-codex-schema-${process.pid}-${Date.now()}.json`);
+    const schemaPath = codexTempFilePath('wf-codex-schema', 'json');
     await fs.writeFile(schemaPath, schema, 'utf8');
     return schemaPath;
   }
 
   private async createCodexRoleFile(stage: AgentStageName): Promise<string | undefined> {
     if (!subAgentEligibleStages.has(stage)) return undefined;
-    const rolePath = path.join(os.tmpdir(), `wf-codex-role-${process.pid}-${Date.now()}.toml`);
+    const rolePath = codexTempFilePath('wf-codex-role', 'toml');
     await fs.writeFile(rolePath, renderCodexRoleToml(), 'utf8');
     return rolePath;
   }

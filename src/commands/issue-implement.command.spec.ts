@@ -199,6 +199,34 @@ describe('IssueImplementCommand', () => {
     });
   });
 
+  describe('parseFidelityConcurrency', () => {
+    it('returns the parsed number for a positive integer', async () => {
+      const command = await buildCommand();
+
+      expect(command.parseFidelityConcurrency('2')).toBe(2);
+    });
+
+    it('throws a ValidationError for zero', async () => {
+      const command = await buildCommand();
+
+      expect(() => command.parseFidelityConcurrency('0')).toThrow(ValidationError);
+    });
+  });
+
+  describe('buildImplementOpts fidelityConcurrency', () => {
+    it('forwards fidelityConcurrency from the command options', async () => {
+      const command = await buildCommand();
+      const ctx: any = {
+        trackerName: 'jira', baseDir: '/tmp', trackerDir: '/tmp/.wf', customArtifactDir: '/tmp/.wf/custom',
+        repos: ['repo'], ticketKey: undefined, resolvedPlanReference: null, plan: undefined,
+      };
+
+      const result = (command as any).buildImplementOpts('repo', ctx, { fidelityConcurrency: 3 }, false, undefined, undefined);
+
+      expect(result).toHaveProperty('fidelityConcurrency', 3);
+    });
+  });
+
   describe('assertBranchNamePatternFlag', () => {
     it('throws a clear error when --branch-name-pattern is an invalid regex', async () => {
       const command = await buildCommand();

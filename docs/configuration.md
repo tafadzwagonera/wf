@@ -101,7 +101,7 @@ A model that works for 8 minutes in total is fine: the wall-clock limit has not 
 
 ## Plan Step Verification
 
-`stages.implement` accepts `planStepVerification?: { enabled?: boolean; stallWindow?: number; mode?: 'push' | 'pull'; provider?: WfAiProviderName; model?: string; backend?: 'agent' | 'cli' | 'standard' }`.
+`stages.implement` accepts `planStepVerification?: { enabled?: boolean; stallWindow?: number; fidelityConcurrency?: number; mode?: 'push' | 'pull'; provider?: WfAiProviderName; model?: string; backend?: 'agent' | 'cli' | 'standard' }`.
 
 **Turning it on or off.** It runs by default. Set `enabled` to `false` to turn it off. Unset and `true` both run it. It skips itself with a log line when there are no changes, no assessed steps, a new repo, or a commit policy that allows direct commits.
 
@@ -109,6 +109,7 @@ A model that works for 8 minutes in total is fine: the wall-clock limit has not 
 - `done`, `not-applicable`, and `unverifiable` are final and are kept.
 - Only pending steps get another spec-fidelity pre-pass and fix round.
 - `stallWindow` (default: 3) stops the loop when the number of pending steps stops going down.
+- `fidelityConcurrency` (default: 2) caps how many spec-fidelity AI calls run in parallel; `--fidelity-concurrency` overrides it.
 - Assessed and completed events include `unverifiable` counts.
 
 **Push or pull mode.** `mode` picks how the auditor gets its evidence. When it is left out, `wf` chooses:
@@ -330,6 +331,7 @@ export default defineConfig({
       },
       planStepVerification: {
         enabled: true,
+        fidelityConcurrency: 2,
         provider: 'openai',
         model: 'gpt-5.6-terra',
         backend: 'cli',
@@ -603,6 +605,7 @@ stages:
       policyFile: verification.policy.json
     planStepVerification:
       enabled: true
+      fidelityConcurrency: 2
       provider: openai
       model: gpt-5.6-terra
       backend: cli

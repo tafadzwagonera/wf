@@ -119,6 +119,7 @@ export const wfPlanStepVerificationConfigSchema = z
   .object({
     enabled: z.boolean().optional(),
     stallWindow: z.number().int().min(1).optional(),
+    fidelityConcurrency: z.number().int().min(1).optional(),
     mode: wfStepVerificationModeSchema.optional(),
     provider: wfAiProviderNameSchema.optional(),
     model: z.string().min(1).optional(),

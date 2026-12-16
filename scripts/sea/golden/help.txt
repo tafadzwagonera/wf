@@ -350,10 +350,12 @@ Commands:
                          not-applicable, partially-done, and not-done counts
                          plus unverifiable counts. The fallback is logged once
                          as `ai.model.fallback`. Before each verification round,
-                         a spec-fidelity pre-pass runs one sequential AI call
-                         per assessed step to detect literal claim deviations —
-                         regex patterns, required parameters, exact threshold
-                         values, and string literals — against the diff. The
+                         a spec-fidelity pre-pass detects literal claim
+                         deviations — regex patterns, required parameters, exact
+                         threshold values, and string literals — against the
+                         diff, using one AI call per assessed step, up to
+                         planStepVerification.fidelityConcurrency (default 2) in
+                         parallel (override with --fidelity-concurrency). The
                          fidelity pre-pass uses the same
                          planStepVerification.provider, .model, and .backend
                          overrides as the step assessor, falling back to the
@@ -396,8 +398,10 @@ Commands:
                          remain the hard gate. Only the spec-fidelity pre-pass
                          reads intents; the step assessor sees step text alone.
                          The pre-pass is skipped when the diff is empty and
-                         never throws; any internal error is silently swallowed
-                         so the verification loop is unaffected. Ordinary
+                         never throws; an internal error is logged as
+                         step-fidelity.refresh-failed and the steps fall back to
+                         their plain text, so the verification loop is
+                         unaffected. Ordinary
                          review-stage chat requests remain unstructured unless
                          they explicitly provide a response schema, so they do
                          not inherit the review schema accidentally. Runs a

@@ -3,6 +3,7 @@ import {
   wfConfigSchema,
   wfDesignConformanceConfigSchema,
   wfImplementStageConfigSchema,
+  wfPlanStepVerificationConfigSchema,
   wfReviewStageConfigSchema,
   normalizedReviewStageConfigSchema,
 } from './config.schema';
@@ -122,6 +123,14 @@ describe('wfImplementStageConfigSchema planStepVerification', () => {
     expect(() =>
       wfImplementStageConfigSchema.parse({ provider: 'anthropic', planStepVerification: { stallWindow: 0 } }),
     ).toThrow();
+  });
+
+  it('accepts planStepVerification with fidelityConcurrency: 2', () => {
+    expect(wfPlanStepVerificationConfigSchema.safeParse({ fidelityConcurrency: 2 }).success).toBe(true);
+  });
+
+  it.each([0, 1.5, '2'])('rejects planStepVerification with fidelityConcurrency: %p', value => {
+    expect(wfPlanStepVerificationConfigSchema.safeParse({ fidelityConcurrency: value }).success).toBe(false);
   });
 
   it('accepts push and pull verification modes', () => {

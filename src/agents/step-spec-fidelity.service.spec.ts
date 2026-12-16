@@ -136,21 +136,21 @@ describe('StepSpecFidelityService', () => {
   describe('verifyAll()', () => {
     it('forwards each step intent to run()', async () => {
       const runSpy = jest.spyOn(service, 'run').mockResolvedValue({ findings: [] });
-      await service.verifyAll([{ index: 0, text: 'step-a', intent: 'goal' }], '/repo');
+      await service.verifyAll([{ index: 0, text: 'step-a', intent: 'goal' }], '/repo', { concurrency: 1 });
       expect(runSpy).toHaveBeenCalledTimes(1);
       expect(runSpy.mock.calls[0][0].intent).toBe('goal');
     });
 
     it('returns findingsPerStep with one entry per step and no failures on success', async () => {
       mockAiExecute.mockResolvedValue({ content: '{"findings":[]}' });
-      const result = await service.verifyAll([{ index: 2, text: 'step-a' }, { index: 7, text: 'step-b' }], '/repo');
+      const result = await service.verifyAll([{ index: 2, text: 'step-a' }, { index: 7, text: 'step-b' }], '/repo', { concurrency: 1 });
       expect([...result.findingsPerStep.keys()]).toEqual([2, 7]);
       expect(result.failures).toEqual([]);
     });
 
     it('calls getDiffFromRef exactly once regardless of step count', async () => {
       mockAiExecute.mockResolvedValue({ content: '{"findings":[]}' });
-      await service.verifyAll([{ index: 0, text: 'a' }, { index: 1, text: 'b' }, { index: 2, text: 'c' }], '/repo');
+      await service.verifyAll([{ index: 0, text: 'a' }, { index: 1, text: 'b' }, { index: 2, text: 'c' }], '/repo', { concurrency: 1 });
       expect(mockGitService.getDiffFromRef).toHaveBeenCalledTimes(1);
     });
 
@@ -158,7 +158,7 @@ describe('StepSpecFidelityService', () => {
       mockAiExecute
         .mockResolvedValueOnce({ content: '{"findings":[]}' })
         .mockRejectedValueOnce(new Error('provider-error'));
-      const result = await service.verifyAll([{ index: 2, text: 'step-a' }, { index: 7, text: 'step-b' }], '/repo');
+      const result = await service.verifyAll([{ index: 2, text: 'step-a' }, { index: 7, text: 'step-b' }], '/repo', { concurrency: 1 });
       expect(result.findingsPerStep.size).toBe(2);
       expect(result.failures).toHaveLength(1);
       expect(result.failures[0].category).toBe('provider');
@@ -167,7 +167,7 @@ describe('StepSpecFidelityService', () => {
 
     it('returns a diff failure and makes no AI calls when getDiffFromRef throws', async () => {
       mockGitService.getDiffFromRef.mockRejectedValue(new Error('git-error'));
-      const result = await service.verifyAll([{ index: 2, text: 'step-a' }], '/repo');
+      const result = await service.verifyAll([{ index: 2, text: 'step-a' }], '/repo', { concurrency: 1 });
       expect(mockAiExecute).not.toHaveBeenCalled();
       expect(result.failures).toHaveLength(1);
       expect(result.failures[0].category).toBe('diff');
@@ -176,24 +176,123 @@ describe('StepSpecFidelityService', () => {
     });
 
     it('returns empty findingsPerStep and no failures for zero input steps', async () => {
-      const result = await service.verifyAll([], '/repo');
+      const result = await service.verifyAll([], '/repo', { concurrency: 1 });
       expect(result.findingsPerStep).toEqual(new Map());
       expect(result.failures).toEqual([]);
       expect(mockAiExecute).not.toHaveBeenCalled();
     });
 
-    it('executes steps sequentially with at most one active AI call', async () => {
-      let active = 0;
-      let maxActive = 0;
-      mockAiExecute.mockImplementation(() => {
-        active++;
-        maxActive = Math.max(maxActive, active);
-        return Promise.resolve({ content: '{"findings":[]}' }).finally(() => {
-          active--;
+    describe('concurrent execution', () => {
+      const makeSteps = (count: number) => Array.from({ length: count }, (_, i) => ({ index: i, text: `step-${i}` }));
+      const createDeferred = () => {
+        let resolve!: (value: unknown) => void;
+        let reject!: (error: unknown) => void;
+        const promise = new Promise((res, rej) => {
+          resolve = res;
+          reject = rej;
         });
+        return { promise, resolve, reject };
+      };
+      const flush = async () => {
+        for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      };
+      const respond = (findingText: string) => ({
+        content: JSON.stringify({ findings: findingText ? [{ severity: 'error', claim: findingText, deviation: 'd' }] : [] }),
       });
-      await service.verifyAll([{ index: 0, text: 'a' }, { index: 1, text: 'b' }, { index: 2, text: 'c' }], '/repo');
-      expect(maxActive).toBe(1);
+      const promptStepIndex = (call: unknown[]): number => {
+        const match = /step-(\d)/.exec((call[0] as { prompt: string }).prompt);
+        return Number(match?.[1]);
+      };
+
+      const driveDeferreds = (count: number) => {
+        const deferreds = Array.from({ length: count }, () => createDeferred());
+        let active = 0;
+        let peak = 0;
+        mockAiExecute.mockImplementation((req: { prompt: string }) => {
+          const index = Number(/step-(\d)/.exec(req.prompt)?.[1]);
+          active += 1;
+          peak = Math.max(peak, active);
+          return deferreds[index].promise.finally(() => {
+            active -= 1;
+          });
+        });
+        return { deferreds, getPeak: () => peak };
+      };
+
+      it('runs at most `concurrency` AI calls at once', async () => {
+        const { deferreds, getPeak } = driveDeferreds(5);
+        const pending = service.verifyAll(makeSteps(5), '/repo', { concurrency: 2 });
+        for (const d of deferreds) {
+          await flush();
+          d.resolve(respond(''));
+        }
+        await pending;
+
+        expect(mockAiExecute).toHaveBeenCalledTimes(5);
+        expect(mockAiExecute.mock.calls.map(promptStepIndex).sort()).toEqual([0, 1, 2, 3, 4]);
+        expect(getPeak()).toBe(2);
+        const { appendToLogFile: mockAppendToLogFile } = jest.requireMock('../common/logger/log-file-writer');
+        expect(mockAppendToLogFile).toHaveBeenCalledWith(
+          'INFO', 'step-fidelity.batch steps=5 concurrency=2', 'step-verification',
+        );
+      });
+
+      it('runs one AI call at a time when concurrency is 1', async () => {
+        const { deferreds, getPeak } = driveDeferreds(3);
+        const pending = service.verifyAll(makeSteps(3), '/repo', { concurrency: 1 });
+        for (const d of deferreds) {
+          await flush();
+          d.resolve(respond(''));
+        }
+        await pending;
+
+        expect(mockAiExecute).toHaveBeenCalledTimes(3);
+        expect([...mockAiExecute.mock.calls].map(promptStepIndex).sort()).toEqual([0, 1, 2]);
+        expect(getPeak()).toBe(1);
+      });
+
+      it('keeps findingsPerStep in step order when a later step resolves first', async () => {
+        const { deferreds } = driveDeferreds(5);
+        const pending = service.verifyAll(makeSteps(5), '/repo', { concurrency: 5 });
+        await flush();
+        deferreds[3].resolve(respond('finding-3'));
+        for (const i of [0, 1, 2, 4]) deferreds[i].resolve(respond(`finding-${i}`));
+        const result = await pending;
+
+        expect(mockAiExecute).toHaveBeenCalledTimes(5);
+        expect([...mockAiExecute.mock.calls].map(promptStepIndex).sort()).toEqual([0, 1, 2, 3, 4]);
+        expect([...result.findingsPerStep.keys()]).toEqual([0, 1, 2, 3, 4]);
+        for (let i = 0; i < 5; i += 1) {
+          expect(result.findingsPerStep.get(i)?.[0]).toMatchObject({ claim: `finding-${i}` });
+        }
+      });
+
+      it('orders failures by step index when steps fail out of order', async () => {
+        const { deferreds } = driveDeferreds(5);
+        const pending = service.verifyAll(makeSteps(5), '/repo', { concurrency: 5 });
+        await flush();
+        deferreds[4].reject(new Error('provider-4'));
+        deferreds[1].reject(new Error('provider-1'));
+        for (const i of [0, 2, 3]) deferreds[i].resolve(respond(''));
+        const result = await pending;
+
+        expect(mockAiExecute).toHaveBeenCalledTimes(5);
+        expect([...mockAiExecute.mock.calls].map(promptStepIndex).sort()).toEqual([0, 1, 2, 3, 4]);
+        expect(result.failures.map(f => f.stepIndex)).toEqual([1, 4]);
+        expect(result.failures.every(f => f.category === 'provider')).toBe(true);
+      });
+
+      it('still yields findings for the other steps when one call is rejected', async () => {
+        mockAiExecute.mockImplementation((req: { prompt: string }) =>
+          /step-2/.test(req.prompt) ? Promise.reject(new Error('boom')) : Promise.resolve(respond('ok')),
+        );
+        const result = await service.verifyAll(makeSteps(5), '/repo', { concurrency: 2 });
+
+        expect(mockAiExecute).toHaveBeenCalledTimes(5);
+        expect([...mockAiExecute.mock.calls].map(promptStepIndex).sort()).toEqual([0, 1, 2, 3, 4]);
+        expect([0, 1, 3, 4].every(i => result.findingsPerStep.get(i)?.length === 1)).toBe(true);
+        expect(result.findingsPerStep.get(2)).toEqual([]);
+      });
     });
 
     it('forwards assessorTarget provider and model to aiService.execute for each step', async () => {
@@ -201,8 +300,7 @@ describe('StepSpecFidelityService', () => {
       await service.verifyAll(
         [{ index: 0, text: 'step-a' }, { index: 1, text: 'step-b' }],
         '/repo',
-        undefined,
-        { assessorProvider: 'openai', assessorModel: 'gpt-5.6-terra' },
+        { assessorTarget: { assessorProvider: 'openai', assessorModel: 'gpt-5.6-terra' }, concurrency: 1 },
       );
       expect(mockAiExecute).toHaveBeenCalledTimes(2);
       for (const call of mockAiExecute.mock.calls) {
@@ -215,8 +313,10 @@ describe('StepSpecFidelityService', () => {
       await service.verifyAll(
         [{ index: 0, text: 'step-a' }, { index: 1, text: 'step-b' }],
         '/repo',
-        undefined,
-        { assessorProvider: 'anthropic', assessorModel: 'claude-haiku-4-5-20251001', assessorBackend: 'cli' },
+        {
+          assessorTarget: { assessorProvider: 'anthropic', assessorModel: 'claude-haiku-4-5-20251001', assessorBackend: 'cli' },
+          concurrency: 1,
+        },
       );
       expect(mockAiExecute).toHaveBeenCalledTimes(2);
       for (const call of mockAiExecute.mock.calls) {
@@ -229,8 +329,7 @@ describe('StepSpecFidelityService', () => {
       await service.verifyAll(
         [{ index: 0, text: 'step-a' }],
         '/repo',
-        undefined,
-        { assessorProvider: 'openai', assessorModel: 'gpt-5.6-terra' },
+        { assessorTarget: { assessorProvider: 'openai', assessorModel: 'gpt-5.6-terra' }, concurrency: 1 },
       );
       const call = mockAiExecute.mock.calls[0][0];
       expect(call).not.toHaveProperty('backend');
@@ -247,7 +346,7 @@ describe('StepSpecFidelityService', () => {
       mockCollectUntrackedFiles.mockResolvedValue([untrackedScript]);
       mockAiExecute.mockResolvedValue({ content: '{"findings":[]}' });
 
-      await service.verifyAll([{ index: 1, text: 'Create scripts/sea/release-local.sh with set -eu' }], '/repo');
+      await service.verifyAll([{ index: 1, text: 'Create scripts/sea/release-local.sh with set -eu' }], '/repo', { concurrency: 1 });
 
       const prompt = mockAiExecute.mock.calls[0][0].prompt as string;
       expect(prompt).toContain('scripts/sea/release-local.sh');
@@ -260,7 +359,7 @@ describe('StepSpecFidelityService', () => {
       mockCollectUntrackedFiles.mockResolvedValue([untrackedScript]);
       mockAiExecute.mockResolvedValue({ content: '{"findings":[]}' });
 
-      const result = await service.verifyAll([{ index: 1, text: 'Create the release script' }], '/repo');
+      const result = await service.verifyAll([{ index: 1, text: 'Create the release script' }], '/repo', { concurrency: 1 });
 
       expect(mockAiExecute).toHaveBeenCalledTimes(1);
       expect(result.failures).toEqual([]);
@@ -270,7 +369,7 @@ describe('StepSpecFidelityService', () => {
       mockCollectUntrackedFiles.mockResolvedValue([untrackedScript]);
       mockAiExecute.mockResolvedValue({ content: '{"findings":[]}' });
 
-      await service.verifyAll([{ index: 1, text: 'Create the release script' }], '/repo');
+      await service.verifyAll([{ index: 1, text: 'Create the release script' }], '/repo', { concurrency: 1 });
 
       const prompt = mockAiExecute.mock.calls[0][0].prompt as string;
       expect(prompt).toContain('diff --git a/src/foo.ts b/src/foo.ts');
@@ -286,7 +385,7 @@ describe('StepSpecFidelityService', () => {
       const diff = [buildFileDiff('src/a.ts', '+a'), buildFileDiff('src/b.ts', '+b')].join('\n');
       mockGitService.getDiffFromRef.mockResolvedValue(diff);
       mockAiExecute.mockResolvedValue({ content: '{"findings":[]}' });
-      await service.verifyAll([{ index: 0, text: 'edit src/a.ts' }], '/repo');
+      await service.verifyAll([{ index: 0, text: 'edit src/a.ts' }], '/repo', { concurrency: 1 });
       expect(mockAiExecute.mock.calls[0][0].prompt).toContain(diff);
     });
 
@@ -298,7 +397,7 @@ describe('StepSpecFidelityService', () => {
       ].join('\n');
       mockGitService.getDiffFromRef.mockResolvedValue(diff);
       mockAiExecute.mockResolvedValue({ content: '{"findings":[]}' });
-      await service.verifyAll([{ index: 0, text: 'edit something' }], '/repo');
+      await service.verifyAll([{ index: 0, text: 'edit something' }], '/repo', { concurrency: 1 });
       const prompt: string = mockAiExecute.mock.calls[0][0].prompt;
       expect(prompt).toContain('evidence gap');
       expect(mockAppendToLogFile).toHaveBeenCalledWith(
@@ -313,7 +412,7 @@ describe('StepSpecFidelityService', () => {
       const diff = [buildFileDiff('src/other.ts', 'o'.repeat(200_000)), mentioned].join('\n');
       mockGitService.getDiffFromRef.mockResolvedValue(diff);
       mockAiExecute.mockResolvedValue({ content: '{"findings":[]}' });
-      await service.verifyAll([{ index: 0, text: 'edit src/keep.ts' }], '/repo');
+      await service.verifyAll([{ index: 0, text: 'edit src/keep.ts' }], '/repo', { concurrency: 1 });
       const prompt: string = mockAiExecute.mock.calls[0][0].prompt;
       expect(prompt).toContain(mentioned);
       expect(prompt).not.toContain('o'.repeat(200_000));
@@ -342,7 +441,7 @@ describe('StepSpecFidelityService', () => {
       const diff = [buildFileDiff('src/a.ts', 't'.repeat(100_000)), tsx].join('\n');
       mockGitService.getDiffFromRef.mockResolvedValue(diff);
       mockAiExecute.mockResolvedValue({ content: '{"findings":[]}' });
-      await service.verifyAll([{ index: 0, text: 'edit src/a.tsx' }], '/repo');
+      await service.verifyAll([{ index: 0, text: 'edit src/a.tsx' }], '/repo', { concurrency: 1 });
       expect(mockAiExecute).toHaveBeenCalledTimes(1);
       const prompt: string = mockAiExecute.mock.calls[0][0].prompt;
       expect(prompt).toContain(tsx);
@@ -365,7 +464,7 @@ describe('StepSpecFidelityService', () => {
       mockAiExecute.mockResolvedValue({ content: '{"findings":[]}' });
       const [strippedStep] = stripRepoNamePrefix([{ index: 0, text: 'edit shop/src/a.ts' }], '/repos/shop');
       expect(strippedStep.text).toBe('edit src/a.ts');
-      await service.verifyAll([strippedStep], '/repos/shop');
+      await service.verifyAll([strippedStep], '/repos/shop', { concurrency: 1 });
       expect(mockAllocateEvidence).toHaveBeenCalledTimes(1);
       const sections: EvidenceSection[] = mockAllocateEvidence.mock.calls[0][0];
       expect(sections.map(section => [section.path, section.mentioned])).toEqual([
@@ -383,7 +482,7 @@ describe('StepSpecFidelityService', () => {
       mockGitService.getDiffFromRef.mockResolvedValue(`HEAD${'m'.repeat(200_000)}TAIL`);
       mockAiExecute.mockResolvedValue({ content: '{"findings":[]}' });
 
-      await service.verifyAll([{ index: 0, text: 'a' }, { index: 1, text: 'b' }], '/repo');
+      await service.verifyAll([{ index: 0, text: 'a' }, { index: 1, text: 'b' }], '/repo', { concurrency: 1 });
 
       const prompt: string = mockAiExecute.mock.calls[0][0].prompt;
       expect(prompt).toContain('[... evidence gap:');
@@ -459,7 +558,7 @@ describe('StepSpecFidelityService', () => {
 
     it('passes step.planProblem into the AI prompt from verifyAll', async () => {
       mockAiExecute.mockResolvedValue({ content: '{"findings":[]}' });
-      await service.verifyAll([{ index: 0, text: 'step-a', planProblem }], '/repo');
+      await service.verifyAll([{ index: 0, text: 'step-a', planProblem }], '/repo', { concurrency: 1 });
       expect(mockAiExecute).toHaveBeenCalledTimes(1);
       expect(mockAiExecute.mock.calls[0][0].prompt).toContain('Reason: resolver differs from plan text');
     });

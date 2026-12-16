@@ -1,5 +1,6 @@
 import { Injectable, Inject, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { DEFAULT_FIDELITY_CONCURRENCY } from '../common/constant';
 import { colors } from '../common/presentation/theme';
 import { violatesUppercaseDescription } from '../common/utils/commit-subject-case';
 import { GitService } from '../integrations/git/git.service';
@@ -237,6 +238,7 @@ type FidelityRefresherArgs = {
   repoDir: string;
   baseRef?: string;
   assessorTarget?: AssessorTarget;
+  concurrency: number;
   planStepNumbers: number[];
   planProblemLedger: PlanProblemLedger;
   onRecords?: RecordsCallback;
@@ -251,10 +253,11 @@ type EnrichStepsArgs = {
   steps: AssessableStep[];
   reports: Map<number, PlanProblem>;
   repoDir: string;
-  baseRef: string | undefined;
+  baseRef?: string;
   raised: Map<string, number>;
   onSuppressed: () => void;
   assessorTarget?: AssessorTarget;
+  concurrency: number;
   onBlocking?: (stepIndex: number, findings: StepFidelityFinding[]) => void;
 };
 
@@ -678,7 +681,8 @@ export class ImplementerAgent {
       verificationOutcomes: result.verificationOutcomes, commitPolicy: plan.policy, ...assessorTarget,
       ...this.createFidelityRefresher({
         originalSteps: plan.assessedSteps, repoDir: options.repoDir ?? process.cwd(), baseRef: baseline?.sha,
-        assessorTarget, planStepNumbers, planProblemLedger: ledger, onRecords: options.onRecords,
+        assessorTarget, concurrency: this.resolveFidelityConcurrency(options, plan.cfg), planStepNumbers,
+        planProblemLedger: ledger, onRecords: options.onRecords,
       }),
     });
   }
@@ -687,6 +691,12 @@ export class ImplementerAgent {
     this.planStepVerificationPassCount += 1;
     this.presenter.section(`\n  Plan-step fidelity verification (pass ${this.planStepVerificationPassCount})...`);
     this.presenter.blank();
+  }
+
+  private resolveFidelityConcurrency(
+    options: ImplementerOptions, cfg: WfPlanStepVerificationConfig | undefined,
+  ): number {
+    return options.fidelityConcurrency ?? cfg?.fidelityConcurrency ?? DEFAULT_FIDELITY_CONCURRENCY;
   }
 
   private createFidelityRefresher(
@@ -803,9 +813,11 @@ export class ImplementerAgent {
   }
 
   private async enrichStepsWithFidelityAndPlanProblems(args: EnrichStepsArgs): Promise<Map<number, string>> {
-    const { steps, reports, repoDir, baseRef, raised, onSuppressed, assessorTarget, onBlocking } = args;
+    const { steps, reports, repoDir, baseRef, raised, onSuppressed, assessorTarget, concurrency, onBlocking } = args;
     const strippedSteps = stripRepoNamePrefix(steps, repoDir);
-    const result = await this.stepSpecFidelity.verifyAll(strippedSteps, repoDir, baseRef, assessorTarget);
+    const result = await this.stepSpecFidelity.verifyAll(
+      strippedSteps, repoDir, { baseRef, assessorTarget, concurrency },
+    );
     this.logFidelityFailures(result.failures);
     return new Map(strippedSteps.map(step => {
       const findings = result.findingsPerStep.get(step.index) ?? [];
@@ -847,22 +859,29 @@ export class ImplementerAgent {
     return `${stepIndex}:${claim.trim().toLowerCase().replaceAll(/\s+/g, ' ')}`;
   }
 
+  private handleFidelityRefreshError(
+    error: unknown,
+    steps: AssessableStep[],
+    reports: Map<number, PlanProblem>,
+  ): Map<number, string> {
+    const errorMsg = error instanceof Error ? error.message : String(error);
+    appendToLogFile('WARN', `step-fidelity.refresh-failed error=${errorMsg}`, 'step-verification');
+    return annotateStepTexts(steps, reports);
+  }
+
   private buildFidelityRefresher(args: FidelityRefresherArgs): FidelityRefresher {
-    const { originalSteps, repoDir, baseRef, assessorTarget, planStepNumbers, planProblemLedger, onRecords } = args;
+    const { originalSteps, planStepNumbers, planProblemLedger, onRecords, ...verifyArgs } = args;
     const raised = new Map<string, number>();
     let suppressed = 0;
     return {
       refresh: (indices = originalSteps.map((_, index) => index)) => {
         const reports = collectPlanProblemReports(indices, planStepNumbers, planProblemLedger);
         const steps = indices.map(index => toAssessableStep(index, originalSteps[index], reports.get(index)));
-        const incrementSuppressed = (): void => {
-          suppressed += 1;
-        };
         return this.enrichStepsWithFidelityAndPlanProblems({
-          steps, reports, repoDir, baseRef, raised, onSuppressed: incrementSuppressed, assessorTarget,
+          steps, reports, raised, onSuppressed: () => { suppressed += 1; }, ...verifyArgs,
           onBlocking: (stepIndex, findings) =>
             onRecords?.(toDeviationRecords(planStepNumbers[stepIndex] ?? stepIndex + 1, findings)),
-        }).catch(() => annotateStepTexts(steps, reports));
+        }).catch((error: unknown) => this.handleFidelityRefreshError(error, steps, reports));
       },
       getSuppressed: () => suppressed,
     };

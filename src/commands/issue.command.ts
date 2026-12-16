@@ -20,6 +20,7 @@ import { ConversationContext, WorkflowStage as ConvWorkflowStage } from '../inte
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
 import { buildTicketMarkdownPreview } from '../common/preview/preview.helpers';
 import { ValidationError } from '../common/utils/errors';
+import { parsePositiveIntegerFlag } from './parse-positive-integer-flag';
 import { assertUsableBranchNamePattern } from '../integrations/git/branch-name';
 import { resolveCommitPolicy } from '../common/utils/implement-commit-policy';
 import { extractTicketKeyFromSourceName } from '../common/utils/commit-ticket-key';
@@ -144,6 +145,7 @@ interface IssueOptions {
   action?: string;
   branch?: boolean;
   branchNamePattern?: string;
+  fidelityConcurrency?: number;
   customPlan?: string;
   dryRun?: boolean;
   force?: boolean;
@@ -368,6 +370,14 @@ export class IssueCommand extends CommandRunner {
   })
   parseAction(val: string): string {
     return val;
+  }
+
+  @Option({
+    flags: '--fidelity-concurrency <n>',
+    description: 'Override stages.implement.planStepVerification.fidelityConcurrency (max parallel spec-fidelity AI calls, default 2) for this run',
+  })
+  parseFidelityConcurrency(val: string): number {
+    return parsePositiveIntegerFlag('--fidelity-concurrency', val);
   }
 
   @Option({
@@ -1794,7 +1804,7 @@ export class IssueCommand extends CommandRunner {
       silent: options.silent, noBranch: options.noBranch, stayOnCurrentBranch: options.stayOnCurrentBranch,
       branchNamePattern: options.branchNamePattern, skipInstall: options.skipInstall,
       isNewRepo: planArtifact?.plan.newRepositories?.includes(repo ?? '') ?? false,
-      figma: options?.figma, ...designConformanceOption(options),
+      figma: options?.figma, fidelityConcurrency: options.fidelityConcurrency, ...designConformanceOption(options),
       ...sessionContext,
     };
   }

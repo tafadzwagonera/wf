@@ -2869,6 +2869,32 @@ describe('IssueCommand', () => {
     });
   });
 
+  describe('parseFidelityConcurrency', () => {
+    it('returns the parsed number for a positive integer', async () => {
+      const command = await buildCommand();
+
+      expect((command as any).parseFidelityConcurrency('2')).toBe(2);
+    });
+
+    it('throws a ValidationError for zero', async () => {
+      const command = await buildCommand();
+
+      expect(() => (command as any).parseFidelityConcurrency('0')).toThrow(ValidationError);
+    });
+  });
+
+  describe('buildImplementerOptions fidelityConcurrency', () => {
+    it('maps fidelityConcurrency from the issue options', async () => {
+      const command = await buildCommand();
+
+      const opts = (command as any).buildImplementerOptions(
+        'repo', ['repo'], { tracker: 'jira', fidelityConcurrency: 3 }, false, {},
+      );
+
+      expect(opts).toHaveProperty('fidelityConcurrency', 3);
+    });
+  });
+
   describe('buildImplementerOptions designConformanceRequested', () => {
     const build = async (issueOptions: Record<string, unknown>) => {
       const command = await buildCommand();
