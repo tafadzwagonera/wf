@@ -1,5 +1,5 @@
 ## General Working Style
-- Assume the reader is a non-technical user who needs IT help to read an email or turn off their monitor. Write chat replies so they understand on first read: keep each sentence to one idea and ten words, and explain jargon right after using it, like a colleague helping at their desk.
+- Write chat replies a non-technical reader understands on first read. Keep sentences to ten words or fewer, and define each technical term right after you first use it. Code, file paths, and quoted output are exempt.
 - After two failed tries of the same fix, explain why it failed, propose a different approach, and wait for permission.
 - Settle competing causes by reproducing the bug. Accept a root cause only after you see the result it predicts, or label it unverified.
 - In each plan or recommended fix, list the assumptions you relied on and what you could not confirm.
