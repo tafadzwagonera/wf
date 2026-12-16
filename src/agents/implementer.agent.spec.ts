@@ -2820,27 +2820,30 @@ describe('ImplementerAgent', () => {
       expect(result).toMatchObject({ planProblems: [report, outOfScope] });
     });
 
-    it('keeps the report in the refreshed text when the fidelity audit fails', async () => {
-      setupWithChanges();
-      stepSpecFidelityService.verifyAll.mockRejectedValue(new Error('ai error'));
-      mockAdapter([reportOne]);
-      let refreshed: Map<number, string> | undefined;
-      planStepVerificationService.run.mockImplementation(async (params: {
-        refreshSteps: (indices: number[]) => Promise<Map<number, string>>;
-      }) => {
-        refreshed = await params.refreshSteps([0]);
-        return { sessionId: undefined, summary: undefined, extraPassCount: 0 };
-      });
-
-      await executeWith(['repo-a/src/example.ts: update handler']);
-
-      expect(refreshed?.get(0)).toContain('[IMPLEMENTER REPORTED PLAN PROBLEM - plan step 1]');
-    });
-
     it('logs step-fidelity.refresh-failed when the fidelity audit rejects', async () => {
       setupWithChanges();
       stepSpecFidelityService.verifyAll.mockRejectedValue(new Error('ai error'));
       mockAdapter([reportOne]);
+      planStepVerificationService.run.mockImplementation(async (params: {
+        refreshSteps: (indices: number[]) => Promise<Map<number, string>>;
+      }) => {
+        await params.refreshSteps([0]);
+        return { sessionId: undefined, summary: undefined, extraPassCount: 0 };
+      });
+
+      await executeWith(['repo-a/src/example.ts: update handler']);
+
+      expect(stepSpecFidelityService.verifyAll).toHaveBeenCalledTimes(1);
+      const [steps, repoDir] = stepSpecFidelityService.verifyAll.mock.calls[0];
+      expect(steps).toEqual([{ index: 0, text: 'src/example.ts: update handler', planProblem: { reason: reportOne.reason, instead: reportOne.instead } }]);
+      expect(repoDir).toBe('/tmp/repo-a');
+      expect((appendToLogFile as jest.Mock).mock.calls).toContainEqual(['WARN', 'step-fidelity.refresh-failed error=ai error', 'step-verification']);
+    });
+
+    it('keeps the plan-problem report in the refreshed text when the fidelity audit rejects', async () => {
+      setupWithChanges();
+      stepSpecFidelityService.verifyAll.mockRejectedValue(new Error('ai error'));
+      mockAdapter([reportOne]);
       let refreshed: Map<number, string> | undefined;
       planStepVerificationService.run.mockImplementation(async (params: {
         refreshSteps: (indices: number[]) => Promise<Map<number, string>>;
@@ -2851,8 +2854,9 @@ describe('ImplementerAgent', () => {
 
       await executeWith(['repo-a/src/example.ts: update handler']);
 
-      expect(appendToLogFile).toHaveBeenCalledWith('WARN', 'step-fidelity.refresh-failed error=ai error', 'step-verification');
       expect(refreshed?.get(0)).toContain('[IMPLEMENTER REPORTED PLAN PROBLEM - plan step 1]');
+      expect(refreshed?.get(0)).toContain(`Reason: ${reportOne.reason}`);
+      expect(refreshed?.get(0)).toContain(`Done instead: ${reportOne.instead}`);
     });
 
     it('keeps the first report for a step across the first pass and fix rounds', async () => {

@@ -401,38 +401,37 @@ Commands:
                          never throws; an internal error is logged as
                          step-fidelity.refresh-failed and the steps fall back to
                          their plain text, so the verification loop is
-                         unaffected. Ordinary
-                         review-stage chat requests remain unstructured unless
-                         they explicitly provide a response schema, so they do
-                         not inherit the review schema accidentally. Runs a
-                         Figma implementation pass when stages.implement.figma
-                         is true or --figma is passed; Figma frame links stored
-                         in the plan manifest by issue:plan are re-read at
-                         implement time to fetch design context via the Figma
-                         REST API, injecting frame name, dimensions, and
-                         screenshot URL into the backend prompt so the
-                         implementer can reconcile generated code against
-                         spacing, colour, and component-structure constraints
-                         before committing. The manifest is resolved directly
-                         from the ticket artifact path so the correct links are
-                         always loaded without a branch-name search. Figma frame
-                         URLs that lack a `?node-id=` query parameter are
-                         skipped with a WARN rather than generating a malformed
-                         API call. If all frame fetches fail despite valid links
-                         being present, a WARN is written to the on-disk agent
-                         log to distinguish network or token failures from the
-                         links-absent case.When the plan artifact lists
-                         uiDesignScreenshots (set by issue:plan
-                         --ui-design-screenshots), the Anthropic agent backend
-                         adds their paths to the task brief and grants the
-                         sandbox read access to each parent directory (logged),
-                         and the Claude CLI backend passes each parent directory
-                         with --add-dir and repeats a one-line reminder on
-                         continuation passes; the OpenAI agent backend cannot
-                         show images and logs a warning. The design conformance
-                         check is off by default; it runs when
-                         stages.implement.designConformance.enabled is true, or
-                         automatically when wf issue is started with
+                         unaffected. Ordinary review-stage chat requests remain
+                         unstructured unless they explicitly provide a response
+                         schema, so they do not inherit the review schema
+                         accidentally. Runs a Figma implementation pass when
+                         stages.implement.figma is true or --figma is passed;
+                         Figma frame links stored in the plan manifest by
+                         issue:plan are re-read at implement time to fetch
+                         design context via the Figma REST API, injecting frame
+                         name, dimensions, and screenshot URL into the backend
+                         prompt so the implementer can reconcile generated code
+                         against spacing, colour, and component-structure
+                         constraints before committing. The manifest is resolved
+                         directly from the ticket artifact path so the correct
+                         links are always loaded without a branch-name search.
+                         Figma frame URLs that lack a `?node-id=` query
+                         parameter are skipped with a WARN rather than
+                         generating a malformed API call. If all frame fetches
+                         fail despite valid links being present, a WARN is
+                         written to the on-disk agent log to distinguish network
+                         or token failures from the links-absent case. When the
+                         plan artifact lists uiDesignScreenshots (set by
+                         issue:plan --ui-design-screenshots), the Anthropic
+                         agent backend adds their paths to the task brief and
+                         grants the sandbox read access to each parent directory
+                         (logged), and the Claude CLI backend passes each parent
+                         directory with --add-dir and repeats a one-line
+                         reminder on continuation passes; the OpenAI agent
+                         backend cannot show images and logs a warning. The
+                         design conformance check is off by default; it runs
+                         when stages.implement.designConformance.enabled is
+                         true, or automatically when wf issue is started with
                          --ui-design-screenshots, which switches the check on
                          even when enabled is false and merges it with the rest
                          of stages.implement.designConformance (maxScreenshots,
