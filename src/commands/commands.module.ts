@@ -5,7 +5,6 @@ import { IssueCreateCommand } from './issue-create.command';
 import { IssueFetchCommand } from './issue-fetch.command';
 import { IssuePlanCommand } from './issue-plan.command';
 import { IssueImplementCommand } from './issue-implement.command';
-import { IssueReviewCommand } from './issue-review.command';
 import { IssueCommand } from './issue.command';
 import { IssueGenerateCommand } from './issue-generate.command';
 import { IssueGenerateLookupCommand } from './issue-generate-lookup.command';
@@ -22,7 +21,7 @@ import { DryRunPreviewService } from '../common/preview/dry-run-preview.service'
 import { SlackService } from '../integrations/slack/slack.service';
 import { WorkflowStagesModule } from '../workflows/stages/workflow-stages.module';
 import { SessionModule } from '../common/session/session.module';
-import { ReviewModule } from '../review/review.module';
+import { IssueReviewCommand, ReviewModule } from '../review';
 
 @Module({
   imports: [

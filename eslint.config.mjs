@@ -71,7 +71,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/commands/*.command.ts', 'src/agents/*.agent.ts', 'src/integrations/ai/adapters/*.adapter.ts'],
+    files: ['src/**/*.command.ts', 'src/**/*.agent.ts', 'src/integrations/ai/adapters/*.adapter.ts'],
     rules: {
       'max-lines-per-function': ['warn', { max: 20, skipBlankLines: true, skipComments: true }],
     },

@@ -12,7 +12,7 @@ import { IssueFetchCommand } from './issue-fetch.command';
 import { IssuePlanCommand } from './issue-plan.command';
 import { IssueImplementCommand } from './issue-implement.command';
 import { IssueCreateCommand } from './issue-create.command';
-import { IssueReviewCommand } from './issue-review.command';
+import { IssueReviewCommand } from '../review';
 import { IssueCommitCommand } from './issue-commit.command';
 import { IssueGenerateCommand } from './issue-generate.command';
 import { GitService } from '../integrations/git/git.service';

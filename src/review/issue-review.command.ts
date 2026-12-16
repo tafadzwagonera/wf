@@ -10,11 +10,11 @@ import {
   AiService,
   REVIEW_VERDICT_APPROVED,
 } from '../integrations/ai/ai.service';
-import { buildCodeReviewPresentation } from '../review/code-review-post-processing';
+import { buildCodeReviewPresentation } from './code-review-post-processing';
 import { formatApprovalVerdict } from '../common/presentation/approval-verdict';
 import { deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isBlockingIssue } from '../common/utils/risk-adjusted-severity';
 import { formatReviewCallStack, formatReviewStateTransition } from '../integrations/ai/review-trace';
-import { ReviewPresenter } from '../common/presentation/review-presenter.service';
+import { ReviewPresenter } from './review-presenter.service';
 import { GitService } from '../integrations/git/git.service';
 import { IssueTrackerService } from '../integrations/issue-trackers/issue-tracker.service';
 import { LoggerService } from '../common/logger/logger.service';
@@ -31,8 +31,8 @@ import { resolveCustomSourcePath } from '../common/utils/custom-source';
 import { dedupeRepoDirs, dedupeRepoInputs } from '../common/utils/dedupe-repo-dirs';
 import { resolveExistingRepoDir } from '../common/utils/repo-resolution';
 import { initializeWfConfig } from '../config/wf-config-loader';
-import { parseReposOption } from './utils/repos-option';
-import { ReviewStageService } from '../workflows/stages/review-stage.service';
+import { parseReposOption } from '../commands/utils/repos-option';
+import { ReviewStageService } from './review-stage.service';
 import { ConversationService } from '../integrations/ai/conversation/conversation.service';
 import { ConversationContext } from '../common/types/conversation.schema';
 import { formatEvidenceCitation } from '../common/types/review.schema';
@@ -45,15 +45,15 @@ import { colors } from '../common/presentation/theme';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as YAML from 'yaml';
-import type { SonarScanResult } from '../review/sonar-scanner';
-import { SonarStageService } from '../review/sonar-stage.service';
-import { FigmaStageService, type FigmaResolveResult } from '../review/figma-stage.service';
+import type { SonarScanResult } from './sonar-scanner';
+import { SonarStageService } from './sonar-stage.service';
+import { FigmaStageService, type FigmaResolveResult } from './figma-stage.service';
 import {
   CommentPolicyStageService,
   mergeCommentPolicyIssues,
-} from '../review/comment-policy-stage.service';
+} from './comment-policy-stage.service';
 import { buildFigmaContextSection, patternGroundingRule } from '../integrations/ai/prompt-fragments';
-import { buildPreReviewContext } from '../common/utils/build-pre-review-context';
+import { buildPreReviewContext } from './build-pre-review-context';
 import type { PlanArtifactFormat as OutputFormat } from '../common/types/plan-artifact.schema';
 import type { ReviewVerification, VerificationCommandResult } from '../common/utils/review-verification.types';
 import { CommitDescriptionStageService } from '../workflows/stages/commit-description-stage.service';

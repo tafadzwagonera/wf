@@ -44,9 +44,9 @@ resolveReviewFork(...)                                             // issue.comm
         ├── if (estimatedComplexity === 'high') return true        // issue.command.ts:121
         └── return passCount > FORK_PASS_THRESHOLD                 // issue.command.ts:122 (threshold = 5, :113)
   └── runReviewLoop({ ...sessionContext, forkSession, ... })       // issue.command.ts:1715-1717
-        └── reviewer.execute → reviewCode → runStagePrompt         // reviewer.agent.ts:179,
-              │                                                    //   review-stage.service.ts:261,
-              │                                                    //   stage-agent.service.ts:1274
+        └── reviewer.execute → reviewCode → runStagePrompt         // src/review/reviewer.agent.ts:168,
+              │                                                    //   src/review/review-stage.service.ts:416,
+              │                                                    //   stage-agent.service.ts:2034
               └── runCliStagePass: forkSession only on pass 1      // stage-agent.service.ts:2454
                     └── buildCliArgs(params)                       // claude-cli-runner.ts:244
                           ├── appendOptionalArg('--resume', sessionId)        // claude-cli-runner.ts:268

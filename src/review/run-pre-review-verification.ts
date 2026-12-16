@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
-import { CliPresenter } from '../presentation/cli-presenter.service';
-import { appendToLogFile } from '../logger/log-file-writer';
-import { runDependencyInstallForVerification } from './install-dependencies';
-import { cleanStaleVerificationWorktrees, createVerificationSnapshot } from './verification-snapshot';
-import type { ReviewVerification, VerificationCommandResult } from './review-verification.types';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
+import { appendToLogFile } from '../common/logger/log-file-writer';
+import { runDependencyInstallForVerification } from '../common/utils/install-dependencies';
+import { cleanStaleVerificationWorktrees, createVerificationSnapshot } from '../common/utils/verification-snapshot';
+import type { ReviewVerification, VerificationCommandResult } from '../common/utils/review-verification.types';
 
 const verifyScriptNames = ['lint', 'typecheck', 'test'];
 const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;

@@ -22,7 +22,7 @@
  *   1. Run A (`--criteria <path>`): the captured prompt contains the custom
  *      guideline text.
  *   2. Run A also contains a built-in default guideline string verbatim from
- *      defaultReviewGuidelines in src/workflows/stages/review-stage.service.ts
+ *      defaultReviewGuidelines in src/review/review-stage.service.ts
  *      — proving defaults were not dropped.
  *   3. Run B (`--replace-criteria <path>`, same file, fresh temp repo):
  *      the captured prompt contains the custom guideline text from step 1.

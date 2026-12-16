@@ -1,10 +1,10 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs';
-import { getCommandHelpCatalog } from '../../bootstrap/help-catalog-parser';
+import { getCommandHelpCatalog, listCommandFiles } from '../../bootstrap/help-catalog-parser';
 import { COMMAND_DOCS } from './command-docs.registry';
 
-const commandsDir = path.join(__dirname, '..', '..', 'commands');
-const catalog = getCommandHelpCatalog(commandsDir);
+const sourceRoot = path.join(__dirname, '..', '..');
+const catalog = getCommandHelpCatalog(sourceRoot);
 
 afterEach(() => {
   jest.restoreAllMocks();
@@ -23,14 +23,9 @@ describe('COMMAND_DOCS registry keys', () => {
 });
 
 describe('COMMAND_DOCS no stale arrays', () => {
-  it('no *.command.ts under src/commands still declares a *_EXAMPLES array', () => {
-    const commandsDir = path.join(__dirname, '..', '..', 'commands');
-    const commandFiles = fs
-      .readdirSync(commandsDir)
-      .filter(f => f.endsWith('.command.ts') && !f.endsWith('.spec.ts'));
-
-    for (const file of commandFiles) {
-      const source = fs.readFileSync(path.join(commandsDir, file), 'utf8');
+  it('no *.command.ts under src still declares a *_EXAMPLES array', () => {
+    for (const file of listCommandFiles(sourceRoot)) {
+      const source = fs.readFileSync(path.join(sourceRoot, file), 'utf8');
       const hasArray = /const\s+\w+_EXAMPLES\s*:\s*CliExample\[]/.test(source);
       expect({ file, hasArray }).toEqual({ file, hasArray: false });
     }

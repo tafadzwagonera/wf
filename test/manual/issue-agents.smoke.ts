@@ -5,7 +5,7 @@ import { AgentOrchestrator } from '../../src/agents/agent-orchestrator.service';
 import { FetcherAgent } from '../../src/agents/fetcher.agent';
 import { PlannerAgent } from '../../src/agents/planner.agent';
 import { ImplementerAgent } from '../../src/agents/implementer.agent';
-import { ReviewerAgent } from '../../src/agents/reviewer.agent';
+import { ReviewerAgent } from '../../src/review';
 import { CommitterAgent } from '../../src/agents/committer.agent';
 import { colors } from './support/colors';
 import { execSync } from 'node:child_process';

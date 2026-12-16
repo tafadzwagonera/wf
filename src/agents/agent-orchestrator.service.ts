@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { FetcherAgent } from './fetcher.agent';
 import { PlannerAgent } from './planner.agent';
 import { ImplementerAgent } from './implementer.agent';
-import { ReviewerAgent } from './reviewer.agent';
+import { ReviewerAgent } from '../review';
 import { CommitterAgent } from './committer.agent';
 
 @Injectable()

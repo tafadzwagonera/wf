@@ -9,7 +9,7 @@
  */
 import { colors } from './support/colors';
 import { StageAgentService } from '../../src/integrations/ai/stage-agent.service';
-import { postProcessCodeReview } from '../../src/review/code-review-post-processing';
+import { postProcessCodeReview } from '../../src/review';
 import type { AgentChatSession } from '../../src/integrations/ai/stage-agent.service';
 import type { ConfigService } from '@nestjs/config';
 import { createReporter, summarise } from './support/reporter';

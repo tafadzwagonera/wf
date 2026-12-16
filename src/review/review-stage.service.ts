@@ -3,25 +3,25 @@ import { ConfigService } from '@nestjs/config';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
-import type { CodeIssueSeverity, CodeReview } from '../../common/types/review.schema';
+import type { CodeIssueSeverity, CodeReview } from '../common/types/review.schema';
 import {
   AiService,
   requireAiResponseContent,
-} from '../../integrations/ai/ai.service';
-import { patternGroundingRule } from '../../integrations/ai/prompt-fragments';
-import { formatReviewCallStack, formatReviewStateTransition } from '../../integrations/ai/review-trace';
-import { ReviewArtifact, TicketArtifact } from '../../agents/interfaces';
-import { StageAgentService, buildSanitisedJsonSchema } from '../../integrations/ai/stage-agent.service';
-import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
-import { formatApprovalVerdict } from '../../common/presentation/approval-verdict';
-import { deriveApproval } from '../../review/derive-approval';
-import { ModelApprovalService } from '../../review/model-approval.service';
-import { listDeletedDiffFiles } from '../../common/utils/commit-diff-stat';
-import { verifyReviewEvidence } from '../../review/verify-review-evidence';
-import type { ReadFileLines } from '../../review/verify-review-evidence';
-import { batchSummarySchema } from '../../common/types/batch-summary.schema';
-import { formatEvidenceCitation, formatIssueFileLocation } from '../../common/types/review.schema';
-import { formatIssueSeverityLabel } from '../../common/utils/risk-adjusted-severity';
+} from '../integrations/ai/ai.service';
+import { patternGroundingRule } from '../integrations/ai/prompt-fragments';
+import { formatReviewCallStack, formatReviewStateTransition } from '../integrations/ai/review-trace';
+import { ReviewArtifact, TicketArtifact } from '../agents/interfaces';
+import { StageAgentService, buildSanitisedJsonSchema } from '../integrations/ai/stage-agent.service';
+import { buildCodeReviewPresentation } from './code-review-post-processing';
+import { formatApprovalVerdict } from '../common/presentation/approval-verdict';
+import { deriveApproval } from './derive-approval';
+import { ModelApprovalService } from './model-approval.service';
+import { listDeletedDiffFiles } from '../common/utils/commit-diff-stat';
+import { verifyReviewEvidence } from './verify-review-evidence';
+import type { ReadFileLines } from './verify-review-evidence';
+import { batchSummarySchema } from '../common/types/batch-summary.schema';
+import { formatEvidenceCitation, formatIssueFileLocation } from '../common/types/review.schema';
+import { formatIssueSeverityLabel } from '../common/utils/risk-adjusted-severity';
 import {
   splitDiffByFile,
   summariseDiff,
@@ -30,15 +30,15 @@ import {
   BatchSummariseFn,
   SummariseDiffOptions,
   DiffSegment,
-} from '../../review/summarise-diff';
-import { resolveDefaultStageBackend } from '../../config/stage-backend-defaults';
-import { deriveReviewArtifactPath } from '../../common/utils/plan-artifact';
-import { ProviderSessionIdCallback, StageProgressCallback } from '../../common/types/agent.schema';
-import { isAiProviderErrorLike } from '../../common/utils/errors';
-import { appendToLogFile } from '../../common/logger/log-file-writer';
-import { findMissingReviewEvidenceDelegation, requiredReviewDispatches } from './risk-evidence-delegation';
-import { buildMultiRepoFileReader, buildRepoFileReader } from '../../common/utils/build-repo-file-reader';
-import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
+} from './summarise-diff';
+import { resolveDefaultStageBackend } from '../config/stage-backend-defaults';
+import { deriveReviewArtifactPath } from '../common/utils/plan-artifact';
+import { ProviderSessionIdCallback, StageProgressCallback } from '../common/types/agent.schema';
+import { isAiProviderErrorLike } from '../common/utils/errors';
+import { appendToLogFile } from '../common/logger/log-file-writer';
+import { findMissingReviewEvidenceDelegation, requiredReviewDispatches } from '../workflows/stages/risk-evidence-delegation';
+import { buildMultiRepoFileReader, buildRepoFileReader } from '../common/utils/build-repo-file-reader';
+import type { UiDesignScreenshot } from '../common/types/ui-design-screenshot';
 
 const batchSummarisationSystemPrompt
   = "Summarize each file's diff from the user message as concise Markdown bullets. "

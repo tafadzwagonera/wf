@@ -6,14 +6,11 @@ import { formatPlanRisk } from '../common/utils/plan-risk';
 import { formatApprovalVerdict } from '../common/presentation/approval-verdict';
 import { formatIssueSeverityLabel } from '../common/utils/risk-adjusted-severity';
 import {
-  buildReviewResolutionTicket, filterReviewIssues, type ReviewSeverityFilter,
-} from '../review/build-review-resolution-ticket';
-import { findRepeatedIssues } from '../review/find-repeated-issues';
-import { createResolutionDiffDir, saveResolutionDiff } from '../review/resolution-diff';
+  buildReviewResolutionTicket, filterReviewIssues, findRepeatedIssues, createResolutionDiffDir, saveResolutionDiff,
+  buildReviewResolutionChoices, toSeverityFilter, deriveRepoReviewScope, ReviewPresenter,
+  type ReviewSeverityFilter, type ReviewResolutionChoice,
+} from '../review';
 import type { CodeIssue } from '../common/types/review.schema';
-import {
-  buildReviewResolutionChoices, toSeverityFilter, type ReviewResolutionChoice,
-} from '../review/review-resolution-menu';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
 import { ConversationService } from '../integrations/ai/conversation/conversation.service';
 import { ConversationContext, WorkflowStage as ConvWorkflowStage } from '../integrations/ai/conversation/interfaces';
@@ -26,7 +23,6 @@ import { resolveCommitPolicy } from '../common/utils/implement-commit-policy';
 import { extractTicketKeyFromSourceName } from '../common/utils/commit-ticket-key';
 import type { CommitFormat } from '../workflows/stages/commit-stage.service';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
-import { deriveRepoReviewScope } from '../common/utils/derive-repo-review-scope';
 import { dedupeRepoDirs, withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
 import { assertReposResolvable, isRepoResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, scaffoldNewRepo, toRepoBasenames, toRepoKeys } from '../agents/utils';
 import {
@@ -50,7 +46,6 @@ import { getLoadedWfConfig, initializeWfConfig } from '../config/wf-config-loade
 import { parseReposOption } from './utils/repos-option';
 import { ConfigService } from '@nestjs/config';
 import { AiService } from '../integrations/ai/ai.service';
-import { ReviewPresenter } from '../common/presentation/review-presenter.service';
 import { withRepoLock } from '../common/utils/repo-lock';
 import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';

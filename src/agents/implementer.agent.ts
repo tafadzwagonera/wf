@@ -57,8 +57,7 @@ import {
 } from './plan-step-verification.service';
 import { StepSpecFidelityService, type AssessableStep } from './step-spec-fidelity.service';
 import type { StepFidelityFailure, StepFidelityFinding } from '../common/types/step-spec-fidelity.schema';
-import { FigmaStageService, type FigmaResolveResult } from '../review/figma-stage.service';
-import { UiDesignScreenshotsStageService } from '../review/ui-design-screenshots-stage.service';
+import { FigmaStageService, UiDesignScreenshotsStageService, type FigmaResolveResult } from '../review';
 import { buildFigmaContextSection } from '../integrations/ai/prompt-fragments';
 import * as fs from 'node:fs';
 import * as path from 'node:path';

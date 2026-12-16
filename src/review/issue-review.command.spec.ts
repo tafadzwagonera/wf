@@ -16,7 +16,7 @@ jest.mock('../agents/utils', () => {
   };
 });
 
-jest.mock('../common/utils/run-pre-review-verification', () => ({
+jest.mock('./run-pre-review-verification', () => ({
   runPreReviewVerification: jest.fn().mockResolvedValue({ status: 'not-run', source: 'none', checks: [] }),
 }));
 
@@ -37,9 +37,9 @@ import { GitService } from '../integrations/git/git.service';
 import { IssueTrackerService } from '../integrations/issue-trackers/issue-tracker.service';
 import { LoggerService } from '../common/logger/logger.service';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
-import { ReviewStageService } from '../workflows/stages/review-stage.service';
+import { ReviewStageService } from './review-stage.service';
 import { ConversationService } from '../integrations/ai/conversation/conversation.service';
-import { ReviewPresenter } from '../common/presentation/review-presenter.service';
+import { ReviewPresenter } from './review-presenter.service';
 import { SessionService } from '../common/session/session.service';
 import { ErrorHandler } from '../common/utils/error-handler';
 import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
@@ -47,9 +47,9 @@ import { resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath } fro
 import { ConfigurationError, ExecutionError } from '../common/utils/errors';
 import { ValidationError } from '../common/errors/app.error';
 import { initializeWfConfig } from '../config/wf-config-loader';
-import { SonarStageService } from '../review/sonar-stage.service';
-import { FigmaStageService } from '../review/figma-stage.service';
-import { CommentPolicyStageService } from '../review/comment-policy-stage.service';
+import { SonarStageService } from './sonar-stage.service';
+import { FigmaStageService } from './figma-stage.service';
+import { CommentPolicyStageService } from './comment-policy-stage.service';
 import { CommitDescriptionStageService } from '../workflows/stages/commit-description-stage.service';
 import { deriveCommitDescriptionPath } from '../common/utils/commit-description-artifact';
 import * as fs from 'node:fs';

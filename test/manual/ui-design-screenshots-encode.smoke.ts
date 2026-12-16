@@ -13,7 +13,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { colors } from './support/colors';
-import { UiDesignScreenshotsStageService } from '../../src/review/ui-design-screenshots-stage.service';
+import { UiDesignScreenshotsStageService } from '../../src/review';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';
 import { createReporter } from './support/reporter';
 

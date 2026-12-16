@@ -5,17 +5,19 @@
  *
  * Verifies:
  *   1. Help catalog options for every command are in alphabetical order by long flag name.
- *   2. Source @Option() decorators appear in alphabetical order by long flag name.
+ *   2. Source @Option() decorators in every src/**\/*.command.ts file appear in alphabetical order
+ *      by long flag name.
  */
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { listCommandFiles } from '../../src/bootstrap/help-catalog-parser';
 import { colors } from './support/colors';
 import { createReporter, summarise } from './support/reporter';
 
 const repoRoot = path.join(__dirname, '..', '..');
 const catalogPath = path.join(repoRoot, 'docs', 'commands-help.catalog.json');
-const commandsDir = path.join(repoRoot, 'src', 'commands');
+const sourceRoot = path.join(repoRoot, 'src');
 
 /**
  * Extract the long flag name from a flags string like "-r, --repos <repos...>".
@@ -53,12 +55,12 @@ function checkCatalogOptionsAlphabetical(): void {
 
 function checkSourceDecoratorsAlphabetical(): void {
   try {
-    const commandFiles = fs.readdirSync(commandsDir).filter(f => f.endsWith('.command.ts') && !f.endsWith('.spec.ts'));
+    const commandFiles = listCommandFiles(sourceRoot);
     const unsorted: string[] = [];
-    for (const fileName of commandFiles) {
-      const source = fs.readFileSync(path.join(commandsDir, fileName), 'utf8');
+    for (const relativePath of commandFiles) {
+      const source = fs.readFileSync(path.join(sourceRoot, relativePath), 'utf8');
       const flagMatches = Array.from(source.matchAll(/@Option\(\{\s*flags:\s*'([^']+)'/g));
-      findUnsortedFlags(flagMatches.map(m => extractLongFlag(m[1])), fileName, unsorted);
+      findUnsortedFlags(flagMatches.map(m => extractLongFlag(m[1])), relativePath, unsorted);
     }
     if (unsorted.length === 0) pass('All command source files have @Option() decorators in alphabetical order');
     else fail(`Files with unsorted @Option() decorators:\n    ${unsorted.join('\n    ')}`);

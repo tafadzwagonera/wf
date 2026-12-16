@@ -1,4 +1,4 @@
-import { colors } from './theme';
+import { colors } from '../common/presentation/theme';
 
 export type TraceProvenance = 'evidence-based' | 'best-effort' | 'unavailable';
 

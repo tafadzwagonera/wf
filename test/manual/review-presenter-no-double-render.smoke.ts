@@ -16,8 +16,7 @@
 
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
-import { ReviewerAgent } from '../../src/agents/reviewer.agent';
-import { ReviewPresenter } from '../../src/common/presentation/review-presenter.service';
+import { ReviewerAgent, ReviewPresenter } from '../../src/review';
 import { IssueCommand } from '../../src/commands/issue.command';
 import { colors } from './support/colors';
 import { createReporter } from './support/reporter';

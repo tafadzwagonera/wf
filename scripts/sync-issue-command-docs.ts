@@ -9,11 +9,11 @@ import {
 
 const repoRoot = path.join(__dirname, '..');
 const commandDocsPath = path.join(repoRoot, 'docs', 'commands.md');
-const commandsDir = path.join(repoRoot, 'src', 'commands');
+const sourceRoot = path.join(repoRoot, 'src');
 const checkOnly = process.argv.includes('--check');
 
 const readmeContent = fs.readFileSync(commandDocsPath, 'utf8');
-const catalog = getCommandHelpCatalog(commandsDir);
+const catalog = getCommandHelpCatalog(sourceRoot);
 const nextReadmeContent = synchronizeReadmeCommandDocs(readmeContent, catalog);
 
 if (checkOnly) {

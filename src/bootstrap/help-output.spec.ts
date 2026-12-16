@@ -17,7 +17,7 @@ import * as fs from 'fs';
 import { getHelpText } from './help-output';
 import { getCommandHelpCatalog } from './help-catalog-parser';
 
-const catalog = getCommandHelpCatalog(path.join(__dirname, '..', 'commands'));
+const catalog = getCommandHelpCatalog(path.join(__dirname, '..'));
 const stripStyleTags = (value: string): string => value.replaceAll(/<\/?(?:cyan|yellow|green|gray|bold)>/g, '');
 const normalizeWrappedText = (value: string): string => stripStyleTags(value).replaceAll(/\n\s*/g, ' ');
 

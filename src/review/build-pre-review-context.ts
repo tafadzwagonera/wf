@@ -1,8 +1,8 @@
 import * as path from 'node:path';
-import { resolveVerificationSummary } from './implement-verification';
-import { detectRepoConventions, formatRepoConventionsPromptSection } from './detect-repo-conventions';
+import { resolveVerificationSummary } from '../common/utils/implement-verification';
+import { detectRepoConventions, formatRepoConventionsPromptSection } from '../common/utils/detect-repo-conventions';
 import { runPreReviewVerification } from './run-pre-review-verification';
-import type { PreReviewContextResult, ReviewVerification } from './review-verification.types';
+import type { PreReviewContextResult, ReviewVerification } from '../common/utils/review-verification.types';
 
 export interface PreReviewContextTarget {
   context: string;

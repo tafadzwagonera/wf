@@ -18,7 +18,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { IssueImplementCommand } from '../../src/commands/issue-implement.command';
 import { IssuePlanCommand } from '../../src/commands/issue-plan.command';
-import { IssueReviewCommand } from '../../src/commands/issue-review.command';
+import { IssueReviewCommand } from '../../src/review';
 import { IssueCommand } from '../../src/commands/issue.command';
 import { createReporter } from './support/reporter';
 

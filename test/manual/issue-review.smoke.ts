@@ -15,7 +15,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
-import { IssueReviewCommand } from '../../src/commands/issue-review.command';
+import { IssueReviewCommand } from '../../src/review';
 import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();

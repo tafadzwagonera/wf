@@ -1,13 +1,13 @@
 jest.mock('./run-pre-review-verification', () => ({ runPreReviewVerification: jest.fn() }));
-jest.mock('./implement-verification', () => ({ resolveVerificationSummary: jest.fn() }));
-jest.mock('./detect-repo-conventions', () => ({
+jest.mock('../common/utils/implement-verification', () => ({ resolveVerificationSummary: jest.fn() }));
+jest.mock('../common/utils/detect-repo-conventions', () => ({
   detectRepoConventions: jest.fn(),
   formatRepoConventionsPromptSection: jest.fn(),
 }));
 
 import { runPreReviewVerification } from './run-pre-review-verification';
-import { resolveVerificationSummary } from './implement-verification';
-import { detectRepoConventions, formatRepoConventionsPromptSection } from './detect-repo-conventions';
+import { resolveVerificationSummary } from '../common/utils/implement-verification';
+import { detectRepoConventions, formatRepoConventionsPromptSection } from '../common/utils/detect-repo-conventions';
 import { buildPreReviewContext } from './build-pre-review-context';
 
 const mockRunPreReviewVerification = runPreReviewVerification as jest.MockedFunction<typeof runPreReviewVerification>;

@@ -47,7 +47,7 @@ function checkNoDuplicateExamples(): void {
 
 function checkCatalogExamples(): void {
   console.log('Test 3: Catalog examples never reference yarn start');
-  const catalog = getCommandHelpCatalog(path.join(__dirname, '../../src/commands'));
+  const catalog = getCommandHelpCatalog(path.join(__dirname, '../../src'));
   const reviewEntry = catalog['issue:review'];
   if (!reviewEntry) {
     fail('issue:review not found in help catalog');

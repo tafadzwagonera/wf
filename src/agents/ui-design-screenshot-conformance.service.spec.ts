@@ -3,7 +3,7 @@ import * as logFileWriter from '../common/logger/log-file-writer';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { AiService } from '../integrations/ai/ai.service';
 import type { StageAgentService } from '../integrations/ai/stage-agent.service';
-import { UiDesignScreenshotsStageService } from '../review/ui-design-screenshots-stage.service';
+import { UiDesignScreenshotsStageService } from '../review';
 import {
   UiDesignScreenshotConformanceService,
   buildDesignConformanceFixPrompt,

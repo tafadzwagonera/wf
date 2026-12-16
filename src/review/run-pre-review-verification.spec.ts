@@ -2,18 +2,18 @@ import * as fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
 jest.mock('node:child_process', () => ({ spawnSync: jest.fn() }));
-jest.mock('./verification-snapshot', () => ({
+jest.mock('../common/utils/verification-snapshot', () => ({
   cleanStaleVerificationWorktrees: jest.fn(),
   createVerificationSnapshot: jest.fn(),
 }));
-jest.mock('./install-dependencies', () => ({ runDependencyInstallForVerification: jest.fn() }));
-jest.mock('../logger/log-file-writer', () => ({ appendToLogFile: jest.fn() }));
+jest.mock('../common/utils/install-dependencies', () => ({ runDependencyInstallForVerification: jest.fn() }));
+jest.mock('../common/logger/log-file-writer', () => ({ appendToLogFile: jest.fn() }));
 
 import { runPreReviewVerification } from './run-pre-review-verification';
-import { createVerificationSnapshot } from './verification-snapshot';
-import { runDependencyInstallForVerification } from './install-dependencies';
-import { appendToLogFile } from '../logger/log-file-writer';
-import { createTempDir as createManagedTempDir } from '../testing/temp-dir';
+import { createVerificationSnapshot } from '../common/utils/verification-snapshot';
+import { runDependencyInstallForVerification } from '../common/utils/install-dependencies';
+import { appendToLogFile } from '../common/logger/log-file-writer';
+import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
 
 const mockSpawnSync = spawnSync as jest.MockedFunction<typeof spawnSync>;
 const mockSnapshot = createVerificationSnapshot as jest.MockedFunction<typeof createVerificationSnapshot>;

@@ -21,7 +21,7 @@ import { execFileSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
 import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
-import { SonarStageService } from '../../src/review/sonar-stage.service';
+import { SonarStageService } from '../../src/review';
 import { SessionService } from '../../src/common/session/session.service';
 import * as sonarScannerModule from '../../src/review/sonar-scanner';
 import { buildPlanArtifactManifest, writePlanArtifactManifest } from '../../src/common/utils/plan-artifact';

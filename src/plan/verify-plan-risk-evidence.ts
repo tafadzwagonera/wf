@@ -1,7 +1,6 @@
 import type { PlanComplexity, PlanRisk } from '../common/types/ai.schema';
 import type { EvidenceCitation } from '../common/types/review.schema';
-import { memoise, verifyCitation } from '../review/verify-review-evidence';
-import type { ReadFileLines } from '../review/verify-review-evidence';
+import { memoise, verifyCitation, type ReadFileLines } from '../review/verify-review-evidence';
 
 const evidenceExemptPrefixes = ['[plan-quality]', 'Unverified assumption:'];
 

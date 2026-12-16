@@ -1,11 +1,11 @@
-import { createAnsiPalette } from '../testing/ansi-palette';
+import { createAnsiPalette } from '../common/testing/ansi-palette';
 import { ReviewPresenter } from './review-presenter.service';
-import { ConsolaService } from './consola.service';
-import { colors } from './theme';
+import { ConsolaService } from '../common/presentation/consola.service';
+import { colors } from '../common/presentation/theme';
 import { stripAnsi } from 'consola/utils';
 import { Test } from '@nestjs/testing';
 import * as path from 'path';
-import { getWfLogDir } from '../utils/wf-paths';
+import { getWfLogDir } from '../common/utils/wf-paths';
 
 const mockReview = {
   summary: 'All looks good',
@@ -305,7 +305,7 @@ describe('ReviewPresenter output integration', () => {
     try {
       jest.isolateModules(() => {
         Presenter = require('./review-presenter.service').ReviewPresenter;
-        Service = require('./consola.service').ConsolaService;
+        Service = require('../common/presentation/consola.service').ConsolaService;
       });
     } finally {
       if (previousNoColor === undefined) delete process.env.NO_COLOR;

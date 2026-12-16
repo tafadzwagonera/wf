@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AiService, parseJsonResponse } from '../integrations/ai/ai.service';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
-import { UiDesignScreenshotsStageService } from '../review/ui-design-screenshots-stage.service';
+import { UiDesignScreenshotsStageService } from '../review';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import {

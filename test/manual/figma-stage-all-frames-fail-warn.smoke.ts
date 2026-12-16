@@ -12,7 +12,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { colors } from './support/colors';
-import { FigmaStageService } from '../../src/review/figma-stage.service';
+import { FigmaStageService } from '../../src/review';
 import { LoggerService } from '../../src/common/logger/logger.service';
 import { getWfLogDir } from '../../src/common/utils/wf-paths';
 import { createReporter } from './support/reporter';

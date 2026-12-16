@@ -30,7 +30,7 @@ plan-stage.service.ts:127 recoverPlanFromParseError(error, sessionId)
               └── parseJsonResponse(...) → buildJsonCandidates(...)                      // same chain as above
 
 ## Call Stack: performReview(diff, ...) — Review Stage
-performReview(diff, guidelines, options)                                                 // review-stage.service.ts:244
+performReview(diff, guidelines, options)                                                 // src/review/review-stage.service.ts:390
   └── aiService.reviewCode(diff, guidelines, onProgress)                                 // ai.service.ts:1162
         └── validateReviewJson(requireReviewResponseContent(response), diff, maxTokens)  // ai.service.ts:1408
               └── parseAndProcessReviewContent(content, diff)                            // ai.service.ts:1438
@@ -38,7 +38,7 @@ performReview(diff, guidelines, options)                                        
                           └── buildJsonCandidates(content)                               // ai.service.ts:265 (same chain)
 
 ## Parse-error recovery branch (review)
-review-stage.service.ts:275 recoverReviewFromValidation(error, diff)
+src/review/review-stage.service.ts:483 recoverReviewFromValidation(error, diff)
   └── aiService.validateReviewJson(error.details.response, diff)                         // ai.service.ts:1408
 ```
 

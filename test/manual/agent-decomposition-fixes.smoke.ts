@@ -18,7 +18,7 @@ import * as path from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { CommitterAgent } from '../../src/agents/committer.agent';
-import { ReviewerAgent } from '../../src/agents/reviewer.agent';
+import { ReviewerAgent } from '../../src/review';
 import { GitService } from '../../src/integrations/git/git.service';
 import { CommitStageService } from '../../src/workflows/stages/commit-stage.service';
 import { REVIEW_VERDICT_APPROVED } from '../../src/common/types/review.schema';

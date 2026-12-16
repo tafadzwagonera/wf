@@ -43,7 +43,6 @@ wf/
 │   │   ├── issue-fetch.command.ts
 │   │   ├── issue-plan.command.ts
 │   │   ├── issue-implement.command.ts
-│   │   ├── issue-review.command.ts
 │   │   ├── issue-commit.command.ts
 │   │   ├── issue-create.command.ts
 │   │   ├── issue-generate.command.ts
@@ -54,7 +53,6 @@ wf/
 │   │   ├── fetcher.agent.ts       #   fetches ticket data from tracker adapters
 │   │   ├── planner.agent.ts       #   generates implementation plans via AI
 │   │   ├── implementer.agent.ts   #   drives AI agent backends to write code
-│   │   ├── reviewer.agent.ts      #   AI-powered code review with trace provenance
 │   │   ├── committer.agent.ts     #   generates commit messages from staged diffs
 │   │   └── agent-orchestrator.service.ts
 │   │
@@ -98,7 +96,14 @@ wf/
 │   │       ├── typescript/
 │   │       ├── ux/
 │   │       └── writing-plans/
-│   ├── review/                    # Review output formatting and trace rendering
+│   ├── review/                    # Review domain (command, agent, stage, presenter) behind the index.ts barrel
+│   │   ├── index.ts               #   public entry; other folders import review code from here, except the self-contained helpers listed under Review domain layout
+│   │   ├── review.module.ts
+│   │   ├── issue-review.command.ts
+│   │   ├── reviewer.agent.ts      #   AI-powered code review with trace provenance
+│   │   ├── review-stage.service.ts
+│   │   └── review-presenter.service.ts
+│   │
 │   ├── workflows/                 # Workflow definitions and runner
 │   └── test/                      # Test utilities and fixtures
 │
@@ -114,6 +119,7 @@ wf/
 - **Adapter pattern.** Platform adapters (Jira, GitHub, Bitbucket) and AI adapters (Anthropic, OpenAI, Gemini, DeepSeek) share a common interface so new providers can be added without changing command or agent code.
 - **Config resolution.** `wf` resolves config from the target repository when `--repos` is supplied, not from the caller's cwd. This lets a single wf installation manage many repositories with different settings.
 - **Review sonar gating.** `stages.review.sonar` defaults to disabled when omitted. Set it to `true` to enable the SonarQube CLI during review; requires `sonar` on PATH and an authenticated `sonar auth status`. Findings are reported and review continues; a missing CLI or auth/project misconfiguration skips review for the affected target or repository with a warning, without aborting the rest of the run. Pass `--sonar` to force it on for a single review run, or `--sonar-only` to run the scan by itself for local repositories and exit before AI review.
+- **Review domain layout.** The review domain lives in `src/review/` behind the `src/review/index.ts` barrel; `src/common/types/review.schema.ts`, `src/common/utils/review-verification.types.ts` and `src/common/utils/resolve-review-summary.ts` stay in `src/common` because `src/integrations` (which may not import `**/review/**`) and other `src/common` files import them, and `src/common/preview/*` is dry-run preview, not review. Self-contained helpers with no Nest dependencies, such as `src/review/verify-review-evidence.ts`, may be imported directly so callers like `src/plan/` and `src/common/utils/build-repo-file-reader.ts` do not load the review module graph.
 - **Session continuity.** `--session-id` enables conversation resumption across invocations. For `wf issue`, it also restores saved workflow metadata so `wf issue --session-id <uuid>` can resume without restating source flags. See [Session Continuity](session-continuity.md).
 
 ## Anchor Repository Resolution
@@ -237,8 +243,8 @@ The following surfaces currently follow these rules or intentionally document th
 | `--custom-plan` (`issue`, `issue:plan`) | Yes — the reference implementation | `custom-source.ts:27-36` |
 | `[plan-token]` (`issue`, `issue:implement`) | Yes | `plan-artifact.ts:625-637` |
 | `issue:pr [ticket-key]` | Yes — resolves the ticket's plan via the manifest resolver | `issue-pr.command.ts:121-141` |
-| `issue:review --output` | Yes — relative values land in `~/.wf/<repo>/`, including subdirectory-prefixed values | `issue-review.command.ts:1749-1756` |
+| `issue:review --output` | Yes — relative values land in `~/.wf/<repo>/`, including subdirectory-prefixed values | `src/review/issue-review.command.ts:1106` |
 | `issue:generate` local sources | Variant — artifact directory first, then live checkout | `issue-generate.command.ts:871,977` |
 | `issue:commit --source` | Yes — probes the tracker directory first, then the custom directory; first existing review artifact wins | `issue-commit.command.ts:288-303` |
-| `--criteria` / `--replace-criteria` | Yes — resolved through the custom-source rules | `issue-review.command.ts:146-158,221-225`; `custom-source.ts:27-36` |
+| `--criteria` / `--replace-criteria` | Yes — resolved through the custom-source rules | `src/review/issue-review.command.ts:143-156,1060,1114`; `custom-source.ts:27-36` |
 | `--ui-design-screenshots` | Yes in no-arg mode — scans `~/.wf/<repo>/<ticketKey>/`; explicit paths remain repo-relative by design | `resolve-ui-design-screenshots.ts:7-18,42-47`; call sites `issue.command.ts:1254`, `issue-plan.command.ts:493` |

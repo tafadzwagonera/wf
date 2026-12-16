@@ -178,17 +178,17 @@ function buildCommandEntry(source: string, name: string, description: string, ar
   return { description, usage, options: optionalOptions, examples: optionalExamples };
 }
 
-function listCommandFiles(commandsDir: string): string[] {
+export function listCommandFiles(sourceRoot: string): string[] {
   return fs
-    .readdirSync(commandsDir)
-    .filter(fileName => fileName.endsWith('.ts') && !fileName.endsWith('.spec.ts'))
-    .sort((a, b) => a.localeCompare(b));
+    .readdirSync(sourceRoot, { recursive: true, encoding: 'utf8' })
+    .filter(filePath => filePath.endsWith('.command.ts'))
+    .sort((a, b) => path.basename(a).localeCompare(path.basename(b)) || a.localeCompare(b));
 }
 
-export function getCommandHelpCatalog(commandsDir: string): Record<string, CommandHelpEntry> {
+export function getCommandHelpCatalog(sourceRoot: string): Record<string, CommandHelpEntry> {
   const catalog: Record<string, CommandHelpEntry> = {};
-  for (const fileName of listCommandFiles(commandsDir)) {
-    const source = fs.readFileSync(path.join(commandsDir, fileName), 'utf8');
+  for (const relativePath of listCommandFiles(sourceRoot)) {
+    const source = fs.readFileSync(path.join(sourceRoot, relativePath), 'utf8');
     const commandBlock = extractDecoratorBlocks(source, 'Command')[0];
     if (!commandBlock) continue;
     const commandProperties = parseObjectProperties(commandBlock);

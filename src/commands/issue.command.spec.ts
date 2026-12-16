@@ -51,7 +51,7 @@ import {
   IssueCommand, shouldForkReviewSession, resolveReviewResumeId, FORK_PASS_THRESHOLD,
 } from './issue.command';
 import type { ProviderSessionSelection } from '../common/utils/provider-session-prompt';
-import { ReviewPresenter } from '../common/presentation/review-presenter.service';
+import { ReviewPresenter } from '../review';
 import { GitService } from '../integrations/git/git.service';
 import * as ticketBuilderModule from '../review/build-review-resolution-ticket';
 import * as scopeSummaryModule from '../common/utils/resolve-commit-scope-summary';

@@ -1,14 +1,14 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { ConsolaService } from './consola.service';
-import { colors, provenanceColors } from './theme';
-import { buildCodeReviewPresentation } from '../../review/code-review-post-processing';
-import { formatApprovalVerdict } from './approval-verdict';
+import { ConsolaService } from '../common/presentation/consola.service';
+import { colors, provenanceColors } from '../common/presentation/theme';
+import { buildCodeReviewPresentation } from './code-review-post-processing';
+import { formatApprovalVerdict } from '../common/presentation/approval-verdict';
 import {
   formatIssueSeverityLabel, isBlockingIssue, resolveDisplayedSeverity,
-} from '../utils/risk-adjusted-severity';
-import { formatEvidenceCitation, formatIssueFileLocation } from '../types/review.schema';
-import { formatReviewCallStack, formatReviewStateTransition } from '../../integrations/ai/review-trace';
-import type { CodeIssue, CodeReview } from '../types/review.schema';
+} from '../common/utils/risk-adjusted-severity';
+import { formatEvidenceCitation, formatIssueFileLocation } from '../common/types/review.schema';
+import { formatReviewCallStack, formatReviewStateTransition } from '../integrations/ai/review-trace';
+import type { CodeIssue, CodeReview } from '../common/types/review.schema';
 import {
   BEST_EFFORT_TEXT,
   HINDRANCE_TEXT,

@@ -5,20 +5,20 @@ import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import type { CodeReview } from '../common/types/review.schema';
 import { REVIEW_VERDICT_APPROVED } from '../common/types/review.schema';
 import { GitService } from '../integrations/git/git.service';
-import { TicketArtifact, ReviewArtifact, ReviewerOptions } from './interfaces';
-import { ReviewStageService } from '../workflows/stages/review-stage.service';
+import { TicketArtifact, ReviewArtifact, ReviewerOptions } from '../agents/interfaces';
+import { ReviewStageService } from './review-stage.service';
 import { CommitDescriptionStageService } from '../workflows/stages/commit-description-stage.service';
 import { deriveReviewArtifactPath, parsePlanArtifact } from '../common/utils/plan-artifact';
-import { formatPlanRisksSection } from '../review/format-plan-risks-section';
-import type { SonarScanResult } from '../review/sonar-scanner';
-import { SonarStageService } from '../review/sonar-stage.service';
-import { FigmaStageService, type FigmaResolveResult } from '../review/figma-stage.service';
-import { UiDesignScreenshotsStageService } from '../review/ui-design-screenshots-stage.service';
+import { formatPlanRisksSection } from './format-plan-risks-section';
+import type { SonarScanResult } from './sonar-scanner';
+import { SonarStageService } from './sonar-stage.service';
+import { FigmaStageService, type FigmaResolveResult } from './figma-stage.service';
+import { UiDesignScreenshotsStageService } from './ui-design-screenshots-stage.service';
 import type { UiDesignScreenshotsResult } from '../common/types/ui-design-screenshot';
 import {
   CommentPolicyStageService,
   mergeCommentPolicyIssues,
-} from '../review/comment-policy-stage.service';
+} from './comment-policy-stage.service';
 import { buildFigmaContextSection } from '../integrations/ai/prompt-fragments';
 import { ConfigurationError, ExecutionError } from '../common/utils/errors';
 import { runPostPullDependencyInstall } from '../common/utils/post-pull-install';
@@ -26,7 +26,7 @@ import { resolveVerificationSummary } from '../common/utils/implement-verificati
 import { detectRepoConventions, formatRepoConventionsPromptSection } from '../common/utils/detect-repo-conventions';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { appendToLogFile } from '../common/logger/log-file-writer';
-import { deriveRepoReviewScope } from '../common/utils/derive-repo-review-scope';
+import { deriveRepoReviewScope } from './derive-repo-review-scope';
 
 interface DiffReviewInputs {
   onProgress?: (line: string) => void;

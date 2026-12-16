@@ -6,7 +6,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module';
 import { IssueImplementCommand } from '../commands/issue-implement.command';
 import { normalizedAiProviderConfigSchema, wfConfigSchema } from '../common/types/config.schema';
-import { postProcessCodeReview } from '../review/code-review-post-processing';
+import { postProcessCodeReview } from '../review';
 import { AiService } from '../integrations/ai/ai.service';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import { createTempDir } from '../common/testing/temp-dir';

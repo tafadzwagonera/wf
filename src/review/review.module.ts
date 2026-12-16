@@ -7,6 +7,7 @@ import { SonarStageService } from './sonar-stage.service';
 import { UiDesignScreenshotsStageService } from './ui-design-screenshots-stage.service';
 import { CommentPolicyStageService } from './comment-policy-stage.service';
 import { postProcessCodeReview } from './code-review-post-processing';
+import { ReviewPresenter } from './review-presenter.service';
 import {
   CODE_REVIEW_POST_PROCESSOR,
   UI_SCREENSHOT_ENCODER,
@@ -18,6 +19,7 @@ import {
   imports: [GitModule, SessionModule],
   providers: [
     FigmaRestClient, FigmaStageService, SonarStageService, UiDesignScreenshotsStageService, CommentPolicyStageService,
+    ReviewPresenter,
     { provide: CODE_REVIEW_POST_PROCESSOR, useValue: postProcessCodeReview },
     {
       provide: UI_SCREENSHOT_ENCODER,
@@ -31,6 +33,7 @@ import {
     SonarStageService,
     UiDesignScreenshotsStageService,
     CommentPolicyStageService,
+    ReviewPresenter,
     CODE_REVIEW_POST_PROCESSOR,
     UI_SCREENSHOT_ENCODER,
   ],

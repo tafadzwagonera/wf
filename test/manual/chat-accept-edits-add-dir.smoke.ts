@@ -14,7 +14,7 @@
 import type { ConfigService } from '@nestjs/config';
 import { ConversationService } from '../../src/integrations/ai/conversation/conversation.service';
 import { StageAgentService } from '../../src/integrations/ai/stage-agent.service';
-import { postProcessCodeReview } from '../../src/review/code-review-post-processing';
+import { postProcessCodeReview } from '../../src/review';
 import { ConversationContext } from '../../src/common/types/conversation.schema';
 
 const assert = (condition: boolean, message: string): void => {

@@ -1,8 +1,62 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
-import { getCommandHelpCatalog } from './help-catalog-parser';
+import { getCommandHelpCatalog, listCommandFiles } from './help-catalog-parser';
 
-const commandsDir = path.join(__dirname, '..', 'commands');
-const catalog = getCommandHelpCatalog(commandsDir);
+const sourceRoot = path.join(__dirname, '..');
+const catalog = getCommandHelpCatalog(sourceRoot);
+
+describe('getCommandHelpCatalog over a source root', () => {
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'help-catalog-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+    jest.restoreAllMocks();
+  });
+
+  it('orders same-named command files by relative path', () => {
+    const dupSource = "@Command({ name: 'dup', description: 'Dup' })\nexport class DupCommand {}\n";
+    fs.mkdirSync(path.join(tempDir, 'z'), { recursive: true });
+    fs.mkdirSync(path.join(tempDir, 'a', 'b'), { recursive: true });
+    fs.writeFileSync(path.join(tempDir, 'z', 'dup.command.ts'), dupSource);
+    fs.writeFileSync(path.join(tempDir, 'a', 'b', 'dup.command.ts'), dupSource);
+
+    expect(listCommandFiles(tempDir)).toEqual([
+      path.join('a', 'b', 'dup.command.ts'),
+      path.join('z', 'dup.command.ts')
+    ]);
+  });
+
+  it('finds *.command.ts files in nested folders', () => {
+    const nestedDir = path.join(tempDir, 'nested');
+    fs.mkdirSync(nestedDir);
+    fs.writeFileSync(
+      path.join(nestedDir, 'foo.command.ts'),
+      "@Command({ name: 'foo', description: 'Foo command' })\nexport class FooCommand {}\n"
+    );
+    fs.writeFileSync(
+      path.join(nestedDir, 'foo.helper.ts'),
+      "@Command({ name: 'ignored', description: 'Ignored command' })\nexport class Helper {}\n"
+    );
+
+    const nestedCatalog = getCommandHelpCatalog(tempDir);
+
+    expect(Object.keys(nestedCatalog)).toEqual(['foo']);
+    expect(nestedCatalog.foo.description).toBe('Foo command');
+  });
+
+  it('catalog from src root matches the committed snapshot', () => {
+    const snapshot = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'commands-help.catalog.json'), 'utf8')
+    );
+
+    expect(JSON.stringify(catalog)).toBe(JSON.stringify(snapshot));
+  });
+});
 
 describe('getCommandHelpCatalog', () => {
   it('exposes the issue:review --session-id example', () => {

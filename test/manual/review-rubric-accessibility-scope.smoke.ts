@@ -13,7 +13,7 @@
 import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
-import { ReviewStageService } from '../../src/workflows/stages/review-stage.service';
+import { ReviewStageService } from '../../src/review';
 import { createReporter } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();

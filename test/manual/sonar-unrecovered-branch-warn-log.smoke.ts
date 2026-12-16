@@ -23,7 +23,7 @@ import { execFileSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
 import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
-import { SonarStageService } from '../../src/review/sonar-stage.service';
+import { SonarStageService } from '../../src/review';
 import * as sonarScannerModule from '../../src/review/sonar-scanner';
 import { createReporter, summarise } from './support/reporter';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';

@@ -14,7 +14,7 @@ Finishing pass for a completed feature or fix in the wf repository, in four step
 wf's user-facing docs are generated from source; edit the sources, then regenerate — never hand-edit generated output.
 
 **Where help text is authored:**
-- Command descriptions and option help: the `nest-commander` command classes in `src/commands/*.command.ts`. `src/bootstrap/help-catalog-parser.ts` parses these statically into the help catalog, so descriptions must be string literals it can evaluate.
+- Command descriptions and option help: the `nest-commander` command classes in `src/**/*.command.ts` (for example `src/commands/` and `src/review/`). `src/bootstrap/help-catalog-parser.ts` parses these statically into the help catalog, so descriptions must be string literals it can evaluate.
 - Command summaries and invocation examples: `COMMAND_DOCS` in `src/common/docs/command-docs.registry.ts`. New flags and new invocation patterns get an example entry here (`{ comment, command }`).
 
 **How it reaches users:**
