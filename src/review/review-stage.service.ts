@@ -55,27 +55,31 @@ const batchSummaryJsonSchema = buildSanitisedJsonSchema(z.toJSONSchema(batchSumm
 const defaultReviewGuidelines = [
   `Accessibility: Flag changed interactive elements that lose role, label, focus state or keyboard/screen-reader use
   (aria-hidden on focusable elements, missing alt text, removed native affordances), and contrast or motion-reduction
-  regressions.`,
-  `Boundaries: Flag logic placed outside the module that owns its domain concept, and unjustified cross-module
-  dependencies. Excuse a structure only when it follows a framework named in the repository conventions.`,
-  `Clarity: Flag changed lines unclear without the author's context, and names narrower than their call sites (e.g. a
-  page-scoped component reused elsewhere). Pattern grounding does not gate narrow names.`,
-  `Comments: Flag every newly added comment as a [warning]; new comments need human approval. JSDoc is exempt where a
-  symbol's complexity warrants it; preexisting comments may stay.`,
-  `Contracts & ripple effects: Flag changed signatures, return types, event payloads or public APIs that break callers
-  or tests, and behaviour changes that break downstream consumers or compound over time.`,
-  `Conventions: Confirm naming, formatting and import order match the surrounding code.`,
+  regressions, so keyboard and screen-reader users can still operate the page.`,
+  `Boundaries: Flag logic placed outside the module that owns its domain concept, so each change has one home. Flag a
+  new cross-module import unless the module already exposes it or a framework named in the repository conventions
+  requires it.`,
+  `Clarity: Flag a changed line that a reader holding only the diff cannot explain, so the code stands without its
+  author. Flag a name narrower than its call sites, such as a page-scoped component used on two pages. Pattern
+  grounding does not gate narrow names.`,
+  `Comments: Flag every newly added comment as a [warning], so a human approves each one. JSDoc is exempt when it
+  states a unit, call order or hidden side effect. Preexisting comments may stay.`,
+  `Contracts & ripple effects: Flag a changed signature, return type, event payload or public API that breaks a caller
+  or test, so consumers do not fail silently. Name the broken caller. Flag a behaviour change only when a named
+  consumer depends on the old behaviour.`,
   `Documentation: Flag changed public APIs, config options or behaviour whose docs, specs, JSDoc or comments now
-  contradict the code.`,
-  `Failure handling: Flag new code paths whose failures are swallowed instead of surfaced or retried.`,
+  contradict the code, so readers are not misled by stale docs.`,
+  `Failure handling: Flag a new catch or fallback that hides a failure, so failures stay visible. Accept it when it
+  adds context, retries, or recovers and logs the error.`,
   `Pattern grounding: ${patternGroundingRule}`,
-  `Scope & necessity: Reject changes unrelated to the diff's evident purpose. Flag unused, speculative or unreachable
-  code, parameters and abstractions.`,
+  `Scope & necessity: Flag code, parameters and abstractions that nothing in the diff calls, so the change stays small
+  and easy to delete. Flag a change unrelated to the stated ticket, unless the change needs it to work.`,
   `Security: Flag committed secrets; unvalidated external input; string-concatenated queries; secrets or PII in logs;
   over-broad credentials or IAM roles; missing auth/authz guards; unsafe deserialization; network services lacking
-  HTTPS or security headers.`,
-  `Testing: Require tests for new code paths, edge cases and failures. Flag assertions that mirror current output
-  instead of a requirement, and tests that pass with the behaviour broken.`,
+  HTTPS or security headers, so the change does not open an exploitable gap.`,
+  `Testing: Require a test for each new code path, edge case and failure, so regressions get caught. Flag an assertion
+  that restates current output instead of a requirement, and a test that still passes when the behaviour is broken.
+  Skip tests for type-only and config-only changes.`,
 ];
 
 const formatContextReposSection = (contextDirs: string[]): string =>
