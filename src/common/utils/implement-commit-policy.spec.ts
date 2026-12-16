@@ -70,6 +70,17 @@ describe('formatCommitPolicyPromptSection', () => {
     expect(text).toContain('hooks must run');
   });
 
+  it('instructs agent to leave trailers such as Co-Authored-By out of the commit message', () => {
+    const text = formatCommitPolicyPromptSection(resolveCommitPolicy('low'), 'PROJ-42');
+    expect(text).toContain('no trailers');
+    expect(text).toContain('Co-Authored-By');
+  });
+
+  it('does not mention trailers when commits are not allowed', () => {
+    const text = formatCommitPolicyPromptSection(resolveCommitPolicy('high'));
+    expect(text).not.toContain('trailers');
+  });
+
   it('instructs agent not to use --no-verify in the prohibit-commit branch', () => {
     const text = formatCommitPolicyPromptSection(resolveCommitPolicy('high'));
     expect(text).toContain('--no-verify');

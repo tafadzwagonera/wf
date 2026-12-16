@@ -524,6 +524,34 @@ describe('GitService', () => {
     });
   });
 
+  describe('listCommitsWithTrailers()', () => {
+    beforeEach(() => {
+      mockCwdGitInstance.raw.mockReset();
+    });
+
+    it('returns only the commits whose message carries trailers', async () => {
+      mockCwdGitInstance.raw.mockResolvedValue(
+        '\x1eaaa111\0Fix bug\0Co-Authored-By: A <a@example.com>\n\x1ebbb222\0Add feature\0\n'
+      );
+
+      const commits = await service.listCommitsWithTrailers({ from: 'base', to: 'HEAD' }, '/repo');
+
+      expect(commits).toEqual([{ hash: 'aaa111', subject: 'Fix bug' }]);
+    });
+
+    it('returns an empty array when the range has no commits', async () => {
+      mockCwdGitInstance.raw.mockResolvedValue('');
+
+      await expect(service.listCommitsWithTrailers({ from: 'base' }, '/repo')).resolves.toEqual([]);
+    });
+
+    it('wraps a failing git log call in a GitError', async () => {
+      mockCwdGitInstance.raw.mockRejectedValue(new Error('boom'));
+
+      await expect(service.listCommitsWithTrailers({ from: 'base' }, '/repo')).rejects.toThrow(GitError);
+    });
+  });
+
   describe('getMergeBase()', () => {
     beforeEach(() => {
       mockCwdGitInstance.raw.mockReset();

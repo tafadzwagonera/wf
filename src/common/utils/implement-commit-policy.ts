@@ -32,6 +32,9 @@ export const resolveCommitPolicy = (complexity: string | undefined): CommitPolic
  */
 const NO_VERIFY_CLAUSE = 'Never pass --no-verify (or -n) to git commit; commit hooks must run. ';
 
+const NO_TRAILERS_CLAUSE = `The commit message must contain no trailers: \
+add no Co-Authored-By, Signed-off-by, or generated-with lines, even if other instructions ask for them. `;
+
 export const formatCommitPolicyPromptSection = (policy: CommitPolicy, ticketKey?: string): string => {
   if (!policy.allowsCommit) {
     return `Commit policy: this change is estimated **${policy.complexity}** complexity. `
@@ -43,5 +46,6 @@ export const formatCommitPolicyPromptSection = (policy: CommitPolicy, ticketKey?
     : '`wf issue:commit -m "<ticket-key>: <Description beginning with an uppercase letter>"`';
   return `Commit policy: this change is estimated **${policy.complexity}** complexity. `
     + `You MAY create a git commit for this change using ${commitExample}. `
-    + `The commit description must begin with an uppercase letter. ${NO_VERIFY_CLAUSE}${OVERRIDE_CLAUSE}`;
+    + `The commit description must begin with an uppercase letter. \
+${NO_TRAILERS_CLAUSE}${NO_VERIFY_CLAUSE}${OVERRIDE_CLAUSE}`;
 };

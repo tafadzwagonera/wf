@@ -146,6 +146,21 @@ const parseRevListOutput = (output: string): { hash: string; subject: string }[]
     });
 
 /**
+ * Parses `git log --pretty=format:%x1e%H%x00%s%x00%(trailers:only,unfold)` output,
+ * keeping only the commits whose message has a trailer block.
+ *
+ * @param output - Raw git log output
+ * @returns Array of `{hash, subject}` pairs for commits with trailers, newest first
+ */
+const parseTrailerCommitsOutput = (output: string): { hash: string; subject: string }[] =>
+  output
+    .split('\x1e')
+    .filter(Boolean)
+    .map(entry => entry.split('\0'))
+    .filter(([, , trailers]) => trailers?.trim())
+    .map(([hash, subject]) => ({ hash, subject }));
+
+/**
  * Run `git check-ignore` on a single chunk of paths, returning the ignored subset.
  * exit code 1 from git means "none ignored" — that is not an error.
  *
@@ -450,6 +465,29 @@ export class GitService {
       return parseRevListOutput(output);
     } catch (error) {
       throw new GitError('Failed to list commits in range', error);
+    }
+  }
+
+  /**
+   * Lists the commits in `from..to` whose message ends with a trailer block
+   * (`Co-Authored-By`, `Signed-off-by`, and similar).
+   *
+   * @param options - Range bounds; `to` defaults to HEAD
+   * @param cwd - Repository directory
+   * @returns The trailer-carrying `{hash, subject}` pairs, newest first
+   */
+  async listCommitsWithTrailers(
+    options: { from: string; to?: string },
+    cwd?: string
+  ): Promise<{ hash: string; subject: string }[]> {
+    try {
+      const git = cwd ? createGit(cwd) : this.git;
+      const output = await git.raw([
+        'log', '--pretty=format:%x1e%H%x00%s%x00%(trailers:only,unfold)', `${options.from}..${options.to ?? 'HEAD'}`,
+      ]);
+      return parseTrailerCommitsOutput(output);
+    } catch (error) {
+      throw new GitError('Failed to list commits with trailers', error);
     }
   }
 

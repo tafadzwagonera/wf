@@ -168,6 +168,7 @@ describe('ImplementerAgent', () => {
             ]),
             resetSoftToCommit: jest.fn().mockResolvedValue(undefined),
             listCommitsInRange: jest.fn().mockResolvedValue([]),
+            listCommitsWithTrailers: jest.fn().mockResolvedValue([]),
             getChangeSignature: createMockChangeSignature(),
           },
         },
@@ -626,6 +627,7 @@ describe('ImplementerAgent', () => {
               ]),
               resetSoftToCommit: jest.fn().mockResolvedValue(undefined),
               listCommitsInRange: jest.fn().mockResolvedValue([]),
+              listCommitsWithTrailers: jest.fn().mockResolvedValue([]),
               getChangeSignature: createMockChangeSignature(),
             },
           },
@@ -731,6 +733,7 @@ describe('ImplementerAgent', () => {
               ]),
               resetSoftToCommit: jest.fn().mockResolvedValue(undefined),
               listCommitsInRange: jest.fn().mockResolvedValue([]),
+              listCommitsWithTrailers: jest.fn().mockResolvedValue([]),
               getChangeSignature: createMockChangeSignature(),
             },
           },
@@ -1186,6 +1189,48 @@ describe('ImplementerAgent', () => {
       await expect(agent.execute(ticketArtifact, buildPlan({
         affectedFiles: ['repo-a/src/example.ts'], estimatedComplexity: 'low',
       }), { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true })).resolves.toBeDefined();
+
+      expect(gitService.resetSoftToCommit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('enforceCommitTrailerRule (low-complexity backstop)', () => {
+    const runLowComplexity = () => agent.execute(ticketArtifact, buildPlan({
+      affectedFiles: ['repo-a/src/example.ts'], estimatedComplexity: 'low',
+    }), { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true });
+
+    beforeEach(() => {
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      gitService.getRecentCommits
+        .mockResolvedValueOnce([{ hash: 'base-sha', message: 'base', author: 'a', date: new Date('2024-01-01') }])
+        .mockResolvedValueOnce([{ hash: 'new-sha', message: 'raw commit', author: 'a', date: new Date('2024-01-02') }]);
+      gitService.listCommitsInRange.mockImplementation(async (opts: { mergesOnly?: boolean }) =>
+        opts.mergesOnly ? [] : [{ hash: 'new-sha', subject: 'feat: Add thing' }]);
+      jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockResolvedValue({ sessionId: undefined, verificationOutcomes: [] });
+    });
+
+    it('rewinds when a low-complexity commit carries a trailer', async () => {
+      gitService.listCommitsWithTrailers.mockResolvedValue([{ hash: 'new-sha', subject: 'feat: Add thing' }]);
+
+      await runLowComplexity();
+
+      expect(gitService.resetSoftToCommit).toHaveBeenCalledWith('base-sha', '/tmp/repo-a');
+      expect(printedMessages(presenter).some(msg => msg.includes('trailer'))).toBe(true);
+    });
+
+    it('does not rewind when no low-complexity commit carries a trailer', async () => {
+      gitService.listCommitsWithTrailers.mockResolvedValue([]);
+
+      await runLowComplexity();
+
+      expect(gitService.resetSoftToCommit).not.toHaveBeenCalled();
+    });
+
+    it('does not crash when listing trailers throws', async () => {
+      gitService.listCommitsWithTrailers.mockRejectedValue(new Error('git error'));
+
+      await expect(runLowComplexity()).resolves.toBeDefined();
 
       expect(gitService.resetSoftToCommit).not.toHaveBeenCalled();
     });
@@ -4284,6 +4329,7 @@ describe('ImplementerAgent', () => {
               ]),
               resetSoftToCommit: jest.fn().mockResolvedValue(undefined),
               listCommitsInRange: jest.fn().mockResolvedValue([]),
+              listCommitsWithTrailers: jest.fn().mockResolvedValue([]),
               getChangeSignature: createMockChangeSignature(),
             },
           },

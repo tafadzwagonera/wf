@@ -987,6 +987,7 @@ export class ImplementerAgent {
     }
 
     await this.enforceCommitSubjectRule(baseline, repoDir);
+    await this.enforceCommitTrailerRule(baseline, repoDir);
   }
 
   private async hasNewCommitsSinceBaseline(
@@ -1063,6 +1064,37 @@ export class ImplementerAgent {
     }
     await this.gitService.resetSoftToCommit(baseline.sha, repoDir);
     this.presenter.note('warning', `  Commit subject rule: reverted ${violating.length} commit(s) with lowercase commit description(s) — work is staged and recoverable via \`git reflog\`:`, 0);
+    for (const c of violating) this.presenter.note('warning', `      - ${c.subject}`, 0);
+  }
+
+  private async enforceCommitTrailerRule(
+    baseline: { sha: string; branch: string },
+    repoDir?: string
+  ): Promise<void> {
+    try {
+      if (!(await this.hasNewCommitsSinceBaseline(baseline, repoDir))) return;
+      const violating = await this.gitService.listCommitsWithTrailers({ from: baseline.sha, to: 'HEAD' }, repoDir);
+      if (violating.length === 0) return;
+      await this.rewindTrailerCommits(baseline, violating, repoDir);
+    } catch (error) {
+      const cause = error instanceof Error ? error.message : String(error);
+      appendToLogFile('WARN', `commit-trailer-rule.check-failed cause=${cause}`, 'implementer');
+      this.presenter.note('warning', '  Commit trailer rule: git safety check failed; leaving commits in place', 0);
+    }
+  }
+
+  private async rewindTrailerCommits(
+    baseline: { sha: string; branch: string },
+    violating: { hash: string; subject: string }[],
+    repoDir?: string
+  ): Promise<void> {
+    const skipReason = await this.resolveRewindSkipReason(baseline, repoDir);
+    if (skipReason) {
+      this.presenter.note('warning', `  Commit trailer rule: ${skipReason}`, 0);
+      return;
+    }
+    await this.gitService.resetSoftToCommit(baseline.sha, repoDir);
+    this.presenter.note('warning', `  Commit trailer rule: reverted ${violating.length} commit(s) with trailers in the message — work is staged and recoverable via \`git reflog\`:`, 0);
     for (const c of violating) this.presenter.note('warning', `      - ${c.subject}`, 0);
   }
 
