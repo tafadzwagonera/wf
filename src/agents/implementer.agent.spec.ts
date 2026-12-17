@@ -5,7 +5,7 @@ import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { GitService } from '../integrations/git/git.service';
 import { AiProviderError, ExecutionError, GitError, InvalidBranchNameError } from '../common/errors/app.error';
 import type { StepVerificationSummary } from '../common/types/step-verification.schema';
-import { assertImplementationComplete } from './implementation-completion/completion-guard';
+import { warnIfImplementationIncomplete } from './implementation-completion/completion-guard';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { AiService } from '../integrations/ai/ai.service';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
@@ -1998,34 +1998,40 @@ describe('ImplementerAgent', () => {
       jest.spyOn(console, 'log').mockImplementation(() => {});
     });
 
-    it('stops after a phase whose check fails and prints the resume command', async () => {
+    it('warns and runs the next phase when a phase check fails', async () => {
       const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
-        .mockResolvedValue({ sessionId: undefined, verificationOutcomes: [outcome('a', 'failed')] });
+        .mockResolvedValueOnce({ sessionId: undefined, verificationOutcomes: [outcome('a', 'failed')] })
+        .mockResolvedValueOnce({ sessionId: undefined, verificationOutcomes: [outcome('b', 'passed')] });
 
-      const run = agent.execute(ticketArtifact, phasedPlan(), runOptions);
+      const result = await agent.execute(ticketArtifact, phasedPlan(), runOptions);
 
-      await expect(run).rejects.toThrow(ExecutionError);
-      await expect(run).rejects.toThrow(/Phase "One".*wf issue:implement \/tmp\/\.wf\/repo-a\/jira\/PROJ-1000-plan-feature\.json -r repo-a.*finished edits stay in the tree and re-running repeats earlier phases/);
-      expect(adapterSpy).toHaveBeenCalledTimes(1);
+      expect(result.type).toBe('implementation');
+      expect(adapterSpy).toHaveBeenCalledTimes(2);
       const [call] = adapterSpy.mock.calls[0];
       expect(stepTexts(call)).toEqual(['Update src/a.ts']);
       expect(call.planArtifact.plan.verification?.targeted?.map(check => check.run)).toEqual(['yarn test a']);
+      expect(printedMessages(presenter).join('\n')).toContain('Phase "One": Implementation verification incomplete: a');
     });
 
-    it('stops after a phase whose steps are assessed unfinished', async () => {
+    it('warns and runs the next phase when a phase has unfinished steps', async () => {
       const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
         .mockResolvedValue({ sessionId: 'sess-1', verificationOutcomes: [outcome('a', 'passed')] });
-      planStepVerificationService.run.mockResolvedValue({
-        sessionId: 'sess-1', extraPassCount: 0,
-        summary: createStepVerificationSummary({
-          done: 0, pending: 1, assessments: [{ index: 0, status: 'not-done', missing: 'src/a.ts untouched' }],
-        }),
-      });
+      planStepVerificationService.run
+        .mockResolvedValueOnce({
+          sessionId: 'sess-1', extraPassCount: 0,
+          summary: createStepVerificationSummary({
+            done: 0, pending: 1, assessments: [{ index: 0, status: 'not-done', missing: 'src/a.ts untouched' }],
+          }),
+        })
+        .mockResolvedValue({ sessionId: 'sess-1', extraPassCount: 0, summary: createStepVerificationSummary() });
 
-      await expect(agent.execute(ticketArtifact, phasedPlan(), runOptions))
-        .rejects.toThrow(/Phase "One" did not finish: Implementation unfinished.*wf issue:implement/);
-      expect(adapterSpy).toHaveBeenCalledTimes(1);
-      expect(planStepVerificationService.run).toHaveBeenCalledTimes(1);
+      const result = await agent.execute(ticketArtifact, phasedPlan(), runOptions);
+
+      expect(result.type).toBe('implementation');
+      expect(adapterSpy).toHaveBeenCalledTimes(2);
+      expect(printedMessages(presenter).join('\n')).toContain(
+        'Phase "One": Implementation unfinished: step 1: src/a.ts untouched',
+      );
     });
 
     it('re-runs every phase on resume because passing checks before work do not prove a phase is done', async () => {
@@ -2065,7 +2071,7 @@ describe('ImplementerAgent', () => {
         ] },
       });
 
-      it('reports unfinished steps by original plan number in a later phase', async () => {
+      it('warns about unfinished steps by original plan number in a later phase', async () => {
         const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
           .mockResolvedValueOnce({ sessionId: 'sess-a', verificationOutcomes: [outcome('a', 'passed')] })
           .mockResolvedValueOnce({ sessionId: 'sess-b', verificationOutcomes: [outcome('b', 'passed')] });
@@ -2078,11 +2084,11 @@ describe('ImplementerAgent', () => {
             }),
           });
 
-        const run = agent.execute(ticketArtifact, fiveStepPlan(), runOptions);
+        await agent.execute(ticketArtifact, fiveStepPlan(), runOptions);
 
-        await expect(run).rejects.toThrow(ExecutionError);
-        await expect(run).rejects.toThrow(/step 5/);
-        await expect(run).rejects.not.toThrow(/step 2/);
+        const printed = printedMessages(presenter).join('\n');
+        expect(printed).toContain('Implementation unfinished: step 5: x');
+        expect(printed).not.toContain('step 2');
         expect(adapterSpy).toHaveBeenCalledTimes(2);
         expect(stepTexts(adapterSpy.mock.calls[1][0])).toEqual(['Update src/d.ts', 'Update src/e.ts']);
       });
@@ -3873,7 +3879,7 @@ describe('ImplementerAgent', () => {
       expect(result.type).toBe('implementation');
       if (result.type === 'implementation') {
         expect(result.stepVerification).toEqual(createStepVerificationSummary());
-        expect(() => assertImplementationComplete({ result })).not.toThrow();
+        expect(warnIfImplementationIncomplete(result)).toEqual([]);
       }
     });
 
@@ -3923,7 +3929,7 @@ describe('ImplementerAgent', () => {
       expect(planStepVerificationService.run.mock.calls[0][0]).toEqual(expect.objectContaining({ sessionId: 'sess-1' }));
       expect(result.type).toBe('implementation');
       if (result.type === 'implementation') expect(result.stepVerification).toEqual(summary);
-      expect(() => assertImplementationComplete({ result })).toThrow('step 5: missing proof');
+      expect(warnIfImplementationIncomplete(result).join()).toContain('step 5: missing proof');
     });
 
     it('refreshes sessionId from service outcome', async () => {

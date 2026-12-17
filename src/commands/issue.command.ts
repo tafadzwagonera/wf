@@ -54,7 +54,9 @@ import { colors } from '../common/presentation/theme';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { AgentOrchestrator } from '../agents/agent-orchestrator.service';
-import { assertImplementationComplete } from '../agents/implementation-completion/completion-guard';
+import {
+  assertImplementationAccepted, warnIfImplementationIncomplete,
+} from '../agents/implementation-completion/completion-guard';
 import {
   TicketArtifact,
   PlanArtifact,
@@ -1894,9 +1896,10 @@ export class IssueCommand extends CommandRunner {
     const implOpts = this.buildImplementerOptions(
       repo, repos, options, isMultiRepo, sessionContext, planArtifact);
     const result = await this.agents.implementer.execute(ticketArtifact, planArtifact, implOpts);
-    assertImplementationComplete({
+    assertImplementationAccepted({
       result, repository: repo, plan: planArtifact.plan, artifactPath: planArtifact.path,
     });
+    for (const warning of warnIfImplementationIncomplete(result)) this.presenter.note('warning', `⚠ ${warning}`, 0);
     if (result?.type === 'investigation') {
       this.presenter.printValue(colors.bold(colors.green('\n✔ Investigation workflow complete — no further stages will run')));
       return { implementerResult: result, earlyReturn: true };

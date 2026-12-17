@@ -1284,7 +1284,7 @@ describe('IssueImplementCommand', () => {
       consoleSpy.mockRestore();
     });
 
-    it('stops before a later repository can replace an unfinished result', async () => {
+    it('warns about an unfinished result and still implements the later repository', async () => {
       const { command, orchestrator } = await setupMultiRepoTest();
       const mockExecute = orchestrator.implementer.execute as jest.Mock;
       mockExecute.mockResolvedValueOnce({
@@ -1299,10 +1299,13 @@ describe('IssueImplementCommand', () => {
 
       await command.run([], { ticketKey: 'PROJ-0001', repos: ['repo-a', 'repo-b'] });
 
-      expect(mockExecute).toHaveBeenCalledTimes(1);
+      expect(mockExecute).toHaveBeenCalledTimes(2);
       expect(mockExecute.mock.calls[0][2].repoDir).toBe('/tmp/consumer-app/repo-a');
-      expect(mockExit).toHaveBeenCalledWith(1);
-      expect(mockError.mock.calls.map(call => call.join(' ')).join('\n')).toContain('step 3');
+      expect(mockExit).not.toHaveBeenCalledWith(1);
+      expect(appendToLogFile).toHaveBeenCalledWith(
+        'WARN', 'Implementation unfinished: step 3: unfinished', 'implement-completion',
+      );
+      expect(mockError).not.toHaveBeenCalled();
     });
 
     it('calls implementer.execute once without allowMultiRepoScope for single repo', async () => {

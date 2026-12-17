@@ -14,7 +14,7 @@ export const distMainPath = path.join(projectRoot, 'dist', 'main.js');
 export type FakeClaudeMode
   = | 'noop' | 'declare' | 'declareFormatted' | 'declareAndEdit' | 'writeEachPass' | 'deleteOrphan'
     | 'assessorProbe' | 'assessorRenumber' | 'assessorOmitOne' | 'assessorPullOutOfScope' | 'intentFidelity'
-    | 'planProblem' | 'planProblemMalformed' | 'untrackedFidelity' | 'interleavedToolResults' | 'fixOnFailure'
+    | 'planProblem' | 'planProblemMalformed' | 'planProblemNoChange' | 'untrackedFidelity' | 'interleavedToolResults' | 'fixOnFailure'
     | 'editWithDiff' | 'bashEditWithDiff' | 'writeNestedTernary' | 'nestedTernaryThenFix';
 
 export type PlanOverrides = {
@@ -106,6 +106,9 @@ if (mode === 'planProblem' && n === 1) {
   fs.appendFileSync('src/a.ts', '// implemented\\n');
   toolUse('Edit', 'src/a.ts');
   text = 'Done.\\nPLAN-PROBLEM: 1 | resolver differs from plan text | matched the runtime resolver';
+}
+if (mode === 'planProblemNoChange' && n === 1) {
+  text = 'Nothing to edit.\\nPLAN-PROBLEM: 1 | file is protected | left it unchanged';
 }
 if (mode === 'planProblemMalformed' && n === 1) {
   fs.appendFileSync('src/a.ts', '// implemented\\n');

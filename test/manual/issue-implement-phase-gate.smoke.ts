@@ -1,7 +1,8 @@
 import * as fs from 'node:fs';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';
 import {
-  cleanupHarness, countSpawns, distMainPath, readPrompt, runImplement, setupImplementHarness,
+  cleanupHarness, countSpawns, distMainPath, readPrompt, readWfLogs, runImplement, setupImplementHarness,
+  type ImplementHarness, type RunResult,
 } from './support/implement-cli-harness';
 import { createReporter, summarise } from './support/reporter';
 
@@ -36,17 +37,22 @@ const createHarness = () => setupImplementHarness('wf-phase-gate-', 'noop', ['sr
   ] },
 });
 
+const assertPhasesContinued = (harness: ImplementHarness, { exitCode, output }: RunResult): void => {
+  const prompts = promptsOf(harness).join('\n---\n');
+  const logs = readWfLogs(harness);
+  assert('failed phase check still exits zero', exitCode === 0, output);
+  assert('phase One prompt carries its own step', prompts.includes(phaseOneStep), prompts);
+  assert('phase Two prompt carries its step', prompts.includes(phaseTwoStep), prompts);
+  assert('output warns for phase One', output.includes('Phase "One": Implementation verification incomplete: phase-one'), output);
+  assert('log records the phase warning', /\[WARN\] \[implement-completion\] Implementation verification incomplete: phase-one/.test(logs), logs);
+  assert('output does not stop the phase', !output.includes('did not finish') && !output.includes(`wf issue:implement ${harness.planPath}`), output);
+};
+
 const runScenario = (): void => {
   const harness = createHarness();
   try {
     addPhases(harness.planPath);
-    const { exitCode, output } = runImplement(harness, 120_000);
-    const prompts = promptsOf(harness).join('\n---\n');
-    assert('failed phase check exits nonzero', exitCode !== null && exitCode !== 0, output);
-    assert('output names phase One', output.includes('Phase "One"'), output);
-    assert('output prints the resume command', output.includes(`wf issue:implement ${harness.planPath}`), output);
-    assert('phase One prompt carries its own step', prompts.includes(phaseOneStep), prompts);
-    assert('no prompt carries phase Two step', !prompts.includes(phaseTwoStep), prompts);
+    assertPhasesContinued(harness, runImplement(harness, 120_000));
   } finally {
     cleanupHarness(harness);
   }

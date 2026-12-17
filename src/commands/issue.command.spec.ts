@@ -2630,8 +2630,9 @@ describe('IssueCommand', () => {
       expect(consoleErrorSpy.mock.calls.map(call => call.join(' ')).join('\n')).toContain('git mv is blocked');
     });
 
-    it('does not start review when implementation leaves a step unfinished', async () => {
-      const mockReviewerExecute = jest.fn();
+    it('warns and still starts review when implementation leaves a step unfinished', async () => {
+      const mockReviewerExecute = jest.fn().mockResolvedValue(null);
+      const mockAppendLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       const mockImplementerExecute = jest.fn().mockResolvedValue({
         type: 'implementation', hasChanges: true, branchName: null, verificationOutcomes: [],
         stepVerification: {
@@ -2654,9 +2655,12 @@ describe('IssueCommand', () => {
       await command.run([planFilename], { from: 'implement', to: 'review' });
 
       expect(mockImplementerExecute).toHaveBeenCalled();
-      expect(mockExit).toHaveBeenCalledWith(1);
-      expect(mockError.mock.calls.map(call => call.join(' ')).join('\n')).toContain('step 1');
-      expect(mockReviewerExecute).not.toHaveBeenCalled();
+      expect(mockExit).not.toHaveBeenCalledWith(1);
+      expect(mockAppendLog).toHaveBeenCalledWith(
+        'WARN', 'Implementation unfinished: step 1: fix missing', 'implement-completion',
+      );
+      expect(mockError).not.toHaveBeenCalled();
+      expect(mockReviewerExecute).toHaveBeenCalled();
     });
 
     it('runs review normally when implementerResult.hasChanges is true', async () => {

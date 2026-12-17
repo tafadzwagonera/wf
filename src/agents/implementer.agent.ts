@@ -69,7 +69,7 @@ import type {
   WfAiProviderName, WfBackendMode, WfImplementStageConfig, WfPlanStepVerificationConfig,
 } from '../common/types/config.schema';
 import { filterVerificationStepsForRepo, loadVerificationManifest, mergeVerificationSteps, normalizeTargetedStepCommand, type VerificationStep } from '../common/utils/verification-manifest';
-import { assertImplementationComplete } from './implementation-completion/completion-guard';
+import { warnIfImplementationIncomplete } from './implementation-completion/completion-guard';
 import {
   formatPhaseFailure, mergePhaseResults, narrowPlanToPhase, resolvePhaseScopes, type PhaseScope,
   type PhaseStep,
@@ -415,7 +415,7 @@ export class ImplementerAgent {
       }
       throw error;
     });
-    this.assertPhaseComplete(args, scope, { result, finished });
+    this.warnIfPhaseIncomplete(scope, result);
     return { result, baseline: run.baseline };
   }
 
@@ -446,15 +446,9 @@ export class ImplementerAgent {
     return translated;
   }
 
-  private assertPhaseComplete(
-    args: PhaseRunArgs, scope: PhaseScope, outcome: { result: ImplementerResult; finished: string[] },
-  ): void {
-    try {
-      assertImplementationComplete({ result: outcome.result });
-    } catch (error) {
-      const cause = error instanceof Error ? error.message : String(error);
-      appendToLogFile('ERROR', `implement.phase.failed label=${scope.phase.label} cause=${cause}`, 'implement-phase');
-      throw new ExecutionError(this.formatPhaseFailureFor(args, scope, { cause, finished: outcome.finished }));
+  private warnIfPhaseIncomplete(scope: PhaseScope, result: ImplementerResult): void {
+    for (const warning of warnIfImplementationIncomplete(result)) {
+      this.presenter.agentLine('implement-phase', `Phase "${scope.phase.label}": ${warning}`, 'warning');
     }
   }
 

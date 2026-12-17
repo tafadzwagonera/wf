@@ -1,6 +1,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { cleanupHarness, distMainPath, runImplement, setupImplementHarness, styleCheckToolDir } from './support/implement-cli-harness';
+import {
+  cleanupHarness, distMainPath, readWfLogs, runImplement, setupImplementHarness, styleCheckToolDir,
+  type RunResult,
+} from './support/implement-cli-harness';
 import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();
@@ -68,9 +71,30 @@ const runDocumentationScenario = (): void => {
   }
 };
 
+const assertWarned = (result: RunResult, logs: string): void => {
+  assert('failed enforced check still exits zero', result.exitCode === 0, result.output);
+  assert('terminal warns about the failed check', result.output.includes('⚠ Implementation verification incomplete: doc-note'), result.output);
+  assert('log records the implement-completion warning', logs.includes('[WARN] [implement-completion] Implementation verification incomplete: doc-note'), logs);
+  assert('output carries no execution error', !result.output.includes('ExecutionError'), result.output);
+};
+
+const runWarningScenario = (): void => {
+  const harness = setupImplementHarness('wf-warn-incomplete-', 'noop', ['README.md'], {
+    steps: ['Update README.md'], stepVerification: { enabled: false },
+    verification: { targeted: [{ id: 'doc-note', run: "bash -c 'false'", policy: 'enforced' }] },
+  });
+  try {
+    configureDocumentationEdit(harness.binDir);
+    assertWarned(runImplement(harness, 120_000), readWfLogs(harness));
+  } finally {
+    cleanupHarness(harness);
+  }
+};
+
 if (fs.existsSync(distMainPath)) {
   runScenario();
   runDocumentationScenario();
+  runWarningScenario();
 } else {
   fail('compiled CLI exists', 'Run yarn build first.');
 }

@@ -1,4 +1,7 @@
-import { assertImplementationComplete } from './completion-guard';
+import {
+  assertImplementationAccepted, warnIfImplementationIncomplete,
+} from './completion-guard';
+import * as logFileWriter from '../../common/logger/log-file-writer';
 import { ExecutionError } from '../../common/errors/app.error';
 import { resetStyleCheckInstallFailure, runStyleCheck } from '../../common/style-check/style-check-runner';
 import type { CliPresenter } from '../../common/presentation/cli-presenter.service';
@@ -11,6 +14,10 @@ jest.mock('../../integrations/ai/adapters/shared-routing', () => ({
 jest.mock('node:child_process', () => ({ ...jest.requireActual('node:child_process'), spawnSync: jest.fn() }));
 
 describe('assertImplementationComplete', () => {
+  beforeEach(() => {
+    jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+  });
+
   afterEach(() => jest.restoreAllMocks());
 
   it('accepts the style runner outcome for documentation changes', async () => {
@@ -24,7 +31,7 @@ describe('assertImplementationComplete', () => {
     expect(mockDiscover.mock.calls[0][0]).toBe('/repo');
     expect(mockSpawn).not.toHaveBeenCalled();
     expect(outcome).toMatchObject({ id: 'wf-style', status: 'passed', output: 'no changed source files' });
-    expect(() => assertImplementationComplete({ result })).not.toThrow();
+    expect(warnIfImplementationIncomplete(result)).toEqual([]);
   });
 
   it('rejects the style runner outcome when installation fails', async () => {
@@ -46,7 +53,7 @@ describe('assertImplementationComplete', () => {
     expect(mockRemove).toHaveBeenCalled();
     expect(mockSpawn.mock.calls[0][1]).toEqual(['install']);
     expect(outcome).toMatchObject({ id: 'wf-style', status: 'skipped' });
-    expect(() => assertImplementationComplete({ result })).toThrow('wf-style');
+    expect(warnIfImplementationIncomplete(result).join()).toContain('wf-style');
     resetStyleCheckInstallFailure();
   });
 
@@ -66,7 +73,7 @@ describe('assertImplementationComplete', () => {
       },
     };
 
-    expect(() => assertImplementationComplete({ result })).toThrow('step 3');
+    expect(warnIfImplementationIncomplete(result).join()).toContain('step 3');
   });
 
   it('rejects unfinished assessments even when the pending count is zero', () => {
@@ -78,7 +85,7 @@ describe('assertImplementationComplete', () => {
       },
     };
 
-    expect(() => assertImplementationComplete({ result })).toThrow('step 5: missing proof');
+    expect(warnIfImplementationIncomplete(result).join()).toContain('step 5: missing proof');
   });
 
   it('names the pending count when no assessment is unfinished', () => {
@@ -87,9 +94,7 @@ describe('assertImplementationComplete', () => {
       stepVerification: { rounds: 1, done: 1, pending: 2, unverifiable: 0, suppressed: 0, assessments: [] },
     };
 
-    expect(() => assertImplementationComplete({ result })).toThrow(
-      new ExecutionError('Implementation unfinished: 2 pending steps'),
-    );
+    expect(warnIfImplementationIncomplete(result)).toEqual(['Implementation unfinished: 2 pending steps']);
   });
 
   it('accepts a final passing retry after an enforced failure', () => {
@@ -101,7 +106,7 @@ describe('assertImplementationComplete', () => {
       ],
     };
 
-    expect(() => assertImplementationComplete({ result })).not.toThrow();
+    expect(warnIfImplementationIncomplete(result)).toEqual([]);
   });
 
   it.each(['failed', 'skipped'] as const)('rejects the final %s enforced check', status => {
@@ -110,7 +115,7 @@ describe('assertImplementationComplete', () => {
       verificationOutcomes: [{ id: 'check-one', command: 'yarn test', policy: 'enforced' as const, status }],
     };
 
-    expect(() => assertImplementationComplete({ result })).toThrow('check-one');
+    expect(warnIfImplementationIncomplete(result).join()).toContain('check-one');
   });
 
   it('rejects a missing result for a requested implementation', () => {
@@ -121,6 +126,52 @@ describe('assertImplementationComplete', () => {
       artifactPath: '/repo/plan.json',
     };
 
-    expect(() => assertImplementationComplete(options)).toThrow('repo-a');
+    expect(() => assertImplementationAccepted(options)).toThrow('repo-a');
+  });
+
+  it('rejects a no-change result that reports plan problems', () => {
+    const result = {
+      type: 'implementation' as const, hasChanges: false, branchName: null, verificationOutcomes: [],
+      planProblems: [{ step: 3, reason: 'file is protected', instead: 'left unchanged' }],
+    };
+
+    expect(() => assertImplementationAccepted({ result })).toThrow('step 3: file is protected');
+  });
+
+  describe('warnIfImplementationIncomplete', () => {
+    it('returns and logs a warning for an unfinished step instead of throwing', () => {
+      const mockAppend = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const result = {
+        type: 'implementation' as const, hasChanges: true, branchName: null, verificationOutcomes: [],
+        stepVerification: {
+          rounds: 1, done: 0, pending: 1, unverifiable: 0, suppressed: 0,
+          assessments: [{ index: 2, status: 'not-done' as const, missing: 'sentence not appended' }],
+        },
+      };
+
+      const warnings = warnIfImplementationIncomplete(result);
+
+      expect(warnings).toEqual(['Implementation unfinished: step 3: sentence not appended']);
+      expect(mockAppend).toHaveBeenCalledWith('WARN', warnings[0], 'implement-completion');
+    });
+
+    it('returns a warning naming the enforced check that did not pass', () => {
+      const mockAppend = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const result = {
+        type: 'implementation' as const, hasChanges: true, branchName: null,
+        verificationOutcomes: [{ id: 'doc-note', command: 'grep x', policy: 'enforced' as const, status: 'failed' as const }],
+      };
+
+      expect(warnIfImplementationIncomplete(result)).toEqual(['Implementation verification incomplete: doc-note']);
+      expect(mockAppend).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns nothing and logs nothing for a complete result', () => {
+      const mockAppend = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const result = { type: 'implementation' as const, hasChanges: true, branchName: null, verificationOutcomes: [] };
+
+      expect(warnIfImplementationIncomplete(result)).toEqual([]);
+      expect(mockAppend).not.toHaveBeenCalled();
+    });
   });
 });
