@@ -10,6 +10,7 @@ import * as path from 'node:path';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import { CliPresenter } from '../../common/presentation/cli-presenter.service';
+import { formatStageTag } from '../../common/presentation/stage-tag';
 import { colors } from '../../common/presentation/theme';
 import dayjs from 'dayjs';
 import {
@@ -310,7 +311,15 @@ const isCodexSpawnAgentCompletion = (message: CodexCliMessage): boolean =>
   message.type === 'item.completed' && message.item?.type === 'collab_tool_call'
   && message.item.tool === 'spawn_agent';
 
-type ToolActivityContext = { label: string; subAgentBriefs?: SubAgentBriefs; structuredOutputCalls?: Set<string> };
+type ToolActivityContext = {
+  label: string;
+  untaggedProgress?: boolean;
+  subAgentBriefs?: SubAgentBriefs;
+  structuredOutputCalls?: Set<string>;
+};
+
+const resolveProgressLabel = (context: ToolActivityContext): string | null =>
+  context.untaggedProgress ? null : context.label;
 
 const SUB_AGENT_LOG_CONTEXT = 'sub-agent';
 const SUB_AGENT_DISPATCH_LOG_CONTEXT = 'sub-agent-dispatch';
@@ -377,7 +386,7 @@ const formatAnthropicToolUseBlock = (block: Record<string, unknown>, context: To
   if (!isRecord(block.input)) return [];
   const summary = summarizeAnthropicToolInput(block.name, block.input);
   if (summary === null) return [];
-  return [`  [${context.label}] Running: ${block.name}(${truncateCodexText(summary, 80)})`];
+  return [`  ${formatStageTag(resolveProgressLabel(context))}Running: ${block.name}(${truncateCodexText(summary, 80)})`];
 };
 
 const formatAnthropicToolUseBlocks = (blocks: Record<string, unknown>[], context: ToolActivityContext): string[] =>
@@ -466,7 +475,7 @@ const formatAnthropicToolResultBlock = (block: Record<string, unknown>, context:
   if (block.is_error !== true) return [];
   const text = readToolResultText(block.content).trim();
   if (text === '') return [];
-  return [`  [${context.label}] Tool failed: ${truncateCodexText(text, 60)}`];
+  return [`  ${formatStageTag(resolveProgressLabel(context))}Tool failed: ${truncateCodexText(text, 60)}`];
 };
 
 const formatAnthropicToolResultBlocks = (blocks: Record<string, unknown>[], context: ToolActivityContext): string[] =>
@@ -718,13 +727,13 @@ const buildPlanDiscoveryBlock = (params: GeneratePlanParams): string => {
 
 const buildRetryFeedbackBlock = (feedback?: string[]): string => buildQualityRetryFeedback(feedback ?? []);
 
-const resolvePlanBackendMeta = (key: string | undefined): { backend: string; color: (s: string) => string } => {
-  if (key === 'cli') return { backend: CLI_STAGE_LABEL, color: colors.gray };
+const resolvePlanBackendMeta = (key: string | undefined): { backend: string | null; color: (s: string) => string } => {
+  if (key === 'cli') return { backend: null, color: colors.gray };
   return { backend: 'anthropic-agent', color: colors.cyan };
 };
 
 const resolvePlanPromptOpts = (
-  params: GeneratePlanParams, backend: string, color: (s: string) => string,
+  params: GeneratePlanParams, backend: string | null, color: (s: string) => string,
 ): PlanPromptBodyOpts => {
   const packageManager: PackageManager = params.conventions?.packageManager ?? 'npm';
   return {
@@ -749,7 +758,7 @@ const buildStagePlanPrompt = async (
 type PlanPromptBodyOpts = {
   action: string;
   affectedRepositories?: string[];
-  backend: string;
+  backend: string | null;
   color: (s: string) => string;
   discoveryBlock: string;
   hasNodeInfra: boolean;
@@ -1154,6 +1163,7 @@ type CliPassAccumulator = {
   stopReason: string | undefined;
   subAgentBriefs: SubAgentBriefs;
   structuredOutputCalls: Set<string>;
+  untaggedProgress: boolean;
 };
 
 const applyCliResultToAcc = (acc: CliPassAccumulator, message: ClaudeCliMessage): void => {
@@ -1181,7 +1191,7 @@ const emitAnthropicProgressLines = (
   logAnthropicSubAgentActivity(message, context);
   logSubAgentNotification(message, context);
   if (!onProgress || isTaskProgressMessage(message)) return;
-  const curatedLine = formatAnthropicProgressMessage(message as never, context.label);
+  const curatedLine = formatAnthropicProgressMessage(message as never, resolveProgressLabel(context));
   const lines = [
     ...(curatedLine ? [curatedLine] : []),
     ...formatAnthropicToolActivity(message, context),
@@ -1190,13 +1200,14 @@ const emitAnthropicProgressLines = (
 };
 
 const emitCliProgress = (
-  message: ClaudeCliMessage, tracking: Pick<CliPassAccumulator, 'subAgentBriefs' | 'structuredOutputCalls'>,
+  message: ClaudeCliMessage, tracking: Pick<CliPassAccumulator, 'subAgentBriefs' | 'structuredOutputCalls' | 'untaggedProgress'>,
   onProgress?: StageProgressCallback
 ): void =>
   emitAnthropicProgressLines(
     message as Record<string, unknown>,
     {
       label: CLI_STAGE_LABEL,
+      untaggedProgress: tracking.untaggedProgress,
       subAgentBriefs: tracking.subAgentBriefs,
       structuredOutputCalls: tracking.structuredOutputCalls,
     },
@@ -1230,10 +1241,17 @@ const finalizeCliPass = (acc: CliPassAccumulator): CliPassResult => {
   };
 };
 
-const createCliPassAccumulator = (): CliPassAccumulator => ({
+const createCliPassAccumulator = (untaggedProgress: boolean): CliPassAccumulator => ({
   result: '', source: undefined, stopReason: undefined, sessionId: undefined, lastAssistantText: '', diagnostics: [],
   subAgentBriefs: new Map(), structuredOutputCalls: new Set(), subAgentDispatches: 0,
+  untaggedProgress,
 });
+
+type CliPassStreaming = {
+  onProgress?: StageProgressCallback;
+  onProviderSessionId?: ProviderSessionIdCallback;
+  untaggedProgress?: boolean;
+};
 
 const processCliPassMessages = async (
   args: string[],
@@ -1241,12 +1259,11 @@ const processCliPassMessages = async (
   prompt: string,
   wallClockTimeoutMs: number,
   inactivityTimeoutMs?: number,
-  onProgress?: StageProgressCallback,
-  onProviderSessionId?: ProviderSessionIdCallback
+  streaming: CliPassStreaming = {}
 ): Promise<CliPassResult> => {
-  const acc = createCliPassAccumulator();
+  const acc = createCliPassAccumulator(streaming.untaggedProgress ?? false);
   for await (const message of spawnCli(args, repoDir, prompt, undefined, wallClockTimeoutMs, inactivityTimeoutMs)) {
-    accumulateCliMessage(acc, message, onProgress, onProviderSessionId);
+    accumulateCliMessage(acc, message, streaming.onProgress, streaming.onProviderSessionId);
   }
   return finalizeCliPass(acc);
 };
@@ -2553,8 +2570,7 @@ export class StageAgentService {
       prompt,
       this.resolveStageTimeoutMs(opts.stage),
       this.resolveStageInactivityTimeoutMs(opts.stage),
-      opts.onProgress,
-      opts.onProviderSessionId
+      { onProgress: opts.onProgress, onProviderSessionId: opts.onProviderSessionId, untaggedProgress: opts.stage === 'plan' }
     );
   }
 

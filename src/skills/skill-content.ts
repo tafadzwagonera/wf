@@ -2,9 +2,11 @@ import * as path from 'path';
 import { ConfigurationError } from '../common/errors/app.error';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
+import { formatStageTag } from '../common/presentation/stage-tag';
 import { readRuntimeAsset } from '../common/utils/runtime-assets';
 
 export const TDD_SKILL_ID = 'test-driven-development';
+const DEFAULT_SKILL_LOG_CONTEXT = 'skill';
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -30,10 +32,12 @@ const loadSkillSection = async (skillId: string): Promise<string> => {
   return `## Skill: ${skillId}\n${content.trimEnd()}`;
 };
 
-const loadOneSkill = async (skillId: string, backend: string, color: (text: string) => string): Promise<string> => {
+const loadOneSkill = async (
+  skillId: string, backend: string | null, color: (text: string) => string
+): Promise<string> => {
   const section = await loadSkillSection(skillId);
-  new CliPresenter().printValue(color(`  [${backend}] Skill('${skillId}') loaded`), { logToFile: false });
-  appendToLogFile('INFO', `Skill('${skillId}') loaded`, backend);
+  new CliPresenter().printValue(color(`  ${formatStageTag(backend)}Skill('${skillId}') loaded`), { logToFile: false });
+  appendToLogFile('INFO', `Skill('${skillId}') loaded`, backend ?? DEFAULT_SKILL_LOG_CONTEXT);
   return section;
 };
 
@@ -55,7 +59,7 @@ export const logSkippedSkill = (skillId: string, backend: string, color: (text: 
 /** Builds a prompt fragment from bundled SKILL.md files. Throws ConfigurationError if any skill has no bundled file. */
 export const buildSkillPromptFragment = async (
   skillIds: string[],
-  backend: string,
+  backend: string | null,
   color: (text: string) => string,
 ): Promise<string> => {
   if (!skillIds.length) return '';

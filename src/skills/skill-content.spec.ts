@@ -86,6 +86,14 @@ describe('buildSkillPromptFragment', () => {
     expect(mockColor).toHaveBeenCalledWith("  [test-backend] Skill('skill-a') loaded");
   });
 
+  it('omits the tag from the console line when no backend is given', async () => {
+    const mockColor = jest.fn((s: string) => s);
+
+    await buildSkillPromptFragment(['skill-a'], null, mockColor);
+
+    expect(mockColor).toHaveBeenCalledWith("  Skill('skill-a') loaded");
+  });
+
   it('throws ConfigurationError when a SKILL.md is missing', async () => {
     await expect(
       buildSkillPromptFragment(['missing-skill'], 'test-backend', noopColor)

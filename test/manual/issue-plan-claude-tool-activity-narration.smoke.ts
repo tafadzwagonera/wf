@@ -5,8 +5,8 @@
  *
  * Verifies:
  *   1. issue:plan exits 0 when the Claude CLI stream carries tool_use/tool_result blocks
- *   2. stdout shows `[claude-cli] Running: Bash(...)` and `Running: Read(...)` lines
- *   3. stdout shows `[claude-cli] Tool completed` and `Tool failed: <text>` lines
+ *   2. stdout shows `Running: Bash(...)` and `Running: Read(...)` lines
+ *   3. stdout shows `Tool completed` and `Tool failed: <text>` lines
  *   4. a successful result's text is not echoed (file contents stay out of the console)
  *   5. empty-input tools do not produce `Running: WebFetch(...)` lines
  */
@@ -60,10 +60,11 @@ const runScenario = (): { result: PlanRunResult; cleanup: () => void } => {
 const runChecks = ({ exitCode, output }: PlanRunResult): void => {
   const tail = output.slice(-500);
   check(exitCode === 0, 'issue:plan exits 0', tail);
-  check(output.includes('[claude-cli] Running: Bash(ls src)'), 'shows Running: Bash(ls src)', tail);
-  check(output.includes('[claude-cli] Running: Read(src/a.ts)'), 'shows Running: Read(src/a.ts)', tail);
+  check(output.includes('Running: Bash(ls src)'), 'shows Running: Bash(ls src)', tail);
+  check(output.includes('Running: Read(src/a.ts)'), 'shows Running: Read(src/a.ts)', tail);
+  check(!output.includes('[claude-cli] Running'), 'plan-stage progress lines carry no provider tag', tail);
   check(output.includes('[claude-cli] Tool completed'), 'shows Tool completed', tail);
-  check(output.includes('[claude-cli] Tool failed: no such file'), 'shows Tool failed: no such file', tail);
+  check(output.includes('Tool failed: no such file'), 'shows Tool failed: no such file', tail);
   check(!output.includes('SECRET-FILE-CONTENTS'), 'successful result text is not echoed');
   check(!output.includes('Running: WebFetch'), 'empty-input tool is not narrated');
 };

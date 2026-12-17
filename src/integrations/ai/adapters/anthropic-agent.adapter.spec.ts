@@ -341,6 +341,12 @@ describe('AnthropicAgentAdapter', () => {
       expect(formatProgressMessage(message, 'claude-cli')).toBe('  [claude-cli] Rate limit: updated');
     });
 
+    it('omits the tag when the label is null', () => {
+      const message = { type: 'rate_limit_event' } as SDKMessage;
+
+      expect(formatProgressMessage(message, null)).toBe('  Rate limit: updated');
+    });
+
     it('formats api_retry with HTTP status and backoff delay', () => {
       expect(formatProgressMessage(makeApiRetryMessage())).toBe(
         '  [claude-agent-sdk] API retry: attempt 1/3 after HTTP 529 (2000ms backoff)'

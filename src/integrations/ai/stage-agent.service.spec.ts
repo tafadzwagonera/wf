@@ -2931,9 +2931,9 @@ describe('StageAgentService', () => {
       expect(spawnCli).toHaveBeenCalledWith([], expect.any(String), 'test', undefined, expect.any(Number), undefined);
       expect(result).toMatchObject({ content: validPlanJson });
       expect(onProgress.mock.calls).toEqual([
-        ['  [claude-cli] Running: Bash(yarn build)'],
-        ['  [claude-cli] Running: Read(src/a.ts)'],
-        ['  [claude-cli] Tool failed: no such file'],
+        ['  Running: Bash(yarn build)'],
+        ['  Running: Read(src/a.ts)'],
+        ['  Tool failed: no such file'],
       ]);
     });
 
@@ -3043,6 +3043,21 @@ describe('StageAgentService', () => {
       expect(onProgress.mock.calls).toEqual([]);
     });
 
+    it('keeps the claude-cli tag on progress lines for stages other than plan', async () => {
+      async function* bashStream() {
+        yield { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } }] } };
+        yield { type: 'result', subtype: 'success', result: 'done' };
+      }
+      spawnCli.mockReturnValue(bashStream());
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
+      const onProgress = jest.fn();
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'implement', prompt: 'test', systemPrompt: 'sys', onProgress });
+
+      expect(onProgress.mock.calls).toEqual([['  [claude-cli] Running: Bash(ls)']]);
+    });
+
     it('omits sub-agent task progress lines from the stage output', async () => {
       async function* taskProgressStream() {
         yield { type: 'system', subtype: 'task_progress', task_id: 'task-1', description: 'Investigating', summary: 'Tracing call sites', last_tool_name: 'Grep' };
@@ -3056,7 +3071,7 @@ describe('StageAgentService', () => {
       const runner = (service as any).runCliStagePrompt.bind(service);
       await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys', onProgress });
 
-      expect(onProgress.mock.calls).toEqual([['  [claude-cli] Status: compacting']]);
+      expect(onProgress.mock.calls).toEqual([['  Status: compacting']]);
     });
 
     it('skips tools with empty input other than Bash, Read, Grep, and Glob', async () => {
@@ -3089,7 +3104,7 @@ describe('StageAgentService', () => {
       const runner = (service as any).runCliStagePrompt.bind(service);
       await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys', onProgress });
 
-      expect(onProgress.mock.calls).toEqual([['  [claude-cli] Running: Bash(ls)']]);
+      expect(onProgress.mock.calls).toEqual([['  Running: Bash(ls)']]);
     });
 
     it('logs the full sub-agent brief and report for Task tool calls instead of narrating them', async () => {
@@ -3113,7 +3128,7 @@ describe('StageAgentService', () => {
 
       expect(spawnCli).toHaveBeenCalledTimes(1);
       expect(spawnCli).toHaveBeenCalledWith([], expect.any(String), 'test', undefined, expect.any(Number), undefined);
-      expect(onProgress.mock.calls).toEqual([['  [claude-cli] Running: Task(Trace callers)']]);
+      expect(onProgress.mock.calls).toEqual([['  Running: Task(Trace callers)']]);
       expect(appendSpy.mock.calls).toContainEqual(['INFO', `  [claude-cli] Sub-agent brief (Trace callers):\n${brief}`, 'sub-agent']);
       expect(appendSpy.mock.calls).toContainEqual(['INFO', `  [claude-cli] Sub-agent report (Trace callers):\n${report}`, 'sub-agent']);
     });
@@ -3181,7 +3196,7 @@ describe('StageAgentService', () => {
 
       expect(spawnCli).toHaveBeenCalledTimes(1);
       expect(spawnCli).toHaveBeenCalledWith([], expect.any(String), 'test', undefined, expect.any(Number), undefined);
-      expect(onProgress.mock.calls).toEqual([['  [claude-cli] Running: Agent(Trace callers)']]);
+      expect(onProgress.mock.calls).toEqual([['  Running: Agent(Trace callers)']]);
       expect(appendSpy.mock.calls).toContainEqual(['INFO', '  [claude-cli] Sub-agent brief (Trace callers):\nTrace refund().', 'sub-agent']);
       expect(appendSpy.mock.calls).toContainEqual(['INFO', '  [claude-cli] Sub-agent report (Trace callers):\nFull report: refund() is only reachable\nbehind the admin flag (src/api.js:12).', 'sub-agent']);
       expect(appendSpy.mock.calls.filter(call => call[2] === 'sub-agent')).toHaveLength(2);
@@ -3211,7 +3226,7 @@ describe('StageAgentService', () => {
       expect(spawnCli).toHaveBeenCalledTimes(1);
       expect(spawnCli).toHaveBeenCalledWith([], expect.any(String), 'test', undefined, expect.any(Number), undefined);
       expect(appendSpy.mock.calls).toContainEqual(['INFO', '  [claude-cli] Sub-agent report (Trace callers):\nOnly the summary survived.', 'sub-agent']);
-      expect(onProgress.mock.calls).toEqual([['  [claude-cli] Running: Task(Trace callers)']]);
+      expect(onProgress.mock.calls).toEqual([['  Running: Task(Trace callers)']]);
     });
 
     const runBackgroundReport = async (
@@ -3332,7 +3347,7 @@ describe('StageAgentService', () => {
       expect(logged).toEqual([
         ['INFO', '  [claude-cli] Sub-agent brief (Trace callers):\nTrace refund().', 'sub-agent'],
       ]);
-      expect(onProgress.mock.calls).toEqual([['  [claude-cli] Running: Task(Trace callers)']]);
+      expect(onProgress.mock.calls).toEqual([['  Running: Task(Trace callers)']]);
     });
 
     it('only narrates the start of an SDK sub-agent task', async () => {

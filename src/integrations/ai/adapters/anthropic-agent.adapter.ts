@@ -32,6 +32,7 @@ import { isSeaRuntime } from '../../../common/utils/runtime-assets';
 import { estimateAnthropicModelUsageCost, formatLlmCostLine } from '../llm-cost';
 import { buildSkillPromptFragment } from '../../../skills';
 import { detectVerificationStatus, resolveSkippedSteps, printVerificationReport, STALL_THRESHOLD } from './verification-report';
+import { formatStageTag } from '../../../common/presentation/stage-tag';
 import { logFileSummary } from './file-summary';
 import {
   DEFAULT_ANTHROPIC_MODEL,
@@ -161,40 +162,44 @@ const collectPersistedFiles = (message: SDKMessage, repoDir: string, touchedFile
 
 type SystemMessage = Extract<SDKMessage, { type: 'system' }>;
 
-const formatTaskProgress = (message: Extract<SystemMessage, { subtype: 'task_progress' }>, label: string): string => {
+const formatTaskProgress = (
+  message: Extract<SystemMessage, { subtype: 'task_progress' }>, label: string | null
+): string => {
   const summary = message.summary?.trim() || message.description.trim();
   const lastToolLabel = message.last_tool_name ? ` · last tool: ${message.last_tool_name}` : '';
-  return `  [${label}] Task progress: ${summary}${lastToolLabel}`;
+  return `  ${formatStageTag(label)}Task progress: ${summary}${lastToolLabel}`;
 };
 
-const formatApiRetry = (message: Extract<SystemMessage, { subtype: 'api_retry' }>, label: string): string => {
+const formatApiRetry = (message: Extract<SystemMessage, { subtype: 'api_retry' }>, label: string | null): string => {
   const errorLabel = message.error_status ? `HTTP ${message.error_status}` : 'connection error';
-  return `  [${label}] API retry: attempt ${message.attempt}/${message.max_retries} after ${errorLabel} (${message.retry_delay_ms}ms backoff)`;
+  return `  ${formatStageTag(label)}API retry: attempt ${message.attempt}/${message.max_retries} after ${errorLabel} (${message.retry_delay_ms}ms backoff)`;
 };
 
-const formatSystemEvent = (message: SystemMessage, label: string): string | null => {
+const formatSystemEvent = (message: SystemMessage, label: string | null): string | null => {
   if (message.subtype === 'task_progress') return formatTaskProgress(message, label);
   if (message.subtype === 'api_retry') return formatApiRetry(message, label);
-  if (message.subtype === 'status') return message.status ? `  [${label}] Status: ${message.status}` : null;
+  if (message.subtype === 'status') return message.status ? `  ${formatStageTag(label)}Status: ${message.status}` : null;
   if (message.subtype === 'compact_boundary') {
     const meta = message.compact_metadata;
-    return `  [${label}] Context compacted (${meta.trigger}, ${meta.pre_tokens} tokens before)`;
+    return `  ${formatStageTag(label)}Context compacted (${meta.trigger}, ${meta.pre_tokens} tokens before)`;
   }
-  if (message.subtype === 'session_state_changed') return `  [${label}] Session state: ${message.state}`;
+  if (message.subtype === 'session_state_changed') return `  ${formatStageTag(label)}Session state: ${message.state}`;
   return null;
 };
 
-export const formatProgressMessage = (message: SDKMessage, label: string = ANTHROPIC_AGENT_LABEL): string | null => {
+export const formatProgressMessage = (
+  message: SDKMessage, label: string | null = ANTHROPIC_AGENT_LABEL
+): string | null => {
   if (message.type === 'system') return formatSystemEvent(message, label);
 
   if (message.type === 'tool_progress') {
     const elapsedSeconds = message.elapsed_time_seconds.toFixed(1);
     const taskLabel = message.task_id ? ` · task: ${message.task_id}` : '';
-    return `  [${label}] Tool progress: ${message.tool_name} (${elapsedSeconds}s)${taskLabel}`;
+    return `  ${formatStageTag(label)}Tool progress: ${message.tool_name} (${elapsedSeconds}s)${taskLabel}`;
   }
 
   if (message.type === 'rate_limit_event') {
-    return `  [${label}] Rate limit: updated`;
+    return `  ${formatStageTag(label)}Rate limit: updated`;
   }
 
   return null;
