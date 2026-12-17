@@ -5,14 +5,7 @@ import { execSync } from 'node:child_process';
 import { repoNotFoundMessage } from '../bootstrap/resolve-config-cwd';
 import { ValidationError } from '../common/errors/app.error';
 import { resolveExistingRepoDir } from '../common/utils/repo-resolution';
-import { getWfHomeDir } from '../common/utils/wf-paths';
 import { GitError } from '../common/utils/errors';
-
-export const resolveArtifactDir = (baseDir: string, trackerName: string): string =>
-  path.join(getWfHomeDir(), path.basename(path.resolve(baseDir)), trackerName);
-
-export const resolveCustomArtifactDir = (baseDir: string): string =>
-  path.join(getWfHomeDir(), path.basename(path.resolve(baseDir)));
 
 export const extractSummary = (content: string): string => {
   const keyedMatch = /^#\s+[A-Z]+-\d+:\s+(.+)$/m.exec(content);

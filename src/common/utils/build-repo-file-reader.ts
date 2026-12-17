@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { ReadFileLines } from '../../review/verify-review-evidence';
+import type { ReadFileLines } from './verify-review-evidence';
 
 export interface MultiRepoFileReaderOptions {
   anchorDir: string;

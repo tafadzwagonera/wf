@@ -100,7 +100,7 @@ describe('parsePlanArtifact', () => {
         steps: ['Step A', 'Step B', 'Step C'],
         estimatedComplexity: 'high',
         phases: [
-          { label: 'Schema changes', stepIndices: [0, 1], verifyAfter: ['yarn test -- src/shared/'] },
+          { label: 'Schema changes', stepIndices: [0, 1], filePaths: ['src/shared.ts'], verifyAfter: ['yarn test -- src/shared/'] },
           { label: 'Service updates', stepIndices: [2] },
         ],
       }),
@@ -111,6 +111,7 @@ describe('parsePlanArtifact', () => {
     expect(plan.phases[0]).toEqual({
       label: 'Schema changes',
       stepIndices: [0, 1],
+      filePaths: ['src/shared.ts'],
       verifyAfter: ['yarn test -- src/shared/'],
     });
     expect(plan.phases[1]).toEqual({
@@ -133,8 +134,8 @@ describe('parsePlanArtifact', () => {
     expect(plan.phases).toBeUndefined();
   });
 
-  it('silently drops malformed phase entries', () => {
-    const plan = parsePlanArtifact(
+  it('rejects a plan with malformed phase entries', () => {
+    expect(() => parsePlanArtifact(
       JSON.stringify({
         action: 'fix',
         summary: 'Plan with bad phases',
@@ -147,10 +148,7 @@ describe('parsePlanArtifact', () => {
         ],
       }),
       '/tmp/plan.json'
-    ) as any;
-
-    expect(plan.phases).toHaveLength(1);
-    expect(plan.phases[0].label).toBe('Valid');
+    )).toThrow();
   });
 });
 

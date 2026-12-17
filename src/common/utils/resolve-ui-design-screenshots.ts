@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { appendToLogFile } from '../logger/log-file-writer';
 import { FileSystemError } from '../errors/app.error';
-import { resolveCustomArtifactDir } from '../../agents/utils';
+import { resolveCustomArtifactDir } from './wf-paths';
 
 const validExtensions = new Set(['.jpg', '.jpeg', '.png', '.webp', '.tif', '.tiff', '.svg']);
 

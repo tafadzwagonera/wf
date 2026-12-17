@@ -24,9 +24,8 @@ import {
 } from '../common/utils/errors';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { UniversalTicket } from '../common/dto/universal-ticket.dto';
-import {
-  assertReposResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath,
-} from '../agents/utils';
+import { assertReposResolvable, resolveRepoBasePath } from '../agents/utils';
+import { resolveArtifactDir, resolveCustomArtifactDir } from '../common/utils/wf-paths';
 import { resolveCustomSourcePath } from '../common/utils/custom-source';
 import { dedupeRepoDirs, dedupeRepoInputs } from '../common/utils/dedupe-repo-dirs';
 import { resolveExistingRepoDir } from '../common/utils/repo-resolution';

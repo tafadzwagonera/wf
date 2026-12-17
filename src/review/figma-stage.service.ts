@@ -11,7 +11,7 @@ import {
   type PlanArtifactManifest,
 } from '../common/utils/plan-artifact';
 import { appendToLogFile } from '../common/logger/log-file-writer';
-import { resolveArtifactDir, resolveCustomArtifactDir } from '../agents/utils';
+import { resolveArtifactDir, resolveCustomArtifactDir } from '../common/utils/wf-paths';
 import type { StageProgressCallback } from '../common/types/agent.schema';
 
 export interface FigmaStageOptions {

@@ -25,7 +25,8 @@ import { getPlanArtifactExtension,
 } from '../common/utils/plan-artifact';
 import { extractFigmaLinks, resolvePostParseFigmaLinks } from '../common/utils/extract-figma-links';
 import { resolveUiDesignScreenshots } from '../common/utils/resolve-ui-design-screenshots';
-import { assertReposResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, toRepoBasenames } from '../agents/utils';
+import { assertReposResolvable, resolveRepoBasePath, toRepoBasenames } from '../agents/utils';
+import { resolveArtifactDir, resolveCustomArtifactDir } from '../common/utils/wf-paths';
 import { resolveCustomSourcePath } from '../common/utils/custom-source';
 import { parseReposOption } from './utils/repos-option';
 import {
@@ -1088,11 +1089,16 @@ export class IssuePlanCommand extends CommandRunner {
   }
 
   private normalizeVerificationCommands(plan: RepoAwarePlan, selectedRepoDir: string): void {
-    if (!plan.verification?.targeted?.length) return;
-    plan.verification.targeted = plan.verification.targeted.map(check => ({
-      ...check,
-      run: typeof check.run === 'string' ? normalizeVerificationRunCommand(check.run, selectedRepoDir) : check.run,
-    }));
+    if (plan.verification?.targeted?.length) {
+      plan.verification.targeted = plan.verification.targeted.map(check => ({
+        ...check,
+        run: typeof check.run === 'string' ? normalizeVerificationRunCommand(check.run, selectedRepoDir) : check.run,
+      }));
+    }
+    plan.phases &&= (plan.phases = plan.phases.map(phase => ({
+      ...phase,
+      verifyAfter: phase.verifyAfter?.map(command => normalizeVerificationRunCommand(command, selectedRepoDir)),
+    })));
   }
 
   private validateVerificationEcosystems(plan: RepoAwarePlan, testInfra?: TestInfraContext): void {

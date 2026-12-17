@@ -27,7 +27,7 @@ import { SonarStageService } from '../../src/review';
 import { SessionService } from '../../src/common/session/session.service';
 import * as sonarScannerModule from '../../src/review/sonar-scanner';
 import { buildPlanArtifactManifest, writePlanArtifactManifest } from '../../src/common/utils/plan-artifact';
-import { resolveCustomArtifactDir } from '../../src/agents/utils';
+import { resolveCustomArtifactDir } from '../../src/common/utils/wf-paths';
 
 import { createReporter, summarise } from './support/reporter';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';

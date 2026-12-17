@@ -1,0 +1,126 @@
+import { assertImplementationComplete } from './completion-guard';
+import { ExecutionError } from '../../common/errors/app.error';
+import { resetStyleCheckInstallFailure, runStyleCheck } from '../../common/style-check/style-check-runner';
+import type { CliPresenter } from '../../common/presentation/cli-presenter.service';
+import * as routing from '../../integrations/ai/adapters/shared-routing';
+import * as childProcess from 'node:child_process';
+
+jest.mock('../../integrations/ai/adapters/shared-routing', () => ({
+  ...jest.requireActual('../../integrations/ai/adapters/shared-routing'), listChangedFiles: jest.fn(),
+}));
+jest.mock('node:child_process', () => ({ ...jest.requireActual('node:child_process'), spawnSync: jest.fn() }));
+
+describe('assertImplementationComplete', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('accepts the style runner outcome for documentation changes', async () => {
+    const mockDiscover = jest.mocked(routing.listChangedFiles).mockResolvedValue(new Set(['README.md']));
+    const mockSpawn = jest.mocked(childProcess.spawnSync);
+    const presenter = { progress: jest.fn(), outcome: jest.fn(), note: jest.fn() } as unknown as CliPresenter;
+    const outcome = await runStyleCheck({ repoDir: '/repo', config: { enabled: true }, presenter });
+    const result = { type: 'implementation' as const, hasChanges: true, branchName: null, verificationOutcomes: [outcome] };
+
+    expect(mockDiscover).toHaveBeenCalledTimes(1);
+    expect(mockDiscover.mock.calls[0][0]).toBe('/repo');
+    expect(mockSpawn).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({ id: 'wf-style', status: 'passed', output: 'no changed source files' });
+    expect(() => assertImplementationComplete({ result })).not.toThrow();
+  });
+
+  it('rejects the style runner outcome when installation fails', async () => {
+    resetStyleCheckInstallFailure();
+    const mockDiscover = jest.mocked(routing.listChangedFiles).mockResolvedValue(new Set(['src/a.ts']));
+    const mockExists = jest.spyOn(require('node:fs'), 'existsSync').mockImplementation(p => String(p) === '/repo/src/a.ts');
+    const mockMkdir = jest.spyOn(require('node:fs'), 'mkdirSync').mockImplementation(() => undefined);
+    const mockWrite = jest.spyOn(require('node:fs'), 'writeFileSync').mockImplementation(() => undefined);
+    const mockRemove = jest.spyOn(require('node:fs'), 'rmSync').mockImplementation(() => undefined);
+    const mockSpawn = jest.mocked(childProcess.spawnSync).mockReturnValue({ status: 1, stderr: 'offline' } as never);
+    const presenter = { progress: jest.fn(), outcome: jest.fn(), note: jest.fn() } as unknown as CliPresenter;
+    const outcome = await runStyleCheck({ repoDir: '/repo', config: { enabled: true }, presenter });
+    const result = { type: 'implementation' as const, hasChanges: true, branchName: null, verificationOutcomes: [outcome] };
+
+    expect(mockDiscover.mock.calls[0][0]).toBe('/repo');
+    expect(mockExists.mock.calls[0][0]).toBe('/repo/src/a.ts');
+    expect(mockMkdir).toHaveBeenCalled();
+    expect(mockWrite).toHaveBeenCalled();
+    expect(mockRemove).toHaveBeenCalled();
+    expect(mockSpawn.mock.calls[0][1]).toEqual(['install']);
+    expect(outcome).toMatchObject({ id: 'wf-style', status: 'skipped' });
+    expect(() => assertImplementationComplete({ result })).toThrow('wf-style');
+    resetStyleCheckInstallFailure();
+  });
+
+  it('rejects an unfinished assessment even when files changed', () => {
+    const result = {
+      type: 'implementation' as const,
+      hasChanges: true,
+      branchName: null,
+      verificationOutcomes: [],
+      stepVerification: {
+        rounds: 1,
+        done: 0,
+        pending: 1,
+        unverifiable: 0,
+        suppressed: 0,
+        assessments: [{ index: 2, status: 'not-done' as const, missing: 'missing implementation' }],
+      },
+    };
+
+    expect(() => assertImplementationComplete({ result })).toThrow('step 3');
+  });
+
+  it('rejects unfinished assessments even when the pending count is zero', () => {
+    const result = {
+      type: 'implementation' as const, hasChanges: true, branchName: null, verificationOutcomes: [],
+      stepVerification: {
+        rounds: 1, done: 0, pending: 0, unverifiable: 0, suppressed: 1,
+        assessments: [{ index: 4, status: 'partially-done' as const, missing: 'missing proof' }],
+      },
+    };
+
+    expect(() => assertImplementationComplete({ result })).toThrow('step 5: missing proof');
+  });
+
+  it('names the pending count when no assessment is unfinished', () => {
+    const result = {
+      type: 'implementation' as const, hasChanges: true, branchName: null, verificationOutcomes: [],
+      stepVerification: { rounds: 1, done: 1, pending: 2, unverifiable: 0, suppressed: 0, assessments: [] },
+    };
+
+    expect(() => assertImplementationComplete({ result })).toThrow(
+      new ExecutionError('Implementation unfinished: 2 pending steps'),
+    );
+  });
+
+  it('accepts a final passing retry after an enforced failure', () => {
+    const result = {
+      type: 'implementation' as const, hasChanges: true, branchName: null,
+      verificationOutcomes: [
+        { id: 'test', command: 'yarn test', policy: 'enforced' as const, status: 'failed' as const },
+        { id: 'test', command: 'yarn test', policy: 'enforced' as const, status: 'passed' as const },
+      ],
+    };
+
+    expect(() => assertImplementationComplete({ result })).not.toThrow();
+  });
+
+  it.each(['failed', 'skipped'] as const)('rejects the final %s enforced check', status => {
+    const result = {
+      type: 'implementation' as const, hasChanges: true, branchName: null,
+      verificationOutcomes: [{ id: 'check-one', command: 'yarn test', policy: 'enforced' as const, status }],
+    };
+
+    expect(() => assertImplementationComplete({ result })).toThrow('check-one');
+  });
+
+  it('rejects a missing result for a requested implementation', () => {
+    const options = {
+      result: undefined,
+      repository: 'repo-a',
+      plan: { action: 'fix' as const, steps: [{ description: 'Implement the fix' }] },
+      artifactPath: '/repo/plan.json',
+    };
+
+    expect(() => assertImplementationComplete(options)).toThrow('repo-a');
+  });
+});

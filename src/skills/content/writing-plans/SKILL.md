@@ -17,7 +17,7 @@ The plan output is a single JSON object. Required fields are marked **required**
     { "description": "string — one literal change per step", "intent": "string — goal checkable from the diff (optional)" }
   ],
   "phases": [
-    { "label": "string", "stepIndices": [0, 1], "verifyAfter": ["yarn test ..."] }
+    { "label": "string", "stepIndices": [0, 1], "filePaths": ["repo/src/path/to/file.ts"], "verifyAfter": ["yarn test ..."] }
   ],
   "affectedFiles": [
     { "filePath": "repo/src/path/to/file.ts", "status": "found" }
@@ -46,7 +46,8 @@ Field notes:
 - `summary` — **required**. One-sentence description of the plan.
 - `steps` — **required**. Objects with a `description` (one literal change per step) and an optional `intent`.
 - `steps[].intent` — optional. Add an `intent` only when the step prescribes a literal (a call chain, signature, regex, or test name). State it as a goal checkable from the diff and omit it for every other step. Only the spec-fidelity check reads intents; the step assessor sees step text alone.
-- `phases` — optional. Groups steps into named phases with optional post-phase verification commands.
+- `phases` — optional. Generated phases require writable `filePaths` from `affectedFiles`; older loaded plans without them receive a compatibility advisory. `verifyAfter` contains optional checkpoint commands, each registered as an effective enforced targeted check.
+- Search inspection supports literal `! git grep --no-index -F -q 'term with spaces'` and `cd . && ! git grep -F -q 'term'`; unsupported searches and secondary-repository searches produce advisories indicating incomplete inspection, while registered checks remain enforced during implementation.
 - `affectedFiles` — optional. Files changed by the plan. Valid `status` values: `"found"` for existing files, `"to-delete"` for orphaned files the plan deletes, `"to-create"` for new files, `"not-found"` when a file was searched for but does not exist. All listed paths must be verified to exist before listing them with `"found"`.
 - `affectedFilesContext` — optional. Files read for context but not modified.
 - `verification.targeted` — optional. Commands wf runs to verify plan completion. Omit `verification` entirely when no targeted checks or waivers apply. Omit optional fields instead of setting them to `null`.
@@ -65,6 +66,8 @@ Four checks apply to plan steps (no-placeholders, the replacement-target rule, t
 The replacement-target rule accepts `→` and `->` as well as `to` and `into`; the target must sit in the same sentence as the verb unless the step names it with 'new name' or 'new path'. A `verification.waivers` entry with id `rename-target-required` suppresses it.
 
 **(4) test-call-assertion-required** — A step that writes a spec with a mocked collaborator must say the collaborator was asserted called after the act step, using wording such as 'asserted called', 'was called', `mock.calls` or `toHaveBeenCalled`; a `verification.waivers` entry with id `test-call-assertion-required` suppresses it.
+
+**(5) existence-check-required** — Plan a pure relocation as one scripted step: plain `mv` for the files, then a TypeScript-compiler script that rewrites import paths, and the agent fixes only what the script reports. Pair every create or relocate step with an enforced `test -f` / `! test -e` check in `verification.targeted`; a `verification.waivers` entry with id `existence-check-required` suppresses it, and loaded plans only get the `legacy-existence-check` advisory.
 
 Each rule triggers one repair retry and only violations surviving the retry become `[plan-quality]` risks.
 

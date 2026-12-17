@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as YAML from 'yaml';
-import { resolveCustomArtifactDir } from '../agents/utils';
+import { resolveCustomArtifactDir } from '../common/utils/wf-paths';
 import type { PlanArtifactFormat } from '../common/types/plan-artifact.schema';
 import { ValidationError } from '../common/utils/errors';
 import { formatPlanCorrelationReport, formatPriorPlansPromptSection, gatherPlanCorrelation } from '../common/utils/detect-prior-plans';

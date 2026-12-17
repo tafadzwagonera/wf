@@ -309,7 +309,9 @@ const processCodexStream = async (
   )) {
     applyCodexMessage(message, ctx, state, presenter);
   }
-  collectPlanProblems(ctx.activityState.planProblems, state.finalMessageText, ctx.planStepCount);
+  collectPlanProblems(ctx.activityState.planProblems, state.finalMessageText, {
+    stepCount: ctx.planStepCount, present: line => presenter.printValue(line),
+  });
   return state;
 };
 

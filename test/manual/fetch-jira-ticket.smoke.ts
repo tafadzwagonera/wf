@@ -6,7 +6,7 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { JiraService } from '../../src/integrations/jira/jira.service';
-import { resolveArtifactDir } from '../../src/agents/utils';
+import { resolveArtifactDir } from '../../src/common/utils/wf-paths';
 import { colors } from './support/colors';
 import * as fs from 'node:fs';
 import * as path from 'node:path';

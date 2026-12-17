@@ -10,7 +10,8 @@ import { DryRunPreviewService } from '../common/preview/dry-run-preview.service'
 import { ValidationError, FileSystemError } from '../common/utils/errors';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { parseReposOption } from './utils/repos-option';
-import { resolveArtifactDir, resolveRepoBasePath } from '../agents/utils';
+import { resolveRepoBasePath } from '../agents/utils';
+import { resolveArtifactDir } from '../common/utils/wf-paths';
 import { type GeneratedTicketSourceManifest } from '../common/utils/generated-ticket-artifact';
 
 interface IssueGenerateLookupOptions {

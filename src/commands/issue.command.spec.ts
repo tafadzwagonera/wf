@@ -883,7 +883,9 @@ describe('IssueCommand', () => {
         }),
       },
       implementer: {
-        execute: jest.fn().mockResolvedValue(undefined),
+        execute: jest.fn().mockResolvedValue({
+          type: 'implementation', hasChanges: true, branchName: null, verificationOutcomes: [],
+        }),
       },
     };
     const module = await Test.createTestingModule({
@@ -1034,7 +1036,9 @@ describe('IssueCommand', () => {
         }),
       },
       implementer: {
-        execute: jest.fn().mockResolvedValue(undefined),
+        execute: jest.fn().mockResolvedValue({
+          type: 'implementation', hasChanges: true, branchName: null, verificationOutcomes: [],
+        }),
       },
     };
     const module = await Test.createTestingModule({
@@ -1162,7 +1166,9 @@ describe('IssueCommand', () => {
         }),
       },
       implementer: {
-        execute: jest.fn().mockResolvedValue(undefined),
+        execute: jest.fn().mockResolvedValue({
+          type: 'implementation', hasChanges: true, branchName: null, verificationOutcomes: [],
+        }),
       },
     };
     const module = await Test.createTestingModule({
@@ -1298,7 +1304,9 @@ describe('IssueCommand', () => {
         }),
       },
       implementer: {
-        execute: jest.fn().mockResolvedValue(undefined),
+        execute: jest.fn().mockResolvedValue({
+          type: 'implementation', hasChanges: true, branchName: null, verificationOutcomes: [],
+        }),
       },
     };
     const module = await Test.createTestingModule({
@@ -1405,7 +1413,9 @@ describe('IssueCommand', () => {
         }),
       },
       implementer: {
-        execute: jest.fn().mockResolvedValue(undefined),
+        execute: jest.fn().mockResolvedValue({
+          type: 'implementation', hasChanges: true, branchName: null, verificationOutcomes: [],
+        }),
       },
     };
 
@@ -1521,7 +1531,9 @@ describe('IssueCommand', () => {
         }),
       },
       implementer: {
-        execute: jest.fn().mockResolvedValue(undefined),
+        execute: jest.fn().mockResolvedValue({
+          type: 'implementation', hasChanges: true, branchName: null, verificationOutcomes: [],
+        }),
       },
     };
 
@@ -1623,7 +1635,9 @@ describe('IssueCommand', () => {
     const planPath = path.join(customDir, planFilename);
     const manifestPath = buildPlanArtifactManifestPath(planPath);
 
-    const mockImplementerExecute = jest.fn().mockResolvedValue(undefined);
+    const mockImplementerExecute = jest.fn().mockResolvedValue({
+      type: 'implementation', hasChanges: true, branchName: null, verificationOutcomes: [],
+    });
     const mockOrchestrator = {
       fetcher: {
         loadFromDisk: jest.fn().mockReturnValue({
@@ -2124,7 +2138,9 @@ describe('IssueCommand', () => {
         }),
       },
       implementer: {
-        execute: jest.fn().mockResolvedValue(undefined),
+        execute: jest.fn().mockResolvedValue({
+          type: 'implementation', hasChanges: true, branchName: null, verificationOutcomes: [],
+        }),
       },
     };
 
@@ -2612,6 +2628,35 @@ describe('IssueCommand', () => {
 
       expect(exitSpy).toHaveBeenCalledWith(1);
       expect(consoleErrorSpy.mock.calls.map(call => call.join(' ')).join('\n')).toContain('git mv is blocked');
+    });
+
+    it('does not start review when implementation leaves a step unfinished', async () => {
+      const mockReviewerExecute = jest.fn();
+      const mockImplementerExecute = jest.fn().mockResolvedValue({
+        type: 'implementation', hasChanges: true, branchName: null, verificationOutcomes: [],
+        stepVerification: {
+          rounds: 1, done: 0, pending: 1, unverifiable: 0, suppressed: 0,
+          assessments: [{ index: 0, status: 'not-done', missing: 'fix missing' }],
+        },
+      });
+      const command = await buildTestCommand({
+        fetcher: { loadFromDisk: jest.fn().mockReturnValue({
+          ticketKey: 'PROJ-SKIP', content: 'Test', path: '/tmp/ticket',
+        }) },
+        implementer: { execute: mockImplementerExecute },
+        reviewer: { execute: mockReviewerExecute, persistArtifact: jest.fn() },
+      });
+      stubFs();
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const mockExit = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
+      const mockError = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      await command.run([planFilename], { from: 'implement', to: 'review' });
+
+      expect(mockImplementerExecute).toHaveBeenCalled();
+      expect(mockExit).toHaveBeenCalledWith(1);
+      expect(mockError.mock.calls.map(call => call.join(' ')).join('\n')).toContain('step 1');
+      expect(mockReviewerExecute).not.toHaveBeenCalled();
     });
 
     it('runs review normally when implementerResult.hasChanges is true', async () => {

@@ -2,7 +2,7 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { discoverChangedFiles } from '../../integrations/ai/adapters/shared-routing';
+import { listChangedFiles } from '../../integrations/ai/adapters/shared-routing';
 import { commandFailurePatterns } from '../../integrations/ai/adapters/verification-report';
 import { WF_TOOLING_PATH_PATTERN } from '../constant';
 import { appendToLogFile } from '../logger/log-file-writer';
@@ -69,9 +69,9 @@ const hasStyleCheckExtension = (file: string): boolean => STYLE_CHECK_FILE_EXTEN
 const isCheckableFile = (file: string, repoDir: string): boolean =>
   hasStyleCheckExtension(file) && !WF_TOOLING_PATH_PATTERN.test(file) && fs.existsSync(path.join(repoDir, file));
 
-const findCheckableFiles = async (params: StyleCheckParams): Promise<string[]> => {
-  const changed = await discoverChangedFiles(params.repoDir, new Set(), params.presenter);
-  return [...changed].filter(file => isCheckableFile(file, params.repoDir));
+const findCheckableFiles = async (params: StyleCheckParams): Promise<string[] | undefined> => {
+  const changed = await listChangedFiles(params.repoDir, params.presenter);
+  return changed && [...changed].filter(file => isCheckableFile(file, params.repoDir));
 };
 
 let installFailure: string | undefined;
@@ -353,6 +353,11 @@ export const runStyleCheck = async (params: StyleCheckParams): Promise<Verificat
     return skipped(buildCommand(0), 'not enabled: set stages.implement.styleCheck.enabled to true');
   }
   const files = await findCheckableFiles(params);
-  if (files.length === 0) return skipped(buildCommand(0), 'no changed source files');
+  if (!files) return skipped(buildCommand(0), 'changed-file discovery failed');
+  if (files.length === 0) {
+    appendToLogFile('INFO', 'style-check.completed no changed source files', LOG_CONTEXT);
+    return { id: STYLE_CHECK_OUTCOME_ID, command: buildCommand(0), policy: 'enforced',
+      status: 'passed', output: 'no changed source files' };
+  }
   return executeGuarded(files, params);
 };

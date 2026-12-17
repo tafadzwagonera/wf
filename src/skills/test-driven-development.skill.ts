@@ -1,4 +1,4 @@
-import { SPEC_FILE_PATTERN } from '../common/utils/plan-quality';
+import { SPEC_FILE_PATTERN } from '../common/utils/spec-file-pattern';
 import { planStepDescriptions } from '../common/utils/plan-steps';
 import { type RedGreenLabel, redGreenLabel } from '../common/utils/red-green-labels';
 import { registerSkill } from './skill-registry';

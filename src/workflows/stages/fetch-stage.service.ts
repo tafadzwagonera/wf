@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { UniversalTicket } from '../../common/dto/universal-ticket.dto';
 import { IssueTrackerService } from '../../integrations/issue-trackers/issue-tracker.service';
 import { FetcherOptions, TicketArtifact } from '../../agents/interfaces';
-import { resolveArtifactDir } from '../../agents/utils';
+import { resolveArtifactDir } from '../../common/utils/wf-paths';
 import { ConfigurationError, FileSystemError } from '../../common/utils/errors';
 import { expandGitHubRepo } from '../../integrations/issue-trackers/github/github-host';
 

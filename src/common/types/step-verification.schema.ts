@@ -65,6 +65,7 @@ export type StepAssessmentResponse = z.infer<typeof stepAssessmentResponseSchema
 export type PullStepAssessmentResponse = z.infer<typeof pullStepAssessmentResponseSchema>;
 
 export type StepVerificationSummary = {
+  assessments: StepAssessment[];
   rounds: number;
   done: number;
   pending: number;

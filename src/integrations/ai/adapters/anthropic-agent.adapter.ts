@@ -608,10 +608,12 @@ const successResultText = (result: SDKResultMessage | undefined): string =>
   result?.subtype === 'success' ? result.result : '';
 
 export const collectResultPlanProblems = (
-  activityState: ActivityState, result: SDKResultMessage | undefined, planStepCount: number,
+  activityState: ActivityState, result: SDKResultMessage | undefined, planStepCount: number, presenter?: CliPresenter,
 ): void => {
   activityState.planProblems ??= [];
-  collectPlanProblems(activityState.planProblems, successResultText(result), planStepCount);
+  collectPlanProblems(activityState.planProblems, successResultText(result), {
+    stepCount: planStepCount, present: line => presenter?.printValue(line),
+  });
 };
 
 const acceptPassDeclarations = (p: ContinuationPassParams, result: SDKResultMessage | undefined): number =>
@@ -636,7 +638,7 @@ const runContinuationPass = async (
   const result = await runSdkSession(session, repoDir, p.touchedFiles, p.activityState, presenter);
   await discoverChangedFiles(repoDir, p.touchedFiles, presenter);
   const accepted = acceptPassDeclarations(p, result);
-  collectResultPlanProblems(p.activityState, result, p.planStepCount);
+  collectResultPlanProblems(p.activityState, result, p.planStepCount, presenter);
   return finalizeContinuationResult(result, p.passNumber, p.touchedFiles.size > touchedBefore || accepted > 0,
     presenter);
 };
@@ -930,7 +932,7 @@ const executeAgentSession = async (s: AgentSessionParams, presenter: CliPresente
     promptOverride: s.params.options.initialPromptOverride,
   }, presenter);
   logSdkCompletion(finalResult, presenter);
-  collectResultPlanProblems(s.activityState, finalResult, s.planStepCount);
+  collectResultPlanProblems(s.activityState, finalResult, s.planStepCount, presenter);
   return runSdkContinuationLoop(buildSdkContinuationParams(s, finalResult, taskBriefParams), presenter);
 };
 

@@ -8,7 +8,7 @@ import { combineLegacyPlanSteps } from './plan-steps';
 import { estimatePlanComplexity } from './estimate-plan-complexity';
 import { formatPlanRisk, normalizePlanRisks } from './plan-risk';
 import type { ResolutionAction, TicketArtifact } from '../types/agent.schema';
-import { resolveCustomArtifactDir } from '../../agents/utils';
+import { resolveCustomArtifactDir } from './wf-paths';
 import type {
   PlanArtifactFormat, PlanArtifactManifest, PlanArtifactReference, PlanTokenResolution,
 } from '../types/plan-artifact.schema';
@@ -481,11 +481,13 @@ export const parsePlanArtifact = (content: string, filePath: string): Resolution
 
 export const getPlanArtifactExtension = (format: PlanArtifactFormat): PlanArtifactFormat => format;
 
-const normalizePlanPhases = (rawPlan: Record<string, unknown>): ResolutionPlan['phases'] => {
-  if (!Array.isArray(rawPlan.phases)) return undefined;
-  return rawPlan.phases.flatMap((entry: unknown) => {
+const normalizePlanPhases = (rawPlan: Record<string, unknown>, filePath: string): ResolutionPlan['phases'] => {
+  if (rawPlan.phases == null) return undefined;
+  if (!Array.isArray(rawPlan.phases)) throw new WorkflowParseError(`Invalid plan phases: ${filePath}`);
+  return rawPlan.phases.map((entry: unknown) => {
     const parsed = planPhaseSchema.safeParse(entry);
-    return parsed.success ? [parsed.data] : [];
+    if (!parsed.success) throw new WorkflowParseError(`Invalid plan phase: ${filePath}`);
+    return parsed.data;
   });
 };
 
@@ -515,7 +517,7 @@ const normalizeExtraPlanFields = (rawPlan: Record<string, unknown>, filePath: st
   provider: typeof rawPlan.provider === 'string' ? rawPlan.provider : undefined,
   source: typeof rawPlan.source === 'string' ? rawPlan.source : undefined,
   timestamp: typeof rawPlan.timestamp === 'string' ? rawPlan.timestamp : undefined,
-  phases: normalizePlanPhases(rawPlan),
+  phases: normalizePlanPhases(rawPlan, filePath),
 });
 
 const normalizePlan = (value: unknown, filePath: string): ResolutionPlan => {

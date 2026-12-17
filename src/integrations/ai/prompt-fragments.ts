@@ -90,8 +90,10 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
    - When a step adds or renames a config field, schema property, or option, trace it to its
      consumer and list every copy point (raw schema, normalizer, derived types, docs) in the same
      step — a value that validates but is never read is a defect, not future-proofing.
-   - For plans affecting more than 10 files, group steps into phases with verification checkpoints using the
-     \`phases\` array.
+   - For phased plans, assign each step to exactly one phase and require writable \`filePaths\` from \`affectedFiles\`; \`verifyAfter\` contains optional checkpoint commands, each registered as an effective enforced check in \`verification.targeted\`.
+   - Unsupported searches and searches for other repositories produce advisories: inspection is incomplete, not successful; registered checks remain enforced during implementation.
+   - Plan a pure relocation as one scripted step: plain \`mv\` for the files, then a TypeScript-compiler script that rewrites import paths, and the agent fixes only what the script reports.
+   - Pair every create or relocate step with an enforced \`test -f <path>\` / \`! test -e <old path>\` check in \`verification.targeted\`.
    - ${implementerSearchRule} ${gitignoreSearchNote}
    - When the issue cites duplicated code, read the cited lines as examples, not the full set:
      search the whole repository for the same body, then migrate every copy found or name it in the

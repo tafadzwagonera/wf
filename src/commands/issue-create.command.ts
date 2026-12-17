@@ -12,7 +12,8 @@ import { TicketPriority, TicketType, UniversalTicket } from '../common/dto/unive
 import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { parseReposOption } from './utils/repos-option';
-import { resolveArtifactDir, resolveRepoBasePath } from '../agents/utils';
+import { resolveRepoBasePath } from '../agents/utils';
+import { resolveArtifactDir } from '../common/utils/wf-paths';
 import { JiraAdapter } from '../integrations/issue-trackers/jira/jira-adapter';
 import { stripRedundantSectionsWithReport } from '../common/utils/markdown-text';
 import { colors } from '../common/presentation/theme';

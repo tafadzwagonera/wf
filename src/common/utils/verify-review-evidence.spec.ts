@@ -1,9 +1,9 @@
 import { verifyReviewEvidence, verifyEntryPointTrace, verifyConcreteTrigger, checkGraduatedEvidence } from './verify-review-evidence';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { createTempDir } from '../common/testing/temp-dir';
-import { buildMultiRepoFileReader } from '../common/utils/build-repo-file-reader';
-import type { CodeReview } from '../common/types/review.schema';
+import { createTempDir } from '../testing/temp-dir';
+import { buildMultiRepoFileReader } from './build-repo-file-reader';
+import type { CodeReview } from '../types/review.schema';
 
 const fileLines = [
   'const a = 1;',

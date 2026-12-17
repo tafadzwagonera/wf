@@ -13,7 +13,8 @@ import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { parseReposOption } from './utils/repos-option';
-import { resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath } from '../agents/utils';
+import { resolveRepoBasePath } from '../agents/utils';
+import { resolveArtifactDir, resolveCustomArtifactDir } from '../common/utils/wf-paths';
 import { resolveCommitScopeSummary, resolveFreshCommitDescription } from '../common/utils/resolve-commit-scope-summary';
 import {
   findDatePrefixedReviewArtifact,

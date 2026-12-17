@@ -278,59 +278,82 @@ const stripUnbalancedWrapper = (text: string): string =>
     text,
   );
 
-const parsePlanProblemBody = (body: string, stepCount: number): PlanProblem | null => {
+const parseProblemSelector = (selector: string, stepCount: number): number[] | null => {
+  const groups = selector.replaceAll(/[*`]/g, '').replace(/^\s*steps?\b\s*/i, '').split(',');
+  const result: number[] = [];
+  for (const group of groups) {
+    const bounds = group.trim().split(/[-–]/).map(part => PLAN_PROBLEM_STEP_PATTERN.exec(part.trim()));
+    if (bounds.length > 2 || bounds.some(bound => !bound)) return null;
+    const start = Number(bounds[0]?.[1]);
+    const end = bounds.length === 2 ? Number(bounds[1]?.[1]) : start;
+    if (start < 1 || end > stepCount || start > end) return null;
+    for (let step = start; step <= end; step += 1) {
+      if (!result.includes(step)) result.push(step);
+    }
+  }
+  return result;
+};
+
+const parsePlanProblemBody = (body: string, stepCount: number): PlanProblem[] | null => {
   const parts = stripUnbalancedWrapper(body.trim()).split('|').map(part => part.trim());
   if (parts.length !== 3 || parts.includes('')) return null;
-  const stepMatch = PLAN_PROBLEM_STEP_PATTERN.exec(parts[0].replaceAll(/[*`]/g, ''));
-  const step = stepMatch ? Number(stepMatch[1]) : 0;
-  if (step < 1 || step > stepCount) return null;
-  return {
+  const steps = parseProblemSelector(parts[0], stepCount);
+  if (!steps) return null;
+  return steps.map(step => ({
     step,
     reason: parts[1].slice(0, MAX_PLAN_PROBLEM_TEXT_CHARS),
     instead: parts[2].slice(0, MAX_PLAN_PROBLEM_TEXT_CHARS),
-  };
+  }));
 };
 
 const extractPlanProblemLines = (resultText: string): Array<{ line: string; body: string }> =>
   resultText.split('\n').flatMap(line => {
     const body = PLAN_PROBLEM_LINE_PATTERN.exec(line)?.[1];
-    return body === undefined ? [] : [{ line: line.trim(), body }];
+    return body === undefined ? [] : [{ line, body }];
   });
-
-type ParsedPlanProblemLine = { line: string; problem: PlanProblem | null };
-
-const isDuplicateStep = (entry: ParsedPlanProblemLine, index: number, entries: ParsedPlanProblemLine[]): boolean =>
-  entry.problem !== null
-  && entries.findIndex(other => other.problem?.step === entry.problem?.step) !== index;
 
 export const parsePlanProblems = (
   resultText: string,
   stepCount: number
 ): { problems: PlanProblem[]; ignored: string[] } => {
-  const entries = extractPlanProblemLines(resultText)
-    .map(entry => ({ line: entry.line, problem: parsePlanProblemBody(entry.body, stepCount) }));
-  const accepted = entries.filter((entry, index) => entry.problem && !isDuplicateStep(entry, index, entries));
-  const rejected = entries.filter(entry => !accepted.includes(entry));
-  return {
-    problems: accepted.flatMap(entry => entry.problem ? [entry.problem] : []),
-    ignored: rejected.map(entry => entry.line),
-  };
+  const problems: PlanProblem[] = [];
+  const ignored: string[] = [];
+  for (const entry of extractPlanProblemLines(resultText)) {
+    const parsed = parsePlanProblemBody(entry.body, stepCount);
+    const fresh = parsed?.filter(problem => !problems.some(existing => existing.step === problem.step)) ?? [];
+    if (!fresh.length) ignored.push(entry.line.trim());
+    problems.push(...fresh);
+  }
+  return { problems, ignored };
 };
 
-export const collectPlanProblems = (sink: PlanProblem[], resultText: string, stepCount: number): number => {
-  const { problems, ignored } = parsePlanProblems(resultText, stepCount);
-  for (const line of ignored) {
-    appendToLogFile('WARN', `plan-problem.ignored line=${line}`, 'plan-problem');
-  }
-  const fresh = problems
-    .filter(problem => !sink.some(existing => existing.step === problem.step))
-    .slice(0, Math.max(0, MAX_PLAN_PROBLEMS - sink.length));
-  for (const problem of fresh) {
+type PlanProblemCollectionOptions = { stepCount: number; present: (line: string) => void };
+
+const recordPlanProblems = (sink: PlanProblem[], problems: PlanProblem[]): number => {
+  for (const problem of problems) {
     sink.push(problem);
     appendToLogFile('INFO', `plan-problem.recorded step=${problem.step}`, 'plan-problem');
   }
-  return fresh.length;
+  return problems.length;
 };
+
+const collectPlanProblemLine = (
+  sink: PlanProblem[], entry: { line: string; body: string }, options: PlanProblemCollectionOptions,
+): number => {
+  const parsed = parsePlanProblemBody(entry.body, options.stepCount);
+  const fresh = parsed?.filter(problem => !sink.some(existing => existing.step === problem.step)) ?? [];
+  if (!fresh.length || fresh.length > MAX_PLAN_PROBLEMS - sink.length) {
+    options.present(entry.line);
+    appendToLogFile('WARN', `plan-problem.ignored line=${entry.line}`, 'plan-problem');
+  }
+  const accepted = fresh.slice(0, Math.max(0, MAX_PLAN_PROBLEMS - sink.length));
+  return recordPlanProblems(sink, accepted);
+};
+
+export const collectPlanProblems = (
+  sink: PlanProblem[], resultText: string, options: PlanProblemCollectionOptions,
+): number => extractPlanProblemLines(resultText)
+  .reduce((count, entry) => count + collectPlanProblemLine(sink, entry, options), 0);
 
 const NO_CHANGE_LINE_PATTERN = /^\s*(?:[-*]\s+)?\**NO-CHANGE\**:\**\s*`?([^`\s]+)`?(?:\s.*)?$/i;
 
@@ -458,12 +481,13 @@ export const buildImplementerRulesSection = (t: ImplementerToolNames): string =>
 const formatPhaseEntry = (phase: PlanPhase, index: number, planSteps: string[]): string => {
   const stepRange = phase.stepIndices.map(idx => idx + 1).join(', ');
   const stepLabels = phase.stepIndices.map(idx => planSteps[idx]).filter(Boolean)
-    .map((s, j) => `  ${phase.stepIndices[j] + 1}. ${s}`).join('\n');
+    .map((s, j) => `  ${j + 1}. ${s}`).join('\n');
   const verifyLine = phase.verifyAfter?.length ? `  Verify: ${phase.verifyAfter.join(', ')}` : '  Verify: (none)';
-  return `Phase ${index + 1}: ${phase.label} (steps ${stepRange})\n${stepLabels}\n${verifyLine}`;
+  const fileLine = phase.filePaths ? `  Files: ${phase.filePaths.join(', ')}` : '  Files: (unspecified)';
+  return `Phase ${index + 1}: ${phase.label} (steps ${stepRange})\n${stepLabels}\n${fileLine}\n${verifyLine}`;
 };
 
-const phaseCheckpointHeader = '\n\n## Phase checkpoints\n\nThis plan is organized into phases. After completing all steps in each phase, run the phase\'s verification commands before proceeding to the next phase. If verification fails, fix the issues before moving on.\n';
+const phaseCheckpointHeader = '\n\n## Phase checkpoints\n\nThis plan is narrowed to the phase below. Complete every step of that phase, then run its verification commands. If verification fails, fix the issues. Work on this phase only; later phases run in separate passes.\n';
 
 const buildPhaseCheckpointSection = (phases: PlanPhase[] | undefined, planSteps: string[]): string => {
   if (!phases || phases.length === 0) return '';
@@ -608,18 +632,32 @@ const addNonEmptyLines = (lines: string, into: Set<string>): void => {
   }
 };
 
+const handleChangedFilesError = (error: unknown, presenter: CliPresenter): undefined => {
+  const reason = error instanceof Error ? error.message : 'unknown error';
+  presenter.progress(`  git file discovery unavailable: ${reason}`);
+  appendToLogFile('WARN', `changed-files.discovery.failed cause=${reason}`, 'changed-files');
+  return undefined;
+};
+
+export const listChangedFiles = async (
+  repoDir: string, presenter: CliPresenter = new CliPresenter(),
+): Promise<Set<string> | undefined> => {
+  try {
+    const tracked = await execAsync('git diff --name-only HEAD', { cwd: repoDir });
+    const untracked = await execAsync('git ls-files --others --exclude-standard', { cwd: repoDir });
+    const result = new Set<string>();
+    addNonEmptyLines(tracked.stdout, result);
+    addNonEmptyLines(untracked.stdout, result);
+    return result;
+  } catch (error) {
+    return handleChangedFilesError(error, presenter);
+  }
+};
+
 export const discoverChangedFiles = async (
   repoDir: string, existing: Set<string>, presenter: CliPresenter = new CliPresenter(),
 ): Promise<Set<string>> => {
-  try {
-    const { stdout } = await execAsync(
-      'git diff --name-only HEAD 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null',
-      { cwd: repoDir }
-    );
-    addNonEmptyLines(stdout, existing);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : 'unknown error';
-    presenter.progress(`  git file discovery unavailable: ${reason}`);
-  }
+  const found = await listChangedFiles(repoDir, presenter);
+  found?.forEach(file => existing.add(file));
   return existing;
 };

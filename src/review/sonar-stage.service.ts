@@ -4,7 +4,7 @@ import { GitService } from '../integrations/git/git.service';
 import { SessionService } from '../common/session/session.service';
 import { LoggerService } from '../common/logger/logger.service';
 import { runSonarScan, type SonarScanResult } from './sonar-scanner';
-import { resolveArtifactDir, resolveCustomArtifactDir } from '../agents/utils';
+import { resolveArtifactDir, resolveCustomArtifactDir } from '../common/utils/wf-paths';
 import {
   findPlanArtifactManifestByBranchName,
   updatePlanArtifactManifestSourceBranch,

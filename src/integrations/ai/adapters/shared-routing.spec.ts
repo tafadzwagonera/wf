@@ -176,13 +176,18 @@ describe('buildPlanContext', () => {
       ...baseParams,
       planSteps: ['Step A', 'Step B', 'Step C'],
       phases: [
-        { label: 'Schema changes', stepIndices: [0, 1], verifyAfter: ['yarn test -- src/shared/'] },
+        { label: 'Schema changes', stepIndices: [0, 1], filePaths: ['src/shared.ts'], verifyAfter: ['yarn test -- src/shared/'] },
         { label: 'Service updates', stepIndices: [2] },
       ],
     });
 
     expect(result).toContain('## Phase checkpoints');
+    expect(result).toContain('This plan is narrowed to the phase below.');
+    expect(result).toContain('Work on this phase only; later phases run in separate passes.');
+    expect(result).not.toContain('before proceeding to the next phase');
+    expect(result).toContain('  1. Step A\n  2. Step B');
     expect(result).toContain('Phase 1: Schema changes');
+    expect(result).toContain('Files: src/shared.ts');
     expect(result).toContain('Phase 2: Service updates');
     expect(result).toContain('yarn test -- src/shared/');
     expect(result).toContain('Verify: (none)');
@@ -778,6 +783,29 @@ describe('plan problem reports', () => {
     });
 
     it.each([
+      ['hyphen range', '3-5', [3, 4, 5]],
+      ['en-dash range', '3–5', [3, 4, 5]],
+      ['combined list', '`1, 3-4, 4, 6`', [1, 3, 4, 6]],
+    ])('expands a %s', (_name, selector, steps) => {
+      const result = parsePlanProblems(`PLAN-PROBLEM: ${selector} | reason | alternative`, 6);
+
+      expect(result.problems.map(problem => problem.step)).toEqual(steps);
+      expect(result.ignored).toEqual([]);
+    });
+
+    it('expands a bare step list', () => {
+      const result = parsePlanProblems('PLAN-PROBLEM: 1, 4, 6 | r | i', 6);
+
+      expect(result.problems.map(problem => problem.step)).toEqual([1, 4, 6]);
+    });
+
+    it.each(['5-3', '0, 1', '1-7', '1, wrong'])('rejects the entire selector %s', selector => {
+      const line = `PLAN-PROBLEM: ${selector} | reason | alternative`;
+
+      expect(parsePlanProblems(line, 6)).toEqual({ problems: [], ignored: [line] });
+    });
+
+    it.each([
       ['two parts', 'PLAN-PROBLEM: 1 | reason'],
       ['four parts', 'PLAN-PROBLEM: 1 | a | b | c'],
       ['non-numeric step', 'PLAN-PROBLEM: one | a | b'],
@@ -816,17 +844,48 @@ describe('plan problem reports', () => {
   });
 
   describe('collectPlanProblems', () => {
+    const options = { stepCount: 2, present: jest.fn() };
+    it('presents rejected lines and reports beyond the limit', () => {
+      const mockPresent = jest.fn();
+      const rejected = 'PLAN-PROBLEM: 0 | bad | unchanged';
+      const lines = Array.from({ length: 21 }, (_, index) => `PLAN-PROBLEM: ${index + 1} | reason | alternative`);
+      const sink: PlanProblem[] = [];
+
+      collectPlanProblems(sink, [rejected, ...lines].join('\n'), { stepCount: 21, present: mockPresent });
+
+      expect(mockPresent).toHaveBeenCalled();
+      const presented = mockPresent.mock.calls.map(call => call[0]);
+      expect(presented).toContain(rejected);
+      expect(presented).toContain(lines[20]);
+    });
+
+    it.each([
+      ['plural word with a range', 'steps 3-5', [3, 4, 5]],
+      ['capitalised plural word with a list', 'Steps 3, 5', [3, 5]],
+      ['singular word with a range', 'step 3-5', [3, 4, 5]],
+    ])('accepts a %s in the selector', (_name, selector, steps) => {
+      const mockPresent = jest.fn();
+      const sink: PlanProblem[] = [];
+
+      collectPlanProblems(sink, `PLAN-PROBLEM: ${selector} | reason | alternative`, {
+        stepCount: 6, present: mockPresent,
+      });
+
+      expect(sink.map(problem => problem.step)).toEqual(steps);
+      expect(mockPresent.mock.calls).toHaveLength(0);
+    });
+
     it('pushes new reports into the sink and returns the number added', () => {
       const sink: PlanProblem[] = [];
-      const added = collectPlanProblems(sink, 'PLAN-PROBLEM: 1 | a | b', 2);
+      const added = collectPlanProblems(sink, 'PLAN-PROBLEM: 1 | a | b', options);
       expect(added).toBe(1);
       expect(sink).toEqual([{ step: 1, reason: 'a', instead: 'b' }]);
     });
 
     it('keeps the first report when a step is reported again', () => {
       const sink: PlanProblem[] = [];
-      collectPlanProblems(sink, 'PLAN-PROBLEM: 1 | a | b', 2);
-      const added = collectPlanProblems(sink, 'PLAN-PROBLEM: 1 | c | d', 2);
+      collectPlanProblems(sink, 'PLAN-PROBLEM: 1 | a | b', options);
+      const added = collectPlanProblems(sink, 'PLAN-PROBLEM: 1 | c | d', options);
       expect(added).toBe(0);
       expect(sink).toEqual([{ step: 1, reason: 'a', instead: 'b' }]);
     });
@@ -834,19 +893,23 @@ describe('plan problem reports', () => {
     it('stops recording once the sink holds the maximum number of reports', () => {
       const sink: PlanProblem[] = [];
       const text = Array.from({ length: 25 }, (_, i) => `PLAN-PROBLEM: ${i + 1} | r | i`).join('\n');
-      expect(collectPlanProblems(sink, text, 30)).toBe(20);
+      expect(collectPlanProblems(sink, text, { ...options, stepCount: 30 })).toBe(20);
       expect(sink).toHaveLength(20);
+      expect(options.present).toHaveBeenCalled();
+      expect(options.present.mock.calls.map(call => call[0])).toContain('PLAN-PROBLEM: 25 | r | i');
     });
 
     it('logs an ignored line at WARN', () => {
       const spy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
-      collectPlanProblems([], 'PLAN-PROBLEM: 9 | a | b', 2);
+      collectPlanProblems([], 'PLAN-PROBLEM: 9 | a | b', options);
       expect(spy).toHaveBeenCalledWith('WARN', 'plan-problem.ignored line=PLAN-PROBLEM: 9 | a | b', 'plan-problem');
+      expect(options.present).toHaveBeenCalled();
+      expect(options.present.mock.calls.map(call => call[0])).toContain('PLAN-PROBLEM: 9 | a | b');
     });
 
     it('logs a recorded report at INFO', () => {
       const spy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
-      collectPlanProblems([], 'PLAN-PROBLEM: 1 | a | b', 2);
+      collectPlanProblems([], 'PLAN-PROBLEM: 1 | a | b', options);
       expect(spy).toHaveBeenCalledWith('INFO', 'plan-problem.recorded step=1', 'plan-problem');
     });
   });

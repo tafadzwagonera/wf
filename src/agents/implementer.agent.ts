@@ -11,6 +11,7 @@ import type { RecordsCallback } from '../common/types/agent.schema';
 import { AiService, buildFindingsPrompt, findingsSystemPrompt, normalizeFileEntries, parseJsonResponse } from '../integrations/ai/ai.service';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import type { FindingsDocument } from '../common/types/ai.schema';
+import type { StepVerificationSummary } from '../common/types/step-verification.schema';
 import {
   ImplementBackendSelection,
   ImplementerBackend,
@@ -26,7 +27,9 @@ import {
 } from './interfaces';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { extractSummary, isRepoResolvable, slugify, truncateSlug, MAX_BRANCH_NAME_LENGTH } from './utils';
-import { ConfigurationError, ExecutionError, GitError, InvalidBranchNameError, ValidationError } from '../common/utils/errors';
+import {
+  ConfigurationError, ExecutionError, GitError, InvalidBranchNameError, isAiProviderErrorLike, ValidationError,
+} from '../common/utils/errors';
 import { logSkippedSkill, resolveSkills, splitSkillsByLoaded } from '../skills';
 import { TDD_SKILL_ID } from '../skills/skill-content';
 import {
@@ -66,6 +69,11 @@ import type {
   WfAiProviderName, WfBackendMode, WfImplementStageConfig, WfPlanStepVerificationConfig,
 } from '../common/types/config.schema';
 import { filterVerificationStepsForRepo, loadVerificationManifest, mergeVerificationSteps, normalizeTargetedStepCommand, type VerificationStep } from '../common/utils/verification-manifest';
+import { assertImplementationComplete } from './implementation-completion/completion-guard';
+import {
+  formatPhaseFailure, mergePhaseResults, narrowPlanToPhase, resolvePhaseScopes, type PhaseScope,
+  type PhaseStep,
+} from './implementation-phases/phase-plan';
 import { AnthropicAgentAdapter } from '../integrations/ai/adapters/anthropic-agent.adapter';
 import { OpenAIAgentAdapter } from '../integrations/ai/adapters/openai-agent.adapter';
 import { ClaudeCliAdapter } from '../integrations/ai/adapters/claude-cli.adapter';
@@ -160,6 +168,30 @@ const createPlanProblemLedger = (initial: PlanProblem[]): PlanProblemLedger => {
 const buildPlanStepNumbers = (filteredSteps: PlannedStep[], assessedSteps: PlannedStep[]): number[] =>
   assessedSteps.map(step => filteredSteps.indexOf(step) + 1);
 
+type StepNumberingBasis = { localSteps: PhaseStep[]; originalSteps: PhaseStep[] };
+
+const toOriginalIndex = (basis: StepNumberingBasis, localIndex: number): number => {
+  const originalIndex = basis.originalSteps.indexOf(basis.localSteps[localIndex]);
+  return originalIndex === -1 ? localIndex : originalIndex;
+};
+
+const toOriginalSummary = (summary: StepVerificationSummary, basis: StepNumberingBasis): StepVerificationSummary => ({
+  ...summary,
+  assessments: summary.assessments.map(item => ({ ...item, index: toOriginalIndex(basis, item.index) })),
+});
+
+const toOriginalStepNumbering = (result: ImplementerResult, basis: StepNumberingBasis): ImplementerResult => {
+  if (result.type !== 'implementation') return result;
+  const { stepVerification, planProblems } = result;
+  return {
+    ...result,
+    ...(stepVerification && { stepVerification: toOriginalSummary(stepVerification, basis) }),
+    ...(planProblems && {
+      planProblems: planProblems.map(problem => ({ ...problem, step: toOriginalIndex(basis, problem.step - 1) + 1 })),
+    }),
+  };
+};
+
 const formatPlanProblemAnnotation = (report: PlanProblem): string => [
   `[IMPLEMENTER REPORTED PLAN PROBLEM - plan step ${report.step}]`,
   `Reason: ${report.reason}`,
@@ -191,6 +223,25 @@ const scopePlanToSteps = (planArtifact: PlanArtifact, steps: PlannedStep[]): Pla
     steps: steps.map(step => ({ description: step.text, ...(typeof step.intent === 'string' && { intent: step.intent }) })),
   },
 });
+
+type PhaseRunArgs = {
+  ticket: TicketArtifact;
+  planArtifact: PlanArtifact;
+  scopes: PhaseScope[];
+  originalSteps: PlannedStep[];
+  options: ImplementerOptions;
+  branchName: string | null;
+  resolved: FileResolution;
+};
+
+type FinalizeArgs = Omit<PlanStepVerificationArgs, 'ledger'> & { originalSteps: PlannedStep[] };
+
+type BackendRun = { result: ImplementerResult; baseline: RunStart['baseline'] };
+
+type PhaseRun = {
+  result: Extract<ImplementerResult, { type: 'implementation' }>;
+  baseline: { sha: string; branch: string } | null;
+};
 
 type VerificationRunParamsArgs = {
   ticket: TicketArtifact;
@@ -314,9 +365,7 @@ export class ImplementerAgent {
     planArtifact: PlanArtifact,
     options: ImplementerOptions
   ): Promise<ImplementerResult> {
-    if (planArtifact.action === 'investigate') {
-      return this.executeInvestigation(ticket, planArtifact);
-    }
+    if (planArtifact.action === 'investigate') return this.executeInvestigation(ticket, planArtifact);
 
     this.resetRunCounters();
     this.printImplementationHeader(options);
@@ -324,19 +373,102 @@ export class ImplementerAgent {
     const branchName = await this.handleBranchWorkflow(ticket, planArtifact, options);
 
     const resolved = this.resolveFiles(planArtifact, options);
-    const filteredSteps = this.filterStepsForRepo(toPlannedSteps(planArtifact), resolved.repoFiles, resolved.repoName);
+    const originalSteps = toPlannedSteps(planArtifact);
+    const filteredSteps = this.filterStepsForRepo(originalSteps, resolved.repoFiles, resolved.repoName);
     this.logPlanSteps(filteredSteps.map(step => step.text));
     const scopedPlan = scopePlanToSteps(planArtifact, filteredSteps);
-    const { result, baseline } = await this.runBackend(ticket, scopedPlan, options, branchName, resolved);
-    return this.verifyAndFinalize({ ticket, scopedPlan, options, resolved, filteredSteps, result, baseline });
+    const scopes = resolvePhaseScopes(originalSteps, filteredSteps, planArtifact.plan.phases ?? []);
+    const phaseArgs = { ticket, planArtifact: scopedPlan, scopes, originalSteps, options, branchName, resolved };
+    const run = await this.runScopedBackend(phaseArgs);
+    return this.verifyAndFinalize({ ticket, scopedPlan, options, resolved, filteredSteps, originalSteps, ...run });
   }
 
-  private async verifyAndFinalize(args: Omit<PlanStepVerificationArgs, 'ledger'>): Promise<ImplementerResult> {
-    const { result } = args;
+  private runScopedBackend(args: PhaseRunArgs): Promise<BackendRun> {
+    const { ticket, planArtifact, scopes, options, branchName, resolved } = args;
+    return scopes.length > 0
+      ? this.runPhases(args)
+      : this.runBackend(ticket, planArtifact, options, branchName, resolved);
+  }
+
+  private async runPhases(args: PhaseRunArgs): Promise<BackendRun> {
+    const finished: string[] = [];
+    const runs: PhaseRun[] = [];
+    for (const scope of args.scopes) {
+      runs.push(await this.runPhase(args, scope, finished));
+      finished.push(scope.phase.label);
+    }
+    const last = runs.at(-1);
+    if (!last) throw new Error('scopes is non-empty but no runs were created');
+    const previous = runs.slice(0, -1).map(run => run.result);
+    const merged = mergePhaseResults(previous, last.result);
+    return { result: { ...merged, finishedPhases: finished }, baseline: runs[0].baseline };
+  }
+
+  private async runPhase(args: PhaseRunArgs, scope: PhaseScope, finished: string[]): Promise<PhaseRun> {
+    const { ticket, planArtifact, options, branchName, resolved } = args;
+    appendToLogFile('INFO', `implement.phase.start label=${scope.phase.label} steps=${scope.steps.length}`, 'implement-phase');
+    const run = await this.runBackend(ticket, narrowPlanToPhase(planArtifact, scope), options, branchName, resolved);
+    const result = await this.verifyPhase(args, scope, run).catch((error: unknown) => {
+      if (error instanceof ExecutionError && error.message.includes('returned no implementation')) {
+        const message = this.formatPhaseFailureFor(args, scope, { cause: error.message, finished });
+        throw new ExecutionError(message, { cause: error });
+      }
+      throw error;
+    });
+    this.assertPhaseComplete(args, scope, { result, finished });
+    return { result, baseline: run.baseline };
+  }
+
+  private formatPhaseFailureFor(
+    args: PhaseRunArgs, scope: PhaseScope, outcome: { cause: string; finished: string[] },
+  ): string {
+    return formatPhaseFailure({
+      phase: scope.phase, cause: outcome.cause, finished: outcome.finished, planPath: args.planArtifact.path,
+      repoName: args.options.repoDir ? path.basename(args.options.repoDir) : undefined,
+    });
+  }
+
+  private async verifyPhase(args: PhaseRunArgs, scope: PhaseScope, run: BackendRun): Promise<PhaseRun['result']> {
+    const { result } = run;
+    if (result.type !== 'implementation') throw new ExecutionError(`Phase "${scope.phase.label}" returned no implementation`);
+    const ledger = createPlanProblemLedger(result.planProblems ?? []);
+    const verified = await this.applyPlanStepVerification({
+      ticket: args.ticket, scopedPlan: narrowPlanToPhase(args.planArtifact, scope), options: args.options,
+      resolved: args.resolved, filteredSteps: scope.steps, result, baseline: run.baseline,
+      ledger,
+    });
+    if (verified.type !== 'implementation') throw new ExecutionError(`Phase "${scope.phase.label}" returned no implementation`);
+    const translated = toOriginalStepNumbering(
+      { ...verified, planProblems: ledger.all() },
+      { localSteps: scope.steps, originalSteps: args.originalSteps },
+    );
+    if (translated.type !== 'implementation') throw new ExecutionError(`Phase "${scope.phase.label}" returned no implementation`);
+    return translated;
+  }
+
+  private assertPhaseComplete(
+    args: PhaseRunArgs, scope: PhaseScope, outcome: { result: ImplementerResult; finished: string[] },
+  ): void {
+    try {
+      assertImplementationComplete({ result: outcome.result });
+    } catch (error) {
+      const cause = error instanceof Error ? error.message : String(error);
+      appendToLogFile('ERROR', `implement.phase.failed label=${scope.phase.label} cause=${cause}`, 'implement-phase');
+      throw new ExecutionError(this.formatPhaseFailureFor(args, scope, { cause, finished: outcome.finished }));
+    }
+  }
+
+  private async verifyAndFinalize(args: FinalizeArgs): Promise<ImplementerResult> {
+    const { result, originalSteps, ...verificationArgs } = args;
     const ledger = createPlanProblemLedger(result.type === 'implementation' ? result.planProblems ?? [] : []);
-    const verified = await this.applyPlanStepVerification({ ...args, ledger });
-    await this.runDesignConformanceCheck({ ...args, result: verified });
-    return this.finalizePlanProblems(verified, ledger);
+    const phased = result.type === 'implementation' && result.finishedPhases !== undefined;
+    const verified = phased ? result : await this.applyPlanStepVerification({ ...verificationArgs, result, ledger });
+    await this.runDesignConformanceCheck({ ...verificationArgs, result: verified });
+    const withProblems = verified.type === 'implementation' ? { ...verified, planProblems: ledger.all() } : verified;
+    const final = phased
+      ? withProblems
+      : toOriginalStepNumbering(withProblems, { localSteps: args.filteredSteps, originalSteps });
+    return this.finalizePlanProblems(final);
   }
 
   private async runDesignConformanceCheck(args: Omit<PlanStepVerificationArgs, 'ledger'>): Promise<void> {
@@ -505,9 +637,9 @@ export class ImplementerAgent {
     this.latestUiDesignScreenshotPaths = undefined;
   }
 
-  private finalizePlanProblems(result: ImplementerResult, ledger: PlanProblemLedger): ImplementerResult {
+  private finalizePlanProblems(result: ImplementerResult): ImplementerResult {
     if (result.type !== 'implementation') return result;
-    const planProblems = ledger.all();
+    const planProblems = result.planProblems ?? [];
     this.printPlanProblemNotices(planProblems);
     this.persistPlanProblems(planProblems);
     return { ...result, planProblems };
@@ -648,7 +780,7 @@ export class ImplementerAgent {
     } catch (error) {
       const cause = error instanceof Error ? error.message : String(error);
       appendToLogFile('ERROR', `step-verify.unexpected cause=${cause}`, 'step-verification');
-      return args.result;
+      throw error;
     }
   }
 
@@ -783,23 +915,22 @@ export class ImplementerAgent {
 
   private buildVerificationRunParams(args: VerificationRunParamsArgs): PlanStepVerificationRunParams {
     const { scopedPlan, options, assessedSteps } = args;
-    return {
+    const base: PlanStepVerificationRunParams = {
       steps: assessedSteps.map(step => step.text), planStepNumbers: args.planStepNumbers,
-      planSummary: scopedPlan.plan.summary,
-      repoDir: options.repoDir ?? process.cwd(),
-      affectedFiles: toAffectedFilePaths(scopedPlan.plan.affectedFiles),
-      baseRef: args.baseline?.sha,
-      sessionId: args.sessionId,
-      stallWindow: args.stallWindow,
-      ...(args.modeDirective && { modeDirective: args.modeDirective }),
-      ...(args.assessorProvider && { assessorProvider: args.assessorProvider }),
-      ...(args.assessorModel && { assessorModel: args.assessorModel }),
-      ...(args.assessorBackend && { assessorBackend: args.assessorBackend }),
-      ...(args.verificationOutcomes.length && { verificationOutcomes: args.verificationOutcomes }),
+      planSummary: scopedPlan.plan.summary, repoDir: options.repoDir ?? process.cwd(),
+      affectedFiles: toAffectedFilePaths(scopedPlan.plan.affectedFiles), baseRef: args.baseline?.sha,
+      sessionId: args.sessionId, stallWindow: args.stallWindow,
       commitPolicy: args.commitPolicy, silent: options.silent,
       runFixRound: (prompt, sid) => this.runFixRoundRecordingPlanProblems(args, prompt, sid),
       refreshSteps: args.refreshSteps, getSuppressed: args.getSuppressed,
     };
+    if (args.modeDirective) base.modeDirective = args.modeDirective;
+    if (args.assessorProvider) base.assessorProvider = args.assessorProvider;
+    if (args.assessorModel) base.assessorModel = args.assessorModel;
+    if (args.assessorBackend) base.assessorBackend = args.assessorBackend;
+    if (args.verificationOutcomes.length) base.verificationOutcomes = args.verificationOutcomes;
+    if (args.planProblemLedger) base.planProblemLedger = args.planProblemLedger;
+    return base;
   }
 
   private async runFixRoundRecordingPlanProblems(
@@ -901,13 +1032,12 @@ export class ImplementerAgent {
       const policy = resolveCommitPolicy(scopedPlan.plan.estimatedComplexity);
       const baseline = await this.captureCommitBaseline(options.repoDir);
       const res = await this.executeBackendAdapter(
-        ticket, scopedPlan,
-        this.buildFixRoundOptions(options, sessionId, prompt),
-        resolved,
+        ticket, scopedPlan, this.buildFixRoundOptions(options, sessionId, prompt), resolved,
       );
       await this.enforceCommitPolicy(policy, baseline, options.repoDir);
       return { sessionId: res.sessionId, passCount: res.passCount, planProblems: res.planProblems ?? [] };
     } catch (error) {
+      if (isAiProviderErrorLike(error) && error.category === 'auth') throw error;
       const cause = error instanceof Error ? error.message : String(error);
       appendToLogFile('ERROR', `step-verify.fix.failed cause=${cause}`, 'step-verification');
       return { sessionId: undefined };

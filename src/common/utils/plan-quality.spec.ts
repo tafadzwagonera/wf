@@ -10,10 +10,295 @@ import { findConfigReadClusters } from './find-existing-resolvers';
 import type { NodeInfra, TestInfraContext } from '../types/detection.schema';
 import { formatRunnerInvocation } from './verification-commands';
 import { planStepPrinciples } from '../../integrations/ai/prompt-fragments';
+import { execFileSync } from 'node:child_process';
 
 jest.mock('./find-existing-resolvers');
+jest.mock('node:child_process', () => ({ ...jest.requireActual('node:child_process'), execFileSync: jest.fn() }));
 
 describe('validatePlanQuality', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    [[0], [0], 'duplicate'],
+    [[0], [], 'missing'],
+    [[0], [2], 'out of range'],
+  ])('rejects %s and %s phase ownership with %s guidance', (first, second, message) => {
+    const result = validatePlanQuality({ plan: {
+      steps: [{ description: 'First' }, { description: 'Second' }],
+      affectedFiles: ['src/a.ts'],
+      phases: [
+        { label: 'One', stepIndices: first, filePaths: ['src/a.ts'], verifyAfter: ['yarn test'] },
+        { label: 'Two', stepIndices: second, filePaths: ['src/a.ts'], verifyAfter: ['yarn test'] },
+      ],
+      verification: { targeted: [{ id: 'test', run: 'yarn test', policy: 'enforced' }] },
+    } });
+
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ruleId: 'phase-ownership', message: expect.stringContaining(message) }),
+    ]));
+  });
+
+  it('rejects unknown phase files and unregistered checkpoints', () => {
+    const result = validatePlanQuality({ plan: {
+      steps: [{ description: 'First' }],
+      affectedFiles: ['src/a.ts'],
+      phases: [{ label: 'One', stepIndices: [0], filePaths: ['src/unknown.ts'], verifyAfter: ['yarn lint'] }],
+      verification: { targeted: [{ id: 'test', run: 'yarn test', policy: 'enforced' }] },
+    } });
+
+    const messages = result.filter(violation => violation.ruleId === 'phase-ownership').map(violation => violation.message);
+    expect(messages.join('\n')).toContain('src/unknown.ts');
+    expect(messages.join('\n')).toContain('yarn lint');
+  });
+
+  it.each([undefined, []])('accepts optional phase checkpoints: %s', verifyAfter => {
+    const result = validatePlanQuality({ plan: {
+      steps: [{ description: 'First' }], affectedFiles: ['src/a.ts'],
+      phases: [{ label: 'One', stepIndices: [0], filePaths: ['src/a.ts'], verifyAfter }],
+    } });
+
+    expect(result.filter(violation => violation.ruleId === 'phase-ownership')).toEqual([]);
+  });
+
+  it('accepts a registered enforced checkpoint', () => {
+    const result = validatePlanQuality({ plan: {
+      steps: [{ description: 'First' }], affectedFiles: ['src/a.ts'],
+      phases: [{ label: 'One', stepIndices: [0], filePaths: ['src/a.ts'], verifyAfter: ['yarn test'] }],
+      verification: { targeted: [{ id: 'test', run: 'yarn test', policy: 'enforced' }] },
+    } });
+
+    expect(result.filter(item => item.ruleId === 'phase-ownership')).toEqual([]);
+  });
+
+  it.each(['Ensure the snapshot tests pass before merge', 'Verify captured output matches the expected result'])(
+    'accepts prerequisite wording: %s', reason => {
+      const result = validatePlanQuality({ plan: { verification: { targeted: [{
+        id: 'prerequisite', run: 'yarn test', policy: 'enforced', reason,
+      }] } } });
+
+      expect(result.filter(item => item.ruleId === 'pre-implementation-observation')).toEqual([]);
+    });
+
+  describe('existence checks for created and relocated paths', () => {
+    const createPlan = (run?: string, waivers: { id: string; reason: string }[] = []) => ({
+      steps: [{ description: 'Create `src/x/index.ts` exporting the domain' }],
+      verification: {
+        targeted: run ? [{ id: 'exists', run, policy: 'enforced' as const }] : [],
+        waivers,
+      },
+    });
+    const relocatePlan = (run: string) => ({
+      steps: [{ description: 'Relocate `src/old/a.ts` to `src/new/a.ts` with mv' }],
+      verification: { targeted: [{ id: 'moved', run, policy: 'enforced' as const }] },
+    });
+    const ruleIds = (violations: { ruleId: string }[]) => violations.map(violation => violation.ruleId);
+
+    it('requires an existence check for a created path', () => {
+      const result = validatePlanQuality({ plan: createPlan() });
+
+      expect(result).toEqual(expect.arrayContaining([
+        expect.objectContaining({ ruleId: 'existence-check-required', message: expect.stringContaining('src/x/index.ts') }),
+      ]));
+    });
+
+    it('does not accept a directory check for a created file', () => {
+      const result = validatePlanQuality({ plan: createPlan('test -d src/x/index.ts') });
+
+      expect(result).toEqual(expect.arrayContaining([
+        expect.objectContaining({ ruleId: 'existence-check-required', message: expect.stringContaining('`test -f src/x/index.ts`') }),
+      ]));
+    });
+
+    it('accepts a directory check for a created folder', () => {
+      const result = validatePlanQuality({
+        plan: {
+          steps: [{ description: 'Create `src/x/` folder' }],
+          verification: { targeted: [{ id: 'exists', run: 'test -d src/x/', policy: 'enforced' as const }] },
+        },
+      });
+
+      expect(ruleIds(result)).not.toContain('existence-check-required');
+    });
+
+    it('requires presence and absence checks for a relocation', () => {
+      const result = validatePlanQuality({ plan: relocatePlan('test -f src/new/a.ts') });
+
+      expect(result).toEqual(expect.arrayContaining([
+        expect.objectContaining({ ruleId: 'existence-check-required', message: expect.stringContaining('! test -e src/old/a.ts') }),
+      ]));
+    });
+
+    it('does not require an existence check for an edit step that starts with Add', () => {
+      const result = validatePlanQuality({
+        plan: { steps: [{ description: 'Add `wf.config.ts` field to the schema' }] },
+      });
+
+      expect(ruleIds(result)).not.toContain('existence-check-required');
+    });
+
+    it('skips paths whose affectedFiles status is found', () => {
+      const result = validatePlanQuality({
+        plan: {
+          ...createPlan(),
+          affectedFiles: [{ filePath: 'wf/src/x/index.ts', status: 'found' }],
+        },
+        affectedRepositories: ['wf'],
+      });
+
+      expect(ruleIds(result)).not.toContain('existence-check-required');
+    });
+
+    it('does not accept a longer path as the existence check', () => {
+      const result = validatePlanQuality({
+        plan: {
+          steps: [{ description: 'Create `src/a.ts` exporting the helper' }],
+          verification: { targeted: [{ id: 'exists', run: 'test -f src/a.tsx', policy: 'enforced' as const }] },
+        },
+      });
+
+      expect(result).toEqual(expect.arrayContaining([
+        expect.objectContaining({ ruleId: 'existence-check-required', message: expect.stringContaining('src/a.ts') }),
+      ]));
+    });
+
+    it('reports a legacy advisory rule for loaded plans', () => {
+      const result = validatePlanQuality({ source: 'loaded', plan: createPlan() });
+
+      expect(ruleIds(result)).toContain('legacy-existence-check');
+      expect(ruleIds(result)).not.toContain('existence-check-required');
+    });
+
+    it.each([
+      ['a created path', createPlan('test -f src/x/index.ts')],
+      ['a relocation', relocatePlan('test -f src/new/a.ts && ! test -e src/old/a.ts')],
+      ['a waived rule', createPlan(undefined, [{ id: 'existence-check-required', reason: 'tooling' }])],
+    ])('accepts %s', (_name, plan) => {
+      const result = validatePlanQuality({ plan });
+
+      expect(ruleIds(result)).not.toContain('existence-check-required');
+      expect(ruleIds(result)).not.toContain('legacy-existence-check');
+    });
+
+    it('accepts a directory check for an extensionless created path', () => {
+      const result = validatePlanQuality({
+        plan: {
+          steps: [{ description: 'Create `bin/wf` launcher' }],
+          verification: { targeted: [{ id: 'exists', run: 'test -d bin/wf', policy: 'enforced' as const }] },
+        },
+      });
+
+      expect(ruleIds(result)).not.toContain('existence-check-required');
+    });
+
+    it('suggests a directory check for an extensionless created path', () => {
+      const result = validatePlanQuality({
+        plan: {
+          steps: [{ description: 'Create `bin/wf` launcher' }],
+          verification: { targeted: [] },
+        },
+      });
+
+      expect(result).toEqual(expect.arrayContaining([
+        expect.objectContaining({ ruleId: 'existence-check-required', message: expect.stringContaining('`test -d bin/wf`') }),
+      ]));
+    });
+  });
+
+  it('advises about missing ownership on loaded phases', () => {
+    const result = validatePlanQuality({ source: 'loaded', plan: {
+      steps: [{ description: 'First' }], phases: [{ label: 'Legacy', stepIndices: [0] }],
+    } });
+
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ruleId: 'legacy-phase-ownership' }),
+    ]));
+    expect(result.filter(violation => violation.ruleId === 'phase-ownership')).toEqual([]);
+  });
+
+  it.each(['', 'yarn lint', 'yarn test'])('rejects ineffective checkpoint %s without ownership', command => {
+    const result = validatePlanQuality({ source: 'loaded', plan: {
+      steps: [{ description: 'First' }], phases: [{ label: 'Legacy', stepIndices: [0], verifyAfter: [command] }],
+      verification: {
+        targeted: [{ id: 'test', run: 'yarn test', policy: 'enforced' }],
+        waivers: [{ id: 'test', reason: 'unavailable' }],
+      },
+    } });
+
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ruleId: 'legacy-phase-ownership' }),
+      expect.objectContaining({ ruleId: 'phase-ownership', message: expect.stringContaining('unregistered') }),
+    ]));
+  });
+
+  it.each(['Record', 'Capture', 'Snapshot'])('rejects %s workspace baseline before implementation', verb => {
+    const result = validatePlanQuality({ plan: { verification: { targeted: [{
+      id: 'baseline', run: 'git status', policy: 'enforced', reason: `${verb} workspace state before implementation`,
+    }] } } });
+
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ruleId: 'pre-implementation-observation' }),
+    ]));
+  });
+
+  it('accepts a waived workspace observation', () => {
+    const result = validatePlanQuality({ plan: { verification: {
+      targeted: [{ id: 'baseline', run: 'git status', policy: 'enforced', reason: 'Record workspace state before implementation' }],
+      waivers: [{ id: 'baseline', reason: 'not required' }],
+    } } });
+
+    expect(result.filter(item => item.ruleId === 'pre-implementation-observation')).toEqual([]);
+  });
+
+  it('asks for regeneration when a phase omits writable files or checkpoints', () => {
+    const result = validatePlanQuality({ plan: {
+      steps: [{ description: 'First' }], phases: [{ label: 'Legacy', stepIndices: [0] }],
+    } });
+
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ruleId: 'phase-ownership', message: expect.stringContaining('regenerate') }),
+    ]));
+  });
+
+  it('rejects an impossible early-exit pattern on an enforced check', () => {
+    const result = validatePlanQuality({ plan: { verification: { targeted: [{
+      id: 'workspace-baseline', run: 'git status --short', policy: 'enforced', earlyExitPattern: '(?!)',
+    }] } } });
+
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ message: expect.stringContaining('earlyExitPattern') }),
+    ]));
+  });
+
+  it('rejects enforced pre-implementation observations', () => {
+    const result = validatePlanQuality({ plan: { verification: { targeted: [{
+      id: 'workspace-baseline', run: 'git status --short', policy: 'enforced',
+      reason: 'Record workspace state before implementation',
+    }] } } });
+
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ message: expect.stringContaining('observation') }),
+    ]));
+  });
+
+  it('accepts snapshot tests as a prerequisite', () => {
+    const result = validatePlanQuality({ plan: { verification: { targeted: [{
+      id: 'snapshots', run: 'yarn test', policy: 'enforced', reason: 'Snapshot tests must pass before merge',
+    }] } } });
+
+    expect(result.filter(violation => violation.ruleId === 'pre-implementation-observation')).toEqual([]);
+  });
+
+  it.each([undefined, 'ERROR'])('accepts ordinary and genuine early-exit checks', earlyExitPattern => {
+    const result = validatePlanQuality({ plan: { verification: { targeted: [{
+      id: 'tests', run: 'yarn test', policy: 'enforced', earlyExitPattern,
+      reason: 'Confirm the prerequisite test passes',
+    }] } } });
+
+    expect(result.filter(violation => [
+      'impossible-early-exit', 'pre-implementation-observation',
+    ].includes(violation.ruleId))).toEqual([]);
+  });
+
   const repoName = 'wf';
 
   const mockTestInfra: TestInfraContext = {
@@ -1263,6 +1548,153 @@ describe('validatePlanQuality — precise triggers', () => {
 });
 
 describe('validatePlanQualityWithLookups', () => {
+  it.each([
+    ["! git grep -F -q 'term with spaces,=@'", 'term with spaces,=@'],
+    ["bash -c \"! git grep -F -q 'term with spaces'\"", 'term with spaces'],
+    ["cd . && ! git grep -F -q 'name=value'", 'name=value'],
+    ["! git grep -e '-leading'", '-leading'],
+    ["! git grep -F -q 'a;b'", 'a;b'],
+    ["! git grep -F -q 'a$b'", 'a$b'],
+    [String.raw`! git grep -F -q 'a\b'`, String.raw`a\b`],
+    ["sh -c \"! git grep -F -q 'sh literal'\"", 'sh literal'],
+  ])('inspects a literal search: %s', async (run, term) => {
+    const mockGit = jest.mocked(execFileSync);
+    mockGit.mockReset();
+    mockGit.mockReturnValue(Buffer.from(''));
+    const result = await validatePlanQualityWithLookups({ repoDir: '/repo', plan: { verification: { targeted: [{
+      id: 'literal', run, policy: 'enforced',
+    }] } } });
+
+    expect(mockGit).toHaveBeenCalledTimes(1);
+    expect(mockGit.mock.calls[0][1]).toContain(term);
+    expect(result.filter(item => item.ruleId.startsWith('search-scope'))).toEqual([]);
+  });
+
+  it.each(['! grep -q term', '! rg term', '! git grep -q term | cat', '! git grep -q $TERM',
+    '! git grep -q term; echo done', '! git grep --unknown term', '! git grep -q $(printf term)',
+    '! git grep -q term > output'])('advises without executing %s', async run => {
+    const mockGit = jest.mocked(execFileSync);
+    mockGit.mockReset();
+    const result = await validatePlanQualityWithLookups({ repoDir: '/repo', plan: { verification: { targeted: [{
+      id: 'unsupported', run, policy: 'enforced',
+    }] } } });
+
+    expect(mockGit).not.toHaveBeenCalled();
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ruleId: 'search-scope-uninspected', message: expect.stringContaining('incomplete') }),
+    ]));
+  });
+  it('advises when a negated git search has no pattern', async () => {
+    const mockGit = jest.mocked(execFileSync);
+    mockGit.mockReset();
+    const result = await validatePlanQualityWithLookups({ repoDir: '/repo', plan: { verification: { targeted: [{
+      id: 'empty-search', run: '! git grep', policy: 'enforced',
+    }] } } });
+
+    expect(mockGit).not.toHaveBeenCalled();
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ruleId: 'search-scope-uninspected', message: expect.stringContaining('empty-search') }),
+    ]));
+  });
+  it('does not inspect file metadata when no search needs inspection', async () => {
+    const mockStat = jest.spyOn(require('node:fs'), 'statSync').mockImplementation(() => {
+      throw new Error('unexpected metadata lookup');
+    });
+    const result = await validatePlanQualityWithLookups({ repoDir: '/repo', plan: { affectedFiles: ['src/a.ts'] } });
+
+    expect(mockStat).not.toHaveBeenCalled();
+    expect(result.filter(item => item.ruleId === 'search-scope-uninspected')).toEqual([]);
+  });
+  it('does not execute unquoted shell glob expansion', async () => {
+    const mockGit = jest.mocked(execFileSync);
+    mockGit.mockReset();
+    const result = await validatePlanQualityWithLookups({ repoDir: '/repo', plan: { verification: { targeted: [{
+      id: 'glob', run: '! git grep -q foo*', policy: 'enforced',
+    }] } } });
+
+    expect(mockGit).not.toHaveBeenCalled();
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ruleId: 'search-scope-uninspected', message: expect.stringContaining('glob') }),
+    ]));
+  });
+
+  it('accepts matches under a declared directory', async () => {
+    const mockGit = jest.mocked(execFileSync);
+    mockGit.mockReset();
+    mockGit.mockReturnValue(Buffer.from('src/feature/file.ts\0'));
+    const result = await validatePlanQualityWithLookups({ repoDir: '/repo', plan: {
+      affectedFiles: ['src/feature/'], verification: { targeted: [{
+        id: 'search', run: '! git grep -q stale', policy: 'enforced',
+      }] },
+    } });
+
+    expect(mockGit).toHaveBeenCalled();
+    expect(result.filter(item => item.ruleId === 'search-scope')).toEqual([]);
+  });
+
+  it.each([
+    ['other/src/a.ts', 'src/a.ts'],
+    ['repo/src/feature/', 'src/feature-extra/file.ts'],
+    [{ filePath: 'other/src/a.ts', status: 'found' as const }, 'src/a.ts'],
+    ['repo/src/missing.ts', 'src/missing.ts/child'],
+  ])('keeps %s from authorizing %s', async (entry, match) => {
+    const mockGit = jest.mocked(execFileSync);
+    mockGit.mockReset();
+    mockGit.mockReturnValue(Buffer.from(`${match}\0`));
+    const result = await validatePlanQualityWithLookups({ repoDir: '/repo', affectedRepositories: ['repo', 'other'], plan: {
+      affectedFiles: [entry], verification: { targeted: [{ id: 'search', run: '! git grep -q stale', policy: 'enforced' }] },
+    } });
+
+    expect(mockGit).toHaveBeenCalled();
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ruleId: 'search-scope', message: expect.stringContaining(match) }),
+    ]));
+  });
+
+  it('reports unexpected directory metadata errors', async () => {
+    const mockStat = jest.spyOn(require('node:fs'), 'statSync').mockImplementation(() => {
+      throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    });
+    const result = await validatePlanQualityWithLookups({ repoDir: '/repo', plan: {
+      affectedFiles: ['src/a.ts'], verification: { targeted: [{ id: 'search', run: '! git grep -q stale', policy: 'enforced' }] },
+    } });
+
+    expect(mockStat).toHaveBeenCalled();
+    expect(mockStat.mock.calls[0][0]).toBe('/repo/src/a.ts');
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ruleId: 'search-scope-uninspected', message: expect.stringContaining('permission denied') }),
+    ]));
+    expect(result.find(item => item.ruleId === 'search-scope-uninspected')?.message).toContain('search:');
+    expect(result.find(item => item.ruleId === 'search-scope-uninspected')?.message).toContain('git grep');
+  });
+  it('does not inspect a search assigned to another repository', async () => {
+    const mockGit = jest.mocked(execFileSync);
+    mockGit.mockReset();
+    const result = await validatePlanQualityWithLookups({
+      repoDir: '/repo', affectedRepositories: ['repo', 'other'],
+      plan: { verification: { targeted: [{
+        id: 'other-search', repo: 'other', run: '! git grep -q stale', policy: 'enforced',
+      }] } },
+    });
+
+    expect(mockGit).not.toHaveBeenCalled();
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ruleId: 'search-scope-uninspected', message: expect.stringContaining('other-search') }),
+    ]));
+    expect(result.find(item => item.ruleId === 'search-scope-uninspected')?.message).toContain('git grep');
+  });
+  it('preserves quoted git search operands and no-index', async () => {
+    const mockGit = jest.mocked(execFileSync);
+    mockGit.mockReset();
+    mockGit.mockReturnValue(Buffer.from(''));
+    const result = await validatePlanQualityWithLookups({ repoDir: '/repo', plan: { verification: { targeted: [{
+      id: 'search', run: "! git grep --no-index -q -e '-q'", policy: 'enforced',
+    }] } } });
+
+    expect(mockGit).toHaveBeenCalled();
+    expect(mockGit.mock.calls[0][1]).toEqual(['grep', '-l', '-z', '--no-index', '-e', '-q']);
+    expect(result.filter(item => item.ruleId === 'search-scope')).toEqual([]);
+  });
   const mockClusterLookup = jest.mocked(findConfigReadClusters);
   const plan = {
     steps: [{ description: 'Read `stages.implement.provider` and `ai.stages.plan.provider` in one helper.' }],
@@ -1289,6 +1721,92 @@ describe('validatePlanQualityWithLookups', () => {
     expect(result.filter(violation => violation.ruleId === 'duplicate-resolver')).toHaveLength(1);
     expect(mockClusterLookup).toHaveBeenCalledTimes(1);
     expect(mockClusterLookup.mock.calls[0][0]).toBe('/repo');
+  });
+
+  it('reports search matches outside editable scope', async () => {
+    const mockGit = jest.mocked(execFileSync);
+    mockGit.mockReset();
+    mockGit.mockReturnValue(Buffer.from('src/in-scope.ts\0docs/outside.md\0'));
+
+    const result = await validatePlanQualityWithLookups({
+      repoDir: '/repo',
+      plan: {
+        steps: [{ description: 'Update the feature.' }],
+        affectedFiles: ['src/in-scope.ts'],
+        affectedFilesContext: ['docs/outside.md'],
+        verification: { targeted: [{ id: 'stale-search', run: "bash -c '! git grep -i -q -F oldterm'", policy: 'enforced' }] },
+      },
+    });
+
+    expect(mockGit).toHaveBeenCalled();
+    expect(mockGit.mock.calls[0][0]).toBe('git');
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ message: expect.stringContaining('docs/outside.md') }),
+    ]));
+  });
+
+  it('normalizes repository-prefixed file objects and reports every missing match', async () => {
+    const mockGit = jest.mocked(execFileSync);
+    mockGit.mockReset();
+    mockGit.mockReturnValue(Buffer.from('src/in-scope.ts\0docs/one.md\0docs/two.md\0'));
+
+    const result = await validatePlanQualityWithLookups({
+      repoDir: '/repo', affectedRepositories: ['repo'],
+      plan: {
+        affectedFiles: [{ filePath: 'repo/src/in-scope.ts', status: 'found' }],
+        verification: { targeted: [{
+          id: 'stale-search', run: "bash -c '! git grep -i -q -F oldterm'", policy: 'enforced',
+        }] },
+      },
+    });
+
+    expect(mockGit).toHaveBeenCalled();
+    const diagnostics = result.filter(violation => violation.ruleId === 'search-scope').map(item => item.message).join('\n');
+    expect(diagnostics).toContain('stale-search');
+    expect(diagnostics).toContain('docs/one.md');
+    expect(diagnostics).toContain('docs/two.md');
+    expect(diagnostics).not.toContain('src/in-scope.ts');
+  });
+
+  it.each([
+    [1, false],
+    [128, true],
+  ])('distinguishes git exit %i from a search failure', async (status, reportsFailure) => {
+    const mockGit = jest.mocked(execFileSync);
+    const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => {});
+    mockGit.mockReset();
+    mockGit.mockImplementation(() => {
+      throw Object.assign(new Error('git failed'), { status });
+    });
+
+    const result = await validatePlanQualityWithLookups({
+      repoDir: '/repo',
+      plan: { verification: { targeted: [
+        { id: 'stale-search', run: "bash -c '! git grep -i -q -F oldterm'", policy: 'enforced' },
+      ] } },
+    });
+
+    expect(mockGit).toHaveBeenCalled();
+    expect(result.some(violation => violation.message.includes('git search failed'))).toBe(reportsFailure);
+    expect(mockLog).toHaveBeenCalled();
+    expect(mockLog.mock.calls.some(call => call[0] === 'WARN' && String(call[1]).includes('git-search.failed')))
+      .toBe(reportsFailure);
+  });
+
+  it('does not run a waived search', async () => {
+    const mockGit = jest.mocked(execFileSync);
+    mockGit.mockReset();
+
+    const result = await validatePlanQualityWithLookups({
+      repoDir: '/repo',
+      plan: { verification: {
+        targeted: [{ id: 'stale-search', run: "bash -c '! git grep -i -q -F oldterm'", policy: 'enforced' }],
+        waivers: [{ id: 'stale-search', reason: 'covered elsewhere' }],
+      } },
+    });
+
+    expect(mockGit).not.toHaveBeenCalled();
+    expect(result.some(violation => violation.ruleId === 'search-scope')).toBe(false);
   });
 });
 

@@ -38,6 +38,14 @@ describe('stepAssessmentResponseSchema', () => {
     const result = stepAssessmentResponseSchema.parse({ statuses: [{ index: 0, status: 'done' }, { index: 1, status: 'not-applicable' }] });
     expect(result.statuses).toHaveLength(2);
   });
+  it('preserves original indices and incomplete statuses', () => {
+    const statuses = [
+      { index: 3, status: 'done' },
+      { index: 8, status: 'partially-done', missing: 'implementation' },
+    ];
+
+    expect(stepAssessmentResponseSchema.parse({ statuses }).statuses).toEqual(statuses);
+  });
   it('rejects a missing statuses array', () => expect(() => stepAssessmentResponseSchema.parse({})).toThrow());
   it('describes the required response envelope and status values', () => {
     expect(stepAssessmentResponseJsonSchema.required).toEqual(['statuses']);

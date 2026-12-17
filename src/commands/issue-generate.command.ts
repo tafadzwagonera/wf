@@ -12,7 +12,8 @@ import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { SlackService } from '../integrations/slack/slack.service';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import { withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
-import { resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath } from '../agents/utils';
+import { resolveRepoBasePath } from '../agents/utils';
+import { resolveArtifactDir, resolveCustomArtifactDir } from '../common/utils/wf-paths';
 import { resolveExistingRepoDir } from '../common/utils/repo-resolution';
 import { parseReposOption } from './utils/repos-option';
 import {

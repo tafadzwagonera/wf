@@ -1277,8 +1277,10 @@ const buildIterationPrompt = (
 
 const finalOutputText = (run: OaiStreamedRun): string => typeof run.finalOutput === 'string' ? run.finalOutput : '';
 
-const acceptPassDeclarations = (p: ContinuationLoopParams, run: OaiStreamedRun): number => {
-  collectPlanProblems(p.planProblems, finalOutputText(run), p.planStepCount);
+const acceptPassDeclarations = (p: ContinuationLoopParams, run: OaiStreamedRun, presenter: CliPresenter): number => {
+  collectPlanProblems(p.planProblems, finalOutputText(run), {
+    stepCount: p.planStepCount, present: line => presenter.printValue(line),
+  });
   return acceptNoChangeDeclarations({
     declared: parseNoChangeDeclarations(finalOutputText(run)),
     repoName: p.repoName,
@@ -1300,7 +1302,7 @@ const runContinuationLoop = async (p: ContinuationLoopParams, presenter: CliPres
     s.cur = await runContinuationPass(s.passNum, s.cur, buildIterationPrompt(p, s, wl, fileCount), p.config, p.loop,
       presenter);
     s.lastPassTurns = s.cur.currentTurn;
-    const accepted = acceptPassDeclarations(p, s.cur);
+    const accepted = acceptPassDeclarations(p, s.cur, presenter);
     s.lastPassMadeChanges = p.loop.fileChangeEvents > eventsBefore || accepted > 0;
   }
 };
@@ -1467,7 +1469,9 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     logCompletion(run, c.loop.usageSummary, c.model, this.presenter);
     const notApplicableFiles = new Set<string>();
     const planProblems: PlanProblem[] = [];
-    collectPlanProblems(planProblems, finalOutputText(run), params.planArtifact.plan.steps.length);
+    collectPlanProblems(planProblems, finalOutputText(run), {
+      stepCount: params.planArtifact.plan.steps.length, present: line => this.presenter.printValue(line),
+    });
     await runContinuationLoop(this.buildContinuationLoopParams(params, c, { run, notApplicableFiles, planProblems }),
       this.presenter);
     return this.buildRunResult(c, params.verificationScripts, notApplicableFiles, planProblems);

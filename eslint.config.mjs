@@ -84,12 +84,24 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/common/**/*.ts'],
+    ignores: ['**/*.spec.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{
+          group: ['**/review/**', '**/agents/**', '**/commands/**', '**/workflows/**', '**/plan', '**/plan/**', '**/commit', '**/commit/**', '**/implement', '**/implement/**'],
+          message: 'Use shared helpers in src/common instead of importing domain code.',
+        }],
+      }],
+    },
+  },
+  {
     files: ['src/integrations/**/*.ts'],
     ignores: ['**/*.spec.ts'],
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [{
-          group: ['**/review/**', '**/agents/**', '**/commands/**', '**/workflows/**'],
+          group: ['**/review/**', '**/agents/**', '**/commands/**', '**/workflows/**', '**/plan', '**/plan/**', '**/commit', '**/commit/**', '**/implement', '**/implement/**'],
           message: 'src/integrations is the lowest layer; import shared types from src/common or receive behaviour through an injected token.',
         }],
       }],

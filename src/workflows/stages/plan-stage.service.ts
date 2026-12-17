@@ -27,6 +27,7 @@ import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { detectTestInfra, type TestInfraContext } from '../../common/utils/detect-test-infra';
 import { detectPackageManager, detectRepoConventions } from '../../common/utils/detect-repo-conventions';
 import {
+  createPlanQualityError,
   reportPlanQualityViolations,
   validatePlanQualityWithLookups,
   type PlanQualityViolation,
@@ -86,10 +87,20 @@ interface PlanQualityViolations {
 const formatViolations = (violations: { ruleId: string; message: string }[]): string[] =>
   violations.map(v => `[${v.ruleId}] ${v.message}`);
 
+const advisoryRules = [DUPLICATE_RESOLVER_RULE_ID, 'legacy-phase-ownership', 'legacy-existence-check', 'search-scope-uninspected'];
 const splitViolations = (violations: PlanQualityViolation[]): PlanQualityViolations => ({
-  blocking: violations.filter(v => v.ruleId !== DUPLICATE_RESOLVER_RULE_ID),
-  advisory: violations.filter(v => v.ruleId === DUPLICATE_RESOLVER_RULE_ID),
+  blocking: violations.filter(v => !advisoryRules.includes(v.ruleId)),
+  advisory: violations.filter(v => advisoryRules.includes(v.ruleId)),
 });
+
+const assertNoCriticalViolations = (violations: PlanQualityViolation[]): void => {
+  const criticalRules = [
+    'search-scope', 'impossible-early-exit', 'pre-implementation-observation', 'phase-ownership',
+    'existence-check-required',
+  ];
+  const critical = violations.filter(violation => criticalRules.includes(violation.ruleId));
+  if (critical.length) throw createPlanQualityError(critical);
+};
 
 const toQualityRisk = (violation: string): PlanRisk => ({
   description: `[plan-quality] ${violation}`,
@@ -139,6 +150,7 @@ export class PlanStageService {
     const retryCtx = this.continueFirstAttemptSession(ctx, firstAttempt);
     const retryAttempt = await this.generatePlanAttempt(retryCtx, firstBlocking);
     const retry = await this.validateAttemptViolations(retryAttempt, ctx);
+    assertNoCriticalViolations(retry.blocking);
     return this.withAdvisoryRisks(retryAttempt, formatViolations([...retry.blocking, ...retry.advisory]));
   }
 
@@ -405,6 +417,7 @@ export class PlanStageService {
     const skillRules = await this.resolveSkillRulesForPlan();
     return await validatePlanQualityWithLookups({
       plan,
+      source: 'loaded',
       affectedRepositories: plan.affectedRepositories,
       testInfra,
       skillRules,
@@ -417,6 +430,7 @@ export class PlanStageService {
     const resolvedRepoDir = this.resolveRepoDirOrThrow(repoDir);
     const violations = await this.getLoadedPlanViolations(plan, resolvedRepoDir);
     if (violations.length === 0) return;
+    assertNoCriticalViolations(violations);
     const formatted = violations.map(v => `[${v.ruleId}] ${v.message}`);
     reportPlanQualityViolations(formatted, 'Plan quality violations (loaded plan)');
     plan.risks = [...(plan.risks ?? []), ...formatted.map(toQualityRisk)];

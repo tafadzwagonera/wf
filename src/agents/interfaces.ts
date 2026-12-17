@@ -37,6 +37,7 @@ export type ImplementerResult
     resolvedSkills?: string[];
     stepVerification?: StepVerificationSummary;
     planProblems?: PlanProblem[];
+    finishedPhases?: string[];
   }
   | { type: 'investigation'; artifact: FindingsArtifact };
 

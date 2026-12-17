@@ -26,12 +26,14 @@ import {
   buildPlanArtifactResolutionNotice,
   supportedPlanExtensions,
 } from '../common/utils/plan-artifact';
-import { assertReposResolvable, isRepoResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, scaffoldNewRepo } from '../agents/utils';
+import { assertReposResolvable, isRepoResolvable, resolveRepoBasePath, scaffoldNewRepo } from '../agents/utils';
+import { resolveArtifactDir, resolveCustomArtifactDir } from '../common/utils/wf-paths';
 import { getLoadedWfConfig, initializeWfConfig } from '../config/wf-config-loader';
 import { parseReposOption } from './utils/repos-option';
 import type { ResolutionAction, TicketArtifact, PlanArtifact, ModelRouting } from '../agents/interfaces';
 
 import { AgentOrchestrator } from '../agents/agent-orchestrator.service';
+import { assertImplementationComplete } from '../agents/implementation-completion/completion-guard';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
@@ -433,6 +435,9 @@ export class IssueImplementCommand extends CommandRunner {
     if (isMultiRepo && !options?.silent) this.presenter.heading(`\n  ── ${repo ?? 'current directory'} ──`);
     const implementOpts = this.buildImplementOpts(repo, ctx, options, isMultiRepo, customBranchSlug, planArtifact);
     const result = await this.orchestrator.implementer.execute(ticketArtifact, planArtifact, implementOpts);
+    assertImplementationComplete({
+      result, repository: repo, plan: planArtifact.plan, artifactPath: planArtifact.path,
+    });
     if (result?.type === 'investigation') {
       this.presenter.printValue(
         colors.bold(colors.green('\n✔ Investigation workflow complete — no further stages will run')),

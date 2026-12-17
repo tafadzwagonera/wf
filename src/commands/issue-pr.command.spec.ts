@@ -11,9 +11,13 @@ jest.mock('../agents/utils', () => {
   return {
     ...actual,
     resolveRepoBasePath: jest.fn((_repo?: string) => '/tmp/consumer-app'),
-    resolveArtifactDir: jest.fn((_baseDir: string, platform: string) => `/tmp/consumer-app/${platform}`),
   };
 });
+
+jest.mock('../common/utils/wf-paths', () => ({
+  ...jest.requireActual('../common/utils/wf-paths'),
+  resolveArtifactDir: jest.fn((_baseDir: string, platform: string) => `/tmp/consumer-app/${platform}`),
+}));
 
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';

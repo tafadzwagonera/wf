@@ -589,21 +589,15 @@ describe('PlanStepVerificationService', () => {
     expect(mockAppendToLogFile).toHaveBeenCalledWith('INFO', 'step-verify.mode=pull (user override)', 'step-verification');
   });
 
-  it('ends the verification run without retrying when the pull provider is unsupported', async () => {
+  it('stops the verification run when the pull provider is unsupported', async () => {
     mockPullAssess.mockRejectedValue(
       new ConfigurationError('Pull step verification is unsupported for provider "google".'),
     );
-    const mockAppendToLogFile = getMockAppendToLogFile();
-    mockAppendToLogFile.mockClear();
 
-    const outcome = await service.run(makeRunParams({ modeDirective: pullDirective, assessorProvider: 'google' }));
+    await expect(service.run(makeRunParams({ modeDirective: pullDirective, assessorProvider: 'google' })))
+      .rejects.toThrow(ConfigurationError);
 
     expect(mockPullAssess).toHaveBeenCalledTimes(1);
-    expect(outcome.summary).toBeUndefined();
-    expect(mockAppendToLogFile).toHaveBeenCalledWith(
-      'ERROR', expect.stringContaining('step-verify.error cause=Pull step verification is unsupported'),
-      'step-verification',
-    );
   });
 
   it('retries a failed pull assessment and forwards assessor overrides', async () => {
@@ -695,6 +689,7 @@ describe('PlanStepVerificationService', () => {
 
     it('routes medium complexity with an oversized diff to pull', async () => {
       mockNameStatus('M\tsrc/a.ts\n', 'x'.repeat(EVIDENCE_CEILING_CHARS + 1_000));
+      mockPullAssess.mockResolvedValue(pullResult([{ index: 0, status: 'done' }], ['src/a.ts']));
       const mockAppendToLogFile = getMockAppendToLogFile();
       await service.run(makeRunParams({ modeDirective: autoDirective('medium') }));
       expect(mockAppendToLogFile).toHaveBeenCalledWith(
@@ -811,9 +806,7 @@ describe('PlanStepVerificationService', () => {
       const mockAppendToLogFile = getMockAppendToLogFile();
       mockAppendToLogFile.mockClear();
 
-      const outcome = await service.run(subsetParams());
-
-      expect(outcome.summary).toBeUndefined();
+      await expect(service.run(subsetParams())).rejects.toThrow('6, 7, 9, 10');
       expect(mockAiExecute).toHaveBeenCalledTimes(1 + 2 + 2);
       expect(mockAppendToLogFile).toHaveBeenCalledWith(
         'ERROR', expect.stringContaining('step-verify.assess.attempt-failed cause='), 'step-verification',
@@ -832,11 +825,10 @@ describe('PlanStepVerificationService', () => {
     it('fails the round when the push assessor returns an empty statuses array', async () => {
       mockAiExecute.mockResolvedValue({ content: JSON.stringify({ statuses: [] }) });
 
-      const outcome = await service.run(makeRunParams({
+      await expect(service.run(makeRunParams({
         stallWindow: 1, refreshSteps: jest.fn().mockResolvedValue(new Map()),
-      }));
+      }))).rejects.toThrow('unfinished steps: 1');
 
-      expect(outcome.summary).toBeUndefined();
       expect(mockAiExecute).toHaveBeenCalledTimes(2);
     });
 
@@ -845,9 +837,9 @@ describe('PlanStepVerificationService', () => {
       const mockAppendToLogFile = getMockAppendToLogFile();
       mockAppendToLogFile.mockClear();
 
-      const outcome = await service.run(makeRunParams({ modeDirective: pullDirective, stallWindow: 1 }));
+      await expect(service.run(makeRunParams({ modeDirective: pullDirective, stallWindow: 1 })))
+        .rejects.toThrow('unfinished steps: 1');
 
-      expect(outcome.summary).toBeUndefined();
       expect(mockPullAssess).toHaveBeenCalledTimes(2);
       expect(mockAppendToLogFile).toHaveBeenCalledWith(
         'WARN', 'step-verify.assess.partial dropped-index=9', 'step-verification',
@@ -1111,7 +1103,7 @@ describe('PlanStepVerificationService', () => {
 
     mockExecFile.mockClear();
     mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: unknown, callback: ExecCallback) => callback(new Error('ENOBUFS')));
-    await service.run(makeRunParams());
+    await expect(service.run(makeRunParams())).rejects.toThrow('unfinished steps: 1');
     expect(mockAppendToLogFile).toHaveBeenCalledWith('ERROR', expect.stringContaining('step-verify.assess.attempt-failed'), 'step-verification');
     expect(mockExecFile.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
@@ -1135,6 +1127,12 @@ describe('PlanStepVerificationService', () => {
 
     expect(mockFixRound).toHaveBeenCalledTimes(1);
     expect(outcome.summary?.pending).toBe(1);
+    expect(mockAiExecute).toHaveBeenCalled();
+    expect(outcome.summary).toMatchObject({
+      assessments: [{ index: 0, status: 'not-done', missing: 'impl' }],
+      done: 0,
+      pending: 1,
+    });
   });
 
   it('exits early when fix round returns no sessionId', async () => {
@@ -1149,12 +1147,46 @@ describe('PlanStepVerificationService', () => {
     expect(outcome.summary?.pending).toBe(1);
   });
 
-  it('degrades (summary: undefined) when assessor returns invalid JSON', async () => {
+  it('preserves original plan indices in a scoped stalled assessment', async () => {
+    mockAiExecute.mockResolvedValue({
+      content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing: 'impl' }] }),
+    });
+
+    const outcome = await service.run(makeRunParams({ stallWindow: 1, planStepNumbers: [7] }));
+
+    expect(mockAiExecute).toHaveBeenCalled();
+    expect(outcome.summary?.assessments).toEqual([{ index: 6, status: 'not-done', missing: 'impl' }]);
+  });
+
+  it('retains suppressed incomplete assessments and matching counts', async () => {
+    mockAiExecute.mockResolvedValue({ content: JSON.stringify({ statuses: [
+      { index: 0, status: 'done' },
+      { index: 1, status: 'partially-done', missing: 'suppressed finding' },
+      { index: 2, status: 'unverifiable', missing: 'insufficient evidence' },
+    ] }) });
+    const mockGetSuppressed = jest.fn().mockReturnValue(1);
+
+    const outcome = await service.run(makeRunParams({
+      steps: ['First', 'Second', 'Third'], stallWindow: 1, getSuppressed: mockGetSuppressed,
+    }));
+
+    expect(mockAiExecute).toHaveBeenCalled();
+    expect(mockGetSuppressed).toHaveBeenCalled();
+    expect(outcome.summary).toMatchObject({ done: 1, pending: 1, unverifiable: 1, suppressed: 1 });
+    expect(outcome.summary?.assessments).toEqual([
+      { index: 0, status: 'done' },
+      { index: 2, status: 'unverifiable', missing: 'insufficient evidence' },
+      { index: 1, status: 'partially-done', missing: 'suppressed finding' },
+    ]);
+  });
+
+  it('rejects unfinished steps when assessment repeatedly returns invalid JSON', async () => {
     mockAiExecute.mockResolvedValue({ content: 'not json' });
 
-    const outcome = await service.run(makeRunParams());
+    await expect(service.run(makeRunParams({ steps: ['First', 'Second'] })))
+      .rejects.toThrow('1, 2');
 
-    expect(outcome.summary).toBeUndefined();
+    expect(mockAiExecute).toHaveBeenCalled();
   });
 
   it('keeps invalid assessment diagnostics out of terminal progress', async () => {
@@ -1163,7 +1195,7 @@ describe('PlanStepVerificationService', () => {
     const mockProgress = jest.spyOn(presenter, 'progress');
     mockAiExecute.mockResolvedValue({ content: 'not json' });
 
-    await service.run(makeRunParams({ silent: false, stallWindow: 1 }));
+    await expect(service.run(makeRunParams({ silent: false, stallWindow: 1 }))).rejects.toThrow('unfinished steps: 1');
 
     expect(mockProgress).not.toHaveBeenCalledWith(
       expect.stringContaining('step-verify.assess.invalid'),
@@ -1375,10 +1407,10 @@ describe('PlanStepVerificationService', () => {
     });
   });
 
-  it('never throws even when an internal error occurs', async () => {
+  it('reports exhausted assessment after an internal error', async () => {
     mockGitGetStatus.mockRejectedValue(new Error('git exploded'));
 
-    await expect(service.run(makeRunParams())).resolves.toBeDefined();
+    await expect(service.run(makeRunParams())).rejects.toThrow('unfinished steps: 1');
   });
 
   it('rethrows AI provider auth errors from the verification loop', async () => {
@@ -1388,17 +1420,35 @@ describe('PlanStepVerificationService', () => {
     await expect(service.run(makeRunParams())).rejects.toBe(authError);
   });
 
+  it('rethrows a plain error from the fix round', async () => {
+    mockAiExecute.mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing: 'x' }] }) });
+    const fixRoundError = new Error('boom');
+    const mockFixRound = jest.fn().mockRejectedValue(fixRoundError);
+    const mockAppendToLogFile = jest.requireMock('../common/logger/log-file-writer').appendToLogFile;
+
+    await expect(service.run(makeRunParams({ runFixRound: mockFixRound }))).rejects.toBe(fixRoundError);
+
+    expect(mockFixRound).toHaveBeenCalledTimes(1);
+    const [promptArg, sessionIdArg] = mockFixRound.mock.calls[0];
+    expect(typeof promptArg).toBe('string');
+    expect(sessionIdArg).toBeDefined();
+    expect(mockAppendToLogFile).toHaveBeenCalledWith(
+      'ERROR',
+      expect.stringContaining('step-verify.error cause=boom'),
+      'step-verification',
+    );
+  });
+
   it('terminates when refreshSteps is set and assessor consistently returns invalid JSON', async () => {
     mockAiExecute.mockResolvedValue({ content: 'not json' });
     const mockRefreshSteps = jest.fn().mockResolvedValue(new Map([[0, 'Step A enriched']]));
 
-    const outcome = await service.run(makeRunParams({
+    await expect(service.run(makeRunParams({
       stallWindow: 2,
       refreshSteps: mockRefreshSteps,
       runFixRound: jest.fn(),
-    }));
+    }))).rejects.toThrow('unfinished steps: 1');
 
-    expect(outcome.summary).toBeUndefined();
     expect(mockRefreshSteps).toHaveBeenCalledTimes(2);
   });
 

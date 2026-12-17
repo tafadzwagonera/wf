@@ -694,6 +694,20 @@ describe('evidence requirement for warnings and errors', () => {
 });
 
 describe('planStepPrinciples', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('requires phase ownership and enforced checkpoints', () => {
+    expect(planStepPrinciples).toContain('filePaths');
+    expect(planStepPrinciples).toContain('require writable `filePaths`');
+    expect(planStepPrinciples).toContain('exactly one phase');
+    expect(planStepPrinciples).toContain('effective enforced');
+  });
+  it('plans relocations as one scripted step with existence checks', () => {
+    expect(planStepPrinciples).toContain('Plan a pure relocation as one scripted step: plain `mv` for the files');
+    expect(planStepPrinciples).toContain('a TypeScript-compiler script that rewrites import paths');
+    expect(planStepPrinciples).toContain('Pair every create or relocate step with an enforced `test -f <path>`');
+    expect(planStepPrinciples).toContain('`! test -e <old path>` check');
+  });
   it('directs commands to verification.targeted and forbids hand-off steps', () => {
     expect(planStepPrinciples).toContain('verification.targeted');
     expect(planStepPrinciples).toContain('Do not write plan steps that run verification commands');
@@ -947,6 +961,15 @@ describe('generated naming guidance', () => {
 });
 
 describe('needle search rules', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('explains optional checkpoints and incomplete inspection', () => {
+    expect(planStepPrinciples).toContain('optional checkpoint commands');
+    expect(planStepPrinciples).toContain('effective enforced');
+    expect(planStepPrinciples).toContain('inspection is incomplete');
+    expect(planStepPrinciples).toContain('inspection is incomplete, not successful');
+    expect(planStepPrinciples).toContain("bash -c '! git grep -I -i -q -F OLD_FLAG'");
+  });
   it('puts the case-insensitive whole-repository search rule and .gitignore note in the planner prompt', () => {
     expect(planStepPrinciples).toContain(implementerSearchRule);
     expect(planStepPrinciples).toContain('git grep --no-index');

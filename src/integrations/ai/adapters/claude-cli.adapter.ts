@@ -697,7 +697,9 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     const touchedFiles = new Set<string>();
     const activityState: ActivityState = { verificationOutcomes: [], planProblems: [] };
     const { sessionId, resultText } = await this.readImplementStream(p, activityState, touchedFiles);
-    collectPlanProblems(activityState.planProblems, resultText, p.planStepCount);
+    collectPlanProblems(activityState.planProblems, resultText, {
+      stepCount: p.planStepCount, present: line => this.presenter.printValue(line),
+    });
     return this.completeCliSession(p, sessionId, touchedFiles, activityState);
   }
 
@@ -727,7 +729,9 @@ export class ClaudeCliAdapter implements ImplementerBackend {
       repoDir: p.repoDir, additionalRepoDirs: p.additionalRepoDirs,
       touchedFiles: p.touchedFiles, activityState: p.activityState,
     });
-    collectPlanProblems(p.activityState.planProblems, result.resultText, p.planStepCount);
+    collectPlanProblems(p.activityState.planProblems, result.resultText, {
+      stepCount: p.planStepCount, present: line => this.presenter.printValue(line),
+    });
     if (result.sessionId) await discoverChangedFiles(p.repoDir, p.touchedFiles, this.presenter);
     return result;
   }
@@ -856,7 +860,9 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     const pass = await this.runSinglePass(buildContinuationPassParams(p, { passNumber, sessionId, currentUnvisited }));
     await discoverChangedFiles(p.repoDir, p.touchedFiles, this.presenter);
     const accepted = acceptPassDeclarations(p, pass.resultText);
-    collectPlanProblems(p.activityState.planProblems, pass.resultText, p.planStepCount);
+    collectPlanProblems(p.activityState.planProblems, pass.resultText, {
+      stepCount: p.planStepCount, present: line => this.presenter.printValue(line),
+    });
     const madeProgress = pass.wrote || p.touchedFiles.size > touchedBefore || accepted > 0;
     return { sessionId: pass.sessionId, madeProgress };
   }

@@ -23,7 +23,7 @@ import { AppModule } from '../../src/app.module';
 import { SonarStageService } from '../../src/review';
 import * as sonarScannerModule from '../../src/review/sonar-scanner';
 import { buildPlanArtifactManifest, writePlanArtifactManifest } from '../../src/common/utils/plan-artifact';
-import { resolveArtifactDir } from '../../src/agents/utils';
+import { resolveArtifactDir } from '../../src/common/utils/wf-paths';
 
 import { createReporter, summarise } from './support/reporter';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';

@@ -99,7 +99,9 @@ async function buildCommand(): Promise<IssueImplementCommand> {
       {
         provide: AgentOrchestrator,
         useValue: {
-          implementer: { execute: jest.fn() },
+          implementer: { execute: jest.fn().mockResolvedValue({
+            type: 'implementation', hasChanges: false, branchName: null, verificationOutcomes: [],
+          }) },
           planner: { execute: jest.fn() },
         },
       },
@@ -956,7 +958,9 @@ describe('IssueImplementCommand', () => {
       const canonicalPlanPath = path.join(getWfHomeDir(), 'repo-a', 'jira', canonicalPlanName);
       const canonicalManifestPath = buildPlanArtifactManifestPath(canonicalPlanPath);
       const mockOrchestrator = {
-        implementer: { execute: jest.fn().mockResolvedValue(undefined) },
+        implementer: { execute: jest.fn().mockResolvedValue({
+          type: 'implementation', hasChanges: false, branchName: null, verificationOutcomes: [],
+        }) },
         planner: { execute: jest.fn() },
       };
       const module = await Test.createTestingModule({
@@ -1110,7 +1114,9 @@ describe('IssueImplementCommand', () => {
       });
 
       const mockOrchestrator = {
-        implementer: { execute: jest.fn().mockResolvedValue(undefined) },
+        implementer: { execute: jest.fn().mockResolvedValue({
+          type: 'implementation', hasChanges: false, branchName: null, verificationOutcomes: [],
+        }) },
         planner: { execute: jest.fn() },
       };
       const module = await Test.createTestingModule({
@@ -1234,7 +1240,12 @@ describe('IssueImplementCommand', () => {
           },
           {
             provide: AgentOrchestrator,
-            useValue: { implementer: { execute: jest.fn() }, planner: { execute: jest.fn() } },
+            useValue: {
+              implementer: { execute: jest.fn().mockResolvedValue({
+                type: 'implementation', hasChanges: false, branchName: null, verificationOutcomes: [],
+              }) },
+              planner: { execute: jest.fn() },
+            },
           },
         ],
       }).compile();
@@ -1271,6 +1282,27 @@ describe('IssueImplementCommand', () => {
 
       existsSyncSpy.mockRestore();
       consoleSpy.mockRestore();
+    });
+
+    it('stops before a later repository can replace an unfinished result', async () => {
+      const { command, orchestrator } = await setupMultiRepoTest();
+      const mockExecute = orchestrator.implementer.execute as jest.Mock;
+      mockExecute.mockResolvedValueOnce({
+        type: 'implementation', hasChanges: true, branchName: null, verificationOutcomes: [],
+        stepVerification: {
+          rounds: 1, done: 0, pending: 1, unverifiable: 0, suppressed: 0,
+          assessments: [{ index: 2, status: 'not-done', missing: 'unfinished' }],
+        },
+      });
+      const mockExit = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
+      const mockError = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      await command.run([], { ticketKey: 'PROJ-0001', repos: ['repo-a', 'repo-b'] });
+
+      expect(mockExecute).toHaveBeenCalledTimes(1);
+      expect(mockExecute.mock.calls[0][2].repoDir).toBe('/tmp/consumer-app/repo-a');
+      expect(mockExit).toHaveBeenCalledWith(1);
+      expect(mockError.mock.calls.map(call => call.join(' ')).join('\n')).toContain('step 3');
     });
 
     it('calls implementer.execute once without allowMultiRepoScope for single repo', async () => {

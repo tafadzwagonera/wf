@@ -16,7 +16,7 @@ import { ConversationService } from '../integrations/ai/conversation/conversatio
 import { ConversationContext, WorkflowStage as ConvWorkflowStage } from '../integrations/ai/conversation/interfaces';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
 import { buildTicketMarkdownPreview } from '../common/preview/preview.helpers';
-import { ExecutionError, ValidationError } from '../common/utils/errors';
+import { ValidationError } from '../common/utils/errors';
 import { parsePositiveIntegerFlag } from './parse-positive-integer-flag';
 import { assertUsableBranchNamePattern } from '../integrations/git/branch-name';
 import { resolveCommitPolicy } from '../common/utils/implement-commit-policy';
@@ -24,7 +24,8 @@ import { extractTicketKeyFromSourceName } from '../common/utils/commit-ticket-ke
 import type { CommitFormat } from '../workflows/stages/commit-stage.service';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { dedupeRepoDirs, withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
-import { assertReposResolvable, isRepoResolvable, resolveArtifactDir, resolveCustomArtifactDir, resolveRepoBasePath, scaffoldNewRepo, toRepoBasenames, toRepoKeys } from '../agents/utils';
+import { assertReposResolvable, isRepoResolvable, resolveRepoBasePath, scaffoldNewRepo, toRepoBasenames, toRepoKeys } from '../agents/utils';
+import { resolveArtifactDir, resolveCustomArtifactDir } from '../common/utils/wf-paths';
 import {
   buildPlanArtifactFilename,
   buildPlanArtifactManifestPath,
@@ -53,6 +54,7 @@ import { colors } from '../common/presentation/theme';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { AgentOrchestrator } from '../agents/agent-orchestrator.service';
+import { assertImplementationComplete } from '../agents/implementation-completion/completion-guard';
 import {
   TicketArtifact,
   PlanArtifact,
@@ -238,14 +240,6 @@ type ResolveReviewIssuesArgs = {
   reviewArtifact: ReviewArtifact;
   severityFilter: ReviewSeverityFilter;
   reviewContext: ReviewRepoContext;
-};
-
-const assertNoUnresolvedPlanProblems = (implementerResult: ImplementerResult | undefined): void => {
-  if (implementerResult?.type !== 'implementation' || implementerResult.hasChanges) return;
-  const problems = implementerResult.planProblems ?? [];
-  if (problems.length === 0) return;
-  const reasons = problems.map(problem => `step ${problem.step}: ${problem.reason}`).join('; ');
-  throw new ExecutionError(`Implementation made no changes and reported plan problems — ${reasons}`);
 };
 
 const buildResolutionHistory = (
@@ -945,8 +939,6 @@ export class IssueCommand extends CommandRunner {
       ctx.repos = result.expandedRepos;
       if (result.earlyReturn) return { sessionState, earlyReturn: true };
     }
-
-    assertNoUnresolvedPlanProblems(implementerResult);
 
     const skipReview = implementerResult?.type === 'implementation'
       && !implementerResult.hasChanges;
@@ -1902,6 +1894,9 @@ export class IssueCommand extends CommandRunner {
     const implOpts = this.buildImplementerOptions(
       repo, repos, options, isMultiRepo, sessionContext, planArtifact);
     const result = await this.agents.implementer.execute(ticketArtifact, planArtifact, implOpts);
+    assertImplementationComplete({
+      result, repository: repo, plan: planArtifact.plan, artifactPath: planArtifact.path,
+    });
     if (result?.type === 'investigation') {
       this.presenter.printValue(colors.bold(colors.green('\n✔ Investigation workflow complete — no further stages will run')));
       return { implementerResult: result, earlyReturn: true };

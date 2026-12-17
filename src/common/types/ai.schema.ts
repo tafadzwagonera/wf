@@ -73,6 +73,7 @@ export const fileEntrySchema = z.object({
 export const planPhaseSchema = z.object({
   label: z.string(),
   stepIndices: z.array(z.number().int().min(0)),
+  filePaths: nullableOptional(z.array(z.string())),
   verifyAfter: nullableOptional(z.array(z.string())),
 });
 

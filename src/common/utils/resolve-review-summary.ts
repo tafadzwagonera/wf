@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as YAML from 'yaml';
-import { resolveArtifactDir, resolveCustomArtifactDir } from '../../agents/utils';
+import { resolveArtifactDir, resolveCustomArtifactDir } from './wf-paths';
 import { deriveReviewArtifactPath, stripSupportedPlanExtension, supportedPlanExtensions } from './plan-artifact';
 import { readDirEntries } from './read-dir-entries';
 import type { PlanArtifactFormat } from '../types/plan-artifact.schema';

@@ -2,7 +2,7 @@ import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { IssueTrackerService } from '../../integrations/issue-trackers/issue-tracker.service';
 import { FetchStageService } from './fetch-stage.service';
-import * as agentUtils from '../../agents/utils';
+import * as agentUtils from '../../common/utils/wf-paths';
 import * as fs from 'fs';
 import * as path from 'path';
 import { createTempDir as createManagedTempDir } from '../../common/testing/temp-dir';

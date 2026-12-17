@@ -938,6 +938,46 @@ describe('PlanStageService', () => {
     );
   });
 
+  it('rejects an impossible early-exit check that survives one repair', async () => {
+    const { service, aiService } = await buildService();
+    const mockGeneratePlan = aiService.generatePlan as jest.Mock;
+    mockGeneratePlan.mockResolvedValue({
+      ...mockPlan,
+      verification: { targeted: [{
+        id: 'workspace-baseline', run: 'yarn test', policy: 'enforced', earlyExitPattern: '(?!)',
+      }] },
+    });
+
+    await expect(service.generatePlan('Ticket body', { action: 'fix' })).rejects.toThrow('earlyExitPattern');
+
+    expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+    expect(mockGeneratePlan.mock.calls[1][2].planQualityFeedback).toEqual(
+      expect.arrayContaining([expect.stringContaining('impossible-early-exit')]),
+    );
+  });
+
+  it('rejects a search outside editable scope after one repair', async () => {
+    const { service, aiService } = await buildService();
+    const mockGit = jest.spyOn(require('node:child_process'), 'execFileSync').mockReturnValue('docs/outside.md\0');
+    const mockGeneratePlan = aiService.generatePlan as jest.Mock;
+    mockGeneratePlan.mockResolvedValue({
+      ...mockPlan, affectedFiles: ['src/auth/callback.ts'],
+      verification: { targeted: [{
+        id: 'stale-search', run: "bash -c '! git grep -i -q -F oldterm'", policy: 'enforced',
+      }] },
+    });
+
+    await expect(service.generatePlan('Ticket body', { action: 'fix', repoDir: '/repo' }))
+      .rejects.toThrow('docs/outside.md');
+
+    expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+    expect(mockGit).toHaveBeenCalled();
+    expect(mockGit.mock.calls[0][0]).toBe('git');
+    expect(mockGeneratePlan.mock.calls[1][2].planQualityFeedback).toEqual(
+      expect.arrayContaining([expect.stringContaining('search-scope')]),
+    );
+  });
+
   it.each([
     ['a supplied session', 'supplied-session'],
     ['no supplied session', undefined],
@@ -1595,6 +1635,38 @@ describe('PlanStageService', () => {
       return dir;
     };
 
+    it('rejects an impossible early-exit check in a loaded plan', async () => {
+      const { service } = await buildService();
+      const tempDir = createTempDir();
+      const planPath = path.join(tempDir, 'plan.json');
+      fs.writeFileSync(planPath, JSON.stringify({
+        ...mockPlan,
+        verification: { targeted: [{
+          id: 'workspace-baseline', run: 'yarn test', policy: 'enforced', earlyExitPattern: '(?!)',
+        }] },
+      }));
+
+      await expect(service.validateCachedPlan(planPath, tempDir)).rejects.toThrow('earlyExitPattern');
+    });
+
+    it('rejects a loaded plan whose search matches an out-of-scope file', async () => {
+      const { service } = await buildService();
+      const tempDir = createTempDir();
+      const planPath = path.join(tempDir, 'plan.json');
+      const mockGit = jest.spyOn(require('node:child_process'), 'execFileSync').mockReturnValue('docs/outside.md\0');
+      fs.writeFileSync(planPath, JSON.stringify({
+        ...mockPlan, affectedFiles: ['src/auth/callback.ts'],
+        verification: { targeted: [{
+          id: 'stale-search', run: "bash -c '! git grep -i -q -F oldterm'", policy: 'enforced',
+        }] },
+      }));
+
+      await expect(service.validateCachedPlan(planPath, tempDir)).rejects.toThrow('docs/outside.md');
+
+      expect(mockGit).toHaveBeenCalled();
+      expect(mockGit.mock.calls[0][0]).toBe('git');
+    });
+
     it('createPlanArtifact downgrades violations to risks on cached plan with rename steps missing targets', async () => {
       const { service } = await buildService();
       const tempDir = createTempDir();
@@ -1810,12 +1882,14 @@ describe('PlanStageService', () => {
         ...mockPlan,
         action: 'fix',
         steps: [{ description: 'Rename AuthService to AuthSessionService in src/auth.ts.' }],
+        phases: [{ label: 'Legacy', stepIndices: [0] }],
         verification: {
           targeted: [
             {
               id: 'test-script',
               run: 'yarn test',
               policy: 'enforced' as const,
+              reason: 'Snapshot tests must pass before merge',
             },
           ],
         },
@@ -1825,10 +1899,51 @@ describe('PlanStageService', () => {
       const manifest = buildPlanArtifactManifest({ artifactPath: planPath, action: 'fix', format: 'json', hash: hash, sourceName: 'PROJ-QUALITY-6', sourceKind: 'ticket', createdAt: createdAt });
       writePlanArtifactManifest(manifest);
 
+      await service.validateCachedPlan(planPath, tempDir);
       const artifact = await service.loadPlanArtifact(ticketPath);
 
       expect(artifact.fromCache).toBe(true);
       expect(artifact.plan.action).toBe('fix');
+      expect(artifact.plan.phases).toEqual(validPlan.phases);
+      expect(artifact.plan.verification?.targeted?.[0].reason).toBe('Snapshot tests must pass before merge');
+      expect(artifact.plan.risks).toEqual(expect.arrayContaining([
+        expect.objectContaining({ description: expect.stringContaining('legacy-phase-ownership') }),
+      ]));
+    });
+
+    it('rejects a loaded checkpoint without effective registration', async () => {
+      const { service } = await buildService();
+      const tempDir = createTempDir();
+      const planPath = path.join(tempDir, 'cached-plan.json');
+      fs.writeFileSync(planPath, JSON.stringify({
+        ...mockPlan, action: 'fix', steps: [{ description: 'Update src/a.ts' }],
+        phases: [{ label: 'Legacy', stepIndices: [0], verifyAfter: ['yarn missing'] }],
+      }));
+
+      await expect(service.validateCachedPlan(planPath, tempDir)).rejects.toThrow('unregistered checkpoints');
+    });
+
+    it('rejects unknown loaded phase ownership', async () => {
+      const { service } = await buildService();
+      const tempDir = createTempDir();
+      const planPath = path.join(tempDir, 'cached-plan.json');
+      fs.writeFileSync(planPath, JSON.stringify({
+        ...mockPlan, action: 'fix', steps: [{ description: 'Update src/a.ts' }], affectedFiles: ['src/a.ts'],
+        phases: [{ label: 'Phase', stepIndices: [0], filePaths: ['src/unknown.ts'] }],
+      }));
+
+      await expect(service.validateCachedPlan(planPath, tempDir)).rejects.toThrow('unknown files');
+    });
+
+    it('rejects loaded workspace baseline observations', async () => {
+      const { service } = await buildService();
+      const tempDir = createTempDir();
+      const planPath = path.join(tempDir, 'cached-plan.json');
+      fs.writeFileSync(planPath, JSON.stringify({ ...mockPlan, action: 'fix', verification: { targeted: [{
+        id: 'baseline', run: 'git status', policy: 'enforced', reason: 'Capture workspace state before implementation',
+      }] } }));
+
+      await expect(service.validateCachedPlan(planPath, tempDir)).rejects.toThrow('pre-implementation-observation');
     });
 
     it('calls detectTestInfra with the provided repoDir instead of the artifact directory', async () => {

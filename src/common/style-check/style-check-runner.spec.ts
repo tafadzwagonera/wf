@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { restoreEnv, withEnv } from '../testing/env';
 import type { CliPresenter } from '../presentation/cli-presenter.service';
-import { discoverChangedFiles } from '../../integrations/ai/adapters/shared-routing';
+import { listChangedFiles } from '../../integrations/ai/adapters/shared-routing';
 import { isCommandFailure } from '../../integrations/ai/adapters/verification-report';
 import { FUNCTION_LENGTH_RULE } from './style-check-config';
 import {
@@ -13,13 +13,16 @@ import {
   runStyleCheck,
 } from './style-check-runner';
 
-jest.mock('node:child_process', () => ({
-  ...jest.requireActual('node:child_process'),
-  spawnSync: jest.fn(),
-}));
+const mockExecAsync = jest.fn();
+
+jest.mock('node:child_process', () => {
+  const { promisify } = jest.requireActual('node:util');
+  const exec = Object.assign(jest.fn(), { [promisify.custom]: (...args: unknown[]) => mockExecAsync(...args) });
+  return { ...jest.requireActual('node:child_process'), spawnSync: jest.fn(), exec };
+});
 
 jest.mock('../../integrations/ai/adapters/shared-routing', () => ({
-  discoverChangedFiles: jest.fn(),
+  listChangedFiles: jest.fn(),
 }));
 
 type SpawnResult = ReturnType<typeof spawnSync>;
@@ -31,7 +34,7 @@ interface SpawnRoutes {
 }
 
 const mockSpawnSync = spawnSync as jest.MockedFunction<typeof spawnSync>;
-const mockDiscoverChangedFiles = discoverChangedFiles as jest.MockedFunction<typeof discoverChangedFiles>;
+const mockListChangedFiles = listChangedFiles as jest.MockedFunction<typeof listChangedFiles>;
 
 const createMockPresenter = () => ({ progress: jest.fn(), outcome: jest.fn(), note: jest.fn() });
 
@@ -74,7 +77,7 @@ describe('style check runner', () => {
 
   const givenChangedFiles = (...files: string[]): void => {
     for (const file of files) fs.writeFileSync(path.join(repoDir, file), 'export const a = 1;\n');
-    mockDiscoverChangedFiles.mockResolvedValue(new Set([...files, 'deleted.ts', 'README.md']));
+    mockListChangedFiles.mockResolvedValue(new Set([...files, 'deleted.ts', 'README.md']));
   };
 
   const givenInstalledTool = (): void => {
@@ -121,7 +124,7 @@ describe('style check runner', () => {
         id: 'wf-style', policy: 'enforced', status: 'skipped',
         output: 'not enabled: set stages.implement.styleCheck.enabled to true',
       });
-      expect(mockDiscoverChangedFiles).not.toHaveBeenCalled();
+      expect(mockListChangedFiles).not.toHaveBeenCalled();
       expect(mockSpawnSync).not.toHaveBeenCalled();
     });
 
@@ -131,17 +134,46 @@ describe('style check runner', () => {
         fs.mkdirSync(path.dirname(path.join(repoDir, file)), { recursive: true });
         fs.writeFileSync(path.join(repoDir, file), 'export const a = 1;\n');
       }
-      mockDiscoverChangedFiles.mockResolvedValue(new Set(toolingFiles));
+      mockListChangedFiles.mockResolvedValue(new Set(toolingFiles));
       const outcome = await run();
-      expect(outcome).toMatchObject({ status: 'skipped', output: 'no changed source files' });
+      expect(mockListChangedFiles).toHaveBeenCalledTimes(1);
+      expect(mockListChangedFiles.mock.calls[0][0]).toBe(repoDir);
+      expect(outcome).toMatchObject({ id: 'wf-style', policy: 'enforced', status: 'passed', output: 'no changed source files' });
       expect(mockSpawnSync).not.toHaveBeenCalled();
     });
 
     it('skips when no changed file is a checkable existing source file', async () => {
-      mockDiscoverChangedFiles.mockResolvedValue(new Set(['README.md', 'gone.ts']));
+      mockListChangedFiles.mockResolvedValue(new Set(['README.md', 'gone.ts']));
       const outcome = await run();
-      expect(outcome).toMatchObject({ status: 'skipped', output: 'no changed source files' });
+      expect(mockListChangedFiles).toHaveBeenCalledTimes(1);
+      expect(mockListChangedFiles.mock.calls[0][0]).toBe(repoDir);
+      expect(outcome).toMatchObject({ id: 'wf-style', policy: 'enforced', status: 'passed', output: 'no changed source files' });
       expect(mockSpawnSync).not.toHaveBeenCalled();
+    });
+
+    it('reports skipped when changed-file discovery fails', async () => {
+      mockListChangedFiles.mockResolvedValue(undefined);
+      const outcome = await run();
+      expect(outcome).toMatchObject({ id: 'wf-style', policy: 'enforced', status: 'skipped', output: 'changed-file discovery failed' });
+      expect(mockListChangedFiles).toHaveBeenCalledTimes(1);
+      expect(mockListChangedFiles.mock.calls[0][0]).toBe(repoDir);
+      expect(mockSpawnSync).not.toHaveBeenCalled();
+    });
+
+    it('returns skipped when git diff fails during changed-file discovery', async () => {
+      const actualRouting = jest.requireActual<typeof import('../../integrations/ai/adapters/shared-routing')>(
+        '../../integrations/ai/adapters/shared-routing',
+      );
+      mockListChangedFiles.mockImplementation(actualRouting.listChangedFiles);
+      mockExecAsync.mockImplementation((command: string) => command === 'git diff --name-only HEAD'
+        ? Promise.reject(new Error('fatal: bad revision HEAD'))
+        : Promise.resolve({ stdout: '', stderr: '' }));
+
+      const outcome = await run();
+
+      expect(outcome).toMatchObject({ status: 'skipped', output: 'changed-file discovery failed' });
+      expect(mockExecAsync).toHaveBeenCalled();
+      expect(mockExecAsync.mock.calls[0][0]).toBe('git diff --name-only HEAD');
     });
 
     it('skips and logs a failure when the tool install fails', async () => {
@@ -433,7 +465,7 @@ describe('style check runner', () => {
       expect(mockSpawnSync.mock.calls[1]).toEqual([
         'git', ['-c', 'core.quotePath=false', 'diff', '-U0', 'HEAD', '--', 'a.ts'], expect.objectContaining({ cwd: repoDir }),
       ]);
-      expect(mockDiscoverChangedFiles.mock.calls[0][0]).toBe(repoDir);
+      expect(mockListChangedFiles.mock.calls[0][0]).toBe(repoDir);
     };
 
     const givenAddedLine = (line: number): void => {

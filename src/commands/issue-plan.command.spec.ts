@@ -1209,6 +1209,61 @@ describe('IssuePlanCommand', () => {
     ]);
   });
 
+  it('normalizes phase verifyAfter checkpoints that redundantly cd into the selected repo', async () => {
+    const { command, fetchStageService, planStageService } = await buildCommand();
+    fetchStageService.fetchArtifact.mockResolvedValue({
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
+    });
+    fetchStageService.loadArtifact.mockReturnValue({
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
+    });
+    planStageService.generatePlan.mockResolvedValue({
+      plan: {
+        action: 'fix',
+        summary: 'Fix login',
+        estimatedComplexity: 'medium',
+        steps: [{ description: 'Inspect auth' }],
+        affectedFiles: ['repo-a/src/auth.ts'],
+        affectedRepositories: ['repo-a'],
+        verification: {
+          targeted: [
+            {
+              id: 'phase-test',
+              run: 'cd repo-a && node -e "process.exit(0)"',
+              policy: 'enforced',
+            },
+          ],
+        },
+        phases: [
+          {
+            label: 'One',
+            stepIndices: [0],
+            filePaths: ['repo-a/src/auth.ts'],
+            verifyAfter: ['cd repo-a && node -e "process.exit(0)"  '],
+          },
+        ],
+      },
+    } as any);
+
+    const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
+
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
+
+    expect(writeFileSpy).toHaveBeenCalled();
+    const planCall = writeFileSpy.mock.calls.find(call => {
+      const path = String(call[0]);
+      return path.endsWith('.json') || path.endsWith('.md');
+    });
+    expect(planCall).toBeDefined();
+    const writtenPlan = JSON.parse(String(planCall?.[1]));
+    expect(writtenPlan.phases[0].verifyAfter).toEqual(['node -e "process.exit(0)"']);
+    expect(writtenPlan.phases[0].verifyAfter).toEqual([writtenPlan.verification.targeted[0].run]);
+  });
+
   it('rejects targeted verification commands that cd outside the selected repo', async () => {
     const { command, fetchStageService, planStageService } = await buildCommand();
     const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});

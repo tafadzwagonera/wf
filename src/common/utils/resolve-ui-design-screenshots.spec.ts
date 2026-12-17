@@ -3,8 +3,8 @@ import { resolveUiDesignScreenshots } from './resolve-ui-design-screenshots';
 import { FileSystemError } from '../errors/app.error';
 import { appendToLogFile } from '../logger/log-file-writer';
 
-jest.mock('../../agents/utils', () => ({
-  ...jest.requireActual('../../agents/utils'),
+jest.mock('./wf-paths', () => ({
+  ...jest.requireActual('./wf-paths'),
   resolveCustomArtifactDir: jest.fn(() => '/home/user/.wf/myrepo'),
 }));
 

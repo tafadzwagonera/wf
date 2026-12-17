@@ -9,7 +9,8 @@ import { ValidationError, FileSystemError, PlanArtifactNotFoundError } from '../
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
-import { resolveArtifactDir, resolveRepoBasePath } from '../agents/utils';
+import { resolveRepoBasePath } from '../agents/utils';
+import { resolveArtifactDir } from '../common/utils/wf-paths';
 import { parsePlanArtifact, resolvePlanArtifactReference } from '../common/utils/plan-artifact';
 import type { PlanArtifactReference, ResolutionAction } from '../common/types/plan-artifact.schema';
 import type { PlanStep } from '../common/types/ai.schema';

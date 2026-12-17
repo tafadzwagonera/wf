@@ -1,15 +1,21 @@
 import type { ResolutionPlan } from '../types/ai.schema';
+import type { VerificationStep } from '../types/verification.schema';
 import type { NodeInfra, TestInfraContext } from '../types/detection.schema';
 import { ValidationError } from '../errors/app.error';
 import type { SkillQualityRule } from '../../skills/skill.types';
 import type { PackageManager } from './detect-repo-conventions';
 import { formatRunnerInvocation, parseRunnerInvocation } from './verification-commands';
-import { buildPlannedPathSet } from './planned-paths';
+import { buildPlannedPathSet, toFilePath } from './planned-paths';
 import { planStepDescriptions } from './plan-steps';
 import { detectDuplicateResolverViolations } from './plan-quality-duplicate-resolver';
 import { CliPresenter } from '../presentation/cli-presenter.service';
 import { colors } from '../presentation/theme';
 import { appendToLogFile } from '../logger/log-file-writer';
+import { SPEC_FILE_PATTERN } from './spec-file-pattern';
+import { execFileSync } from 'node:child_process';
+import * as path from 'node:path';
+import * as fs from 'node:fs';
+import { filterVerificationStepsForRepo } from './verification-manifest';
 
 export interface PlanQualityViolation {
   ruleId: string;
@@ -18,6 +24,7 @@ export interface PlanQualityViolation {
 
 interface ValidatePlanQualityParams {
   plan: Partial<ResolutionPlan>;
+  source?: 'generated' | 'loaded';
   affectedRepositories?: string[];
   testInfra?: TestInfraContext;
   skillRules?: SkillQualityRule[];
@@ -67,7 +74,7 @@ const passiveSubjectPattern = /`([^`]+)`\s+(?:is|are|was|were|gets|got|has been|
 const BACKTICKED_TERM_PATTERN = /`([^`]+)`/;
 const listedTermPattern = /^(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+)`([^`]+)`/;
 const SENTENCE_END_PATTERN = /\.(?:\s|$)|\n/;
-const NEGATED_SEARCH_PATTERN = /(?:^|[\s'"(;&|])!\s*(?:git\s+grep|grep|rg)\s/;
+const NEGATED_SEARCH_PATTERN = /(?:^|[\s'"(;&|])!\s*(?:git\s+grep|grep|rg)(?:\s|$|['"])/;
 const IGNORE_CASE_FLAG_PATTERN = /\s(?:-[a-zA-Z]*i[a-zA-Z]*|--ignore-case)(?=\s)/;
 const WORD_BOUNDARY_PATTERN = /\\b/;
 
@@ -141,7 +148,6 @@ const detectNeedleSearchViolations = (
 };
 
 const CALL_ASSERTION_RULE_ID = 'test-call-assertion-required';
-const SPEC_FILE_PATTERN = /\.(?:spec|test)\.[jt]sx?/;
 const mockedCollaboratorPatterns = [
   /\bmock(?:s|ed|ing)?\b(?! (?:inputs?|data|fixtures?|values?|responses?|payloads?)\b)/i,
   /\bstub(?:s|bed|bing)?\b/i,
@@ -590,6 +596,168 @@ const detectSkillViolations = (params: ValidatePlanQualityParams): PlanQualityVi
     rule.validate(params.plan).map(message => ({ ruleId: rule.ruleId, message }))
   );
 
+const isWorkspaceObservation = (check: VerificationStep): boolean => {
+  const reason = (check.reason ?? '').toLowerCase();
+  const clauses = reason.split(/[.;:]/).map(clause => clause.trim());
+  return clauses.some(clause =>
+    /^(?:record|capture|snapshot)\b/.test(clause)
+    && /\b(?:workspace|working tree|repository|repo)\b/.test(clause)
+    && /\b(?:state|status|baseline|changes)\b/.test(clause)
+    && /(?:before implementation|pre-implementation)/.test(clause));
+};
+
+const invalidResultCheckViolations = (check: VerificationStep): PlanQualityViolation[] => {
+  const violations: PlanQualityViolation[] = [];
+  if (check.earlyExitPattern === '(?!)') {
+    violations.push(createViolation('impossible-early-exit',
+      `${check.id}: earlyExitPattern '(?!)' can never match output; ordinary exit-based checks must omit it. Unmatched output is not Git's exit status.`));
+  }
+  if (isWorkspaceObservation(check)) {
+    violations.push(createViolation('pre-implementation-observation',
+      `${check.id}: recording a workspace baseline is an observation, not proof of completion. State a falsifiable prerequisite instead.`));
+  }
+  return violations;
+};
+
+const detectInvalidResultChecks = (verification: ResolutionPlan['verification']): PlanQualityViolation[] => {
+  const waived = new Set(verification?.waivers?.map(waiver => waiver.id));
+  return (verification?.targeted ?? [])
+    .filter(check => check.policy === 'enforced' && !waived.has(check.id))
+    .flatMap(check => invalidResultCheckViolations(check));
+};
+
+type PhaseManifestCheck = {
+  phase: NonNullable<ResolutionPlan['phases']>[number];
+  repositories: string[];
+  files: Set<string>;
+  checks: string[];
+  source: 'generated' | 'loaded';
+};
+
+const checkPhaseManifest = (args: PhaseManifestCheck): PlanQualityViolation[] => {
+  const { phase, repositories, files, checks, source } = args;
+  const unknown = [...buildPlannedPathSet(phase.filePaths ?? [], repositories)].filter(file => !files.has(file));
+  const unregistered = (phase.verifyAfter ?? []).filter(command => !command.trim() || !checks.includes(command));
+  const missingRule = source === 'loaded' ? 'legacy-phase-ownership' : 'phase-ownership';
+  const missing = phase.filePaths ? [] : [createViolation(missingRule, `${phase.label}: missing files; regenerate the plan.`)];
+  return [
+    ...missing,
+    ...(unknown.length ? [createViolation('phase-ownership', `${phase.label}: unknown files: ${unknown.join(', ')}`)] : []),
+    ...(unregistered.length ? [createViolation('phase-ownership', `${phase.label}: unregistered checkpoints: ${unregistered.join(', ')}`)] : []),
+  ];
+};
+
+const detectPhaseManifestViolations = (plan: Partial<ResolutionPlan>, source: 'generated' | 'loaded'): PlanQualityViolation[] => {
+  const repositories = plan.affectedRepositories ?? [];
+  const files = buildPlannedPathSet(plan.affectedFiles ?? [], repositories);
+  const waivers = new Set(plan.verification?.waivers?.map(waiver => waiver.id));
+  const checks = (plan.verification?.targeted ?? [])
+    .filter(check => check.policy === 'enforced' && !waivers.has(check.id)).map(check => check.run);
+  return (plan.phases ?? []).flatMap(phase => checkPhaseManifest({ phase, repositories, files, checks, source }));
+};
+
+const EXISTENCE_CHECK_RULE_ID = 'existence-check-required';
+const BACKTICKED_PATH_PATTERN = '`([\\w@./-]*(?:/|\\.\\w+)[\\w@./-]*)`';
+const CREATE_VERB_PATTERN = '(?:create\\s+(?:(?:a|an|the|new|folder|file|directory|module)\\s+)*'
+  + '|add\\s+(?:(?:a|an|the)\\s+)*(?:new|folder|file|directory|module)\\s+(?:(?:folder|file|directory|module)\\s+)*)';
+const CREATE_STEP_PATTERN = new RegExp(
+  `^(?:(?:RED|GREEN):\\s*)?${CREATE_VERB_PATTERN}${BACKTICKED_PATH_PATTERN}`, 'i'
+);
+const CHECK_TERMINATOR_PATTERN = '(?=$|[\\s\'";&|)])';
+const RELOCATE_STEP_PATTERN = new RegExp(
+  `\\b(?:relocate|move|mv)\\s+${BACKTICKED_PATH_PATTERN}\\s+to\\s+${BACKTICKED_PATH_PATTERN}`, 'i'
+);
+
+interface ExistenceRequirement {
+  stepNumber: number;
+  path: string;
+  absentPath?: string;
+}
+
+const existenceRequirement = (step: string, stepNumber: number): ExistenceRequirement[] => {
+  const normalized = step.replaceAll(/\s+/g, ' ').trim();
+  const relocation = RELOCATE_STEP_PATTERN.exec(normalized);
+  if (relocation) return [{ stepNumber, path: relocation[2], absentPath: relocation[1] }];
+  const creation = CREATE_STEP_PATTERN.exec(normalized);
+  return creation ? [{ stepNumber, path: creation[1] }] : [];
+};
+
+const escapeRegExp = (value: string): string => value.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+
+const runMentionsCheck = (run: string, prefix: string, target: string): boolean =>
+  new RegExp(`${escapeRegExp(prefix + target)}${CHECK_TERMINATOR_PATTERN}`).test(run);
+
+const isDirectoryTarget = (target: string): boolean =>
+  target.endsWith('/') || !/\.\w+$/.test(target.split('/').at(-1) ?? '');
+
+const missingExistenceChecks = (requirement: ExistenceRequirement, runs: string[]): string[] => {
+  const { path: target, absentPath } = requirement;
+  const presenceCommand = isDirectoryTarget(target) ? 'test -d' : 'test -f';
+  const acceptedPrefixes = isDirectoryTarget(target) ? ['test -f ', 'test -d '] : ['test -f '];
+  const presenceMissing = runs.some(run => acceptedPrefixes.some(prefix => runMentionsCheck(run, prefix, target)))
+    ? []
+    : [`${presenceCommand} ${target}`];
+  const absenceMissing = !absentPath || runs.some(run => runMentionsCheck(run, '! test -e ', absentPath))
+    ? []
+    : [`! test -e ${absentPath}`];
+  return [...presenceMissing, ...absenceMissing];
+};
+
+const existenceViolationMessage = (requirement: ExistenceRequirement, missing: string[]): string =>
+  `Step ${requirement.stepNumber} changes \`${requirement.path}\` but no enforced verification.targeted check runs `
+  + `${missing.map(command => `\`${command}\``).join(' and ')}. Add it, `
+  + `or waive it with a verification.waivers entry with id "${EXISTENCE_CHECK_RULE_ID}".`;
+
+interface ExistenceCheckParams {
+  steps: string[];
+  verification: ResolutionPlan['verification'] | undefined;
+  source: 'generated' | 'loaded';
+  affectedFiles: ResolutionPlan['affectedFiles'] | undefined;
+  affectedRepositories: string[] | undefined;
+}
+
+const foundPathSet = (
+  affectedFiles: ExistenceCheckParams['affectedFiles'], affectedRepositories: string[] | undefined,
+): Set<string> => buildPlannedPathSet(
+  (affectedFiles ?? []).filter(entry => typeof entry !== 'string' && entry.status === 'found'),
+  affectedRepositories ?? [],
+);
+
+const enforcedRuns = (verification: ResolutionPlan['verification'] | undefined, waivers: Set<string | undefined>): string[] =>
+  (verification?.targeted ?? [])
+    .filter(check => check.policy === 'enforced' && !waivers.has(check.id)).map(check => check.run);
+
+const detectExistenceCheckViolations = (
+  { steps, verification, source, affectedFiles, affectedRepositories }: ExistenceCheckParams
+): PlanQualityViolation[] => {
+  const waivers = new Set(verification?.waivers?.map(waiver => waiver.id));
+  if (waivers.has(EXISTENCE_CHECK_RULE_ID)) return [];
+  const runs = enforcedRuns(verification, waivers);
+  const ruleId = source === 'loaded' ? 'legacy-existence-check' : EXISTENCE_CHECK_RULE_ID;
+  const existing = foundPathSet(affectedFiles, affectedRepositories);
+  return steps
+    .flatMap((step, index) => existenceRequirement(step, index + 1))
+    .filter(requirement => !existing.has(requirement.path))
+    .map(requirement => ({ requirement, missing: missingExistenceChecks(requirement, runs) }))
+    .filter(({ missing }) => missing.length > 0)
+    .map(({ requirement, missing }) => createViolation(ruleId, existenceViolationMessage(requirement, missing)));
+};
+
+const detectPhaseOwnershipViolations = (plan: Partial<ResolutionPlan>, source: 'generated' | 'loaded'): PlanQualityViolation[] => {
+  if (!plan.phases?.length) return [];
+  const indices = plan.phases.flatMap(phase => phase.stepIndices);
+  const count = plan.steps?.length ?? 0;
+  const duplicate = indices.filter((index, position) => indices.indexOf(index) !== position);
+  const missing = Array.from({ length: count }, (_, index) => index).filter(index => !indices.includes(index));
+  const outside = indices.filter(index => index < 0 || index >= count);
+  return [
+    ...(duplicate.length ? [createViolation('phase-ownership', `duplicate step ownership: ${duplicate.join(', ')}`)] : []),
+    ...(missing.length ? [createViolation('phase-ownership', `missing step ownership: ${missing.join(', ')}`)] : []),
+    ...(outside.length ? [createViolation('phase-ownership', `step ownership out of range: ${outside.join(', ')}`)] : []),
+    ...detectPhaseManifestViolations(plan, source),
+  ];
+};
+
 // eslint-disable-next-line max-lines-per-function
 const validatePlanQuality = (params: ValidatePlanQualityParams): PlanQualityViolation[] => {
   const steps = planStepDescriptions(params.plan.steps ?? []);
@@ -599,6 +767,15 @@ const validatePlanQuality = (params: ValidatePlanQualityParams): PlanQualityViol
     ...detectNeedleSearchViolations(steps, params.plan.verification),
     ...detectTestCallAssertionViolations(steps, params.plan.verification),
     ...detectShellUnsafeVerificationViolations(params.plan.verification),
+    ...detectInvalidResultChecks(params.plan.verification),
+    ...detectPhaseOwnershipViolations(params.plan, params.source ?? 'generated'),
+    ...detectExistenceCheckViolations({
+      steps,
+      verification: params.plan.verification,
+      source: params.source ?? 'generated',
+      affectedFiles: params.plan.affectedFiles,
+      affectedRepositories: params.affectedRepositories,
+    }),
     ...detectVerificationViolations(
       params.plan.verification, params.testInfra, params.affectedRepositories, params.packageManager
     ),
@@ -613,6 +790,163 @@ const validatePlanQuality = (params: ValidatePlanQualityParams): PlanQualityViol
   ]);
 };
 
+const literalSearchWords = (input: string): string[] | null => {
+  if (/[\n\r]/.test(input)) return null;
+  const words = input.match(/(?:'[^']*'|"[^"]*"|[^\s'"]+)/g) ?? [];
+  if (words.join(' ').replaceAll(/\s+/g, ' ') !== input.trim().replaceAll(/\s+/g, ' ')) return null;
+  if (words.some(word => {
+    if (word.startsWith("'")) return false;
+    const forbidden = word.startsWith('"') ? '$`\\' : '$`\\;|&<>*?[]{}~';
+    return [...forbidden].some(char => word.includes(char));
+  })) return null;
+  return words.map(word => /^["']/.test(word) ? word.slice(1, -1) : word);
+};
+
+type SearchWordsState = { args: string[]; pattern: boolean; operand: boolean };
+
+const appendSearchWord = (state: SearchWordsState | null, word: string): SearchWordsState | null => {
+  if (!state) return null;
+  const { args, pattern, operand } = state;
+  if (operand) return { args: [...args, word], pattern: true, operand: false };
+  if (word === '-e') return { args: [...args, word], pattern, operand: true };
+  if (word === '--no-index') return { ...state, args: [...args, word] };
+  if (/^-[IiFq]+$/.test(word) && !pattern) {
+    const flag = word.replaceAll('q', '');
+    return { ...state, args: flag === '-' ? args : [...args, flag] };
+  }
+  if (word.startsWith('-') || pattern) return null;
+  return { args: [...args, word], pattern: true, operand: false };
+};
+
+const searchWordsToArgs = (words: string[]): string[] | null => {
+  const state = words.reduce<SearchWordsState | null>(
+    (current, word) => appendSearchWord(current, word), { args: [], pattern: false, operand: false },
+  );
+  return state?.pattern && !state.operand ? state.args : null;
+};
+
+const zeroMatchGitArgs = (command: string, repoDir: string): string[] | null => {
+  const trimmed = command.trim();
+  const shell = /^(?:bash|sh)\s+-c\s+(['"])(.*)\1$/.exec(trimmed);
+  if (shell?.[1] === '"' && /[$`\\]/.test(shell[2])) return null;
+  const inner = shell?.[2] ?? trimmed;
+  const prefix = /^cd\s+([^\s;&|]+)\s*&&\s*(.*)$/.exec(inner);
+  if (prefix && path.resolve(repoDir, prefix[1]) !== path.resolve(repoDir)) return null;
+  const search = prefix?.[2] ?? inner;
+  if (!search.startsWith('! git grep ')) return null;
+  const words = literalSearchWords(search.slice('! git grep '.length));
+  if (!words?.length) return null;
+  return searchWordsToArgs(words);
+};
+
+const gitTimeoutInMs = 10_000;
+const gitMaxBufferBytes = 16 * 1024 * 1024;
+
+const runGitGrep = (repoDir: string, args: string[]): string =>
+  execFileSync('git', ['grep', '-l', '-z', ...args], {
+    cwd: repoDir, encoding: 'utf8', timeout: gitTimeoutInMs, maxBuffer: gitMaxBufferBytes,
+  });
+
+const findGitSearchFiles = (repoDir: string, args: string[]): string[] => {
+  appendToLogFile('INFO', `plan-quality.git-search cwd=${repoDir} args=${JSON.stringify(args)}`, 'plan-quality');
+  try {
+    return String(runGitGrep(repoDir, args)).split('\0').filter(Boolean);
+  } catch (error) {
+    const status = typeof error === 'object' && error !== null && 'status' in error ? error.status : undefined;
+    if (status === 1) {
+      appendToLogFile('INFO', 'plan-quality.git-search no matches', 'plan-quality');
+      return [];
+    }
+    appendToLogFile('WARN', `plan-quality.git-search.failed status=${String(status)} cause=${String(error)}`, 'plan-quality');
+    throw error;
+  }
+};
+
+type SearchScope = { path: string; directory: boolean }[];
+
+const isInSearchScope = (file: string, scope: SearchScope): boolean => {
+  const normalized = path.normalize(file);
+  return scope.some(entry => normalized === entry.path
+    || (entry.directory && normalized.startsWith(entry.path + path.sep)));
+};
+
+const checkSearchScope = (
+  check: VerificationStep, repoDir: string, scope: SearchScope,
+): PlanQualityViolation[] => {
+  const args = zeroMatchGitArgs(check.run, repoDir);
+  if (!args) return [createViolation('search-scope-uninspected',
+    `${check.id}: search inspection incomplete; use ! git grep -F -q 'literal'.`)];
+  try {
+    const outside = findGitSearchFiles(repoDir, args).filter(file => !isInSearchScope(file, scope));
+    return outside.length ? [createViolation('search-scope', `${check.id}: add matching files to affectedFiles: ${outside.join(', ')}`)] : [];
+  } catch (error) {
+    return [createViolation('search-scope', `${check.id}: git search failed: ${String(error)}`)];
+  }
+};
+
+const checkScopedSearch = (check: VerificationStep, args: {
+  repoDir: string; scope: SearchScope; kept: VerificationStep[]; waived: Set<string>;
+}): PlanQualityViolation[] => {
+  if (check.policy !== 'enforced' || args.waived.has(check.id) || !NEGATED_SEARCH_PATTERN.test(check.run)) return [];
+  if (!args.kept.includes(check) || (check.repo && check.repo !== path.basename(args.repoDir))) {
+    return [createViolation('search-scope-uninspected',
+      `${check.id}: search inspection incomplete for ${check.repo}; run ! git grep -F -q 'literal' in that repository.`)];
+  }
+  return checkSearchScope(check, args.repoDir, args.scope);
+};
+
+const inspectScopePath = (file: string, repoDir: string): { path: string; directory: boolean } => {
+  const normalized = path.normalize(file.endsWith('/') ? file.slice(0, -1) : file);
+  if (file.endsWith('/')) return { path: normalized, directory: true };
+  try {
+    return { path: normalized, directory: fs.statSync(path.resolve(repoDir, file)).isDirectory() };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { path: normalized, directory: false };
+    throw error;
+  }
+};
+
+const buildSearchScope = (params: ValidatePlanQualityParams, repoDir: string): SearchScope => {
+  const repositories = params.affectedRepositories ?? [];
+  const repoName = path.basename(repoDir);
+  const files = (params.plan.affectedFiles ?? []).map(entry => toFilePath(entry)).filter(file => {
+    const owner = repositories.find(repo => file.startsWith(`${repo}/`));
+    return !owner || owner === repoName;
+  });
+  const planned = buildPlannedPathSet(files, repositories);
+  return [...planned].map(file => inspectScopePath(file, repoDir));
+};
+
+const searchChecksForRepo = (params: ValidatePlanQualityParams, repoDir: string): VerificationStep[] =>
+  filterVerificationStepsForRepo(
+    params.plan.verification?.targeted ?? [], path.basename(repoDir), params.affectedRepositories ?? [],
+  ).kept;
+
+const inspectSearchChecks = (
+  params: ValidatePlanQualityParams, repoDir: string, checks: VerificationStep[],
+): PlanQualityViolation[] => {
+  const waived = new Set(params.plan.verification?.waivers?.map(waiver => waiver.id));
+  let scope: SearchScope;
+  try {
+    scope = buildSearchScope(params, repoDir);
+  } catch (error) {
+    appendToLogFile('WARN', `plan-quality.scope.failed cause=${String(error)}`, 'plan-quality');
+    return checks.map(check => createViolation('search-scope-uninspected',
+      `${check.id}: search inspection incomplete: ${String(error)}; run ! git grep -F -q 'literal' after checking paths.`));
+  }
+  const kept = searchChecksForRepo(params, repoDir);
+  return checks.flatMap(check => checkScopedSearch(check, { repoDir, scope, kept, waived }));
+};
+
+const detectSearchScopeViolations = (params: ValidatePlanQualityParams): PlanQualityViolation[] => {
+  const repoDir = params.repoDir;
+  if (!repoDir) return [];
+  const waived = new Set(params.plan.verification?.waivers?.map(waiver => waiver.id));
+  const checks = (params.plan.verification?.targeted ?? []).filter(check =>
+    check.policy === 'enforced' && !waived.has(check.id) && NEGATED_SEARCH_PATTERN.test(check.run));
+  return checks.length ? inspectSearchChecks(params, repoDir, checks) : [];
+};
+
 const validatePlanQualityWithLookups = async (
   params: ValidatePlanQualityParams
 ): Promise<PlanQualityViolation[]> => {
@@ -623,7 +957,9 @@ const validatePlanQualityWithLookups = async (
     affectedRepositories: params.affectedRepositories,
     repoDir: params.repoDir,
   });
-  return uniqueViolations([...validatePlanQuality(params), ...duplicateResolverViolations]);
+  return uniqueViolations([
+    ...validatePlanQuality(params), ...duplicateResolverViolations, ...detectSearchScopeViolations(params),
+  ]);
 };
 
 const createPlanQualityError = (violations: PlanQualityViolation[]): ValidationError => {
@@ -690,7 +1026,6 @@ export {
   createPlanQualityError,
   formatPlanQualityViolations,
   reportPlanQualityViolations,
-  SPEC_FILE_PATTERN,
   validatePlanQuality,
   validatePlanQualityWithLookups,
 };

@@ -1,5 +1,5 @@
-import type { CodeIssue, CodeReview, CodeIssueSeverity, EvidenceCitation, IssueEntryPointTrace, ConcreteTrigger } from '../common/types/review.schema';
-import { isDocumentationIssue } from '../common/utils/risk-adjusted-severity';
+import type { CodeIssue, CodeReview, CodeIssueSeverity, EvidenceCitation, IssueEntryPointTrace, ConcreteTrigger } from '../types/review.schema';
+import { isDocumentationIssue } from './risk-adjusted-severity';
 
 const EVIDENCE_LINE_WINDOW = 10;
 

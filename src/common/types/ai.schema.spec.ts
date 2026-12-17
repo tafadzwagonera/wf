@@ -41,6 +41,25 @@ const createMockStructuredPlanOutput = () => ({
 });
 
 describe('planModelOutputSchema', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('preserves phase file ownership', () => {
+    const input = createMockStructuredPlanOutput();
+    const plan = planModelOutputSchema.parse({
+      ...input, phases: [{ label: 'Implement', stepIndices: [0, 1], filePaths: ['src/skills/skill-taxonomy.ts'] }],
+    });
+
+    expect(plan.phases?.[0]).toMatchObject({ filePaths: ['src/skills/skill-taxonomy.ts'] });
+  });
+
+  it('normalizes null phase file ownership', () => {
+    const input = createMockStructuredPlanOutput();
+    const plan = planModelOutputSchema.parse({
+      ...input, phases: [{ label: 'Implement', stepIndices: [0], filePaths: null }],
+    });
+
+    expect(plan.phases?.[0]).not.toHaveProperty('filePaths', null);
+  });
   describe('when the model emits null for optional fields (strict structured-output normalization)', () => {
     it('parses the payload instead of rejecting it', () => {
       expect(() => planModelOutputSchema.parse(createMockStructuredPlanOutput())).not.toThrow();

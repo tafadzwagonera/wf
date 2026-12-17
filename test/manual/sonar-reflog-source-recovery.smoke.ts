@@ -27,7 +27,7 @@ import * as sonarScannerModule from '../../src/review/sonar-scanner';
 import {
   buildPlanArtifactManifest, buildPlanArtifactManifestPath, writePlanArtifactManifest, readPlanArtifactManifest,
 } from '../../src/common/utils/plan-artifact';
-import { resolveArtifactDir } from '../../src/agents/utils';
+import { resolveArtifactDir } from '../../src/common/utils/wf-paths';
 
 import { createReporter, summarise } from './support/reporter';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';

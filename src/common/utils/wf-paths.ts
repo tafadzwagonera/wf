@@ -52,6 +52,12 @@ export const getWfHomeDir = (): string => {
   return fromEnv && path.isAbsolute(fromEnv) ? fromEnv : path.join(os.homedir(), '.wf');
 };
 
+export const resolveArtifactDir = (baseDir: string, trackerName: string): string =>
+  path.join(getWfHomeDir(), path.basename(path.resolve(baseDir)), trackerName);
+
+export const resolveCustomArtifactDir = (baseDir: string): string =>
+  path.join(getWfHomeDir(), path.basename(path.resolve(baseDir)));
+
 export const resetWfReposDirWarning = (): void => {
   hasWarnedRelativeReposDir = false;
 };

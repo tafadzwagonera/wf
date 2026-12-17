@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { resolveCustomArtifactDir } from '../../agents/utils';
+import { resolveCustomArtifactDir } from './wf-paths';
 import { AppError } from '../errors/app.error';
 
 /**
