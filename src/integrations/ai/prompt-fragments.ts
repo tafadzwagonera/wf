@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { ResolutionHistory } from '../../common/types/agent.schema';
 import type { CodeIssue } from '../../common/types/review.schema';
-import { REVIEW_RISK_EXPOSURE } from '../../common/constant';
+import { MAX_PLAN_TOTAL_WRITE_TARGETS, MAX_PLAN_WRITE_TARGETS, REVIEW_RISK_EXPOSURE } from '../../common/constant';
 import { JSON_OUTPUT_RULES } from './json-output-rules';
 import { formatRunnerInvocation } from '../../common/utils/verification-commands';
 import type { PackageManager } from '../../common/utils/detect-repo-conventions';
@@ -91,6 +91,7 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
      consumer and list every copy point (raw schema, normalizer, derived types, docs) in the same
      step — a value that validates but is never read is a defect, not future-proofing.
    - For phased plans, assign each step to exactly one phase and require writable \`filePaths\` from \`affectedFiles\`; \`verifyAfter\` contains optional checkpoint commands, each registered as an effective enforced check in \`verification.targeted\`.
+   - Plan to write at most ${MAX_PLAN_WRITE_TARGETS} paths (specs, docs, manual tests and deletions count; files only read do not). If investigation shows more are needed, do not drop them: group them into phases[] of ${MAX_PLAN_WRITE_TARGETS} or fewer, each listing its \`filePaths\`. Give each phase a state-check \`verifyAfter\` (for example \`test -f <path>\`) and order the phases so each one leaves the tree green. Above ${MAX_PLAN_TOTAL_WRITE_TARGETS} total paths, say the source must be split.
    - Unsupported searches and searches for other repositories produce advisories: inspection is incomplete, not successful; registered checks remain enforced during implementation.
    - Plan a pure relocation as one scripted step: plain \`mv\` for the files, then a TypeScript-compiler script that rewrites import paths, and the agent fixes only what the script reports.
    - Pair every create or relocate step with an enforced \`test -f <path>\` / \`! test -e <old path>\` check in \`verification.targeted\`.
@@ -109,8 +110,7 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
      checkable from the diff. Omit \`intent\` for every other step.
    - When a step would add a field, flag, or parameter that tracks the same real-world state as an existing one
      ${consolidateStateGuidance}
-   - Three plan-quality rules each trigger one repair retry when a step trips them, and each has a waiver id for a
-     step that cannot comply. Write the passing wording up front:
+   - All blocking plan-quality violations share one repair retry. The rules below each have a waiver id for a step that cannot comply; the size rules cannot be waived. Write the passing wording up front:
      - \`needle-search-required\`: a removal or rename step naming a backticked term needs a \`verification.targeted\`
        entry with the removed or old term filled in (waive with this id).
        Example: step 'Remove \`OLD_FLAG\` from src/a.ts' paired with

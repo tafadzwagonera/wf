@@ -1166,7 +1166,10 @@ export class IssuePlanCommand extends CommandRunner {
 
     const formatted = violations.map(v => `[${v.ruleId}] ${v.message}`);
     reportPlanQualityViolations(formatted, 'Plan quality violations');
-    const qualityRisks = formatted.map((v): PlanRisk => ({ description: `[plan-quality] ${v}`, severity: 'medium' }));
+    const recorded = new Set((plan.risks ?? []).map(risk => risk.description));
+    const qualityRisks = formatted
+      .map((v): PlanRisk => ({ description: `[plan-quality] ${v}`, severity: 'medium' }))
+      .filter(risk => !recorded.has(risk.description));
     plan.risks = [...(plan.risks ?? []), ...qualityRisks];
   }
 }

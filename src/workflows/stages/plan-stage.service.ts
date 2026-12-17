@@ -87,7 +87,9 @@ interface PlanQualityViolations {
 const formatViolations = (violations: { ruleId: string; message: string }[]): string[] =>
   violations.map(v => `[${v.ruleId}] ${v.message}`);
 
-const advisoryRules = [DUPLICATE_RESOLVER_RULE_ID, 'legacy-phase-ownership', 'legacy-existence-check', 'search-scope-uninspected'];
+const advisoryRules = [
+  DUPLICATE_RESOLVER_RULE_ID, 'legacy-phase-ownership', 'legacy-existence-check', 'search-scope-uninspected',
+];
 const splitViolations = (violations: PlanQualityViolation[]): PlanQualityViolations => ({
   blocking: violations.filter(v => !advisoryRules.includes(v.ruleId)),
   advisory: violations.filter(v => advisoryRules.includes(v.ruleId)),
@@ -96,7 +98,7 @@ const splitViolations = (violations: PlanQualityViolation[]): PlanQualityViolati
 const assertNoCriticalViolations = (violations: PlanQualityViolation[]): void => {
   const criticalRules = [
     'search-scope', 'impossible-early-exit', 'pre-implementation-observation', 'phase-ownership',
-    'existence-check-required',
+    'existence-check-required', 'plan-size-ceiling',
   ];
   const critical = violations.filter(violation => criticalRules.includes(violation.ruleId));
   if (critical.length) throw createPlanQualityError(critical);

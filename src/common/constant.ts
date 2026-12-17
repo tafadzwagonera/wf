@@ -5,6 +5,8 @@ export const DEFAULT_OPENAI_MECHANICAL_MODEL = 'gpt-5.6-luna' as const;
 export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-pro' as const;
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-reasoner' as const;
 export const DEFAULT_FIDELITY_CONCURRENCY = 2;
+export const MAX_PLAN_WRITE_TARGETS = 15;
+export const MAX_PLAN_TOTAL_WRITE_TARGETS = 45;
 
 export const REVIEW_RISK_EXPOSURE = `a real user of the live system encounters the issue, \
 given how often the triggering input or state occurs in production, how many users reach it, \

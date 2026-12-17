@@ -1104,6 +1104,66 @@ describe('IssuePlanCommand', () => {
     exitSpy.mockRestore();
   });
 
+  it('does not duplicate plan-quality risks already recorded by the plan stage', async () => {
+    const { command, fetchStageService, planStageService } = await buildCommand();
+    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
+
+    fetchStageService.fetchArtifact.mockResolvedValue({
+      ticketKey: 'PROJ-1',
+      content: '# PROJ-1: Fix login\n\n## Description\n\nRestore auth flow',
+      path: '/tmp/.wf/repo-a/jira/PROJ-1.md',
+    });
+
+    const generatedPlan = {
+      action: 'fix' as const,
+      summary: 'Fix login',
+      estimatedComplexity: 'medium' as const,
+      steps: [{ description: 'Inspect auth' }],
+      affectedFiles: ['repo-a/src/auth.ts'],
+      affectedRepositories: ['repo-a'],
+      verification: {
+        targeted: [
+          {
+            id: 'non-allowlisted-command',
+            run: 'ruby -e "puts 1"',
+            policy: 'enforced' as const,
+          },
+        ],
+      },
+    };
+
+    const { validatePlanQuality } = require('../common/utils/plan-quality');
+    const violations = validatePlanQuality({ plan: generatedPlan as any });
+    const verificationAllowlistViolation = violations.find(v => v.ruleId === 'verification-allowlist');
+    const expectedRiskDescription = `[plan-quality] [${verificationAllowlistViolation?.ruleId}] ${verificationAllowlistViolation?.message}`;
+
+    planStageService.generatePlan.mockResolvedValue({
+      plan: {
+        ...generatedPlan,
+        risks: [{ description: expectedRiskDescription, severity: 'medium' }],
+      },
+    } as any);
+
+    const writeFileSpy = jest.spyOn(require('fs').promises, 'writeFile').mockResolvedValue(undefined);
+
+    await command.run([], { action: 'fix', ticketKey: 'PROJ-1', repos: ['repo-a'] });
+
+    expect(planStageService.generatePlan).toHaveBeenCalled();
+    expect(writeFileSpy).toHaveBeenCalled();
+    expect(exitSpy).not.toHaveBeenCalledWith(1);
+
+    const savedPlanContent = writeFileSpy.mock.calls[0][1] as string;
+    const savedPlan = JSON.parse(savedPlanContent);
+    expect(savedPlan.risks).toBeDefined();
+    const hasRisk = (r: { description: string }): boolean => r.description === expectedRiskDescription;
+    const matchingRisks = savedPlan.risks.filter(hasRisk);
+    expect(matchingRisks).toHaveLength(1);
+
+    consoleLogSpy.mockRestore();
+    exitSpy.mockRestore();
+  });
+
   it('rejects test guidance that conflicts with detected repo conventions', async () => {
     const { command, fetchStageService, planStageService } = await buildCommand();
     const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => {});

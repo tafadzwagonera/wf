@@ -24,10 +24,22 @@ Write the approved plan as a self-contained markdown file named `YYYY-MM-DD-<slu
 
 `ExitPlanMode`'s own result always says something like "You can now start coding" — that is generic tool boilerplate, not a signal specific to this workflow, and it does not override the instruction above. Treat it as noise; still write the dated plan file and stop.
 
+## Size the changeset first
+
+Before drafting, count the write targets. List the entry points, then send one low-cost read-only sub-agent per flow, using the same model rule as above. Each brief must ask for four items:
+
+- (a) the call chain with file:line citations and the exact quote of each cited line;
+- (b) every path the change would write, including callers, specs, docs, manual tests and deletions, but not files only read;
+- (c) a count of distinct paths;
+- (d) a recommended boundary, with evidence.
+
+Sub-agents count and cite but never decide the split. Re-read a sample of the cited lines, merge the lists, remove duplicates and use that merged count.
+
 ## Splitting large plans
 
-Split the approved plan into several standalone documents in the same directory when the changeset is large: it has several themes, it has independent phases that would each be a separate `wf issue` run, or it touches more than one repository. Keep a small, single-theme, single-repository plan as one document.
+Split the approved plan into several standalone documents in the same directory when the merged count exceeds 15 written paths: it has several themes, it has independent phases that would each be a separate `wf issue` run, or it touches more than one repository. Keep a small, single-theme, single-repository plan as one document.
 
+- **Ordered, self-contained documents of 15 written paths or fewer.** Each document leaves the tree green and has its own `Depends on` section. Its heading reads `Critical files (N written)`, with N at most 15.
 - **One document per theme or phase**, named `YYYY-MM-DD-<slug>.md`.
 - **One document per repository**, named `YYYY-MM-DD-<slug>-<repo>.md`, generated automatically whenever the plan touches more than one repository. Each repository document holds only the steps, files, and verification for that repository, and names the repository directory it must run in.
 - When a plan is split by both theme and repository, write one document per theme-repository pair and keep the same slug prefix so the files sort together.

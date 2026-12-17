@@ -1,7 +1,11 @@
 import type { PlanComplexity, PlanModelOutput, PlanRisk } from '../types/ai.schema';
 import { derivePlanRiskSeverity } from './plan-risk';
+import { buildWrittenPathSet } from './planned-paths';
 
-type EstimablePlan = Pick<PlanModelOutput, 'steps' | 'affectedFiles' | 'phases' | 'newRepositories'> & {
+type EstimablePlan = Pick<
+  PlanModelOutput,
+  'steps' | 'affectedFiles' | 'phases' | 'newRepositories' | 'affectedRepositories'
+> & {
   risks?: PlanRisk[] | null;
 };
 
@@ -15,7 +19,7 @@ const MAX_TARGETED_WRITES_FOR_LOW = 2;
 const MAX_STEPS_FOR_LOW = 5;
 
 const estimateSizeTier = (plan: EstimablePlan): PlanComplexity => {
-  const targetedWrites = plan.affectedFiles?.length ?? 0;
+  const targetedWrites = buildWrittenPathSet(plan.affectedFiles, plan.affectedRepositories ?? []).size;
   if (
     targetedWrites > MAX_TARGETED_WRITES_BEFORE_HIGH
     || (plan.phases?.length ?? 0) > 0

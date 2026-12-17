@@ -702,6 +702,12 @@ describe('planStepPrinciples', () => {
     expect(planStepPrinciples).toContain('exactly one phase');
     expect(planStepPrinciples).toContain('effective enforced');
   });
+  it('caps plan write targets at 15 and asks for phases above that', () => {
+    expect(planStepPrinciples).toContain('write at most 15');
+    expect(planStepPrinciples).toContain('phases[] of 15 or fewer');
+    expect(planStepPrinciples).toContain('test -f');
+    expect(planStepPrinciples).toContain('Above 45');
+  });
   it('plans relocations as one scripted step with existence checks', () => {
     expect(planStepPrinciples).toContain('Plan a pure relocation as one scripted step: plain `mv` for the files');
     expect(planStepPrinciples).toContain('a TypeScript-compiler script that rewrites import paths');
@@ -752,6 +758,12 @@ describe('planStepPrinciples', () => {
     expect(planStepPrinciples).toContain('read the cited lines as examples, not the full set');
     expect(planStepPrinciples).toContain('search the whole repository for the same body');
     expect(planStepPrinciples).toContain('name it in the\n     extraction step with the reason it is left alone');
+  });
+
+  it('says all blocking violations share one repair retry and size rules cannot be waived', () => {
+    expect(planStepPrinciples).toContain('share one repair retry');
+    expect(planStepPrinciples).toContain('size rules cannot be waived');
+    expect(planStepPrinciples).not.toContain('when a step trips them');
   });
 
   it.each([

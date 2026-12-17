@@ -55,7 +55,7 @@ Field notes:
 
 ## Step Quality Rules
 
-Four checks apply to plan steps (no-placeholders, the replacement-target rule, the needle rule, the call-assertion rule). Only `no-placeholders` is supplied by `writing-plans.skill.ts`'s `getQualityRules()`. `rename-target-required`, `needle-search-required` and `test-call-assertion-required` are enforced unconditionally by `src/common/utils/plan-quality.ts`, independent of this skill, and are not re-assessed by `plan-step-verification.service.ts`. The `test-driven-development` skill's `getQualityRules()` adds `tdd-red-green-labels` when that skill is listed in `stages.plan.skills`.
+Six checks apply to plans (no-placeholders, rename-target-required, needle-search-required, test-call-assertion-required, existence-check-required, plan-size-cap (with phase-size-cap, phase-file-coverage and plan-size-ceiling)). Only `no-placeholders` is supplied by `writing-plans.skill.ts`'s `getQualityRules()`. `rename-target-required`, `needle-search-required`, `test-call-assertion-required`, `existence-check-required` and `plan-size-cap` (with `phase-size-cap`, `phase-file-coverage` and `plan-size-ceiling`) are enforced unconditionally by `src/common/utils/plan-quality.ts`, independent of this skill, and are not re-assessed by `plan-step-verification.service.ts`. The `test-driven-development` skill's `getQualityRules()` adds `tdd-red-green-labels` when that skill is listed in `stages.plan.skills`.
 
 **(1) no-placeholders** — Step text must not match the `PLACEHOLDER_PATTERN` regex defined in `src/skills/writing-plans.skill.ts`. Write the actual before-and-after code change, not a description of intent. A step saying "add appropriate error handling" is rejected. A step saying "wrap the `readFile` call in a `try`/`catch` that returns `null` on `ENOENT`" is accepted.
 
@@ -69,7 +69,9 @@ The replacement-target rule accepts `→` and `->` as well as `to` and `into`; t
 
 **(5) existence-check-required** — Plan a pure relocation as one scripted step: plain `mv` for the files, then a TypeScript-compiler script that rewrites import paths, and the agent fixes only what the script reports. Pair every create or relocate step with an enforced `test -f` / `! test -e` check in `verification.targeted`; a `verification.waivers` entry with id `existence-check-required` suppresses it, and loaded plans only get the `legacy-existence-check` advisory.
 
-Each rule triggers one repair retry and only violations surviving the retry become `[plan-quality]` risks.
+**(6) plan-size-cap** — A plan writes at most 15 distinct paths. Counted paths are `affectedFiles` entries with status `found`, `to-create` or `to-delete`, plus bare-string entries; `not-found` entries and `affectedFilesContext` are excluded, and duplicates and repo-prefixed forms of one path count once. The size check emits four ids: `plan-size-cap` (more than 15 written paths and no phases), `phase-size-cap` (a phase whose written `filePaths` exceed 15; `not-found` paths do not count), `phase-file-coverage` (a written path in zero or several phases; skipped while `phase-ownership` reports a phase with missing or unknown files) and `plan-size-ceiling` (more than 45; critical, stops after the one repair retry). A plan above 15 must use `phases[]`, each with 15 or fewer `filePaths`, and each written path must sit in exactly one phase. Loaded plans get the `legacy-` prefixed form of each id as advisories.
+
+All blocking violations share one repair retry and only violations surviving the retry become `[plan-quality]` risks.
 
 ## Diff-Based Assessment
 

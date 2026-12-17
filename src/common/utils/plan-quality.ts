@@ -5,7 +5,7 @@ import { ValidationError } from '../errors/app.error';
 import type { SkillQualityRule } from '../../skills/skill.types';
 import type { PackageManager } from './detect-repo-conventions';
 import { formatRunnerInvocation, parseRunnerInvocation } from './verification-commands';
-import { buildPlannedPathSet, toFilePath } from './planned-paths';
+import { buildPlannedPathSet, buildWrittenPathSet, toFilePath } from './planned-paths';
 import { planStepDescriptions } from './plan-steps';
 import { detectDuplicateResolverViolations } from './plan-quality-duplicate-resolver';
 import { CliPresenter } from '../presentation/cli-presenter.service';
@@ -16,6 +16,7 @@ import { execFileSync } from 'node:child_process';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { filterVerificationStepsForRepo } from './verification-manifest';
+import { MAX_PLAN_TOTAL_WRITE_TARGETS, MAX_PLAN_WRITE_TARGETS } from '../constant';
 
 export interface PlanQualityViolation {
   ruleId: string;
@@ -647,8 +648,11 @@ const checkPhaseManifest = (args: PhaseManifestCheck): PlanQualityViolation[] =>
   ];
 };
 
-const detectPhaseManifestViolations = (plan: Partial<ResolutionPlan>, source: 'generated' | 'loaded'): PlanQualityViolation[] => {
-  const repositories = plan.affectedRepositories ?? [];
+const detectPhaseManifestViolations = (
+  plan: Partial<ResolutionPlan>,
+  source: 'generated' | 'loaded',
+  repositories: string[],
+): PlanQualityViolation[] => {
   const files = buildPlannedPathSet(plan.affectedFiles ?? [], repositories);
   const waivers = new Set(plan.verification?.waivers?.map(waiver => waiver.id));
   const checks = (plan.verification?.targeted ?? [])
@@ -743,9 +747,8 @@ const detectExistenceCheckViolations = (
     .map(({ requirement, missing }) => createViolation(ruleId, existenceViolationMessage(requirement, missing)));
 };
 
-const detectPhaseOwnershipViolations = (plan: Partial<ResolutionPlan>, source: 'generated' | 'loaded'): PlanQualityViolation[] => {
-  if (!plan.phases?.length) return [];
-  const indices = plan.phases.flatMap(phase => phase.stepIndices);
+const detectStepOwnershipViolations = (plan: Partial<ResolutionPlan>): PlanQualityViolation[] => {
+  const indices = (plan.phases ?? []).flatMap(phase => phase.stepIndices);
   const count = plan.steps?.length ?? 0;
   const duplicate = indices.filter((index, position) => indices.indexOf(index) !== position);
   const missing = Array.from({ length: count }, (_, index) => index).filter(index => !indices.includes(index));
@@ -754,7 +757,81 @@ const detectPhaseOwnershipViolations = (plan: Partial<ResolutionPlan>, source: '
     ...(duplicate.length ? [createViolation('phase-ownership', `duplicate step ownership: ${duplicate.join(', ')}`)] : []),
     ...(missing.length ? [createViolation('phase-ownership', `missing step ownership: ${missing.join(', ')}`)] : []),
     ...(outside.length ? [createViolation('phase-ownership', `step ownership out of range: ${outside.join(', ')}`)] : []),
-    ...detectPhaseManifestViolations(plan, source),
+  ];
+};
+
+const detectPhaseOwnershipViolations = (
+  plan: Partial<ResolutionPlan>,
+  source: 'generated' | 'loaded',
+  repositories: string[],
+): PlanQualityViolation[] => {
+  if (!plan.phases?.length) return [];
+  return [
+    ...detectStepOwnershipViolations(plan),
+    ...detectPhaseManifestViolations(plan, source, repositories),
+  ];
+};
+
+const countWriteTargets = (
+  plan: Partial<ResolutionPlan>, repositories: string[]
+): { total: number; perPhase: { label: string; count: number }[] } => {
+  const written = buildWrittenPathSet(plan.affectedFiles, repositories);
+  return {
+    total: written.size,
+    perPhase: (plan.phases ?? []).map(phase => ({
+      label: phase.label,
+      count: [...buildPlannedPathSet(phase.filePaths ?? [], repositories)].filter(file => written.has(file)).length,
+    })),
+  };
+};
+
+const legacyAware = (source: 'generated' | 'loaded', id: string): string => source === 'loaded' ? `legacy-${id}` : id;
+
+const detectPhaseCoverageViolations = (
+  plan: Partial<ResolutionPlan>, source: 'generated' | 'loaded', repositories: string[]
+): PlanQualityViolation[] => {
+  const phaseSets = (plan.phases ?? []).map(phase => buildPlannedPathSet(phase.filePaths ?? [], repositories));
+  const miscovered = [...buildWrittenPathSet(plan.affectedFiles, repositories)]
+    .filter(file => phaseSets.filter(set => set.has(file)).length !== 1);
+  return miscovered.length
+    ? [createViolation(legacyAware(source, 'phase-file-coverage'),
+        `every written path must sit in exactly one phase; fix: ${miscovered.join(', ')}`)]
+    : [];
+};
+
+const detectTotalSizeViolations = (
+  { total, hasPhases }: { total: number; hasPhases: boolean }, source: 'generated' | 'loaded'
+): PlanQualityViolation[] => [
+  ...(total > MAX_PLAN_WRITE_TARGETS && !hasPhases
+    ? [createViolation(legacyAware(source, 'plan-size-cap'),
+        `plan writes ${total} paths, above ${MAX_PLAN_WRITE_TARGETS}; `
+        + `group the writes into phases of ${MAX_PLAN_WRITE_TARGETS} or fewer`)]
+    : []),
+  ...(total > MAX_PLAN_TOTAL_WRITE_TARGETS
+    ? [createViolation(legacyAware(source, 'plan-size-ceiling'),
+        `plan writes ${total} paths, above ${MAX_PLAN_TOTAL_WRITE_TARGETS}; split the source into smaller plans`)]
+    : []),
+];
+
+const phaseManifestsResolved = (plan: Partial<ResolutionPlan>, repositories: string[]): boolean => {
+  const plannedFiles = buildPlannedPathSet(plan.affectedFiles ?? [], repositories);
+  return (plan.phases ?? []).every(phase => phase.filePaths !== undefined
+    && [...buildPlannedPathSet(phase.filePaths, repositories)].every(file => plannedFiles.has(file)));
+};
+
+const detectPlanSizeViolations = (
+  plan: Partial<ResolutionPlan>, { source, repositories }: { source: 'generated' | 'loaded'; repositories: string[] }
+): PlanQualityViolation[] => {
+  const { total, perPhase } = countWriteTargets(plan, repositories);
+  const hasPhases = Boolean(plan.phases?.length);
+  return [
+    ...detectTotalSizeViolations({ total, hasPhases }, source),
+    ...perPhase.filter(phase => phase.count > MAX_PLAN_WRITE_TARGETS)
+      .map(phase => createViolation(legacyAware(source, 'phase-size-cap'),
+        `${phase.label}: writes ${phase.count} paths, above ${MAX_PLAN_WRITE_TARGETS}; split the phase`)),
+    ...(hasPhases && phaseManifestsResolved(plan, repositories)
+      ? detectPhaseCoverageViolations(plan, source, repositories)
+      : []),
   ];
 };
 
@@ -762,13 +839,18 @@ const detectPhaseOwnershipViolations = (plan: Partial<ResolutionPlan>, source: '
 const validatePlanQuality = (params: ValidatePlanQualityParams): PlanQualityViolation[] => {
   const steps = planStepDescriptions(params.plan.steps ?? []);
 
+  const repositories = params.plan.affectedRepositories?.length
+    ? params.plan.affectedRepositories
+    : (params.affectedRepositories ?? []);
+
   return uniqueViolations([
     ...detectRenameViolations(steps, params.plan.verification),
     ...detectNeedleSearchViolations(steps, params.plan.verification),
     ...detectTestCallAssertionViolations(steps, params.plan.verification),
     ...detectShellUnsafeVerificationViolations(params.plan.verification),
     ...detectInvalidResultChecks(params.plan.verification),
-    ...detectPhaseOwnershipViolations(params.plan, params.source ?? 'generated'),
+    ...detectPhaseOwnershipViolations(params.plan, params.source ?? 'generated', repositories),
+    ...detectPlanSizeViolations(params.plan, { source: params.source ?? 'generated', repositories }),
     ...detectExistenceCheckViolations({
       steps,
       verification: params.plan.verification,

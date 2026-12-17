@@ -41,9 +41,21 @@ describe('estimatePlanComplexity', () => {
       expect(estimatePlanComplexity({ steps: [], phases: [], newRepositories: [] })).toBe('low');
     });
 
-    it('counts glob and object entries by length', () => {
+    it('counts glob and object entries as distinct written paths', () => {
       const affectedFiles = ['src/**/*.ts', { filePath: 'a.ts', status: 'found' as const }, 'b.ts'];
       expect(estimatePlanComplexity({ steps: [], affectedFiles })).toBe('medium');
+    });
+
+    it('counts distinct written paths, matching the plan size rules', () => {
+      const affectedFiles = [
+        ...files(10),
+        `repo-a/${files(1)[0]}`,
+        { filePath: 'gone.ts', status: 'not-found' as const },
+      ];
+      const plan = { steps: steps(6), affectedFiles, affectedRepositories: ['repo-a'] };
+
+      expect(estimatePlanComplexity(plan)).toBe('medium');
+      expect(estimatePlanComplexity({ ...plan, affectedFiles: [...affectedFiles, 'extra.ts'] })).toBe('high');
     });
   });
 

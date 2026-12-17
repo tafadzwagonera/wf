@@ -26,3 +26,18 @@ export const buildPlannedPathSet = (
   };
   return new Set(affectedFiles.map(entry => strip(toFilePath(entry))));
 };
+
+/**
+ * Builds a set of file paths the plan writes, skipping not-found entries and stripping repo prefixes.
+ *
+ * @param affectedFiles - The plan's declared affected files, if any
+ * @param affectedRepositories - Repository names used to strip path prefixes
+ * @returns Set of distinct repo-relative written file paths
+ */
+export const buildWrittenPathSet = (
+  affectedFiles: ResolutionPlan['affectedFiles'] | undefined,
+  affectedRepositories: string[]
+): Set<string> => buildPlannedPathSet(
+  (affectedFiles ?? []).filter(entry => typeof entry === 'string' || entry.status !== 'not-found'),
+  affectedRepositories
+);

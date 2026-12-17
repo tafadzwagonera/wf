@@ -938,6 +938,37 @@ describe('PlanStageService', () => {
     );
   });
 
+  it('retries once with the size feedback when a generated plan writes 16 paths without phases', async () => {
+    const { service, aiService } = await buildService();
+    const writes = (count: number) => Array.from({ length: count }, (_, index) => ({
+      filePath: `src/w${index}.ts`, status: 'to-create' as const,
+    }));
+    const mockGeneratePlan = aiService.generatePlan as jest.Mock;
+    mockGeneratePlan
+      .mockResolvedValueOnce({ ...mockPlan, affectedFiles: writes(16) })
+      .mockResolvedValueOnce({ ...mockPlan, affectedFiles: writes(15) });
+
+    await service.generatePlan('Ticket body', { action: 'fix' });
+
+    expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+    expect(mockGeneratePlan.mock.calls[1][2].planQualityFeedback).toEqual(expect.arrayContaining([
+      expect.stringMatching(/\[plan-size-cap\].*16/),
+    ]));
+  });
+
+  it('rejects a 46-path plan that survives one repair', async () => {
+    const { service, aiService } = await buildService();
+    const mockGeneratePlan = aiService.generatePlan as jest.Mock;
+    mockGeneratePlan.mockResolvedValue({
+      ...mockPlan,
+      affectedFiles: Array.from({ length: 46 }, (_, index) => ({ filePath: `src/w${index}.ts`, status: 'to-create' })),
+    });
+
+    await expect(service.generatePlan('Ticket body', { action: 'fix' })).rejects.toThrow('plan-size-ceiling');
+
+    expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects an impossible early-exit check that survives one repair', async () => {
     const { service, aiService } = await buildService();
     const mockGeneratePlan = aiService.generatePlan as jest.Mock;
@@ -1909,6 +1940,76 @@ describe('PlanStageService', () => {
       expect(artifact.plan.risks).toEqual(expect.arrayContaining([
         expect.objectContaining({ description: expect.stringContaining('legacy-phase-ownership') }),
       ]));
+    });
+
+    it('advises but does not throw for a loaded 153-path plan', async () => {
+      const { service } = await buildService();
+      const tempDir = createTempDir();
+      const ticketPath = path.join(tempDir, 'PROJ-SIZE-1.md');
+      fs.writeFileSync(ticketPath, '# PROJ-SIZE-1: Test');
+      const hash = hashPlanArtifactSources(['PROJ-SIZE-1']);
+      const createdAt = new Date('2026-04-16T00:00:00.000Z');
+      const planPath = path.join(tempDir, buildPlanArtifactFilename({ createdAt, hash, action: 'fix', format: 'json' }));
+      const affectedFiles = Array.from({ length: 153 }, (_, index) => ({ filePath: `src/f${index}.ts`, status: 'to-create' }));
+      fs.writeFileSync(planPath, JSON.stringify({ ...mockPlan, action: 'fix', affectedFiles }));
+      writePlanArtifactManifest(buildPlanArtifactManifest({
+        artifactPath: planPath, action: 'fix', format: 'json', hash, sourceName: 'PROJ-SIZE-1', sourceKind: 'ticket', createdAt,
+      }));
+
+      const artifact = await service.loadPlanArtifact(ticketPath);
+
+      expect(artifact.plan.risks).toEqual(expect.arrayContaining([
+        expect.objectContaining({ description: expect.stringContaining('legacy-plan-size-ceiling') }),
+      ]));
+    });
+
+    it('records legacy-plan-size-cap as a risk without throwing for a loaded 20-path plan', async () => {
+      const { service } = await buildService();
+      const tempDir = createTempDir();
+      const ticketPath = path.join(tempDir, 'PROJ-SIZE-2.md');
+      fs.writeFileSync(ticketPath, '# PROJ-SIZE-2: Test');
+      const hash = hashPlanArtifactSources(['PROJ-SIZE-2']);
+      const createdAt = new Date('2026-04-16T00:00:00.000Z');
+      const planPath = path.join(tempDir, buildPlanArtifactFilename({ createdAt, hash, action: 'fix', format: 'json' }));
+      const affectedFiles = Array.from({ length: 20 }, (_, index) => ({ filePath: `src/f${index}.ts`, status: 'to-create' }));
+      fs.writeFileSync(planPath, JSON.stringify({ ...mockPlan, action: 'fix', affectedFiles }));
+      writePlanArtifactManifest(buildPlanArtifactManifest({
+        artifactPath: planPath, action: 'fix', format: 'json', hash, sourceName: 'PROJ-SIZE-2', sourceKind: 'ticket', createdAt,
+      }));
+
+      const artifact = await service.loadPlanArtifact(ticketPath);
+
+      expect(artifact.plan.risks).toEqual(expect.arrayContaining([
+        expect.objectContaining({ description: expect.stringContaining('legacy-plan-size-cap') }),
+      ]));
+      expect(artifact.plan.risks?.some(r => r.description.includes('legacy-plan-size-ceiling'))).toBe(false);
+    });
+
+    it('records legacy phase size and coverage risks without throwing for a loaded phased plan', async () => {
+      const { service } = await buildService();
+      const tempDir = createTempDir();
+      const ticketPath = path.join(tempDir, 'PROJ-SIZE-3.md');
+      fs.writeFileSync(ticketPath, '# PROJ-SIZE-3: Test');
+      const hash = hashPlanArtifactSources(['PROJ-SIZE-3']);
+      const createdAt = new Date('2026-04-16T00:00:00.000Z');
+      const planPath = path.join(tempDir, buildPlanArtifactFilename({ createdAt, hash, action: 'fix', format: 'json' }));
+      const affectedFiles = Array.from({ length: 20 }, (_, index) => ({ filePath: `src/f${index}.ts`, status: 'to-create' }));
+      const filePaths = affectedFiles.slice(0, 16).map(entry => entry.filePath);
+      fs.writeFileSync(planPath, JSON.stringify({
+        ...mockPlan, action: 'fix', affectedFiles, phases: [{ label: 'Big', stepIndices: [0, 1], filePaths }],
+      }));
+      writePlanArtifactManifest(buildPlanArtifactManifest({
+        artifactPath: planPath, action: 'fix', format: 'json', hash, sourceName: 'PROJ-SIZE-3', sourceKind: 'ticket', createdAt,
+      }));
+
+      const artifact = await service.loadPlanArtifact(ticketPath);
+
+      expect(artifact.plan.risks).toEqual(expect.arrayContaining([
+        expect.objectContaining({ description: expect.stringContaining('legacy-phase-size-cap') }),
+        expect.objectContaining({ description: expect.stringContaining('legacy-phase-file-coverage') }),
+      ]));
+      expect(artifact.plan.risks?.some(r => r.description.includes('[phase-size-cap]'))).toBe(false);
+      expect(artifact.plan.risks?.some(r => r.description.includes('[phase-file-coverage]'))).toBe(false);
     });
 
     it('rejects a loaded checkpoint without effective registration', async () => {

@@ -35,6 +35,7 @@ describe('validatePlanQuality', () => {
 
     expect(result).toEqual(expect.arrayContaining([
       expect.objectContaining({ ruleId: 'phase-ownership', message: expect.stringContaining(message) }),
+      expect.objectContaining({ ruleId: 'phase-file-coverage', message: expect.stringContaining('src/a.ts') }),
     ]));
   });
 
@@ -49,6 +50,194 @@ describe('validatePlanQuality', () => {
     const messages = result.filter(violation => violation.ruleId === 'phase-ownership').map(violation => violation.message);
     expect(messages.join('\n')).toContain('src/unknown.ts');
     expect(messages.join('\n')).toContain('yarn lint');
+    expect(result.filter(violation => violation.ruleId === 'phase-file-coverage')).toEqual([]);
+  });
+
+  it('resolves phase-ownership repositories from params when the plan omits affectedRepositories', () => {
+    const buildPlan = (planRepositories?: string[]) => ({
+      steps: [{ description: 'First' }],
+      affectedFiles: [{ filePath: 'repo-a/src/a.ts', status: 'to-create' as const }],
+      phases: [{ label: 'One', stepIndices: [0], filePaths: ['src/a.ts'] }],
+      ...(planRepositories ? { affectedRepositories: planRepositories } : {}),
+    });
+
+    for (const planRepositories of [undefined, []]) {
+      const result = validatePlanQuality({ plan: buildPlan(planRepositories), affectedRepositories: ['repo-a'] });
+
+      expect(result.filter(violation => violation.ruleId === 'phase-ownership'
+        && violation.message.includes('unknown files'))).toEqual([]);
+      expect(result.filter(violation => violation.ruleId === 'phase-file-coverage')).toEqual([]);
+    }
+  });
+
+  describe('plan size rules', () => {
+    const toCreateEntries = (count: number, prefix = 'src/w'): { filePath: string; status: 'to-create' }[] =>
+      Array.from({ length: count }, (_, index) => ({ filePath: `${prefix}${index}.ts`, status: 'to-create' as const }));
+    const pathsOf = (entries: { filePath: string }[]): string[] => entries.map(entry => entry.filePath);
+    const sizeRuleIds = (plan: Parameters<typeof validatePlanQuality>[0]['plan'], source?: 'generated' | 'loaded'): string[] =>
+      validatePlanQuality({ plan, source })
+        .map(violation => violation.ruleId)
+        .filter(ruleId => /size|coverage/.test(ruleId));
+    const phaseOf = (label: string, filePaths: string[]) => ({ label, stepIndices: [], filePaths });
+
+    it('accepts 15 written paths without phases', () => {
+      expect(sizeRuleIds({ affectedFiles: toCreateEntries(15) })).toEqual([]);
+    });
+
+    it('rejects 16 written paths without phases with grouping guidance', () => {
+      const result = validatePlanQuality({ plan: { affectedFiles: toCreateEntries(16) } })
+        .filter(violation => violation.ruleId === 'plan-size-cap');
+
+      expect(result).toHaveLength(1);
+      expect(result[0].message).toContain('16');
+      expect(result[0].message).toContain('group the writes into phases of 15 or fewer');
+    });
+
+    it('accepts two phases of 10 covering all 20 paths', () => {
+      const entries = toCreateEntries(20);
+      const paths = pathsOf(entries);
+
+      expect(sizeRuleIds({
+        affectedFiles: entries,
+        phases: [phaseOf('One', paths.slice(0, 10)), phaseOf('Two', paths.slice(10))],
+      })).toEqual([]);
+    });
+
+    it('rejects a phase with 16 filePaths', () => {
+      const entries = toCreateEntries(16);
+
+      expect(sizeRuleIds({ affectedFiles: entries, phases: [phaseOf('Big', pathsOf(entries))] }))
+        .toEqual(['phase-size-cap']);
+    });
+
+    it('rejects a written path that sits in no phase', () => {
+      const entries = toCreateEntries(3);
+      const paths = pathsOf(entries);
+      const result = validatePlanQuality({ plan: {
+        affectedFiles: entries, phases: [phaseOf('One', paths.slice(0, 2))],
+      } }).filter(violation => violation.ruleId === 'phase-file-coverage');
+
+      expect(result).toHaveLength(1);
+      expect(result[0].message).toContain(paths[2]);
+    });
+
+    it('rejects a written path that sits in two phases', () => {
+      const entries = toCreateEntries(2);
+      const paths = pathsOf(entries);
+      const result = validatePlanQuality({ plan: {
+        affectedFiles: entries, phases: [phaseOf('One', paths), phaseOf('Two', [paths[0]])],
+      } }).filter(violation => violation.ruleId === 'phase-file-coverage');
+
+      expect(result).toHaveLength(1);
+      expect(result[0].message).toContain(paths[0]);
+    });
+
+    it('reports only phase-ownership when a phase has no filePaths', () => {
+      const result = validatePlanQuality({ plan: {
+        affectedFiles: toCreateEntries(20), phases: [{ label: 'one', stepIndices: [0] }],
+      } });
+
+      expect(result).toEqual(expect.arrayContaining([
+        expect.objectContaining({ ruleId: 'phase-ownership', message: expect.stringContaining('missing files') }),
+      ]));
+      expect(result.filter(violation => violation.ruleId === 'phase-file-coverage')).toEqual([]);
+    });
+
+    it('ignores not-found paths in per-phase counts', () => {
+      const entries = toCreateEntries(15);
+      const missing = toCreateEntries(2, 'src/missing').map(entry => ({ ...entry, status: 'not-found' as const }));
+
+      expect(sizeRuleIds({
+        affectedFiles: [...entries, ...missing],
+        phases: [phaseOf('One', [...pathsOf(entries), ...pathsOf(missing)])],
+      })).toEqual([]);
+    });
+
+    it('makes a 46-path plan critical', () => {
+      const result = validatePlanQuality({ plan: { affectedFiles: toCreateEntries(46) } })
+        .filter(violation => violation.ruleId === 'plan-size-ceiling');
+
+      expect(result).toHaveLength(1);
+      expect(result[0].message).toContain('split the source');
+    });
+
+    it('does not count not-found entries or affectedFilesContext paths', () => {
+      const plan = {
+        affectedFiles: [
+          ...toCreateEntries(15),
+          ...toCreateEntries(5, 'src/missing').map(entry => ({ ...entry, status: 'not-found' as const })),
+        ],
+        affectedFilesContext: pathsOf(toCreateEntries(5, 'src/ctx')),
+      } as unknown as Parameters<typeof validatePlanQuality>[0]['plan'];
+
+      expect(sizeRuleIds(plan)).toEqual([]);
+    });
+
+    it('counts a repo-prefixed and a bare form of the same file once', () => {
+      const entries = toCreateEntries(15);
+      const plan = {
+        affectedRepositories: ['repo-a'],
+        affectedFiles: [...entries, { filePath: `repo-a/${entries[0].filePath}`, status: 'to-create' as const }],
+      };
+
+      expect(sizeRuleIds(plan)).toEqual([]);
+    });
+
+    it('only advises with legacy ids for a loaded 153-path plan without phases', () => {
+      expect(sizeRuleIds({ affectedFiles: toCreateEntries(153) }, 'loaded'))
+        .toEqual(['legacy-plan-size-cap', 'legacy-plan-size-ceiling']);
+    });
+
+    it('counts a repo-prefixed duplicate inside a phase once', () => {
+      const entries = toCreateEntries(15);
+      const paths = pathsOf(entries);
+
+      expect(sizeRuleIds({
+        affectedRepositories: ['repo-a'],
+        affectedFiles: entries,
+        phases: [phaseOf('One', [...paths, `repo-a/${paths[0]}`])],
+      })).toEqual([]);
+    });
+
+    it('strips repo prefixes using params.affectedRepositories when the plan omits them', () => {
+      const entries = toCreateEntries(15);
+      const paths = pathsOf(entries);
+
+      const ruleIdsWithRepos = validatePlanQuality({
+        plan: {
+          affectedFiles: [...entries, { filePath: `repo-a/${entries[0].filePath}`, status: 'to-create' as const }],
+        },
+        affectedRepositories: ['repo-a'],
+      })
+        .map(violation => violation.ruleId)
+        .filter(ruleId => /size|coverage/.test(ruleId));
+
+      expect(ruleIdsWithRepos).not.toContain('plan-size-cap');
+      expect(ruleIdsWithRepos).not.toContain('plan-size-ceiling');
+
+      const ruleIdsWithEmptyRepos = validatePlanQuality({
+        plan: {
+          affectedFiles: [...entries, { filePath: `repo-a/${entries[0].filePath}`, status: 'to-create' as const }],
+          affectedRepositories: [],
+        },
+        affectedRepositories: ['repo-a'],
+      })
+        .map(violation => violation.ruleId)
+        .filter(ruleId => /size|coverage/.test(ruleId));
+
+      expect(ruleIdsWithEmptyRepos).not.toContain('plan-size-cap');
+      expect(ruleIdsWithEmptyRepos).not.toContain('plan-size-ceiling');
+
+      const ruleIdsNoRepoList = validatePlanQuality({
+        plan: {
+          affectedFiles: [...entries, { filePath: `repo-a/${entries[0].filePath}`, status: 'to-create' as const }],
+        },
+      })
+        .map(violation => violation.ruleId)
+        .filter(ruleId => /size|coverage/.test(ruleId));
+
+      expect(ruleIdsNoRepoList).toContain('plan-size-cap');
+    });
   });
 
   it.each([undefined, []])('accepts optional phase checkpoints: %s', verifyAfter => {
