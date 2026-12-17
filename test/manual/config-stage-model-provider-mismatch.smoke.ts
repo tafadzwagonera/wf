@@ -4,8 +4,8 @@
  * Run: nr test:manual config-stage-model-provider-mismatch.smoke
  *
  * Verifies:
- *   1. stages.review, implement.models.mechanical and planStepVerification mismatches exit non-zero
- *      with the mismatch message
+ *   1. stages.review, implement.models.mechanical, planStepVerification, designConformance, review.approval
+ *      and ai[] mismatches exit non-zero with the mismatch message and the config-path hint
  *   2. The command body never runs when config load fails
  *   3. Matching and inherited models load and exit 0
  */
@@ -18,7 +18,9 @@ import { createReporter, summarise } from './support/reporter';
 const distMainPath = path.join(__dirname, '../../dist/main.js');
 const { counts, pass, fail } = createReporter();
 
-type Scenario = { name: string; stages: string; expectedError?: RegExp };
+type Scenario = { name: string; stages: string; ai?: string; expectedError?: RegExp };
+
+const defaultAi = "[{ provider: 'anthropic', model: 'claude-sonnet-4-6', apiKey: 'k', default: true }, { provider: 'openai', model: 'gpt-5.4', apiKey: 'k' }]";
 
 const scenarios: Scenario[] = [
   {
@@ -43,14 +45,34 @@ const scenarios: Scenario[] = [
   },
   { name: 'matching explicit model', stages: "{ review: { provider: 'openai', model: 'gpt-5.4' } }" },
   { name: 'inherited model', stages: "{ review: { provider: 'openai' } }" },
+  {
+    name: 'ai[] entry mismatched model',
+    stages: '{}',
+    ai: "[{ provider: 'anthropic', model: 'claude-sonnet-4-6', apiKey: 'k', default: true }, { provider: 'openai', model: 'claude-sonnet-4-6', apiKey: 'k' }]",
+    expectedError: /model "claude-sonnet-4-6" does not match provider "openai"[\s\S]*Change ai\[1\]\.model or ai\[1\]\.provider so they match\./,
+  },
+  {
+    name: 'designConformance explicit provider mismatch',
+    stages: "{ implement: { provider: 'anthropic', designConformance: { provider: 'openai', model: 'claude-sonnet-4-6' } } }",
+    expectedError: /Change stages\.implement\.designConformance\.model or stages\.implement\.designConformance\.provider so they match\./,
+  },
+  {
+    name: 'designConformance model-only mismatch against the implement provider',
+    stages: "{ implement: { provider: 'anthropic', designConformance: { model: 'gpt-5.4' } } }",
+    expectedError: /model "gpt-5\.4" does not match provider "anthropic"[\s\S]*Change stages\.implement\.designConformance\.model or stages\.implement\.provider so they match\./,
+  },
+  {
+    name: 'review.approval model-only mismatch',
+    stages: "{ review: { provider: 'anthropic', approval: { model: 'gpt-5.4' } } }",
+    expectedError: /Change stages\.review\.approval\.model or stages\.review\.provider so they match\./,
+  },
 ];
 
-const writeConfig = (repoDir: string, stages: string): void => {
+const writeConfig = (repoDir: string, scenario: Scenario): void => {
   const config = [
     'module.exports = {',
-    "  ai: [{ provider: 'anthropic', model: 'claude-sonnet-4-6', apiKey: 'k', default: true },",
-    "        { provider: 'openai', model: 'gpt-5.4', apiKey: 'k' }],",
-    `  stages: ${stages},`,
+    `  ai: ${scenario.ai ?? defaultAi},`,
+    `  stages: ${scenario.stages},`,
     '};',
   ].join('\n');
   fs.writeFileSync(path.join(repoDir, 'wf.config.js'), config);
@@ -67,11 +89,11 @@ const runCowsay = (tempRoot: string, repoDir: string): CowsayRun => {
   return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };
 };
 
-const createRepo = (tempRoot: string, name: string, stages: string): string => {
+const createRepo = (tempRoot: string, name: string, scenario: Scenario): string => {
   const repoDir = path.join(tempRoot, name);
   fs.mkdirSync(repoDir, { recursive: true });
   execFileSync('git', ['init', '-q'], { cwd: repoDir });
-  writeConfig(repoDir, stages);
+  writeConfig(repoDir, scenario);
   return repoDir;
 };
 
@@ -88,7 +110,7 @@ const assertAccepted = (scenario: Scenario, run: CowsayRun): void => {
 };
 
 const runScenario = (tempRoot: string, scenario: Scenario, index: number): CowsayRun => {
-  const run = runCowsay(tempRoot, createRepo(tempRoot, `repo-${index}`, scenario.stages));
+  const run = runCowsay(tempRoot, createRepo(tempRoot, `repo-${index}`, scenario));
   if (scenario.expectedError) assertRejected(scenario, run);
   else assertAccepted(scenario, run);
   return run;
