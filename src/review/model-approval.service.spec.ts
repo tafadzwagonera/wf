@@ -3,13 +3,20 @@ import { Test } from '@nestjs/testing';
 import { AiService } from '../integrations/ai/ai.service';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import { appendToLogFile } from '../common/logger/log-file-writer';
+import { normalizeWfConfig } from '../config/wf-config-loader';
 import { ModelApprovalService } from './model-approval.service';
 
 jest.mock('../common/logger/log-file-writer', () => ({ appendToLogFile: jest.fn() }));
 
 const mockAppendToLogFile = appendToLogFile as jest.Mock;
 
-type ReviewConfig = { provider?: string; backend?: string; approval?: Record<string, string> };
+type ReviewConfig = {
+  provider?: string;
+  backend?: string;
+  model?: string;
+  approval?: Record<string, string>;
+  ai?: Array<{ provider: string; backend?: string }>;
+};
 
 const createMockConfigService = (review: ReviewConfig) => ({
   get: jest.fn((key: string) => {
@@ -17,6 +24,8 @@ const createMockConfigService = (review: ReviewConfig) => ({
       'stages.review.approval': review.approval,
       'stages.review.provider': review.provider,
       'stages.review.backend': review.backend,
+      'stages.review.model': review.model,
+      'ai.providers': review.ai,
     };
     return values[key];
   }),
@@ -49,6 +58,41 @@ describe('ModelApprovalService', () => {
     it('reports configured only when stages.review.approval is set', async () => {
       expect((await createService({ approval: { model: 'claude-x' } })).isConfigured()).toBe(true);
       expect((await createService({})).isConfigured()).toBe(false);
+    });
+
+    it('resolves the approval provider backend from a ConfigService built by normalizeWfConfig', async () => {
+      mockExecute.mockResolvedValue({ content: '{"approved":true}' });
+      const realConfigService = new ConfigService(normalizeWfConfig({
+        ai: [
+          { provider: 'anthropic', apiKey: 'k', model: 'claude-sonnet-5-5', backend: 'cli', default: true },
+          { provider: 'openai', apiKey: 'k', model: 'gpt-4o', backend: 'standard' },
+        ],
+        stages: {
+          review: {
+            provider: 'anthropic',
+            approval: { provider: 'openai', model: 'gpt-4o' },
+          },
+        },
+      }));
+      const module = await Test.createTestingModule({
+        providers: [
+          ModelApprovalService,
+          { provide: AiService, useValue: { execute: mockExecute } },
+          { provide: StageAgentService, useValue: { runApprovalPrompt: mockRunApprovalPrompt } },
+          { provide: ConfigService, useValue: realConfigService },
+        ],
+      }).compile();
+      const service = module.get(ModelApprovalService);
+
+      await service.decide(decideParams);
+
+      expect(mockExecute).toHaveBeenCalledTimes(1);
+      expect(mockExecute.mock.calls[0][0]).toMatchObject({
+        stage: 'review',
+        provider: 'openai',
+        model: 'gpt-4o',
+      });
+      expect(mockRunApprovalPrompt).not.toHaveBeenCalled();
     });
 
     it('falls back to the review provider and backend when only a model is set', async () => {
@@ -114,28 +158,79 @@ describe('ModelApprovalService', () => {
 
     it('routes a backend-only cli approval to the review provider through the stage agent', async () => {
       mockRunApprovalPrompt.mockResolvedValue({ content: '{"approved":true}' });
-      const service = await createService({ provider: 'anthropic', backend: 'standard', approval: { backend: 'cli' } });
+      const service = await createService({ provider: 'anthropic', backend: 'standard', model: 'claude-x', approval: { backend: 'cli' } });
 
       await service.decide(decideParams);
 
       expect(mockRunApprovalPrompt.mock.calls).toHaveLength(1);
       expect(mockRunApprovalPrompt.mock.calls[0][0]).toMatchObject({
-        providerOverride: 'anthropic', backendOverride: 'cli',
+        providerOverride: 'anthropic', backendOverride: 'cli', modelOverride: 'claude-x',
       });
-      expect(mockRunApprovalPrompt.mock.calls[0][0]).not.toHaveProperty('modelOverride');
       expect(mockExecute.mock.calls).toHaveLength(0);
     });
 
     it('routes a backend-only standard approval to the review provider through aiService.execute', async () => {
       mockExecute.mockResolvedValue({ content: '{"approved":true}' });
-      const service = await createService({ provider: 'anthropic', approval: { backend: 'standard' } });
+      const service = await createService({ provider: 'anthropic', model: 'claude-x', approval: { backend: 'standard' } });
 
       await service.decide(decideParams);
 
       expect(mockExecute.mock.calls).toHaveLength(1);
-      expect(mockExecute.mock.calls[0][0]).toMatchObject({ stage: 'review', provider: 'anthropic' });
-      expect(mockExecute.mock.calls[0][0]).not.toHaveProperty('model');
+      expect(mockExecute.mock.calls[0][0]).toMatchObject({ stage: 'review', provider: 'anthropic', model: 'claude-x' });
       expect(mockRunApprovalPrompt.mock.calls).toHaveLength(0);
+    });
+
+    it('uses explicit approval provider and model, ignoring review model', async () => {
+      mockExecute.mockResolvedValue({ content: '{"approved":true}' });
+      const service = await createService({
+        provider: 'anthropic', model: 'claude-x', approval: { provider: 'openai', model: 'gpt-4o', backend: 'standard' },
+      });
+
+      await service.decide(decideParams);
+
+      expect(mockExecute.mock.calls).toHaveLength(1);
+      expect(mockExecute.mock.calls[0][0]).toMatchObject({ provider: 'openai', model: 'gpt-4o' });
+    });
+
+    it('uses the approval provider ai[].backend when approval names a different provider', async () => {
+      mockExecute.mockResolvedValue({ content: '{"approved":true}' });
+      const service = await createService({
+        provider: 'anthropic',
+        backend: 'cli',
+        approval: { provider: 'openai', model: 'gpt-4o' },
+        ai: [
+          { provider: 'anthropic', backend: 'cli' },
+          { provider: 'openai', backend: 'standard' },
+        ],
+      });
+
+      await service.decide(decideParams);
+
+      expect(mockExecute.mock.calls).toHaveLength(1);
+      expect(mockExecute.mock.calls[0][0]).toMatchObject({ stage: 'review', provider: 'openai', model: 'gpt-4o' });
+      expect(mockRunApprovalPrompt.mock.calls).toHaveLength(0);
+    });
+
+    it('falls back to the shared review default backend when the approval provider has no ai[].backend', async () => {
+      mockRunApprovalPrompt.mockResolvedValue({ content: '{"approved":true}' });
+      const service = await createService({
+        provider: 'anthropic',
+        backend: 'cli',
+        approval: { provider: 'openai', model: 'gpt-4o' },
+        ai: [
+          { provider: 'anthropic', backend: 'cli' },
+          { provider: 'openai' },
+        ],
+      });
+
+      await service.decide(decideParams);
+
+      expect(mockRunApprovalPrompt.mock.calls).toHaveLength(1);
+      expect(mockRunApprovalPrompt.mock.calls[0][0]).toMatchObject({
+        backendOverride: 'agent',
+        providerOverride: 'openai',
+      });
+      expect(mockExecute.mock.calls).toHaveLength(0);
     });
   });
 
@@ -177,29 +272,64 @@ describe('ModelApprovalService', () => {
       expect(messages[0]).toContain('model=review-stage-default');
       expect(messages[0]).toContain('backend=cli');
       expect(messages[0]).not.toContain('undefined');
-      expect(mockRunApprovalPrompt.mock.calls).toHaveLength(1);
+      expect(mockRunApprovalPrompt).toHaveBeenCalledTimes(1);
       expect(mockRunApprovalPrompt.mock.calls[0][0]).toMatchObject({
         providerOverride: 'anthropic', backendOverride: 'cli',
       });
+      expect(mockRunApprovalPrompt.mock.calls[0][0].modelOverride).toBeUndefined();
     });
 
-    it('logs provider-model-only approval with default backend label', async () => {
-      mockExecute.mockResolvedValue({ content: '{"approved":true}' });
+    it('logs approval with different provider using resolved backend when ai[].backend is unset', async () => {
+      mockRunApprovalPrompt.mockResolvedValue({ content: '{"approved":true}' });
       const service = await createService({
-        provider: 'anthropic', approval: { provider: 'openai', model: 'gpt-4o' },
+        provider: 'anthropic',
+        approval: { provider: 'openai', model: 'gpt-4o' },
+        ai: [
+          { provider: 'anthropic', backend: 'cli' },
+          { provider: 'openai' },
+        ],
       });
 
       await service.decide(decideParams);
 
       const messages = mockAppendToLogFile.mock.calls.map(call => call[1]);
       expect(messages[0]).toContain('review-stage.approval_started');
-      expect(messages[0]).toContain('backend=default');
+      expect(messages[0]).toContain('backend=agent');
+      expect(messages[0]).toContain('provider=openai');
       expect(messages[0]).toContain('model=gpt-4o');
       expect(messages[0]).not.toContain('undefined');
-      expect(mockExecute.mock.calls).toHaveLength(1);
-      expect(mockExecute.mock.calls[0][0]).toMatchObject({
-        stage: 'review', provider: 'openai', model: 'gpt-4o',
+      expect(mockRunApprovalPrompt.mock.calls).toHaveLength(1);
+      expect(mockRunApprovalPrompt.mock.calls[0][0]).toMatchObject({
+        providerOverride: 'openai', backendOverride: 'agent', modelOverride: 'gpt-4o',
       });
+    });
+
+    it.each([
+      ['google', 'gemini-x'],
+      ['deepseek', 'deepseek-x'],
+    ])('logs and routes a %s approval with no ai[].backend as standard', async (provider, model) => {
+      mockExecute.mockResolvedValue({ content: '{"approved":true}' });
+      const service = await createService({
+        provider: 'anthropic',
+        backend: 'cli',
+        approval: { provider, model },
+        ai: [
+          { provider: 'anthropic', backend: 'cli' },
+          { provider },
+        ],
+      } as ReviewConfig);
+
+      await service.decide(decideParams);
+
+      const messages = mockAppendToLogFile.mock.calls.map(call => call[1]);
+      expect(messages[0]).toContain('review-stage.approval_started');
+      expect(messages[0]).toContain(`provider=${provider}`);
+      expect(messages[0]).toContain(`model=${model}`);
+      expect(messages[0]).toContain('backend=standard');
+      expect(messages[0]).not.toContain('backend=agent');
+      expect(mockExecute.mock.calls).toHaveLength(1);
+      expect(mockExecute.mock.calls[0][0]).toMatchObject({ stage: 'review', provider, model });
+      expect(mockRunApprovalPrompt.mock.calls).toHaveLength(0);
     });
 
     it.each([

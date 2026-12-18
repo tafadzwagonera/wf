@@ -12,7 +12,10 @@ import {
 } from '../common/types/design-conformance.schema';
 import type { AIRequest } from '../common/types/ai.schema';
 import type { DesignConformanceFinding } from '../common/types/design-conformance.schema';
-import type { WfAiProviderName, WfBackendMode, WfImplementStageConfig } from '../common/types/config.schema';
+import type {
+  WfAiProviderConfig, WfAiProviderName, WfBackendMode, WfImplementStageConfig,
+} from '../common/types/config.schema';
+import { resolveNestedBlockBackend } from '../config/nested-block-backend';
 import type { UiDesignScreenshot } from '../common/types/ui-design-screenshot';
 import { sliceHeadTail } from './plan-step-evidence-budget';
 
@@ -154,8 +157,22 @@ export class UiDesignScreenshotConformanceService {
   private resolveTarget(cfg: DesignConformanceConfig): ConformanceTarget {
     const implementProvider = this.configService.get<WfAiProviderName>('stages.implement.provider');
     const provider = cfg.provider ?? (cfg.model ? implementProvider : undefined);
-    const backend = cfg.backend ?? this.configService.get<WfBackendMode>('stages.implement.backend');
+    const backend = this.resolveBackend(cfg, implementProvider);
+    appendToLogFile(
+      'INFO',
+      `design-check.backend provider=${provider ?? 'implement'} model=${cfg.model ?? 'unset'} backend=${backend}`,
+      LOG_CONTEXT,
+    );
     return { provider, model: cfg.model, backend };
+  }
+
+  private resolveBackend(cfg: DesignConformanceConfig, implementProvider: WfAiProviderName | undefined) {
+    return resolveNestedBlockBackend({
+      stageName: 'implement',
+      block: cfg,
+      stage: { provider: implementProvider, backend: this.configService.get<WfBackendMode>('stages.implement.backend') },
+      providers: this.configService.get<WfAiProviderConfig[]>('ai.providers') ?? [],
+    });
   }
 
   private resolveEffectiveProvider(target: ConformanceTarget): WfAiProviderName {

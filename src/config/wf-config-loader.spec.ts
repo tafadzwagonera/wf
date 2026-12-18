@@ -6,6 +6,11 @@ import { ValidationError } from '../common/utils/errors';
 import { DEFAULT_OPENAI_MODEL } from '../common/constant';
 import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
 import { restoreEnv, withEnv } from '../common/testing/env';
+import { appendToLogFile } from '../common/logger/log-file-writer';
+
+jest.mock('../common/logger/log-file-writer', () => ({ appendToLogFile: jest.fn() }));
+
+const mockAppendToLogFile = appendToLogFile as jest.Mock;
 
 describe('wf-config-loader', () => {
   const tempRoots: string[] = [];
@@ -1512,6 +1517,83 @@ describe('wf-config-loader', () => {
     ])('rejects %s', (_label, approval) => {
       expect(() => normalizeWithApproval(approval)).toThrow(ValidationError);
     });
+
+    it('rejects an approval agent backend on an unsupported provider', () => {
+      expect(() =>
+        normalizeWithApproval({ provider: 'google', model: 'gemini-2.5-pro', backend: 'agent' })
+      ).toThrow(ValidationError);
+      expect(() =>
+        normalizeWithApproval({ provider: 'google', model: 'gemini-2.5-pro', backend: 'agent' })
+      ).toThrow(/review\.approval\.backend 'agent' is unsupported for provider "google"/);
+    });
+
+    it('accepts an approval cli backend on the inherited anthropic provider', () => {
+      const normalized = normalizeWithApproval({ backend: 'cli' });
+      expect(normalized.stages?.review?.approval).toEqual({ backend: 'cli' });
+    });
+  });
+
+  describe('implement nested block backend rules', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    const normalizeWithNestedBlock = (
+      blockName: string, block: unknown, implementProvider: 'anthropic' | 'google' = 'anthropic',
+    ) =>
+      normalizeWfConfig({
+        ai: [
+          { provider: 'anthropic', apiKey: 'key', model: 'claude-3', default: implementProvider === 'anthropic' },
+          { provider: 'google', apiKey: 'gemini-key', model: 'gemini-2.5-pro', default: implementProvider === 'google' },
+          { provider: 'openai', apiKey: 'openai-key', model: 'gpt-4.1' },
+        ],
+        stages: {
+          implement: {
+            provider: implementProvider,
+            ...(implementProvider === 'google' && { backend: 'standard' as const }),
+            [blockName]: block as never,
+          },
+        },
+      });
+
+    it.each([
+      ['planStepVerification', 'agent'],
+      ['planStepVerification', 'cli'],
+      ['designConformance', 'agent'],
+      ['designConformance', 'cli'],
+    ])('rejects %s backend %s on a provider that cannot run agents', (blockName, backend) => {
+      const run = () => normalizeWithNestedBlock(blockName, { provider: 'google', model: 'gemini-2.5-pro', backend });
+      expect(run).toThrow(ValidationError);
+      expect(run).toThrow(
+        new RegExp(`stages\\.implement\\.${blockName}\\.backend '${backend}' is unsupported for provider "google"`),
+      );
+    });
+
+    it.each(['planStepVerification', 'designConformance'])(
+      'rejects a %s backend on the implement provider when the block names no provider',
+      blockName => {
+        const run = () => normalizeWithNestedBlock(blockName, { backend: 'cli' }, 'google');
+        expect(run).toThrow(/stages\.implement\.\w+\.backend 'cli' is unsupported for provider "google"/);
+      },
+    );
+
+    it('rejects a designConformance backend even when the check is not enabled', () => {
+      const run = () => normalizeWithNestedBlock(
+        'designConformance', { enabled: false, provider: 'google', model: 'gemini-2.5-pro', backend: 'cli' },
+      );
+      expect(run).toThrow(/stages\.implement\.designConformance\.backend 'cli' is unsupported/);
+    });
+
+    it.each([
+      ['planStepVerification', { provider: 'google', model: 'gemini-2.5-pro', backend: 'standard' }],
+      ['designConformance', { provider: 'google', model: 'gemini-2.5-pro', backend: 'standard' }],
+      ['planStepVerification', { provider: 'openai', model: 'gpt-4.1', backend: 'cli' }],
+      ['designConformance', { provider: 'openai', model: 'gpt-4.1', backend: 'cli' }],
+      ['planStepVerification', { backend: 'cli' }],
+      ['designConformance', { backend: 'agent' }],
+      ['planStepVerification', { provider: 'google', model: 'gemini-2.5-pro' }],
+    ])('accepts a valid %s block %j', (blockName, block) => {
+      const normalized = normalizeWithNestedBlock(blockName, block);
+      expect(normalized.stages?.implement?.[blockName as 'planStepVerification']).toEqual(block);
+    });
   });
 
   describe('planStepVerification config', () => {
@@ -1687,6 +1769,295 @@ describe('wf-config-loader', () => {
       await initializeWfConfig(cwd2);
 
       expect((getLoadedWfConfig() as any).tracker).toBe('github');
+    });
+  });
+
+  describe('documented backend and model inheritance rules', () => {
+    it('rejects a stage provider that is missing from ai[]', () => {
+      expect(() =>
+        normalizeWfConfig({
+          ai: [{ provider: 'anthropic', model: 'claude-sonnet-5-5', default: true }],
+          stages: {
+            review: { provider: 'openai' },
+          },
+        })
+      ).toThrow(/not configured in ai\[\]/);
+    });
+
+    it('a stage with no model takes its provider ai[] model', () => {
+      const config = normalizeWfConfig({
+        ai: [{ provider: 'anthropic', model: 'claude-sonnet-5-5', default: true }],
+        stages: {
+          review: { provider: 'anthropic' },
+        },
+      });
+
+      expect(config.stages.review?.model).toBe('claude-sonnet-5-5');
+    });
+
+    it('generate stage with no backend resolves to agent', () => {
+      const config = normalizeWfConfig({
+        ai: [{ provider: 'anthropic', model: 'claude-sonnet-5-5', default: true }],
+        stages: {
+          generate: { provider: 'anthropic' },
+        },
+      });
+
+      expect(config.stages.generate?.backend).toBe('agent');
+    });
+  });
+
+  describe('ai[].backend inheritance', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+      mockAppendToLogFile.mockClear();
+    });
+
+    it.each(['anthropic', 'openai'])('accepts ai[].backend agent on %s and resolves plan to agent', provider => {
+      const models = {
+        anthropic: 'claude-sonnet-5-5',
+        openai: 'gpt-4o',
+      } as const;
+
+      const config = normalizeWfConfig({
+        ai: [
+          {
+            provider: provider as 'anthropic' | 'openai',
+            apiKey: 'k',
+            model: models[provider as 'anthropic' | 'openai'],
+            backend: 'agent',
+            default: true,
+          },
+        ],
+        stages: {
+          plan: { provider: provider as 'anthropic' | 'openai' },
+        },
+      });
+
+      expect(config.stages.plan?.backend).toBe('agent');
+      expect(config.ai.providers[0].backend).toBe('agent');
+    });
+
+    it('plan, implement, review and generate stages inherit ai[].backend when stage backend is omitted', () => {
+      const config = normalizeWfConfig({
+        ai: [
+          {
+            provider: 'anthropic',
+            model: 'claude-sonnet-5-5',
+            backend: 'cli',
+            default: true,
+          },
+        ],
+        stages: {
+          plan: { provider: 'anthropic' },
+          implement: { provider: 'anthropic' },
+          review: { provider: 'anthropic' },
+          generate: { provider: 'anthropic' },
+        },
+      });
+
+      expect(config.stages.plan?.backend).toBe('cli');
+      expect(config.stages.implement?.backend).toBe('cli');
+      expect(config.stages.review?.backend).toBe('cli');
+      expect(config.stages.generate?.backend).toBe('cli');
+    });
+
+    it('stage backend overrides ai[].backend', () => {
+      const config = normalizeWfConfig({
+        ai: [
+          {
+            provider: 'anthropic',
+            model: 'claude-sonnet-5-5',
+            backend: 'cli',
+            default: true,
+          },
+        ],
+        stages: {
+          plan: { provider: 'anthropic', backend: 'agent' },
+        },
+      });
+
+      expect(config.stages.plan?.backend).toBe('agent');
+    });
+
+    it('commit stage resolves to standard, ignoring ai[].backend', () => {
+      const config = normalizeWfConfig({
+        ai: [
+          {
+            provider: 'anthropic',
+            model: 'claude-sonnet-5-5',
+            backend: 'cli',
+            default: true,
+          },
+        ],
+        stages: {
+          commit: { provider: 'anthropic' },
+        },
+      });
+
+      expect(config.stages.commit?.backend).toBe('standard');
+      expect(mockAppendToLogFile).toHaveBeenCalled();
+      expect(mockAppendToLogFile.mock.calls).toContainEqual([
+        'DEBUG',
+        'config.normalize commit ignores ai backend cli; using standard',
+        'wf-config',
+      ]);
+    });
+
+    it('does not log an ignored ai backend for a plan stage on the same provider', () => {
+      normalizeWfConfig({
+        ai: [
+          {
+            provider: 'anthropic',
+            model: 'claude-sonnet-5-5',
+            backend: 'cli',
+            default: true,
+          },
+        ],
+        stages: {
+          plan: { provider: 'anthropic' },
+        },
+      });
+
+      const ignoredBackendCalls = mockAppendToLogFile.mock.calls.filter(
+        call => typeof call[1] === 'string' && call[1].includes('ignores ai backend')
+      );
+      expect(ignoredBackendCalls).toHaveLength(0);
+    });
+
+    it('rejects an explicit commit cli backend even when ai[].backend is cli', () => {
+      expect(() =>
+        normalizeWfConfig({
+          ai: [{ provider: 'anthropic', apiKey: 'k', model: 'claude-sonnet-4-6', backend: 'cli', default: true }],
+          stages: { commit: { provider: 'anthropic', backend: 'cli' } },
+        })
+      ).toThrow(/commit.*does not support.*cli/i);
+
+      const ignoredBackendCalls = mockAppendToLogFile.mock.calls.filter(
+        call => typeof call[1] === 'string' && call[1].includes('ignores ai backend')
+      );
+      expect(ignoredBackendCalls).toHaveLength(0);
+    });
+
+    it('rejects an explicit commit agent backend', () => {
+      expect(() =>
+        normalizeWfConfig({
+          ai: [{ provider: 'anthropic', apiKey: 'k', model: 'claude-sonnet-5-5', default: true }],
+          stages: { commit: { provider: 'anthropic', backend: 'agent' } },
+        })
+      ).toThrow(/commit.*does not support.*agent/i);
+    });
+
+    it('rejects ai[].backend agent for unsupported providers', () => {
+      expect(() =>
+        normalizeWfConfig({
+          ai: [
+            {
+              provider: 'google',
+              backend: 'agent',
+            },
+          ],
+        })
+      ).toThrow(/ai\[0\]\.backend/);
+    });
+
+    it('rejects ai[].backend cli for unsupported providers', () => {
+      expect(() =>
+        normalizeWfConfig({
+          ai: [
+            {
+              provider: 'google',
+              backend: 'cli',
+            },
+          ],
+        })
+      ).toThrow(/ai\[0\]\.backend 'cli' is unsupported for provider "google"/);
+    });
+
+    it('rejects an explicit stage cli backend on google', () => {
+      expect(() =>
+        normalizeWfConfig({
+          ai: [
+            {
+              provider: 'google',
+              apiKey: 'gemini-key',
+              model: 'gemini-2.5-pro',
+              default: true,
+            },
+          ],
+          stages: {
+            plan: {
+              provider: 'google',
+              backend: 'cli',
+            },
+          },
+        })
+      ).toThrow(/plan stage with backend: 'cli' is unsupported for provider "google"/);
+    });
+
+    it('rejects an implement stage cli backend on google', () => {
+      const run = () => normalizeWfConfig({
+        ai: [{ provider: 'google', apiKey: 'gemini-key', model: 'gemini-2.5-pro', default: true }],
+        stages: { implement: { provider: 'google', backend: 'cli' } },
+      });
+      expect(run).toThrow(ValidationError);
+      expect(run).toThrow(/implement stage with backend: 'cli' is unsupported for provider "google"/);
+    });
+
+    it('plan on anthropic cli and review on google standard inherit their respective backends', () => {
+      const config = normalizeWfConfig({
+        ai: [
+          {
+            provider: 'anthropic',
+            model: 'claude-sonnet-5-5',
+            backend: 'cli',
+            default: true,
+          },
+          {
+            provider: 'google',
+            model: 'gemini-2.5-pro',
+            backend: 'standard',
+          },
+        ],
+        stages: {
+          plan: { provider: 'anthropic' },
+          review: { provider: 'google' },
+        },
+      });
+
+      expect(config.stages.plan?.backend).toBe('cli');
+      expect(config.stages.review?.backend).toBe('standard');
+    });
+
+    it('normalized ai provider includes backend field', () => {
+      const config = normalizeWfConfig({
+        ai: [
+          {
+            provider: 'anthropic',
+            model: 'claude-sonnet-5-5',
+            backend: 'cli',
+            default: true,
+          },
+          {
+            provider: 'openai',
+            model: 'gpt-4o',
+          },
+        ],
+      });
+
+      expect(config.ai.providers[0].backend).toBe('cli');
+      expect(config.ai.providers[1].backend).toBeUndefined();
+    });
+
+    it('leaves a stage without a stages block undefined when ai[].backend is set', () => {
+      const config = normalizeWfConfig({
+        ai: [{ provider: 'anthropic', apiKey: 'k', model: 'claude-sonnet-5-5', backend: 'cli', default: true }],
+        stages: { plan: { provider: 'anthropic' } },
+      });
+
+      expect(config.stages.plan?.backend).toBe('cli');
+      expect(config.stages.review).toBeUndefined();
+      expect(config.stages.implement).toBeUndefined();
     });
   });
 });

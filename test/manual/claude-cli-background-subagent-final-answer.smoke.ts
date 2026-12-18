@@ -17,7 +17,9 @@
  * Teardown: the harness temp root, including the transcript, is removed.
  */
 import { createReporter, summarise } from './support/reporter';
-import { DESCRIPTION, FINAL_ANSWER, NARRATION, runBackgroundScenario } from './support/background-subagent-scenario';
+import {
+  DESCRIPTION, FINAL_ANSWER, NARRATION, runBackgroundScenario, type BackgroundRun,
+} from './support/background-subagent-scenario';
 
 const { counts, pass, fail } = createReporter();
 
@@ -26,23 +28,25 @@ const check = (condition: boolean, message: string, detail?: string): void => {
   else fail(message, detail);
 };
 
-const main = (): void => {
-  console.log('\n Background sub-agent report logs the final answer\n');
-  const { exitCode, output, agentLog } = runBackgroundScenario({
-    prefix: 'wf-bg-subagent-final-',
-    summary: 'short',
-    transcript: [
-      { text: NARRATION, stopReason: 'tool_use' },
-      { text: FINAL_ANSWER, stopReason: 'end_turn' },
-    ],
-  });
-
+const checkFinalAnswerRun = ({ exitCode, output, agentLog }: BackgroundRun): void => {
   check(exitCode === 0, 'issue:review exits 0', output.slice(-600));
   check(agentLog.includes(`[claude-cli] Sub-agent report (${DESCRIPTION}):\n${FINAL_ANSWER}`),
     'agent log holds the final answer as the report', agentLog.slice(-800));
   check(!agentLog.includes(NARRATION), 'agent log does not contain the narration', agentLog.slice(-800));
   check(!output.includes('Sub-agent report') && !output.includes(NARRATION),
     'stdout carries no sub-agent report or narration', output.slice(-600));
+};
+
+const main = (): void => {
+  console.log('\n Background sub-agent report logs the final answer\n');
+  checkFinalAnswerRun(runBackgroundScenario({
+    prefix: 'wf-bg-subagent-final-',
+    summary: 'short',
+    transcript: [
+      { text: NARRATION, stopReason: 'tool_use' },
+      { text: FINAL_ANSWER, stopReason: 'end_turn' },
+    ],
+  }));
   summarise(counts);
 };
 

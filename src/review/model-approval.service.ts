@@ -9,7 +9,8 @@ import {
   reviewApprovalResponseSchema,
   type CodeIssue,
 } from '../common/types/review.schema';
-import type { WfAiProviderName, WfBackendMode, WfReviewApprovalConfig } from '../common/types/config.schema';
+import type { WfAiProviderConfig, WfAiProviderName, WfBackendMode, WfReviewApprovalConfig } from '../common/types/config.schema';
+import { isAgentProvider, resolveNestedBlockBackend } from '../config/nested-block-backend';
 
 const LOG_CONTEXT = 'review-stage';
 
@@ -25,9 +26,6 @@ type ReplyRun = { prompt: string; repoDir?: string; target: ApprovalTarget };
 type DecideParams = { issues: CodeIssue[]; diff: string; repoDir?: string };
 
 type ApprovalDecision = { approved: boolean; approvalReason?: string };
-
-const isAgentProvider = (provider: WfAiProviderName | undefined): provider is 'anthropic' | 'openai' =>
-  provider === 'anthropic' || provider === 'openai';
 
 const isStageBackend = (backend: WfBackendMode | undefined): boolean => backend === 'agent' || backend === 'cli';
 
@@ -75,9 +73,21 @@ export class ModelApprovalService {
     const reviewProvider = this.configService.get<WfAiProviderName>('stages.review.provider');
     return {
       provider: cfg?.provider ?? reviewProvider,
-      model: cfg?.model,
-      backend: cfg?.backend ?? this.configService.get<WfBackendMode>('stages.review.backend'),
+      model: cfg?.model ?? (cfg?.provider ? undefined : this.configService.get<string>('stages.review.model')),
+      backend: this.resolveApprovalBackend(cfg, reviewProvider),
     };
+  }
+
+  private resolveApprovalBackend(
+    cfg: WfReviewApprovalConfig | undefined,
+    reviewProvider: WfAiProviderName | undefined,
+  ): WfBackendMode | undefined {
+    return resolveNestedBlockBackend({
+      stageName: 'review',
+      block: cfg,
+      stage: { provider: reviewProvider, backend: this.configService.get<WfBackendMode>('stages.review.backend') },
+      providers: this.configService.get<WfAiProviderConfig[]>('ai.providers') ?? [],
+    });
   }
 
   private async requestDecision(params: DecideParams, target: ApprovalTarget): Promise<ApprovalDecision> {

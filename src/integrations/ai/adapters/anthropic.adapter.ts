@@ -35,15 +35,36 @@ const buildAnthropicClientConfig = (apiKey: string): ConstructorParameters<typeo
   return { apiKey, fetch: fetchImpl };
 };
 
+const alwaysRestrictedFamilies = ['fable', 'mythos'];
+
+const firstRestrictedVersionByFamily = new Map<string, readonly [major: number, minor: number]>([
+  ['opus', [4, 7]],
+  ['sonnet', [5, 0]],
+  ['haiku', [5, 0]],
+]);
+
+const MAX_MINOR_VERSION_DIGITS = 2;
+
+const parseMinorVersion = (part: string): number =>
+  part.length > MAX_MINOR_VERSION_DIGITS ? 0 : Number.parseInt(part || '0', 10);
+
 /**
  * Returns true for models that reject non-default sampling parameters.
- * Anthropic adaptive-thinking-only models (Opus 4.7+, Sonnet 5+, Fable, Mythos)
+ * Anthropic adaptive-thinking-only models (Opus 4.7+, Sonnet 5+, Haiku 5+, Fable, Mythos)
  * reject temperature, top_p, and top_k — passing any value causes a 400 error.
  * @param model - The model identifier string
  * @returns Whether temperature is restricted for this model
  */
-const isTemperatureRestricted = (model: string): boolean =>
-  /^claude-(opus-4-[7-9]|opus-[5-9]|sonnet-[5-9]|fable-|mythos-)/.test(model);
+const isTemperatureRestricted = (model: string): boolean => {
+  const [vendor, family = '', majorPart = '', minorPart = ''] = model.slice(model.lastIndexOf('.') + 1).split('-');
+  if (vendor !== 'claude') return false;
+  if (alwaysRestrictedFamilies.includes(family)) return true;
+  const firstRestricted = firstRestrictedVersionByFamily.get(family);
+  const major = Number.parseInt(majorPart, 10);
+  if (!firstRestricted || Number.isNaN(major)) return false;
+  const [firstMajor, firstMinor] = firstRestricted;
+  return major > firstMajor || (major === firstMajor && parseMinorVersion(minorPart) >= firstMinor);
+};
 
 /**
  * Largest max_tokens the SDK accepts on a non-streaming request. It derives an expected

@@ -19,6 +19,7 @@ type MockConfig = {
   target?: { provider?: string; model?: string; backend?: string };
   implementProvider?: string;
   implementBackend?: string;
+  aiProviders?: { provider: string; backend?: string }[];
   withStageAgent?: boolean;
 };
 
@@ -31,6 +32,7 @@ const createMockConfigService = (cfg: MockConfig = {}): ConfigService => {
       : { enabled: cfg.enabled ?? true, maxScreenshots: cfg.maxScreenshots, ...cfg.target },
     'stages.implement.provider': cfg.implementProvider,
     'stages.implement.backend': cfg.implementBackend,
+    'ai.providers': cfg.aiProviders,
   };
   return { get: jest.fn((key: string) => values[key]) } as unknown as ConfigService;
 };
@@ -90,7 +92,7 @@ describe('UiDesignScreenshotConformanceService', () => {
 
   it('uses designConformance provider and model when both are set', async () => {
     const { service, aiService } = createService({
-      target: { provider: 'openai', model: 'gpt-custom' },
+      target: { provider: 'openai', model: 'gpt-custom', backend: 'standard' },
     });
 
     await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
@@ -466,6 +468,35 @@ describe('UiDesignScreenshotConformanceService', () => {
       await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
 
       expect(aiService.execute).toHaveBeenCalledTimes(1);
+      expect(stageAgent.runScreenshotPrompt).not.toHaveBeenCalled();
+    });
+
+    it('uses the ai entry backend when designConformance names another provider', async () => {
+      const { service, aiService, stageAgent } = createService({
+        implementProvider: 'anthropic',
+        implementBackend: 'standard',
+        aiProviders: [{ provider: 'openai', backend: 'cli' }],
+        target: { provider: 'openai', model: 'gpt-5.6-luna' },
+      });
+
+      await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
+
+      expect(aiService.execute).not.toHaveBeenCalled();
+      const call = stageAgent.runScreenshotPrompt.mock.calls[0][0];
+      expect(call.backendOverride).toBe('cli');
+      expect(call.providerOverride).toBe('openai');
+    });
+
+    it('skips the implement stage backend when designConformance names another provider', async () => {
+      const { service, aiService, stageAgent } = createService({
+        implementProvider: 'anthropic',
+        implementBackend: 'cli',
+        target: { provider: 'openai', model: 'gpt-5.6-luna' },
+      });
+
+      await service.check({ paths: ['/d/a.png'], diff: sampleDiff, changedFiles: ['src/a.vue'] });
+
+      expect(aiService.execute).not.toHaveBeenCalled();
       expect(stageAgent.runScreenshotPrompt).not.toHaveBeenCalled();
     });
 

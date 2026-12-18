@@ -1396,6 +1396,81 @@ describe('IssueReviewCommand', () => {
       );
     });
 
+    it('previews the agent backend as an OpenAI Agents SDK run when review backend is agent on openai', async () => {
+      const { command, dryRunPreview } = await buildCommand();
+      (command as any).configService.get = jest.fn((key: string, fallback?: unknown) => {
+        if (key === 'stages.review.backend') return 'agent';
+        if (key === 'stages.review.provider') return 'openai';
+        if (key === 'ai.provider') return 'openai';
+        return fallback;
+      });
+
+      await command.run([], { dryRun: true });
+
+      expect(dryRunPreview.previewApiCall).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'AGENT',
+          endpoint: '@openai/agents',
+          platform: 'OpenAI Agents SDK',
+        })
+      );
+    });
+
+    it('resolves the dry-run preview backend with the shared review default', async () => {
+      const { command, dryRunPreview } = await buildCommand();
+      const mockGet = jest.fn((_key: string, fallback?: unknown) => fallback);
+      (command as any).configService.get = mockGet;
+
+      await command.run([], { dryRun: true });
+
+      const backendCall = mockGet.mock.calls.find(([key]) => key === 'stages.review.backend');
+      expect(backendCall?.[1]).toBe('agent');
+      expect(dryRunPreview.previewApiCall).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'AGENT',
+          endpoint: '@anthropic-ai/claude-agent-sdk',
+          platform: 'Claude Agent SDK',
+        })
+      );
+    });
+
+    it('notes the unsupported provider instead of an agent preview', async () => {
+      const { command, dryRunPreview } = await buildCommand();
+      const mockGet = jest.fn((key: string, fallback?: unknown) => {
+        if (key === 'ai.provider') return 'google';
+        return fallback;
+      });
+      (command as any).configService.get = mockGet;
+
+      await command.run([], { dryRun: true });
+
+      expect(mockGet.mock.calls.length).toBeGreaterThan(0);
+      expect(dryRunPreview.previewApiCall.mock.calls.some(([arg]) => arg.method === 'AGENT')).toBe(false);
+      expect(dryRunPreview.showSkipped.mock.calls).toHaveLength(1);
+      expect(dryRunPreview.showSkipped.mock.calls[0][0]).toMatch(
+        /review backend "agent" needs provider anthropic or openai \(got google\)/
+      );
+    });
+
+    it('notes the unsupported provider instead of a cli preview', async () => {
+      const { command, dryRunPreview } = await buildCommand();
+      const mockGet = jest.fn((key: string, fallback?: unknown) => {
+        if (key === 'ai.provider') return 'google';
+        if (key === 'stages.review.backend') return 'cli';
+        return fallback;
+      });
+      (command as any).configService.get = mockGet;
+
+      await command.run([], { dryRun: true });
+
+      expect(mockGet.mock.calls.length).toBeGreaterThan(0);
+      expect(dryRunPreview.previewApiCall.mock.calls.some(([arg]) => arg.method === 'CLI')).toBe(false);
+      expect(dryRunPreview.showSkipped.mock.calls).toHaveLength(1);
+      expect(dryRunPreview.showSkipped.mock.calls[0][0]).toMatch(
+        /review backend "cli" needs provider anthropic or openai \(got google\)/
+      );
+    });
+
     it('shows a cached ticket review as skipped during dry run', async () => {
       const { command, dryRunPreview } = await buildCommand();
 

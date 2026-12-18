@@ -69,7 +69,7 @@ type SupportedStageName = StageBackendDefaultStageName;
 type SupportedModelStageName = Exclude<SupportedStageName, 'implement'>;
 const modelStageNames = ['plan', 'review', 'generate', 'commit'] as const satisfies readonly SupportedModelStageName[];
 
-const agentSupportedProviders = new Set<WfAiProviderName>(['anthropic', 'openai']);
+const stageBackendProviders = new Set<WfAiProviderName>(['anthropic', 'openai']);
 
 export interface NormalizedWfConfig {
   tracker: 'jira' | 'github' | 'bitbucket';
@@ -553,7 +553,7 @@ const assertStageTargetProviderIsConfigured = (
 const resolveStageTargetModel = (
   stageName: SupportedStageName,
   stageTarget: WfAiStageTargetConfig,
-  configuredProvidersByName: Map<WfAiProviderName, { model: string }>
+  configuredProvidersByName: Map<WfAiProviderName, { model: string; backend?: WfBackendMode }>
 ): string => {
   const providerConfig = configuredProvidersByName.get(stageTarget.provider);
   const model = stageTarget.model ?? providerConfig?.model;
@@ -570,27 +570,48 @@ const resolveStageTargetModel = (
 const buildInvalidStageBackendError = (stageName: SupportedStageName, backend: WfBackendMode): ValidationError =>
   new ValidationError(`Invalid wf config: ${stageName} stage does not support backend "${backend}".`);
 
-const buildUnsupportedAgentStageProviderError = (
+const buildUnsupportedStageBackendProviderError = (
   stageName: SupportedStageName,
-  provider: WfAiProviderName
+  provider: WfAiProviderName,
+  backend: WfBackendMode
 ): ValidationError =>
   new ValidationError(
-    `Invalid wf config: ${stageName} stage with backend: 'agent' is unsupported for provider "${provider}".`
+    `Invalid wf config: ${stageName} stage with backend: '${backend}' is unsupported for provider "${provider}".`
   );
 
-const resolveStageTargetBackend = (
+const validateResolvedStageBackend = (
   stageName: SupportedStageName,
-  stageTarget: WfAiStageTargetConfig
-): WfBackendMode => {
-  const backend: WfBackendMode = stageTarget.backend ?? resolveDefaultStageBackend(stageName);
-
+  backend: WfBackendMode,
+  provider: WfAiProviderName
+): void => {
   if (backend !== 'standard' && !isAgentSupportedStage(stageName)) {
     throw buildInvalidStageBackendError(stageName, backend);
   }
 
-  if (backend === 'agent' && !agentSupportedProviders.has(stageTarget.provider)) {
-    throw buildUnsupportedAgentStageProviderError(stageName, stageTarget.provider);
+  if (backend !== 'standard' && !stageBackendProviders.has(provider)) {
+    throw buildUnsupportedStageBackendProviderError(stageName, provider, backend);
   }
+};
+
+const logIgnoredProviderBackend = (stageName: SupportedStageName, providerBackend?: WfBackendMode): void => {
+  if (!providerBackend || providerBackend === 'standard') return;
+
+  const msg = `config.normalize ${stageName} ignores ai backend ${providerBackend}; using standard`;
+  appendToLogFile('DEBUG', msg, 'wf-config');
+};
+
+const resolveStageTargetBackend = (
+  stageName: SupportedStageName,
+  stageTarget: WfAiStageTargetConfig,
+  providerBackend?: WfBackendMode
+): WfBackendMode => {
+  const agentSupported = isAgentSupportedStage(stageName);
+  const inheritedBackend = agentSupported ? providerBackend : undefined;
+  if (!agentSupported && !stageTarget.backend) logIgnoredProviderBackend(stageName, providerBackend);
+
+  const backend: WfBackendMode = stageTarget.backend ?? inheritedBackend ?? resolveDefaultStageBackend(stageName);
+
+  validateResolvedStageBackend(stageName, backend, stageTarget.provider);
 
   return backend;
 };
@@ -599,7 +620,7 @@ type StageTargetInput = {
   stageName: SupportedStageName;
   stageTarget?: WfAiStageTargetConfig;
   configuredProviderNames: Set<WfAiProviderName>;
-  configuredProvidersByName: Map<WfAiProviderName, { model: string }>;
+  configuredProvidersByName: Map<WfAiProviderName, { model: string; backend?: WfBackendMode }>;
 };
 
 type ImplementStageInput = {
@@ -640,7 +661,8 @@ const normalizeStageTarget = ({
   assertStageTargetProviderIsConfigured(stageName, stageTarget, configuredProviderNames);
   if (stageTarget.model) validateProviderModelMatch(stageTarget.provider, stageTarget.model);
   const model = resolveStageTargetModel(stageName, stageTarget, configuredProvidersByName);
-  const backend = resolveStageTargetBackend(stageName, stageTarget);
+  const providerBackend = configuredProvidersByName.get(stageTarget.provider)?.backend;
+  const backend = resolveStageTargetBackend(stageName, stageTarget, providerBackend);
   return buildNormalizedStageTarget(stageTarget, model, backend);
 };
 
@@ -704,6 +726,9 @@ const normalizeImplementStageConfig = (
 ): NormalizedImplementStageConfig | undefined => {
   if (!implementStageConfig || !implementTarget) return undefined;
   validateImplementStageModels(implementStageConfig, implementTarget.provider);
+  const { planStepVerification, designConformance } = implementStageConfig;
+  validateNestedBlockBackend('stages.implement.planStepVerification', planStepVerification, implementTarget.provider);
+  validateNestedBlockBackend('stages.implement.designConformance', designConformance, implementTarget.provider);
   return {
     ...resolveImplementStageTargetConfig(implementStageConfig, implementTarget),
     ...buildImplementStageOptionalFields(implementStageConfig),
@@ -739,12 +764,27 @@ const validateReviewApprovalModel = (
   validateProviderModelMatch(approval.provider ?? reviewProvider, approval.model);
 };
 
+const validateNestedBlockBackend = (
+  blockPath: string,
+  block: { provider?: WfAiProviderName; backend?: WfBackendMode } | undefined,
+  stageProvider: WfAiProviderName
+): void => {
+  if (!block?.backend || block.backend === 'standard') return;
+  const provider = block.provider ?? stageProvider;
+  if (!stageBackendProviders.has(provider)) {
+    throw new ValidationError(
+      `Invalid wf config: ${blockPath}.backend '${block.backend}' is unsupported for provider "${provider}".`
+    );
+  }
+};
+
 const normalizeReviewStageConfig = (
   reviewConfig: WfReviewStageConfig | undefined,
   reviewTarget: NormalizedAiStageTargetConfig | undefined
 ): NormalizedReviewStageConfig | undefined => {
   if (!reviewTarget) return undefined;
   validateReviewApprovalModel(reviewConfig, reviewTarget.provider);
+  validateNestedBlockBackend('review.approval', reviewConfig?.approval, reviewTarget.provider);
   const normalized: NormalizedReviewStageConfig = { ...reviewTarget };
   if (reviewConfig?.approval) normalized.approval = reviewConfig.approval;
   if (reviewConfig?.maxDiffLength !== undefined) normalized.maxDiffLength = reviewConfig.maxDiffLength;
@@ -783,6 +823,17 @@ const assertProviderDefaultRules = (
   }
 };
 
+const assertProviderBackendRules = (providers: NormalizedAiProviderConfig[]): void => {
+  for (let index = 0; index < providers.length; index += 1) {
+    const provider = providers[index];
+    if (provider.backend !== undefined && provider.backend !== 'standard' && !stageBackendProviders.has(provider.provider)) {
+      throw new ValidationError(
+        `Invalid wf config: ai[${index}].backend '${provider.backend}' is unsupported for provider "${provider.provider}".`
+      );
+    }
+  }
+};
+
 const selectActiveProvider = (
   providers: NormalizedAiProviderConfig[],
   defaultProviders: NormalizedAiProviderConfig[]
@@ -797,18 +848,25 @@ const getProviderConfig = (
   providerName: WfAiProviderName
 ): NormalizedAiProviderConfig | undefined => providers.find(provider => provider.provider === providerName);
 
-const buildConfiguredProviderLookup = (providers: NormalizedAiProviderConfig[]): {
+const buildConfiguredProviderLookup = (
+  providers: NormalizedAiProviderConfig[]
+): {
   configuredProviderNames: Set<WfAiProviderName>;
-  configuredProvidersByName: Map<WfAiProviderName, { model: string }>;
+  configuredProvidersByName: Map<WfAiProviderName, { model: string; backend?: WfBackendMode }>;
 } => ({
   configuredProviderNames: new Set(providers.map(provider => provider.provider)),
-  configuredProvidersByName: new Map(providers.map(provider => [provider.provider, { model: provider.model }])),
+  configuredProvidersByName: new Map(
+    providers.map(provider => [
+      provider.provider,
+      { model: provider.model, backend: provider.backend },
+    ])
+  ),
 });
 
 const buildAiStageTargets = (
   validatedConfig: WfConfig,
   configuredProviderNames: Set<WfAiProviderName>,
-  configuredProvidersByName: Map<WfAiProviderName, { model: string }>
+  configuredProvidersByName: Map<WfAiProviderName, { model: string; backend?: WfBackendMode }>
 ): Partial<Record<SupportedModelStageName, NormalizedAiStageTargetConfig>> =>
   modelStageNames.reduce(
     (result, stageName) =>
@@ -821,7 +879,7 @@ const addStageTarget = (
   validatedConfig: WfConfig,
   stageName: SupportedModelStageName,
   configuredProviderNames: Set<WfAiProviderName>,
-  configuredProvidersByName: Map<WfAiProviderName, { model: string }>
+  configuredProvidersByName: Map<WfAiProviderName, { model: string; backend?: WfBackendMode }>
 ): Partial<Record<SupportedModelStageName, NormalizedAiStageTargetConfig>> => {
   const stageTarget = normalizeStageTarget({
     stageName,
@@ -835,7 +893,7 @@ const addStageTarget = (
 const resolveImplementStageTarget = (
   validatedConfig: WfConfig,
   configuredProviderNames: Set<WfAiProviderName>,
-  configuredProvidersByName: Map<WfAiProviderName, { model: string }>
+  configuredProvidersByName: Map<WfAiProviderName, { model: string; backend?: WfBackendMode }>
 ): NormalizedAiStageTargetConfig | undefined => {
   const implementStageConfig = validatedConfig.stages?.implement;
   return implementStageConfig
@@ -899,7 +957,7 @@ const buildNormalizedStagesFromAiStages = (
   aiStages: Partial<Record<SupportedModelStageName, NormalizedAiStageTargetConfig>>,
   validatedConfig: WfConfig,
   configuredProviderNames: Set<WfAiProviderName>,
-  configuredProvidersByName: Map<WfAiProviderName, { model: string }>
+  configuredProvidersByName: Map<WfAiProviderName, { model: string; backend?: WfBackendMode }>
 ): NormalizedStages => ({
   aiStages,
   normalizedPlanStage: normalizePlanStageConfig(validatedConfig.stages?.plan, aiStages.plan),
@@ -914,7 +972,7 @@ const buildNormalizedStagesFromAiStages = (
 const buildNormalizedStages = (
   validatedConfig: WfConfig,
   configuredProviderNames: Set<WfAiProviderName>,
-  configuredProvidersByName: Map<WfAiProviderName, { model: string }>
+  configuredProvidersByName: Map<WfAiProviderName, { model: string; backend?: WfBackendMode }>
 ): NormalizedStages => buildNormalizedStagesFromAiStages(
   buildAiStageTargets(validatedConfig, configuredProviderNames, configuredProvidersByName),
   validatedConfig, configuredProviderNames, configuredProvidersByName
@@ -998,6 +1056,7 @@ const buildNormalizedProviderContext = (
   const providers = inputProviders.map(normalizeProvider);
   const defaultProviders = getDefaultProviders(providers);
   assertProviderDefaultRules(providers, defaultProviders);
+  assertProviderBackendRules(providers);
   return { providers, activeProvider: selectActiveProvider(providers, defaultProviders) };
 };
 

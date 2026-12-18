@@ -221,6 +221,62 @@ describe('AnthropicAdapter', () => {
       expect(args?.temperature).toBeUndefined();
     });
 
+    it.each([
+      'claude-haiku-5-5',
+      'claude-haiku-5',
+      'claude-opus-5-5',
+      'claude-sonnet-5-5',
+      'claude-opus-10',
+      'claude-sonnet-10',
+      'claude-opus-4-10',
+      'us.anthropic.claude-haiku-5-5-v1:0',
+    ])('omits temperature for later restricted model %s', async restrictedModel => {
+      const adapter = createAdapter();
+      const mockCreate = jest.fn().mockResolvedValue({
+        content: [{ type: 'text', text: 'ok' }],
+        usage: { input_tokens: 10, output_tokens: 5 },
+      });
+
+      (adapter as unknown as { client: Anthropic }).client = {
+        messages: { create: mockCreate },
+      } as unknown as Anthropic;
+      (adapter as unknown as { model: string }).model = restrictedModel;
+      (adapter as unknown as { maxTokens: number }).maxTokens = 4096;
+
+      await adapter.execute({ prompt: 'hello', temperature: 0 });
+
+      const args = mockCreate.mock.calls[0]?.[0];
+      expect(args?.model).toBe(restrictedModel);
+      expect(args?.temperature).toBeUndefined();
+    });
+
+    it.each([
+      'claude-haiku-4-5-20251001',
+      'claude-opus-4-1-20250805',
+      'claude-opus-4-20250514',
+      'claude-opus-4-6',
+      'claude-sonnet-4-6',
+      'claude-3-5-sonnet-20241022',
+      'us.anthropic.claude-sonnet-4-6-v1:0',
+    ])('keeps temperature for unrestricted model %s', async unrestrictedModel => {
+      const adapter = createAdapter();
+      const mockCreate = jest.fn().mockResolvedValue({
+        content: [{ type: 'text', text: 'ok' }],
+        usage: { input_tokens: 10, output_tokens: 5 },
+      });
+
+      (adapter as unknown as { client: Anthropic }).client = {
+        messages: { create: mockCreate },
+      } as unknown as Anthropic;
+      (adapter as unknown as { model: string }).model = unrestrictedModel;
+      (adapter as unknown as { maxTokens: number }).maxTokens = 4096;
+
+      await adapter.execute({ prompt: 'hello', temperature: 0 });
+
+      const args = mockCreate.mock.calls[0]?.[0];
+      expect(args?.temperature).toBe(0);
+    });
+
     it('includes temperature for non-restricted models', async () => {
       const adapter = createAdapter();
       const mockCreate = jest.fn().mockResolvedValue({

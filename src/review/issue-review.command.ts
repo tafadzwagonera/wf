@@ -30,6 +30,7 @@ import { resolveCustomSourcePath } from '../common/utils/custom-source';
 import { dedupeRepoDirs, dedupeRepoInputs } from '../common/utils/dedupe-repo-dirs';
 import { resolveExistingRepoDir } from '../common/utils/repo-resolution';
 import { initializeWfConfig } from '../config/wf-config-loader';
+import { resolveDefaultStageBackend } from '../config/stage-backend-defaults';
 import { parseReposOption } from '../commands/utils/repos-option';
 import { ReviewStageService } from './review-stage.service';
 import { ConversationService } from '../integrations/ai/conversation/conversation.service';
@@ -187,6 +188,8 @@ const loadCriteriaFromFile = (filePath: string, baseDir: string): string[] => {
 
   return parseCriteriaMarkdown(fs.readFileSync(resolved, 'utf-8'));
 };
+
+const reviewEstimatedResponse = '{\n  "summary": "<review summary>",\n  "approved": true,\n  "issues": [],\n  "suggestions": ["..."]\n}';
 
 /**
  * Review code changes in the current or selected repositories, optionally
@@ -398,17 +401,28 @@ export class IssueReviewCommand extends CommandRunner {
     return true;
   }
 
+  private resolveReviewProvider(): string {
+    return this.configService.get<string>(
+      'stages.review.provider',
+      this.configService.get<string>('ai.provider', 'anthropic')
+    );
+  }
+
   private previewAiReviewCall(options?: IssueReviewOptions): void {
-    const backend = this.configService.get<string>('stages.review.backend', 'standard');
+    const backend = this.configService.get<string>('stages.review.backend', resolveDefaultStageBackend('review'));
+    const provider = this.resolveReviewProvider();
+    if ((backend === 'cli' || backend === 'agent') && provider !== 'anthropic' && provider !== 'openai') {
+      return this.dryRunPreview.showSkipped(
+        `review backend "${backend}" needs provider anthropic or openai (got ${provider}); the live run fails with ConfigurationError`
+      );
+    }
     if (backend === 'cli') return this.previewCliReviewCall(options);
+    if (backend === 'agent') return this.previewAgentReviewCall();
     this.previewStandardReviewCall();
   }
 
   private previewCliReviewCall(options?: IssueReviewOptions): void {
-    const provider = this.configService.get<string>(
-      'stages.review.provider',
-      this.configService.get<string>('ai.provider', 'anthropic')
-    );
+    const provider = this.resolveReviewProvider();
     const isOpenAi = provider === 'openai';
     const sessionId = options?.sessionId;
     this.dryRunPreview.previewApiCall({
@@ -416,7 +430,7 @@ export class IssueReviewCommand extends CommandRunner {
       endpoint: this.buildCliReviewEndpoint(isOpenAi, sessionId),
       platform: isOpenAi ? 'Codex CLI' : 'Claude CLI',
       description: 'Perform CLI-backed code review',
-      estimatedResponse: '{\n  "summary": "<review summary>",\n  "approved": true,\n  "issues": [],\n  "suggestions": ["..."]\n}',
+      estimatedResponse: reviewEstimatedResponse,
       payloadPreviewLines: this.buildCliReviewPayloadPreview(sessionId, isOpenAi),
     });
   }
@@ -436,7 +450,7 @@ export class IssueReviewCommand extends CommandRunner {
       endpoint: this.aiService.getProviderEndpoint('review'),
       platform: this.aiService.getProviderDisplayName('review'),
       description: 'Perform AI-powered code review',
-      estimatedResponse: '{\n  "summary": "<review summary>",\n  "approved": true,\n  "issues": [],\n  "suggestions": ["..."]\n}',
+      estimatedResponse: reviewEstimatedResponse,
     });
   }
 
@@ -445,6 +459,18 @@ export class IssueReviewCommand extends CommandRunner {
     return isOpenAi
       ? [`Resume session: ${sessionId}`]
       : [`Resume session: ${sessionId}`, 'Fork session before review turn'];
+  }
+
+  private previewAgentReviewCall(): void {
+    const provider = this.resolveReviewProvider();
+    const isOpenAi = provider === 'openai';
+    this.dryRunPreview.previewApiCall({
+      method: 'AGENT',
+      endpoint: isOpenAi ? '@openai/agents' : '@anthropic-ai/claude-agent-sdk',
+      platform: isOpenAi ? 'OpenAI Agents SDK' : 'Claude Agent SDK',
+      description: 'Perform agent-backed code review',
+      estimatedResponse: reviewEstimatedResponse,
+    });
   }
 
   private previewCommentPost(): void {

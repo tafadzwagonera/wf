@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { cleanupReviewHarness, runReviewCli, setupReviewHarness } from './review-cli-harness';
+import { cleanupReviewHarness, runReviewCli, setupReviewHarness, type ReviewHarness } from './review-cli-harness';
 import { readAgentLogs } from './subagent-narration';
 
 export const DESCRIPTION = 'trace refund callers';
@@ -30,7 +30,7 @@ const toTranscriptLine = ({ text, stopReason }: TranscriptRecord): string => JSO
   message: { role: 'assistant', stop_reason: stopReason, content: [{ type: 'text', text }] },
 });
 
-const buildStubSource = (outputFile: string, summary: string): string => `#!/usr/bin/env node
+const stubPreamble = `#!/usr/bin/env node
 if (process.argv[2] === '--version') {
   console.log('2.1.316 (Claude Code)');
   process.exit(0);
@@ -38,7 +38,9 @@ if (process.argv[2] === '--version') {
 const review = ${JSON.stringify({ traceProvenance: 'unavailable', ...review })};
 const emit = message => console.log(JSON.stringify({ session_id: 'sess-1', ...message }));
 process.stdin.on('data', () => {});
-process.stdin.on('end', () => {
+`;
+
+const buildStubSource = (outputFile: string, summary: string): string => `${stubPreamble}process.stdin.on('end', () => {
   emit({ type: 'assistant', message: { content: [
     { type: 'tool_use', id: 't1', name: 'Agent', input: {
       description: ${JSON.stringify(DESCRIPTION)}, prompt: 'Trace refund().' } },
@@ -53,12 +55,17 @@ process.stdin.on('end', () => {
 });
 `;
 
-export const runBackgroundScenario = ({ prefix, transcript, summary }: BackgroundScenario): BackgroundRun => {
-  const harness = setupReviewHarness(prefix, review);
+const writeScenarioFiles = (harness: ReviewHarness, { transcript, summary }: BackgroundScenario): string => {
+  const outputFile = path.join(harness.tempRoot, 'task.output');
+  fs.writeFileSync(outputFile, transcript.map(record => toTranscriptLine(record)).join('\n'));
+  fs.writeFileSync(path.join(harness.binDir, 'claude'), buildStubSource(outputFile, summary), { mode: 0o755 });
+  return outputFile;
+};
+
+export const runBackgroundScenario = (scenario: BackgroundScenario): BackgroundRun => {
+  const harness = setupReviewHarness(scenario.prefix, review);
   try {
-    const outputFile = path.join(harness.tempRoot, 'task.output');
-    fs.writeFileSync(outputFile, transcript.map(toTranscriptLine).join('\n'));
-    fs.writeFileSync(path.join(harness.binDir, 'claude'), buildStubSource(outputFile, summary), { mode: 0o755 });
+    const outputFile = writeScenarioFiles(harness, scenario);
     const { exitCode, output } = runReviewCli(harness, ['--skip-verification']);
     return {
       exitCode,

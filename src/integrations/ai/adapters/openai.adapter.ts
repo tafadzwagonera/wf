@@ -19,6 +19,11 @@ const DEFAULT_MODEL = 'gpt-4.1';
 
 type ChatMessage = OpenAI.Chat.ChatCompletionMessageParam;
 
+const temperatureRestrictedModelPatterns = [/^o\d/, /^gpt-(?:[5-9]|\d\d)/];
+
+const isTemperatureRestricted = (model: string): boolean =>
+  temperatureRestrictedModelPatterns.some(pattern => pattern.test(model));
+
 /**
  * Resolves the OpenAI API key from config, emitting a one-time warning when absent.
  * @param configService - NestJS config service instance.
@@ -77,9 +82,8 @@ const buildCompletionParams = (
   messages: OpenAI.Chat.ChatCompletionMessageParam[],
   structuredOutput?: StructuredOutput,
 ): OpenAI.Chat.ChatCompletionCreateParamsNonStreaming => {
-  const isRestricted = /^(o\d|gpt-5)/.test(model);
   const resolvedTemp = structuredOutput ? 0 : temperature;
-  const tempParam = isRestricted ? {} : { temperature: resolvedTemp };
+  const tempParam = isTemperatureRestricted(model) ? {} : { temperature: resolvedTemp };
   return { model, max_completion_tokens: maxTokens, ...tempParam, messages, ...buildResponseFormat(structuredOutput) };
 };
 

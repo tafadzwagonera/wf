@@ -56,11 +56,8 @@ const checkNarrationAfterAnswer = (): void => {
   });
   const logsFinalAnswer = agentLog.includes(`[claude-cli] Sub-agent report (${DESCRIPTION}):\n${FINAL_ANSWER}`);
   check(exitCode === 0, 'case B: issue:review exits 0', output.slice(-600));
-  check(
-    logsFinalAnswer && !agentLog.includes(NARRATION),
-    'case B: agent log report is the final answer, without the later narration',
-    agentLog.slice(-800),
-  );
+  check(logsFinalAnswer && !agentLog.includes(NARRATION),
+    'case B: agent log report is the final answer, without the later narration', agentLog.slice(-800));
 };
 
 const main = (): void => {

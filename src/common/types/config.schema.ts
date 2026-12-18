@@ -53,6 +53,7 @@ export const wfAiProviderConfigSchema = z.object({
   apiKey: z.string().optional(),
   model: z.string().optional(),
   maxTokens: z.number().int().min(1).optional(),
+  backend: wfBackendModeSchema.optional(),
   default: z.boolean().optional(),
 });
 

@@ -166,6 +166,67 @@ describe('OpenAIAdapter', () => {
       expect(request?.temperature).toBeUndefined();
     });
 
+    it.each(['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-9', 'gpt-10', 'gpt-12.2', 'o3', 'o10-mini'])(
+      'omits temperature for later restricted model %s',
+      async restrictedModel => {
+        const adapter = createAdapter();
+        const mockCreate = jest
+          .fn<
+          Promise<{
+            choices: Array<{ message: { content: string } }>;
+            usage: { prompt_tokens: number; completion_tokens: number };
+          }>,
+          [MockChatCompletionRequest]
+        >()
+          .mockResolvedValue({
+            choices: [{ message: { content: 'ok' } }],
+            usage: { prompt_tokens: 10, completion_tokens: 5 },
+          });
+
+        (adapter as unknown as { client: OpenAI }).client = {
+          chat: { completions: { create: mockCreate } },
+        } as unknown as OpenAI;
+        (adapter as unknown as { model: string }).model = restrictedModel;
+        (adapter as unknown as { maxTokens: number }).maxTokens = 4096;
+
+        await adapter.execute({ prompt: 'hello', temperature: 0 });
+
+        const request = mockCreate.mock.calls[0]?.[0];
+        expect(request?.model).toBe(restrictedModel);
+        expect(request?.temperature).toBeUndefined();
+      },
+    );
+
+    it.each(['gpt-4.1', 'gpt-4o', 'gpt-3.5-turbo', 'gpt-4.5-preview'])(
+      'keeps temperature for unrestricted model %s',
+      async unrestrictedModel => {
+        const adapter = createAdapter();
+        const mockCreate = jest
+          .fn<
+          Promise<{
+            choices: Array<{ message: { content: string } }>;
+            usage: { prompt_tokens: number; completion_tokens: number };
+          }>,
+          [MockChatCompletionRequest]
+        >()
+          .mockResolvedValue({
+            choices: [{ message: { content: 'ok' } }],
+            usage: { prompt_tokens: 10, completion_tokens: 5 },
+          });
+
+        (adapter as unknown as { client: OpenAI }).client = {
+          chat: { completions: { create: mockCreate } },
+        } as unknown as OpenAI;
+        (adapter as unknown as { model: string }).model = unrestrictedModel;
+        (adapter as unknown as { maxTokens: number }).maxTokens = 4096;
+
+        await adapter.execute({ prompt: 'hello', temperature: 0 });
+
+        const request = mockCreate.mock.calls[0]?.[0];
+        expect(request?.temperature).toBe(0);
+      },
+    );
+
     it('includes temperature for non-reasoning models', async () => {
       const adapter = createAdapter();
       const mockCreate = jest

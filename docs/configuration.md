@@ -53,6 +53,7 @@ When multiple files exist, `wf` uses this precedence order from top to bottom. W
 - `ai[].provider` selects the AI provider for each entry.
 - `ai[].default` can be left out when only one provider is configured. It is required when two or more providers are configured.
 - `ai[].maxTokens` only applies to Gemini provider entries that use Gemini models. Other providers ignore it.
+- `ai[].backend` is optional; it is inherited only by stages that have a `stages.<name>` block that omits `backend`, and by a nested block that names a different provider (see the nested-block rule below). A stage with no block runs on its built-in default backend (`agent` for plan, implement, review and generate) and the default provider. Commit always uses `standard`.
 - `stages.generate`, `stages.plan`, `stages.review`, `stages.implement`, and `stages.commit` each take a provider, a model, and an optional backend. A stage target overrides the default `ai.provider` and `ai.model`.
 - `stages.create` accepts only `verificationConditions`. Setting `provider`, `model`, `backend`, or `skills` there fails validation, because `issue:create` has no AI-backed create stage.
 - `stages.implement` does not accept `outputFormat`. The `plan`, `review`, `generate`, and `commit` stages reject unknown keys, and `skills` is accepted only on `plan` and `implement`. `wfConfigSchema` also rejects unknown top-level keys, matching the checks made when the config loads.
@@ -67,6 +68,73 @@ When multiple files exist, `wf` uses this precedence order from top to bottom. W
 
 The sections below cover the larger settings: [Stage Options](#stage-options), [Stage Skills](#stage-skills), [Timeouts](#timeouts), [Plan Step Verification](#plan-step-verification), [Style Check](#style-check), [Design Conformance Settings](#design-conformance-settings), [Verification Policy](#verification-policy), and [Keeping Config Files Out of Git](#keeping-config-files-out-of-git).
 
+## Provider, Model, and Backend Rules
+
+| Scenario | Resolution Rule |
+|----------|-----------------|
+| Stage block omits provider | Fails at load; `provider` is required in every `stages.<name>` block (`wfAiStageTargetConfigSchema` in [config.schema.ts](../src/common/types/config.schema.ts)). Only a stage with no block falls back to the default provider (the `ai[]` entry with `default: true`; see `assertProviderDefaultRules` and `selectActiveProvider` in [wf-config-loader.ts](../src/config/wf-config-loader.ts)) |
+| Stage omits model | Inherits from that provider's `ai[]` model; see `resolveStageTargetModel` in [wf-config-loader.ts](../src/config/wf-config-loader.ts) for defaults |
+| Agent-capable stage omits backend | Inherits from that provider's `ai[].backend`, then falls back to stage default (`agent` for plan/implement/review/generate); see `resolveStageTargetBackend` in [wf-config-loader.ts](../src/config/wf-config-loader.ts) for backend resolution |
+| Commit stage backend set to anything other than `standard` | Fails at load |
+| `ai[]` entry backend: `'agent'` or `'cli'` for non-anthropic/non-openai provider | Fails at load; see `assertProviderBackendRules` in [wf-config-loader.ts](../src/config/wf-config-loader.ts) for validation |
+| `stages.<name>` backend: `'agent'` or `'cli'` for non-anthropic/non-openai provider | Fails at load |
+| Nested block (`planStepVerification`, `designConformance`, `review.approval`) backend set | Used as written. The loader checks it against the agent-provider rule below whenever the block is present, even when `designConformance` is not enabled. |
+| `review.approval` provider omitted and model omitted | Inherits the review provider and review model |
+| `review.approval` provider set and model omitted | Fails at load (provider requires model) |
+| Nested block (`planStepVerification`, `designConformance`, `review.approval`) backend omitted | Resolved at runtime by `resolveNestedBlockBackend` in [nested-block-backend.ts](../src/config/nested-block-backend.ts). No provider, or the stage provider: follows the stage backend. A different provider: that provider's `ai[].backend`, else the stage default (`agent`) for anthropic and openai, or `standard` for other providers; the stage backend is skipped. |
+| Nested block (`planStepVerification`, `designConformance`, `review.approval`) backend `agent` or `cli` with a block (or inherited stage) provider other than anthropic or openai | Fails at load |
+| Nested block (`planStepVerification`, `designConformance`) with provider but no model | Fails at load, because both schemas use `.superRefine(requireModelWithProvider)` (`wfPlanStepVerificationConfigSchema` and `wfDesignConformanceConfigSchema` in [config.schema.ts](../src/common/types/config.schema.ts)). |
+| Nested block (`planStepVerification`, `designConformance`) with model but no provider | Uses the implement stage provider (`stages.implement.provider`) with the nested `model` |
+| `planStepVerification` with provider or model but no backend (push mode and fidelity pre-pass) | Follows the nested-block rule above, so a model alone or the implement provider uses the implement backend. Set `backend: 'standard'` to call the provider API directly. |
+| `review.approval` empty block `{}` | Fails at load (at least one field required) |
+| Explicit model prefix mismatch (e.g., `gpt-` model for anthropic provider) | Fails at load with validation error; see `validateProviderModelMatch` in [wf-config-loader.ts](../src/config/wf-config-loader.ts) for provider validation |
+| `issue:review --dry-run` with review backend `agent` or `cli` on a provider other than anthropic or openai | Prints a skipped note instead of an SDK or CLI call |
+
+**Errors during config load:**
+
+- `stages.<name>` block without `provider`
+- Stage provider not configured in `ai[]`
+- Stage model missing with no `ai[]` model for that provider
+- `stages.commit.backend` other than `standard`
+- Stage `backend: 'agent'` or `'cli'` on a provider other than anthropic or openai
+- `ai[n].backend: 'agent'` or `'cli'` on a provider other than anthropic or openai
+- Nested block `provider` without `model`
+- Nested block backend `agent` or `cli` on a provider other than anthropic or openai
+- Model prefix mismatch
+- `review.approval: {}`
+- `review.approval.backend: 'agent'` or `'cli'` on a provider other than anthropic or openai
+
+**Example.** An explicit `stages.implement.planStepVerification` provider, model, and backend can become an empty `planStepVerification: {}` when they match the implement stage's resolved values (inheritance).
+
+Before (explicit, verbose):
+```yaml
+ai:
+  - provider: anthropic
+    model: claude-sonnet-5-5
+    backend: cli
+stages:
+  implement:
+    provider: anthropic
+    planStepVerification:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      backend: cli
+```
+
+After (same values via inheritance):
+```yaml
+ai:
+  - provider: anthropic
+    model: claude-sonnet-5-5
+    backend: cli
+stages:
+  implement:
+    provider: anthropic
+    planStepVerification: {}
+```
+
+Similarly, `review.approval: {}` is rejected; at least one of `provider`, `model`, or `backend` must be set.
+
 ## Stage Options
 
 - `stages.plan`, `stages.implement`, and `stages.review` accept `maxTokens?: number`, the maximum reply length for the stage (default: 16384). Raise it if the model cuts off long JSON replies. It applies to provider-backed stages only. Claude Code CLI and Codex CLI do not let `wf` set a reply limit, so the CLI backend detects a cut-off reply (`stop_reason: 'max_tokens'`) instead.
@@ -74,7 +142,7 @@ The sections below cover the larger settings: [Stage Options](#stage-options), [
 - `stages.generate`, `stages.plan`, and `stages.review` accept `outputFormat?: 'json' | 'md' | 'yaml' | 'yml'` to override the default format for the stage (generate=md, plan=json, review=md). For `stages.review`, it also sets the file extension and format of the saved ticket review (`<ticket>-review.<format>`). When reading, `wf` finds the review in any format.
 - `stages.review` accepts `maxDiffLength?: number` (whole number, 1 or more, default 80 000). A diff longer than this is split and summarised before it is sent to the model. Large patches are grouped into as few CLI calls as possible, within a 60 000-character budget per chunk. The number of calls depends on the number of chunks, not the number of files.
 - `stages.review` accepts `epilogueTimeoutMs?: number` (whole number, 0 or more, default 30 000). It is the time limit for the final CLI step that turns the structured review JSON into readable text. It applies only when `backend` is `cli`. Set it to `0` to remove the limit. Lower it when speed matters more than completeness.
-- `stages.review` accepts `approval?: { provider?: WfAiProviderName; model?: string; backend?: 'agent' | 'cli' | 'standard' }`. When set, a second small AI call runs after the review and decides the model approval, replacing `modelApproved` and `approvalReason` from the review call; blocking issues still veto. Each unset field falls back to `stages.review`: `provider` and `backend` fall back to the review provider and backend, and an unset `model` uses the review stage model for that provider. `provider` requires `model`. An empty block `{}` is rejected with a `ValidationError` during config load; at least one of `provider`, `model` or `backend` must be set. When `approval` is absent, no second call is made. It costs one extra AI call per review, and a failed call fails the review instead of using the review model's verdict. The second call receives the review issues and the processed review diff (the full diff, or its summary when longer than `maxDiffLength`), so a long diff costs input tokens on a small approval model.
+- `stages.review` accepts `approval?: { provider?: WfAiProviderName; model?: string; backend?: 'agent' | 'cli' | 'standard' }`. When set, a second small AI call runs after the review and decides the model approval, replacing `modelApproved` and `approvalReason` from the review call; blocking issues still veto. See [Provider, Model, and Backend Rules](#provider-model-and-backend-rules) for how each unset field falls back to the review stage. When `approval` is absent, no second call is made. It costs one extra AI call per review, and a failed call fails the review instead of using the review model's verdict. The second call receives the review issues and the processed review diff (the full diff, or its summary when longer than `maxDiffLength`), so a long diff costs input tokens on a small approval model.
 
 ## Stage Skills
 
@@ -131,12 +199,7 @@ The agent must list the files it inspected in `inspectedPaths`.
 - An empty `inspectedPaths` for a non-empty checklist fails the attempt.
 - A pull provider other than anthropic or openai ends only the verification run (`step-verify.error`), not the implement workflow.
 
-**Provider, model, and backend.**
-- `provider` and `model` override the provider and model used by both the step auditor and the spec-fidelity pre-pass. `provider` must be `anthropic` or `openai` when `mode` is `pull`.
-- Setting `model` without `provider` borrows the implement stage provider.
-- `backend` overrides the AI backend used by both (`'agent'`, `'cli'`, or `'standard'`). When set alongside `provider` and `model`, it takes effect instead of the default implement-stage backend.
-- When `backend` is `'cli'`, `provider: 'anthropic'` selects Claude CLI and `provider: 'openai'` selects Codex CLI. This is the same rule as the implement stage.
-- Leave `backend` out to inherit the implement-stage backend.
+**Provider, model, and backend.** See [Provider, Model, and Backend Rules](#provider-model-and-backend-rules). `provider` must be `anthropic` or `openai` when `mode` is `pull`. When `backend` is `'cli'`, `provider: 'anthropic'` selects Claude CLI and `provider: 'openai'` selects Codex CLI. This is the same rule as the implement stage.
 
 **How much evidence is sent (push mode).** The amount is sized from the measured changes, not from fixed caps:
 - Up to 60k characters is sent whole.
@@ -177,11 +240,7 @@ The style check is off by default. Once turned on, it runs after every `verifica
 
 **Fix rounds.** When deviations are found, `wf` resumes the implement session with the deviations that are still pending (matched by screenshot and area), then checks again. It stops when none remain, or when the number of pending deviations stops going down over `stallWindow` rounds (a positive integer, default 3).
 
-**Provider, model, and backend.** `provider`, `model`, and `backend` follow the same override rules as `planStepVerification`. Each one that is unset falls back to `stages.implement`. `model` alone uses the implement stage provider, and `provider` requires `model`.
-- `standard` sends the screenshot inline through the provider API (anthropic or openai).
-- `cli` runs the Claude CLI (anthropic) or Codex CLI (openai) with the screenshot path in the prompt.
-- `agent` runs the Anthropic Agent SDK with the screenshot directory readable.
-- The OpenAI agent backend cannot read images, and any provider other than anthropic or openai is unsupported. Both are skipped with a warning.
+**Provider, model, and backend.** See [Provider, Model, and Backend Rules](#provider-model-and-backend-rules). `standard` sends the screenshot inline through the provider API (anthropic or openai). `cli` runs the Claude CLI (anthropic) or Codex CLI (openai) with the screenshot path in the prompt. `agent` runs the Anthropic Agent SDK with the screenshot directory readable. The OpenAI agent backend cannot read images, and a provider other than anthropic or openai cannot read screenshots; both are skipped with a warning. An `agent` or `cli` backend on a provider other than anthropic or openai fails at load.
 
 **Screenshot access for the implementer.** The Anthropic agent and Claude CLI implementers receive the screenshot paths. The Anthropic sandbox and `--add-dir` grant read access to each parent directory. The OpenAI agent logs a warning that it cannot show them.
 
@@ -267,6 +326,7 @@ export default defineConfig({
       provider: 'anthropic',
       apiKey: process.env.ANTHROPIC_API_KEY,
       model: 'claude-sonnet-5-5',
+      backend: 'cli',
     },
     {
       provider: 'openai',
@@ -313,17 +373,14 @@ export default defineConfig({
   stages: {
     generate: {
       provider: 'anthropic',
-      backend: 'cli',
     },
     plan: {
       provider: 'anthropic',
-      model: 'claude-sonnet-5-5',
       skills: ['writing-plans'],
     },
     implement: {
       provider: 'anthropic',
       model: 'claude-haiku-4-5-20251001',
-      backend: 'cli',
       timeoutMs: 1200000,
       skills: ['coding-style', 'test-driven-development'],
       verificationConditions: {
@@ -339,19 +396,14 @@ export default defineConfig({
       designConformance: {
         enabled: true,
         maxScreenshots: 6,
-        backend: 'cli',
-        provider: 'anthropic',
-        model: 'claude-haiku-4-5-20251001',
       },
     },
     review: {
       provider: 'anthropic',
-      backend: 'cli',
       inactivityTimeoutMs: 600000,
     },
     commit: {
       provider: 'google',
-      backend: 'standard',
     },
   },
 });
@@ -437,6 +489,7 @@ module.exports = {
       apiKey: process.env.ANTHROPIC_API_KEY,
       model: 'claude-sonnet-5-5',
       provider: 'anthropic',
+      backend: 'cli',
     },
     {
       apiKey: process.env.OPENAI_API_KEY,
@@ -471,15 +524,12 @@ module.exports = {
   },
   stages: {
     commit: {
-      backend: 'standard',
       provider: 'google',
     },
     generate: {
-      backend: 'cli',
       provider: 'anthropic',
     },
     implement: {
-      backend: 'cli',
       inactivityTimeoutMs: 0,
       provider: 'anthropic',
       skills: ['coding-style', 'test-driven-development'],
@@ -489,14 +539,12 @@ module.exports = {
       },
     },
     plan: {
-      backend: 'cli',
       inactivityTimeoutMs: 0,
       maxTokens: 128000,
       provider: 'anthropic',
       skills: ['test-driven-development', 'writing-plans'],
     },
     review: {
-      backend: 'cli',
       inactivityTimeoutMs: 0,
       provider: 'anthropic',
       sonar: true,
@@ -561,6 +609,7 @@ ai:
   - provider: anthropic
     apiKey: ${ANTHROPIC_API_KEY}
     model: claude-sonnet-5-5
+    backend: cli
   - provider: openai
     apiKey: ${OPENAI_API_KEY}
     model: gpt-5.6-terra
@@ -590,15 +639,12 @@ slack:
 stages:
   generate:
     provider: anthropic
-    backend: cli
   plan:
     provider: anthropic
-    model: claude-sonnet-5-5
     skills: [writing-plans]
   implement:
     provider: anthropic
     model: claude-haiku-4-5-20251001
-    backend: cli
     timeoutMs: 1200000
     skills: [coding-style, test-driven-development]
     verificationConditions:
@@ -612,16 +658,11 @@ stages:
     designConformance:
       enabled: true
       maxScreenshots: 6
-      backend: cli
-      provider: anthropic
-      model: claude-haiku-4-5-20251001
   review:
     provider: anthropic
-    backend: cli
     inactivityTimeoutMs: 600000
   commit:
     provider: google
-    backend: standard
   create:
     verificationConditions:
       policyFile: verification.policy.json

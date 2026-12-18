@@ -65,8 +65,10 @@ import { buildFigmaContextSection } from '../integrations/ai/prompt-fragments';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { NormalizedVerificationConditionsConfig } from '../config/wf-config-loader';
+import { resolveDefaultStageBackend } from '../config/stage-backend-defaults';
+import { resolveNestedBlockBackend } from '../config/nested-block-backend';
 import type {
-  WfAiProviderName, WfBackendMode, WfImplementStageConfig, WfPlanStepVerificationConfig,
+  WfAiProviderConfig, WfAiProviderName, WfBackendMode, WfImplementStageConfig, WfPlanStepVerificationConfig,
 } from '../common/types/config.schema';
 import { filterVerificationStepsForRepo, loadVerificationManifest, mergeVerificationSteps, normalizeTargetedStepCommand, type VerificationStep } from '../common/utils/verification-manifest';
 import { warnIfImplementationIncomplete } from './implementation-completion/completion-guard';
@@ -866,7 +868,26 @@ export class ImplementerAgent {
     const assessorProvider = cfg?.provider ?? (cfg?.model
       ? this.configService.get<WfAiProviderName>('stages.implement.provider')
       : undefined);
-    return { assessorProvider, assessorModel: cfg?.model, assessorBackend: cfg?.backend };
+    return { assessorProvider, assessorModel: cfg?.model, assessorBackend: this.resolveAssessorBackend(cfg) };
+  }
+
+  private resolveAssessorBackend(cfg: WfPlanStepVerificationConfig | undefined): WfBackendMode | undefined {
+    if (!cfg?.provider && !cfg?.model) return cfg?.backend;
+    const backend = resolveNestedBlockBackend({
+      stageName: 'implement',
+      block: cfg,
+      stage: {
+        provider: this.configService.get<WfAiProviderName>('stages.implement.provider'),
+        backend: this.configService.get<WfBackendMode>('stages.implement.backend'),
+      },
+      providers: this.configService.get<WfAiProviderConfig[]>('ai.providers') ?? [],
+    });
+    appendToLogFile(
+      'INFO',
+      `plan-step-verification.assessor-backend provider=${cfg.provider ?? 'implement'} model=${cfg.model ?? 'unset'} backend=${backend}`,
+      'step-verification',
+    );
+    return backend;
   }
 
   private mergeVerificationOutcome(
@@ -1790,9 +1811,9 @@ export class ImplementerAgent {
     this.presenter.progress('─'.repeat(70));
     this.presenter.progress('  Generating findings and recommendations...');
 
-    const backend = this.configService.get<string>('stages.implement.backend', 'cli');
-    const findings = backend === 'cli'
-      ? await this.generateFindingsViaCli(planArtifact, ticket)
+    const backend = this.configService.get<string>('stages.implement.backend', resolveDefaultStageBackend('implement'));
+    const findings = backend !== 'standard'
+      ? await this.generateFindingsViaStageAgent(planArtifact, ticket)
       : await this.aiService.generateFindings(planArtifact.plan, ticket.content);
     const findingsPath = planArtifact.path.replace('.json', '-findings-and-recommendations.json');
     fs.mkdirSync(path.dirname(findingsPath), { recursive: true });
@@ -1803,7 +1824,10 @@ export class ImplementerAgent {
     return { type: 'investigation', artifact };
   }
 
-  private async generateFindingsViaCli(planArtifact: PlanArtifact, ticket: TicketArtifact): Promise<FindingsDocument> {
+  private async generateFindingsViaStageAgent(
+    planArtifact: PlanArtifact,
+    ticket: TicketArtifact
+  ): Promise<FindingsDocument> {
     const result = await this.stageAgentService.chatTurn({
       stage: 'implement',
       userMessage: buildFindingsPrompt(planArtifact.plan, ticket.content),

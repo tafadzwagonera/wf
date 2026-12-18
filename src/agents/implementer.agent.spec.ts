@@ -2867,7 +2867,7 @@ describe('ImplementerAgent', () => {
   });
 
   describe('investigation CLI routing', () => {
-    const buildInvestigationModule = async (backend: string) => {
+    const buildInvestigationModule = async (backend?: string) => {
       const mockStageAgentService = {
         isEnabledForStage: jest.fn().mockReturnValue(true),
         chatTurn: jest.fn().mockResolvedValue({
@@ -2892,7 +2892,7 @@ describe('ImplementerAgent', () => {
             provide: ConfigService,
             useValue: {
               get: jest.fn().mockImplementation((key: string, fallback?: unknown) => {
-                if (key === 'stages.implement.backend') return backend;
+                if (key === 'stages.implement.backend') return backend ?? fallback;
                 return fallback;
               }),
             },
@@ -2953,7 +2953,8 @@ describe('ImplementerAgent', () => {
         }
       );
 
-      expect(stageAgentService.chatTurn).toHaveBeenCalledWith(expect.objectContaining({ stage: 'implement' }));
+      expect(stageAgentService.chatTurn.mock.calls).toHaveLength(1);
+      expect(stageAgentService.chatTurn.mock.calls[0][0]).toEqual(expect.objectContaining({ stage: 'implement' }));
       expect(investigationAiService.generateFindings).not.toHaveBeenCalled();
     });
 
@@ -2975,6 +2976,49 @@ describe('ImplementerAgent', () => {
 
       expect(investigationAiService.generateFindings).toHaveBeenCalled();
       expect(stageAgentService.chatTurn).not.toHaveBeenCalled();
+    });
+
+    it('routes executeInvestigation through stageAgentService.chatTurn when implement backend is agent', async () => {
+      const { agent: investigationAgent, aiService: investigationAiService, stageAgentService } = await buildInvestigationModule('agent');
+
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      jest.spyOn(require('fs'), 'mkdirSync').mockImplementation(() => undefined);
+      jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => undefined);
+
+      await (investigationAgent as any).executeInvestigation(
+        ticketArtifact,
+        {
+          action: 'investigate',
+          path: '/tmp/.wf/repo-a/jira/PROJ-1000-plan-investigate.json',
+          plan: { action: 'investigate', summary: 'check auth', steps: [{ description: 'check' }], estimatedComplexity: 'low', affectedFiles: [], affectedRepositories: [] },
+        }
+      );
+
+      expect(stageAgentService.chatTurn.mock.calls).toHaveLength(1);
+      expect(stageAgentService.chatTurn.mock.calls[0][0]).toEqual(expect.objectContaining({ stage: 'implement' }));
+      expect(investigationAiService.generateFindings).not.toHaveBeenCalled();
+    });
+
+    it('routes executeInvestigation through stageAgentService.chatTurn when no implement backend is set', async () => {
+      const { agent: investigationAgent, aiService: investigationAiService, stageAgentService }
+        = await buildInvestigationModule(undefined);
+
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      jest.spyOn(require('fs'), 'mkdirSync').mockImplementation(() => undefined);
+      jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => undefined);
+
+      await (investigationAgent as any).executeInvestigation(
+        ticketArtifact,
+        {
+          action: 'investigate',
+          path: '/tmp/.wf/repo-a/jira/PROJ-1000-plan-investigate.json',
+          plan: { action: 'investigate', summary: 'check auth', steps: [{ description: 'check' }], estimatedComplexity: 'low', affectedFiles: [], affectedRepositories: [] },
+        }
+      );
+
+      expect(stageAgentService.chatTurn.mock.calls).toHaveLength(1);
+      expect(stageAgentService.chatTurn.mock.calls[0][0]).toEqual(expect.objectContaining({ stage: 'implement' }));
+      expect(investigationAiService.generateFindings).not.toHaveBeenCalled();
     });
   });
 
@@ -3694,6 +3738,8 @@ describe('ImplementerAgent', () => {
     });
 
     describe('auto mode directive', () => {
+      afterEach(() => jest.restoreAllMocks());
+
       const mockConfig = (values: Record<string, unknown>): void => {
         (configService.get as jest.Mock).mockImplementation((key: string, fallback?: unknown) => {
           if (key === 'git.branchPrefixMapping') return { feature: 'feature', fix: 'bugfix', investigate: 'chore' };
@@ -3721,6 +3767,57 @@ describe('ImplementerAgent', () => {
         expect(params).not.toHaveProperty('assessorProvider');
         expect(params).not.toHaveProperty('assessorModel');
         expect(params).not.toHaveProperty('assessorBackend');
+      });
+
+      it('passes no assessor overrides when planStepVerification is an empty block, so the implement target applies', async () => {
+        setupWithChanges();
+        mockConfig({ 'stages.implement.planStepVerification': {} });
+        await runAgent();
+        expect(planStepVerificationService.run).toHaveBeenCalledTimes(1);
+        const params = planStepVerificationService.run.mock.calls[0][0];
+        expect(params).not.toHaveProperty('assessorProvider');
+        expect(params).not.toHaveProperty('assessorModel');
+        expect(params).not.toHaveProperty('assessorBackend');
+        expect(planStepVerificationService.logSkip).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [
+          'the ai entry of a different assessor provider',
+          { provider: 'openai', model: 'gpt-6.1-terra' },
+          { 'stages.implement.backend': 'agent', 'ai.providers': [{ provider: 'openai', backend: 'cli' }] },
+          'cli',
+        ],
+        [
+          'the stage default when a different assessor provider has no ai entry',
+          { provider: 'openai', model: 'gpt-6.1-terra' },
+          { 'stages.implement.backend': 'cli', 'ai.providers': [{ provider: 'anthropic', backend: 'cli' }] },
+          'agent',
+        ],
+        [
+          'the implement stage backend when only a model is set',
+          { model: 'claude-haiku-4-5-20251001' },
+          { 'stages.implement.backend': 'cli' },
+          'cli',
+        ],
+        [
+          'the implement stage backend when the assessor names the implement provider',
+          { provider: 'anthropic', model: 'claude-haiku-4-5-20251001' },
+          { 'stages.implement.backend': 'cli' },
+          'cli',
+        ],
+        [
+          'the configured backend over every inherited value',
+          { provider: 'openai', model: 'gpt-6.1-terra', backend: 'standard' },
+          { 'stages.implement.backend': 'agent', 'ai.providers': [{ provider: 'openai', backend: 'cli' }] },
+          'standard',
+        ],
+      ])('resolves the assessor backend from %s', (_name, block, values, expectedBackend) => {
+        mockConfig({ 'stages.implement.provider': 'anthropic', ...values });
+        const { assessorBackend } = (agent as unknown as {
+          resolveAssessorTarget: (cfg: Record<string, unknown>) => { assessorBackend?: string };
+        }).resolveAssessorTarget(block);
+        expect(assessorBackend).toBe(expectedBackend);
       });
 
       it('marks pull unsupported when the assessor provider is outside anthropic and openai', async () => {
@@ -4485,7 +4582,7 @@ describe('ImplementerAgent', () => {
       expect(stepSpecFidelityService.verifyAll).toHaveBeenCalledWith(
         expect.any(Array),
         expect.any(String),
-        { baseRef: expect.any(String), assessorTarget: { assessorProvider: 'openai', assessorModel: 'gpt-5.6-terra', assessorBackend: undefined }, concurrency: 2 },
+        { baseRef: expect.any(String), assessorTarget: { assessorProvider: 'openai', assessorModel: 'gpt-5.6-terra', assessorBackend: 'agent' }, concurrency: 2 },
       );
     });
 

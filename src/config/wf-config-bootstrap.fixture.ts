@@ -55,10 +55,17 @@ const stageField = (stage: StageName, field: string, value: unknown): FieldCase 
 
 const stageExtra = (stage: StageName, field: string, value: unknown): FieldCase => plain(`stages.${stage}.${field}`, value);
 
-type ProviderFixture = { provider: string; apiKey: string; model: string; maxTokens: number; default?: boolean };
+type ProviderFixture = {
+  provider: string;
+  apiKey: string;
+  model: string;
+  maxTokens: number;
+  default?: boolean;
+  backend?: string;
+};
 
 const providerFixtures: ProviderFixture[] = [
-  { provider: 'anthropic', apiKey: 'anthropic-key-sentinel', model: 'claude-sonnet-4-6', maxTokens: 1111, default: true },
+  { provider: 'anthropic', apiKey: 'anthropic-key-sentinel', model: 'claude-sonnet-4-6', maxTokens: 1111, default: true, backend: 'cli' },
   { provider: 'openai', apiKey: 'openai-key-sentinel', model: 'gpt-4o', maxTokens: 2222, default: false },
   { provider: 'google', apiKey: 'gemini-key-sentinel', model: 'gemini-2.5-pro', maxTokens: 2048 },
   { provider: 'deepseek', apiKey: 'deepseek-key-sentinel', model: 'deepseek-chat', maxTokens: 3333 },
@@ -117,6 +124,16 @@ const aiProviderCases: FieldCase[] = [
       { path: 'ai.providers.0.default', value: true },
       { path: 'ai.providers.1.default', value: false },
       { path: 'ai.providers.2.default', value: false },
+    ],
+  }),
+  fieldCase({
+    schemaPath: 'ai[].backend',
+    fixtures: providerFixturesFor('backend'),
+    expectations: [
+      { path: 'ai.providers.0.backend', value: 'cli' },
+      { path: 'ai.providers.1.backend', value: undefined },
+      { path: 'ai.providers.2.backend', value: undefined },
+      { path: 'ai.providers.3.backend', value: undefined },
     ],
   }),
 ];
