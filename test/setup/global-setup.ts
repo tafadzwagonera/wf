@@ -22,6 +22,7 @@ const repoBindingVariables = [
   'GIT_COMMON_DIR',
   'GIT_PREFIX',
   'GIT_NAMESPACE',
+  'GIT_TEST_DISALLOW_ABBREVIATED_OPTIONS',
 ];
 
 export default (): void => {
