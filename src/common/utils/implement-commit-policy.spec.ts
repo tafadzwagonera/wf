@@ -46,14 +46,18 @@ describe('formatCommitPolicyPromptSection', () => {
   it('embeds the ticket key in the commit example when provided', () => {
     const text = formatCommitPolicyPromptSection(resolveCommitPolicy('low'), 'PROJ-42');
     expect(text).toContain('PROJ-42');
-    expect(text).toContain('wf issue:commit -m');
+    expect(text).toContain('git add');
+    expect(text).toContain('git commit -m');
+    expect(text).not.toContain('wf issue:commit');
     expect(text).toContain('uppercase letter');
   });
 
   it('uses a generic placeholder when no ticket key is provided', () => {
     const text = formatCommitPolicyPromptSection(resolveCommitPolicy('low'));
     expect(text).toContain('<ticket-key>');
-    expect(text).toContain('wf issue:commit -m');
+    expect(text).toContain('git add');
+    expect(text).toContain('git commit -m');
+    expect(text).not.toContain('wf issue:commit');
     expect(text).toContain('uppercase letter');
   });
 
@@ -72,8 +76,11 @@ describe('formatCommitPolicyPromptSection', () => {
 
   it('instructs agent to leave trailers such as Co-Authored-By out of the commit message', () => {
     const text = formatCommitPolicyPromptSection(resolveCommitPolicy('low'), 'PROJ-42');
+    expect(text).toContain('git wrapper rejects');
     expect(text).toContain('no trailers');
     expect(text).toContain('Co-Authored-By');
+    expect(text).toContain('Refs: ABC-1');
+    expect(text).toContain('ticket references');
   });
 
   it('does not mention trailers when commits are not allowed', () => {

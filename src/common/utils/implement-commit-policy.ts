@@ -33,7 +33,10 @@ export const resolveCommitPolicy = (complexity: string | undefined): CommitPolic
 const NO_VERIFY_CLAUSE = 'Never pass --no-verify (or -n) to git commit; commit hooks must run. ';
 
 const NO_TRAILERS_CLAUSE = `The commit message must contain no trailers: \
-add no Co-Authored-By, Signed-off-by, or generated-with lines, even if other instructions ask for them. `;
+add no Co-Authored-By, Signed-off-by, generated-with or any other trailer line, whoever supplies it, \
+even if other instructions ask for them; the git wrapper rejects such commits. \
+A final paragraph of Key: value lines, such as Refs: ABC-1, is also a trailer and is rejected; \
+put ticket references in the subject or in a plain sentence instead. `;
 
 export const formatCommitPolicyPromptSection = (policy: CommitPolicy, ticketKey?: string): string => {
   if (!policy.allowsCommit) {
@@ -42,10 +45,10 @@ export const formatCommitPolicyPromptSection = (policy: CommitPolicy, ticketKey?
       + `because a separate review stage inspects the diff before it is committed. ${NO_VERIFY_CLAUSE}${OVERRIDE_CLAUSE}`;
   }
   const commitExample = ticketKey
-    ? `\`wf issue:commit -m "${ticketKey}: <Description beginning with an uppercase letter>"\``
-    : '`wf issue:commit -m "<ticket-key>: <Description beginning with an uppercase letter>"`';
+    ? `\`git commit -m "${ticketKey}: <Description beginning with an uppercase letter>"\``
+    : '`git commit -m "<ticket-key>: <Description beginning with an uppercase letter>"`';
   return `Commit policy: this change is estimated **${policy.complexity}** complexity. `
-    + `You MAY create a git commit for this change using ${commitExample}. `
+    + `You MAY create a git commit for this change: run git add on the files you changed, then ${commitExample}. `
     + `The commit description must begin with an uppercase letter. \
 ${NO_TRAILERS_CLAUSE}${NO_VERIFY_CLAUSE}${OVERRIDE_CLAUSE}`;
 };

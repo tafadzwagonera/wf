@@ -166,12 +166,14 @@ Commands:
                          writes, steps, phases, new repositories) combined with
                          the highest risk-adjusted risk tier; the model does not
                          estimate it. A complexity-gated commit policy controls
-                         whether the backend may self-commit: low-complexity
-                         plans permit a single commit; medium and high plans
-                         block commits and rewind any self-made commits via git
-                         reset --soft, re-staging the content so issue:commit
-                         handles the final message. Enforcement always runs even
-                         if the backend throws, and any git safety-check failure
+                         whether the backend may self-commit: low- and
+                         medium-complexity plans permit the agent to commit with
+                         plain git commit, and the git wrapper rejects messages
+                         with trailers such as Co-Authored-By; high plans block
+                         commits and rewind any self-made commits via git reset
+                         --soft, re-staging the content so issue:commit handles
+                         the final message. Enforcement always runs even if the
+                         backend throws, and any git safety-check failure
                          (shallow repo, detached HEAD, missing upstream) is
                          logged and treated as a skip rather than an error.
                          Rename and removal work is verified against the needle:

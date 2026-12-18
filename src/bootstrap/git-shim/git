@@ -22,14 +22,28 @@ resolve_real_git() {
 }
 
 subcommand=''
-skip_next=0
+pending_global_option=''
+global_count=0
+work_dir=''
+
+apply_global_dir() {
+  case "$1" in
+    '') ;;
+    /*) work_dir="$1" ;;
+    *) work_dir="${work_dir:+$work_dir/}$1" ;;
+  esac
+}
+
 for arg in "$@"; do
-  if [ "$skip_next" = "1" ]; then skip_next=0; continue; fi
+  if [ -n "$pending_global_option" ]; then
+    if [ "$pending_global_option" = "-C" ]; then apply_global_dir "$arg"; fi
+    pending_global_option=''; global_count=$((global_count + 1)); continue
+  fi
   case "$arg" in
     -C|-c|--git-dir|--work-tree|--namespace|--exec-path)
-      skip_next=1; continue ;;
-    --*=*|-*=*) continue ;;
-    -*) continue ;;
+      pending_global_option="$arg"; global_count=$((global_count + 1)); continue ;;
+    --*=*|-*=*) global_count=$((global_count + 1)); continue ;;
+    -*) global_count=$((global_count + 1)); continue ;;
     *)
       subcommand="$arg"
       break ;;
@@ -41,32 +55,229 @@ if [ "$subcommand" != "commit" ]; then
   exec "$real_git" "$@"
 fi
 
+message=''
+
+append_message() {
+  if [ -z "$message" ]; then
+    message="$1"
+  else
+    message="$message
+
+$1"
+  fi
+}
+
+resolve_message_path() {
+  case "$1" in
+    /*) printf '%s' "$1" ;;
+    *) printf '%s' "${work_dir:+$work_dir/}$1" ;;
+  esac
+}
+
+append_file_message() {
+  if [ "$1" = "-" ]; then return 0; fi
+  path="$(resolve_message_path "$1")"
+  if [ ! -f "$path" ] || [ ! -r "$path" ]; then reject_unreadable_file "$1"; fi
+  append_message "$(cat "$path")"
+}
+
+reject_unreadable_file() {
+  echo "wf: git commit message file $1 could not be read; pass a readable -F path or use -m" >&2
+  exit 1
+}
+
+reject_blocked_option() {
+  echo "wf: git commit $1 is blocked in wf-managed sessions" >&2
+  exit 1
+}
+
+reject_trailer() {
+  echo "wf: git commit message contains a trailer ($1); remove trailer lines such as Co-Authored-By" >&2
+  exit 1
+}
+
+reject_no_verify() {
+  echo "wf: git commit --no-verify is blocked; commit hooks must run" >&2
+  exit 1
+}
+
+expand_long_option() {
+  case "$1" in
+    --) printf '%s\n' "$1"; return 0 ;;
+    --*) ;;
+    *) printf '%s\n' "$1"; return 0 ;;
+  esac
+  body="${1#--}"
+  name="${body%%=*}"
+  suffix="${body#"$name"}"
+  matches=0
+  expanded=''
+  for full in message file trailer reuse-message reedit-message signoff fixup squash author date template; do
+    case "$full" in
+      "$name"*) matches=$((matches + 1)); expanded="$full" ;;
+    esac
+  done
+  if [ "$matches" = "1" ]; then
+    printf '%s\n' "--$expanded$suffix"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
 past_double_dash=0
 skip_value=0
+collect=''
+reuse_ref=''
+reuse_format='%B'
+read_stdin=0
+
+set_reuse_ref() { reuse_ref="$1"; reuse_format="$2"; }
+
+scan_short_cluster() {
+  rest="$1"
+  while [ -n "$rest" ]; do
+    c="${rest%"${rest#?}"}"
+    rest="${rest#?}"
+    case "$c" in
+      n) reject_no_verify ;;
+      s) reject_trailer "Signed-off-by from -s" ;;
+      m)
+        if [ -n "$rest" ]; then append_message "$rest"; else skip_value=1; collect=m; fi
+        return 0 ;;
+      F)
+        if [ "$rest" = "-" ]; then
+          read_stdin=1
+        elif [ -n "$rest" ]; then
+          append_file_message "$rest"
+        else
+          skip_value=1; collect=F
+        fi
+        return 0 ;;
+      C|c)
+        if [ -n "$rest" ]; then set_reuse_ref "$rest" '%B'; else skip_value=1; collect=C; fi
+        return 0 ;;
+      t)
+        if [ -z "$rest" ]; then skip_value=1; fi
+        return 0 ;;
+      S|u)
+        return 0 ;;
+    esac
+  done
+}
+
+set_fixup_ref() {
+  case "$1" in amend:*|reword:*) set_reuse_ref "${1#*:}" '%B' ;; esac
+}
+
+read_reused_message() {
+  ref="$1"
+  shift
+  i=0
+  total=$#
+  while [ "$i" -lt "$total" ]; do
+    a=$1
+    shift
+    if [ "$i" -lt "$global_count" ]; then set -- "$@" "$a"; fi
+    i=$((i + 1))
+  done
+  "$real_git" "$@" log -1 "--format=$reuse_format" "$ref"
+}
+
+arg_index=0
 for arg in "$@"; do
-  if [ "$skip_value" = "1" ]; then skip_value=0; continue; fi
+  arg_index=$((arg_index + 1))
+  if [ "$arg_index" -le "$((global_count + 1))" ]; then continue; fi
+  if [ "$skip_value" = "1" ]; then
+    skip_value=0
+    if [ "$collect" = "m" ]; then append_message "$arg"; fi
+    if [ "$collect" = "F" ]; then
+      if [ "$arg" = "-" ]; then read_stdin=1; else append_file_message "$arg"; fi
+    fi
+    if [ "$collect" = "C" ]; then set_reuse_ref "$arg" '%B'; fi
+    if [ "$collect" = "fixup" ]; then set_fixup_ref "$arg"; fi
+    if [ "$collect" = "squash" ]; then set_reuse_ref "$arg" 'squash! %s'; fi
+    collect=''
+    continue
+  fi
   if [ "$past_double_dash" = "1" ]; then continue; fi
+  case "$arg" in --?*) arg="$(expand_long_option "$arg")" ;; esac
   case "$arg" in
     --)
       past_double_dash=1 ;;
     --no-verify)
-      echo "wf: git commit --no-verify is blocked; commit hooks must run" >&2
-      exit 1 ;;
-    -m|-F|-C|-c|-t|--message|--file|--author|--date|--trailer|--fixup|--squash|--template)
+      reject_no_verify ;;
+    --trailer|--trailer=*)
+      reject_trailer "--trailer" ;;
+    --signoff)
+      reject_trailer "Signed-off-by from --signoff" ;;
+    --message)
+      skip_value=1; collect=m ;;
+    --file)
+      skip_value=1; collect=F ;;
+    --reuse-message|--reedit-message)
+      skip_value=1; collect=C ;;
+    --reuse-message=*)
+      set_reuse_ref "${arg#--reuse-message=}" '%B' ;;
+    --reedit-message=*)
+      set_reuse_ref "${arg#--reedit-message=}" '%B' ;;
+    --fixup)
+      skip_value=1; collect=fixup ;;
+    --squash)
+      skip_value=1; collect=squash ;;
+    --author|--date|--template)
       skip_value=1 ;;
-    --message=*|--file=*|--author=*|--date=*|--trailer=*|--fixup=*|--squash=*|--template=*)
+    --message=*)
+      append_message "${arg#--message=}" ;;
+    --file=-)
+      read_stdin=1 ;;
+    --file=*)
+      append_file_message "${arg#--file=}" ;;
+    --fixup=*)
+      set_fixup_ref "${arg#--fixup=}" ;;
+    --squash=*)
+      set_reuse_ref "${arg#--squash=}" 'squash! %s' ;;
+    --author=*|--date=*|--template=*)
       ;;
-    -m*)
-      ;;
-    -*)
-      stripped="${arg#-}"
-      case "$stripped" in
-        *n*)
-          echo "wf: git commit --no-verify is blocked; commit hooks must run" >&2
-          exit 1 ;;
+    --*)
+      case "--no-verify" in "$arg"*) reject_no_verify ;; esac
+      case "${arg#--}" in
+        *n*) reject_blocked_option "$arg" ;;
       esac ;;
+    -[!-]*)
+      scan_short_cluster "${arg#-}" ;;
   esac
 done
 
 real_git="$(resolve_real_git)"
+
+if [ -n "$reuse_ref" ]; then
+  if reused_message="$(read_reused_message "$reuse_ref" "$@")"; then
+    append_message "$reused_message"
+  fi
+fi
+
+stdin_text=''
+if [ "$read_stdin" = "1" ]; then
+  stdin_text="$(cat)"
+  append_message "$stdin_text"
+fi
+
+if [ -n "$message" ]; then
+  if ! trailers="$(printf '%s\n' "$message" | "$real_git" interpret-trailers --only-trailers)"; then
+    echo "wf: git interpret-trailers failed; only Co-Authored-By and Signed-off-by lines were checked" >&2
+    trailers=''
+  fi
+  if [ -n "$trailers" ]; then
+    first_trailer="$(printf '%s\n' "$trailers" | head -n 1)"
+    reject_trailer "$first_trailer"
+  fi
+  attribution_line="$(printf '%s\n' "$message" | grep -i -m 1 -E '^[[:space:]]*(co-authored-by|signed-off-by)[[:space:]]*:' || true)"
+  if [ -n "$attribution_line" ]; then reject_trailer "$attribution_line"; fi
+fi
+
+if [ "$read_stdin" = "1" ]; then
+  printf '%s\n' "$stdin_text" | "$real_git" "$@"
+  exit $?
+fi
+
 exec "$real_git" "$@"
