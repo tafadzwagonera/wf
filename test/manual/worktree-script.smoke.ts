@@ -1,19 +1,22 @@
 /**
- * Manual smoke test: the wf-worktree skill script creates and finishes a worktree for a plan or ticket
+ * Manual smoke test: the worktree skill script creates and finishes a worktree for a plan or ticket
  *
- * Run: nr test:manual wf-worktree-script.smoke
+ * Run: nr test:manual worktree-script.smoke
  *
  * Verifies:
- *   1. `start` creates `<repo>-<name>` beside the repo on a new branch named `<name>`
- *   2. `start` copies wf.config.* and verification.policy.json into the worktree
- *   3. `start` creates the worktree's wf artifact folder under WF_HOME
- *   4. `start` resolves a bare repo name through WF_REPOS_DIR
- *   5. `start` prints a `-c` hint when `~/.wf/<repo>/<name>.md` exists, else a `-k` hint, with `-a` filled in
- *      from `start -a <action>` and rejected when it is not feature, fix or investigate
+ *   1. `implement` creates `<repo>-<name>` beside the repo on a new branch named `<name>`
+ *   2. `implement` copies wf.config.* and verification.policy.json into the worktree
+ *   3. `implement` creates the worktree's wf artifact folder under WF_HOME
+ *   4. `implement` resolves a bare repo name through WF_REPOS_DIR
+ *   5. `implement` prints a `-c` hint when `~/.wf/<repo>/<name>.md` exists, else a `-k` hint, with `-a` filled in
+ *      from `implement -a <action>` and rejected when it is not feature, fix or investigate
  *   6. `finish` refuses while the worktree has uncommitted changes
  *   7. `finish` moves flat and tracker-nested artifacts into the repo's artifact folder
  *   8. `finish` merges the branch, removes the worktree and deletes the branch
  *   9. `finish` refuses to overwrite an artifact that already exists in the repo's folder
+ *  10. `finish` folds `<repo>-<name>-review` artifacts into the repo's folder, deletes the criteria copies and
+ *      removes a leftover `-review` worktree, with or without the implement worktree
+ *  11. `finish` refuses before merging when the same review artifact sits in both folders
  *
  * Wire up: builds a throwaway git repo under a temp repos dir, with WF_HOME and WF_REPOS_DIR
  * pointed at temp folders so nothing touches ~/.wf or ~/Projects. The repo has no
@@ -31,7 +34,7 @@ import { createReporter, summarise } from './support/reporter';
 const { counts, pass, fail } = createReporter();
 
 const projectRoot = path.resolve(__dirname, '../..');
-const scriptPath = path.join(projectRoot, 'src', 'skills', 'content', 'wf-worktree', 'wf-worktree.sh');
+const scriptPath = path.join(projectRoot, 'src', 'skills', 'content', 'worktree', 'worktree.sh');
 const PLAN_STEM = '2026-11-26-sample-plan';
 const TICKET_KEY = 'PROJ-1';
 
@@ -98,7 +101,7 @@ const sandboxPaths = (root: string, name: string): Sandbox => {
 };
 
 const createSandbox = (name: string): Sandbox => {
-  const sandbox = sandboxPaths(fs.mkdtempSync(path.join(os.tmpdir(), 'wf-worktree-smoke-')), name);
+  const sandbox = sandboxPaths(fs.mkdtempSync(path.join(os.tmpdir(), 'worktree-smoke-')), name);
   fs.mkdirSync(sandbox.repoArtifacts, { recursive: true });
   seedRepo(sandbox.repo);
   return sandbox;
@@ -113,30 +116,30 @@ const check = (condition: boolean, message: string, detail?: string): void => {
 };
 
 const checkStartProvisionsWorktree = (sandbox: Sandbox): void => {
-  check(fs.existsSync(path.join(sandbox.worktree, 'wf.config.ts')), 'start copies wf.config.ts into the worktree');
+  check(fs.existsSync(path.join(sandbox.worktree, 'wf.config.ts')), 'implement copies wf.config.ts into the worktree');
   check(
     fs.existsSync(path.join(sandbox.worktree, 'verification.policy.json')),
-    'start copies verification.policy.json into the worktree',
+    'implement copies verification.policy.json into the worktree',
   );
-  check(fs.existsSync(sandbox.worktreeArtifacts), 'start creates the worktree artifact folder under WF_HOME');
+  check(fs.existsSync(sandbox.worktreeArtifacts), 'implement creates the worktree artifact folder under WF_HOME');
 };
 
 const checkStartRejectsUnknownAction = (sandbox: Sandbox): void => {
-  const { status, output } = runScript(sandbox, 'start', '-a', 'bogus', 'sample', sandbox.name);
-  check(status !== 0 && output.includes('action'), 'start rejects an action outside feature|fix|investigate', output);
-  check(!fs.existsSync(sandbox.worktree), 'start creates nothing when the action is rejected');
+  const { status, output } = runScript(sandbox, 'implement', '-a', 'bogus', 'sample', sandbox.name);
+  check(status !== 0 && output.includes('action'), 'implement rejects an action outside feature|fix|investigate', output);
+  check(!fs.existsSync(sandbox.worktree), 'implement creates nothing when the action is rejected');
 };
 
 const checkStart = (sandbox: Sandbox, expectedHint: string, ...startFlags: string[]): void => {
-  const { status, output } = runScript(sandbox, 'start', ...startFlags, 'sample', sandbox.name);
-  check(status === 0, 'start exits 0 when given a bare repo name resolved via WF_REPOS_DIR', output);
-  check(fs.existsSync(path.join(sandbox.worktree, '.git')), 'start creates the worktree beside the repo', output);
+  const { status, output } = runScript(sandbox, 'implement', ...startFlags, 'sample', sandbox.name);
+  check(status === 0, 'implement exits 0 when given a bare repo name resolved via WF_REPOS_DIR', output);
+  check(fs.existsSync(path.join(sandbox.worktree, '.git')), 'implement creates the worktree beside the repo', output);
   check(
     fs.existsSync(sandbox.worktree) && git(sandbox.worktree, 'branch', '--show-current') === sandbox.name,
-    'start checks out a new branch named after the plan stem or ticket key',
+    'implement checks out a new branch named after the plan stem or ticket key',
   );
   checkStartProvisionsWorktree(sandbox);
-  check(output.includes(expectedHint), `start prints the next command with ${expectedHint}`, output);
+  check(output.includes(expectedHint), `implement prints the next command with ${expectedHint}`, output);
 };
 
 const checkFinishRefusesDirtyWorktree = (sandbox: Sandbox): void => {
@@ -245,7 +248,7 @@ const runRemovedWorktreeScenario = (): void => {
   console.log('\nworktree removed by hand before finish\n');
   const sandbox = createSandbox(TICKET_KEY);
   try {
-    runScript(sandbox, 'start', 'sample', sandbox.name);
+    runScript(sandbox, 'implement', 'sample', sandbox.name);
     removeWorktreeByHand(sandbox);
     checkFinishAfterWorktreeRemoved(sandbox);
   } finally {
@@ -253,11 +256,145 @@ const runRemovedWorktreeScenario = (): void => {
   }
 };
 
+const REVIEW_ARTIFACT_FILE = 'x-review.md';
+
+const reviewArtifactsOf = (sandbox: Sandbox): string => path.join(sandbox.wfHome, `sample-${sandbox.name}-review`);
+
+const reviewWorktreeOf = (sandbox: Sandbox): string => path.join(sandbox.reposDir, `sample-${sandbox.name}-review`);
+
+const plantReviewFolder = (sandbox: Sandbox, artifactFile: string): void => {
+  const reviewArtifacts = reviewArtifactsOf(sandbox);
+  fs.mkdirSync(reviewArtifacts, { recursive: true });
+  fs.writeFileSync(path.join(reviewArtifacts, artifactFile), 'review\n');
+  fs.writeFileSync(path.join(reviewArtifacts, 'bar-review-criteria.md'), 'copy\n');
+  fs.writeFileSync(path.join(reviewArtifacts, 'review-criteria.md'), 'copy\n');
+  fs.writeFileSync(path.join(sandbox.repoArtifacts, 'bar-review-criteria.md'), 'original\n');
+};
+
+const plantLeftoverReviewWorktree = (sandbox: Sandbox): void => {
+  git(sandbox.repo, 'worktree', 'add', '--detach', reviewWorktreeOf(sandbox), 'HEAD');
+};
+
+const commitFeature = (sandbox: Sandbox): void => {
+  fs.writeFileSync(path.join(sandbox.worktree, 'feature.txt'), 'work\n');
+  git(sandbox.worktree, 'add', '-A');
+  git(sandbox.worktree, 'commit', '-q', '-m', 'feature');
+};
+
+const checkReviewArtifactsFolded = (sandbox: Sandbox, artifactFile: string, label: string): void => {
+  check(
+    fs.existsSync(path.join(sandbox.repoArtifacts, artifactFile)),
+    `finish folds the review artifact into the repo artifact folder (${label})`,
+  );
+  check(
+    fs.readFileSync(path.join(sandbox.repoArtifacts, 'bar-review-criteria.md'), 'utf-8') === 'original\n',
+    `finish keeps the original criteria file (${label})`,
+  );
+  check(
+    !fs.existsSync(path.join(sandbox.repoArtifacts, 'review-criteria.md')),
+    `finish does not copy criteria into the repo artifact folder (${label})`,
+  );
+  check(!fs.existsSync(reviewArtifactsOf(sandbox)), `finish removes the review artifact folder (${label})`);
+};
+
+const checkReviewFolded = (sandbox: Sandbox, artifactFile: string, output: string, label: string): void => {
+  checkReviewArtifactsFolded(sandbox, artifactFile, label);
+  check(output.split('deleted criteria copy:').length === 3, `finish reports both criteria copies deleted (${label})`, output);
+  check(!fs.existsSync(reviewWorktreeOf(sandbox)), `finish removes the review worktree folder (${label})`);
+  check(
+    git(sandbox.repo, 'worktree', 'list').split('\n').length === 1,
+    `finish leaves only the main checkout (${label})`,
+  );
+};
+
+const plantReviewLeftovers = (sandbox: Sandbox): void => {
+  plantReviewFolder(sandbox, `${sandbox.name}-review.md`);
+  plantLeftoverReviewWorktree(sandbox);
+};
+
+const runReviewFoldScenario = (): void => {
+  console.log('\nfinish folds a review folder back\n');
+  const sandbox = createSandbox(TICKET_KEY);
+  try {
+    runScript(sandbox, 'implement', 'sample', sandbox.name);
+    commitFeature(sandbox);
+    plantReviewLeftovers(sandbox);
+    const { status, output } = runScript(sandbox, 'finish', 'sample', sandbox.name);
+    check(status === 0, 'finish exits 0 when a review folder and worktree are left over', output);
+    checkReviewFolded(sandbox, `${sandbox.name}-review.md`, output, 'implement worktree present');
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true });
+  }
+};
+
+const runReviewFoldAfterRemovalScenario = (): void => {
+  console.log('\nfinish folds a review folder when the implement worktree is already removed\n');
+  const sandbox = createSandbox(TICKET_KEY);
+  try {
+    runScript(sandbox, 'implement', 'sample', sandbox.name);
+    removeWorktreeByHand(sandbox);
+    fs.rmSync(sandbox.worktreeArtifacts, { recursive: true, force: true });
+    plantReviewLeftovers(sandbox);
+    const { status, output } = runScript(sandbox, 'finish', 'sample', sandbox.name);
+    check(status === 0 && output.includes('already removed'), 'finish takes the already-removed path', output);
+    checkReviewFolded(sandbox, `${sandbox.name}-review.md`, output, 'implement worktree removed');
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true });
+  }
+};
+
+const runReviewCollisionScenario = (): void => {
+  console.log('\nfinish refuses a review artifact present in both folders\n');
+  const sandbox = createSandbox(TICKET_KEY);
+  try {
+    runScript(sandbox, 'implement', 'sample', sandbox.name);
+    commitFeature(sandbox);
+    plantReviewFolder(sandbox, REVIEW_ARTIFACT_FILE);
+    fs.writeFileSync(path.join(sandbox.worktreeArtifacts, REVIEW_ARTIFACT_FILE), 'review\n');
+    const { status, output } = runScript(sandbox, 'finish', 'sample', sandbox.name);
+    check(status !== 0 && output.includes('already exists'), 'finish refuses a duplicate review artifact', output);
+    check(git(sandbox.repo, 'branch', '--list', sandbox.name) !== '', 'finish merges nothing on a collision');
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true });
+  }
+};
+
+const checkRemovedWorktreeCollision = (sandbox: Sandbox, output: string): void => {
+  check(output.includes('already exists'), 'finish refuses a collision when worktree is already removed', output);
+  check(
+    fs.existsSync(path.join(sandbox.worktreeArtifacts, REVIEW_ARTIFACT_FILE))
+    && fs.readFileSync(path.join(sandbox.worktreeArtifacts, REVIEW_ARTIFACT_FILE), 'utf-8') === 'implement\n',
+    'finish keeps the implement artifact when refusing',
+  );
+  check(fs.existsSync(path.join(reviewArtifactsOf(sandbox), REVIEW_ARTIFACT_FILE)), 'finish keeps the review-folder artifact when refusing');
+  check(!fs.existsSync(path.join(sandbox.repoArtifacts, REVIEW_ARTIFACT_FILE)), 'finish does not create the repo artifact when refusing');
+};
+
+const runRemovedWorktreeCollisionScenario = (): void => {
+  console.log('\nfinish refuses a review collision when the worktree is already removed\n');
+  const sandbox = createSandbox(TICKET_KEY);
+  try {
+    runScript(sandbox, 'implement', 'sample', sandbox.name);
+    git(sandbox.repo, 'worktree', 'remove', '--force', sandbox.worktree);
+    plantReviewFolder(sandbox, REVIEW_ARTIFACT_FILE);
+    fs.writeFileSync(path.join(sandbox.worktreeArtifacts, REVIEW_ARTIFACT_FILE), 'implement\n');
+    const { status, output } = runScript(sandbox, 'finish', 'sample', sandbox.name);
+    check(status !== 0, 'finish exits non-zero on a collision when worktree is already removed', output);
+    checkRemovedWorktreeCollision(sandbox, output);
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true });
+  }
+};
+
 const main = async (): Promise<void> => {
-  console.log('\nwf-worktree skill script: start and finish');
+  console.log('\nworktree skill script: implement and finish');
   runCustomPlanScenario();
   runTicketScenario();
   runRemovedWorktreeScenario();
+  runReviewFoldScenario();
+  runReviewFoldAfterRemovalScenario();
+  runReviewCollisionScenario();
+  runRemovedWorktreeCollisionScenario();
   summarise(counts);
 };
 

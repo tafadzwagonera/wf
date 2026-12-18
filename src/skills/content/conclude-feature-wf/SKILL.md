@@ -48,7 +48,7 @@ Summarize the *nature and scope* of the staged change, not the journey: what beh
    ```bash
    wf issue:commit -m "feat(component): Describe the change"
    ```
-4. **Integrate worktrees.** Follow the worktree steps in Step 3 of the `conclude-feature` skill, which is the single home for them. In this repo, also look for agent worktrees in `.worktrees/`, merge into the source branch, use `wf` as `<repo>` (`wf-worktree.sh finish wf <name>`), and expect the moved artifacts in `~/.wf/wf/`.
+4. **Integrate worktrees.** Follow the worktree steps in Step 3 of the `conclude-feature` skill, which is the single home for them. In this repo, also look for agent worktrees in `.worktrees/`, merge into the source branch, use `wf` as `<repo>` (`worktree.sh finish wf <name>`), and expect the moved artifacts in `~/.wf/wf/`.
 5. `nr build` after committing TypeScript — CLI commands run from `dist/`.
 
 ## Step 4 — Leave master clean

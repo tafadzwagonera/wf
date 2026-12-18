@@ -25,5 +25,5 @@ export const skillTaxonomy: Record<string, SkillAudience> = {
   typeorm: { interactive: ['claude', 'codex'], headless: true },
   typescript: { interactive: ['claude', 'codex'], headless: true },
   ux: { interactive: ['claude', 'codex'], headless: true },
-  'wf-worktree': { interactive: ['claude', 'codex'], headless: false },
+  worktree: { interactive: ['claude', 'codex'], headless: false },
 };

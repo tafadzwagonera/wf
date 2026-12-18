@@ -4,16 +4,16 @@ set -eu
 usage() {
   cat >&2 <<'EOF'
 usage:
-  wf-worktree.sh start [-a <action>] [-b <base-branch>] <repo> <name>
-  wf-worktree.sh finish <repo> <name>
-  wf-worktree.sh review [-b <base-branch>] [-c <plan-stem> | -k <ticket-key>] [-o <output>] <repo> [issue:review options...]
+  worktree.sh implement [-a <action>] [-b <base-branch>] <repo> <name>
+  worktree.sh finish <repo> <name>
+  worktree.sh review [-b <base-branch>] [-c <plan-stem> | -k <ticket-key>] [-o <output>] <repo> [issue:review options...]
 
 <repo> is a path, or a folder name looked up under $WF_REPOS_DIR, then
 $HOME/Apps, $HOME/Projects, $HOME/apps and $HOME/projects.
 <name> is the plan stem or ticket key the worktree is for. It becomes the
 branch name and the worktree folder suffix.
 
-start  creates <repo-parent>/<repo-name>-<name> as a worktree on a new branch
+implement creates <repo-parent>/<repo-name>-<name> as a worktree on a new branch
        named <name>, copies wf.config.* and verification.policy.json into it,
        creates the wf artifact folder, and installs dependencies. -a is the
        wf action (feature, fix or investigate) filled into the printed
@@ -22,18 +22,21 @@ start  creates <repo-parent>/<repo-name>-<name> as a worktree on a new branch
 finish moves the worktree's wf artifacts into the repo's artifact folder,
        rebases the branch onto the branch checked out in <repo>, fast-forwards
        that branch to it, and removes the worktree and branch. Commit inside
-       the worktree first. When the
+       the worktree first. It also deletes the criteria copies in
+       ~/.wf/<repo-name>-<name>-review/, folds the rest of that folder into the
+       repo's artifact folder, and removes a leftover review worktree. When the
        worktree was already removed, only the artifacts are moved.
 review reviews the commits on the branch checked out in <repo> against its
        source branch (-b, default: whichever of origin/HEAD's branch,
        develop, main and master has the fewest commits between its tip and
        the branch; origin/<base> is preferred over a local copy) in a
-       throwaway worktree at
-       $TMPDIR/wf-worktree-review-<name>/<repo-name> (any wf.config.* beside
-       the repo is copied beside the worktree), so wf writes straight into the
-       repo's own artifact folder and finds pull requests under the repo's
-       name; then removes the worktree and prints the absolute path of the
-       review artifact. -k passes a ticket key, so the artifact
+       worktree at <repo-parent>/<repo-name>-<name>-review. wf writes the review
+       artifacts to ~/.wf/<repo-name>-<name>-review/, and every top-level
+       *review-criteria.md from ~/.wf/<repo-name>/ is copied there and listed
+       as "criteria available:"; pick one with --criteria. The worktree is
+       removed when the review ends and the absolute path of the review
+       artifact is printed; finish folds the artifact folder into
+       ~/.wf/<repo-name>/. -k passes a ticket key, so the artifact
        is <tracker>/<ticket-key>-review.<format>; -c names a custom plan
        stem, so the artifact is <plan-stem>-review.<format> as `wf issue -c`
        and `wf issue:commit` expect; with neither, -o names the output file
@@ -131,7 +134,7 @@ assert_known_action() {
   esac
 }
 
-start() {
+implement() {
   action=""
   base=""
   while getopts "a:b:" option; do
@@ -183,13 +186,51 @@ move_artifacts() {
   rm -r "$source_dir"
 }
 
+delete_review_criteria_copies() {
+  dir="$1"
+  [ -d "$dir" ] || return 0
+  for file in "$dir"/*review-criteria.md; do
+    [ -f "$file" ] || continue
+    rm "$file"
+    echo "deleted criteria copy: $file"
+  done
+}
+
+fold_review_artifacts() {
+  repo="$1"
+  name="$2"
+  review_artifacts="$(wf_home)/$(basename "$repo")-$name-review"
+  review_worktree="$(dirname "$repo")/$(basename "$repo")-$name-review"
+  delete_review_criteria_copies "$review_artifacts"
+  move_artifacts "$review_artifacts" "$(wf_home)/$(basename "$repo")"
+  [ -d "$review_worktree" ] || return 0
+  git -C "$repo" worktree remove --force "$review_worktree"
+  git -C "$repo" worktree prune
+  echo "removed review worktree: $review_worktree"
+}
+
+assert_no_fold_collisions() {
+  repo="$1"
+  name="$2"
+  artifacts="$3"
+  [ ! -d "$artifacts" ] || assert_no_artifact_collisions "$artifacts" "$(wf_home)/$(basename "$repo")"
+  review_artifacts="$(wf_home)/$(basename "$repo")-$name-review"
+  if [ -d "$review_artifacts" ]; then
+    delete_review_criteria_copies "$review_artifacts"
+    assert_no_artifact_collisions "$review_artifacts" "$(wf_home)/$(basename "$repo")"
+    [ ! -d "$artifacts" ] || assert_no_artifact_collisions "$review_artifacts" "$artifacts"
+  fi
+}
+
 finish_removed_worktree() {
   repo="$1"
   name="$2"
   worktree="$3"
+  assert_no_fold_collisions "$repo" "$name" "$(wf_home)/$(basename "$worktree")"
   echo "worktree already removed: $worktree; moving artifacts only"
   move_artifacts "$(wf_home)/$(basename "$worktree")" "$(wf_home)/$(basename "$repo")"
   git -C "$repo" worktree prune
+  fold_review_artifacts "$repo" "$name"
   [ -z "$(git -C "$repo" branch --list "$name")" ] || echo "branch $name still exists; delete it with: git -C $repo branch -d $name"
 }
 
@@ -207,11 +248,12 @@ finish() {
 
   base="$(git -C "$repo" symbolic-ref -q --short HEAD)" || fail "main checkout is on a detached HEAD; check out the branch to merge into"
   artifacts="$(wf_home)/$(basename "$worktree")"
-  [ ! -d "$artifacts" ] || assert_no_artifact_collisions "$artifacts" "$(wf_home)/$(basename "$repo")"
+  assert_no_fold_collisions "$repo" "$name" "$artifacts"
 
   git -C "$worktree" rebase "$base" || fail "rebase onto $base hit conflicts; resolve them in $worktree (git rebase --continue), then rerun finish"
   git -C "$repo" merge --ff-only "$name" || fail "$base moved during the merge; rerun finish to rebase again"
   move_artifacts "$artifacts" "$(wf_home)/$(basename "$repo")"
+  fold_review_artifacts "$repo" "$name"
   git -C "$repo" worktree remove "$worktree"
   git -C "$repo" branch -d "$name"
   echo "merged and removed: $name"
@@ -219,7 +261,7 @@ finish() {
 
 assert_worktree_absent() {
   worktree="$1"
-  [ ! -e "$worktree" ] || fail "worktree folder already exists: $worktree; remove it with: git -C $2 worktree remove --force $worktree && rm -r $(dirname "$worktree")"
+  [ ! -e "$worktree" ] || fail "worktree folder already exists: $worktree; remove it with: git -C $2 worktree remove --force $worktree && rm -r $worktree"
 }
 
 remote_head_branch() {
@@ -295,7 +337,7 @@ remove_review_worktree() {
   [ -d "$worktree" ] || return 0
   git -C "$repo" worktree remove --force "$worktree"
   git -C "$repo" worktree prune
-  rm -rf "$(dirname "$worktree")"
+  rm -rf "$worktree"
 }
 
 run_review_in_worktree() {
@@ -328,17 +370,16 @@ locate_review_artifact() {
 review_worktree_path() {
   repo="$1"
   name="$2"
-  tmp="${TMPDIR:-/tmp}"
-  echo "${tmp%/}/wf-worktree-review-$name/$(basename "$repo")"
+  echo "$(dirname "$repo")/$(basename "$repo")-$name-review"
 }
 
-copy_shared_config_files() {
-  repo_parent="$1"
-  worktree_parent="$2"
-  for file in "$repo_parent"/wf.config.*; do
+copy_review_criteria() {
+  source_dir="$1"
+  target_dir="$2"
+  for file in "$source_dir"/*review-criteria.md; do
     [ -f "$file" ] || continue
-    cp "$file" "$worktree_parent/"
-    echo "copied: ../$(basename "$file")"
+    cp "$file" "$target_dir/"
+    echo "criteria available: $target_dir/$(basename "$file")"
   done
 }
 
@@ -370,7 +411,7 @@ review() {
   merge_base="$(git -C "$repo" merge-base "$base_ref" "$branch")" || fail "'$base' and '$branch' share no history"
   name="${ticket:-${plan:-$(echo "$branch" | tr '/' '-')}}"
   worktree="$(review_worktree_path "$repo" "$name")"
-  artifacts="$(wf_home)/$(basename "$repo")"
+  artifacts="$(wf_home)/$(basename "$worktree")"
   case "$output" in
     /*) fail "-o must be a file name relative to the artifact folder, not an absolute path" ;;
   esac
@@ -384,8 +425,8 @@ review() {
   trap 'remove_review_worktree "$repo" "$worktree"' EXIT
   stage_branch_changes "$worktree" "$branch" "$base"
   copy_config_files "$repo" "$worktree"
-  copy_shared_config_files "$(dirname "$repo")" "$(dirname "$worktree")"
   mkdir -p "$artifacts"
+  copy_review_criteria "$(wf_home)/$(basename "$repo")" "$artifacts"
   install_dependencies "$worktree"
 
   run_review_in_worktree "$worktree" "$ticket" "$output" "$@" || fail "wf issue:review failed; see $artifacts"
@@ -393,6 +434,7 @@ review() {
   [ -n "$review_path" ] && [ -f "$review_path" ] || fail "wf issue:review produced no artifact under $artifacts"
   remove_review_worktree "$repo" "$worktree"
   trap - EXIT
+  echo "finish moves it to $(wf_home)/$(basename "$repo")/"
   echo "review artifact: $review_path"
 }
 
@@ -400,7 +442,7 @@ review() {
 command="$1"
 shift
 case "$command" in
-  start) start "$@" ;;
+  implement) implement "$@" ;;
   finish) [ $# -eq 2 ] || usage; finish "$@" ;;
   review) review "$@" ;;
   *) usage ;;
