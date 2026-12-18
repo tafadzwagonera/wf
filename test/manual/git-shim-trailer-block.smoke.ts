@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execSync, spawnSync } from 'node:child_process';
+import { restoreEnv, withEnv } from '../../src/common/testing/env';
 import { buildGitShimEnvOverrides } from '../../src/common/utils/git-shim-path';
 import { createReporter, summarise } from './support/reporter';
 
@@ -213,8 +214,10 @@ function buildShimEnv(): { baseEnv: NodeJS.ProcessEnv; shimEnv: NodeJS.ProcessEn
     .split(path.delimiter)
     .filter(entry => !entry.includes(path.join('.wf', 'bin', 'git-shim')))
     .join(path.delimiter);
-  const baseEnv = { ...process.env, PATH: cleanPath };
-  return { baseEnv, shimEnv: { ...baseEnv, ...buildGitShimEnvOverrides(baseEnv) } };
+  withEnv({ PATH: cleanPath });
+  const baseEnv = { ...process.env };
+  withEnv(buildGitShimEnvOverrides(baseEnv));
+  return { baseEnv, shimEnv: { ...process.env } };
 }
 
 function seedTrailerCommit(dir: string, baseEnv: NodeJS.ProcessEnv, shimEnv: NodeJS.ProcessEnv): string {
@@ -235,6 +238,7 @@ async function main(): Promise<void> {
     assertAcceptedMessages(dir, shimEnv, trailerSha);
     assertInterpretTrailersFailureWarns(dir, baseEnv, shimEnv);
   } finally {
+    restoreEnv();
     fs.rmSync(dir, { recursive: true, force: true });
   }
   summarise(counts);
