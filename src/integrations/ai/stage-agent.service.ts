@@ -186,6 +186,7 @@ const cliChatRetryPrompt
 
 type CliPassResult = {
   subAgentDispatches: number;
+  outstandingSubAgents: number;
   costUsd?: number;
   diagnostics: string[];
   hadContent: boolean;
@@ -211,6 +212,7 @@ type CliChatPassOpts = {
 
 type CliStagePassOpts = {
   onSubAgentDispatches?: SubAgentDispatchCallback;
+  onOutstandingSubAgents?: SubAgentOutstandingCallback;
   forkSession?: boolean;
   jsonSchema?: string;
   model: string;
@@ -288,12 +290,39 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 type SubAgentDispatchCallback = (count: number) => void;
 
-const createDispatchTally = () => {
+type SubAgentOutstandingCallback = (count: number) => void;
+
+const createSubAgentTally = () => {
   let total: number | undefined;
+  let outstanding: number | undefined;
   const record: SubAgentDispatchCallback = count => {
     total = (total ?? 0) + count;
   };
-  return { record, total: () => total };
+  const recordOutstanding: SubAgentOutstandingCallback = count => {
+    outstanding = count;
+  };
+  return { record, recordOutstanding, total: () => total, outstanding: () => outstanding };
+};
+
+type SubAgentCallbacks = Pick<StagePromptParams, 'onSubAgentDispatches' | 'onOutstandingSubAgents'>;
+
+const pickSubAgentCallbacks = (
+  { onSubAgentDispatches, onOutstandingSubAgents }: SubAgentCallbacks
+): SubAgentCallbacks => ({ onSubAgentDispatches, onOutstandingSubAgents });
+
+type ReviewCodeResult = {
+  review: CodeReview; sessionId?: string; modelUsed?: string; subAgentDispatches?: number;
+  outstandingSubAgents?: number;
+};
+
+const buildReviewCodeResult = (
+  base: Pick<ReviewCodeResult, 'review' | 'sessionId' | 'modelUsed'>, tally: ReturnType<typeof createSubAgentTally>
+): ReviewCodeResult => {
+  const outstandingSubAgents = tally.outstanding();
+  if (outstandingSubAgents) {
+    appendToLogFile('WARN', `review.subagents.outstanding count=${outstandingSubAgents}`, 'stage-agent');
+  }
+  return { ...base, subAgentDispatches: tally.total(), outstandingSubAgents };
 };
 
 const isInvestigatorDispatch = (block: Record<string, unknown>): boolean =>
@@ -486,10 +515,21 @@ const logAnthropicSubAgentBrief = (block: Record<string, unknown>, context: Tool
   if (isRecord(block.input)) logSubAgentBrief({ id: block.id, name: block.name, input: block.input }, context);
 };
 
+const clearUnreportedSubAgentBrief = (toolUseId: string, context: ToolActivityContext): void => {
+  const description = context.subAgentBriefs?.get(toolUseId);
+  if (description === undefined) return;
+  context.subAgentBriefs?.delete(toolUseId);
+  appendToLogFile('INFO', `  [${context.label}] Sub-agent ended without a report (${description})`, SUB_AGENT_LOG_CONTEXT);
+};
+
 const logAnthropicSubAgentReport = (block: Record<string, unknown>, context: ToolActivityContext): void => {
-  if (block.type !== 'tool_result' || typeof block.tool_use_id !== 'string' || block.is_error === true) return;
+  if (block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') return;
   const text = readToolResultText(block.content).trim();
-  if (text !== '') logSubAgentReport(block.tool_use_id, text, context);
+  if (block.is_error === true || text === '') {
+    clearUnreportedSubAgentBrief(block.tool_use_id, context);
+    return;
+  }
+  logSubAgentReport(block.tool_use_id, text, context);
 };
 
 const logAnthropicToolFailure = (block: Record<string, unknown>, context: ToolActivityContext): void => {
@@ -594,6 +634,7 @@ type ReviewEpilogueRequest = {
 
 type StagePromptParams = {
   onSubAgentDispatches?: SubAgentDispatchCallback;
+  onOutstandingSubAgents?: SubAgentOutstandingCallback;
   backendOverride?: WfBackendMode;
   providerOverride?: 'anthropic' | 'openai';
   structuredOutput?: AIRequest['structuredOutput'];
@@ -1238,6 +1279,7 @@ const finalizeCliPass = (acc: CliPassAccumulator): CliPassResult => {
     result, source, stopReason: acc.stopReason,
     sessionId: acc.sessionId, hadContent, diagnostics: acc.diagnostics,
     costUsd: acc.costUsd, subAgentDispatches: acc.subAgentDispatches,
+    outstandingSubAgents: acc.subAgentBriefs.size,
   };
 };
 
@@ -1504,10 +1546,10 @@ const extractAnthropicResultContent = (result: AnthropicResultMessage): string |
 };
 
 const extractAnthropicResultMessage = (
-  message: Record<string, unknown>, onProgress?: StageProgressCallback
+  message: Record<string, unknown>, onProgress?: StageProgressCallback, subAgentBriefs?: SubAgentBriefs
 ): string | undefined => {
   if ((message as { type: string }).type !== 'result') {
-    emitAnthropicProgressLines(message, { label: ANTHROPIC_AGENT_LABEL }, onProgress);
+    emitAnthropicProgressLines(message, { label: ANTHROPIC_AGENT_LABEL, subAgentBriefs }, onProgress);
     return undefined;
   }
   const result = message as AnthropicResultMessage;
@@ -1516,6 +1558,20 @@ const extractAnthropicResultMessage = (
     throw new AiProviderError(`Claude Agent SDK failed (${result.subtype}): ${errorSummary}`);
   }
   return extractAnthropicResultContent(result);
+};
+
+type AnthropicStageCallbacks = SubAgentCallbacks & Pick<StagePromptParams, 'onProgress' | 'onProviderSessionId'>;
+
+const createAnthropicStageHandler = (callbacks: AnthropicStageCallbacks): AnthropicResultHandler => {
+  const subAgentBriefs: SubAgentBriefs = new Map();
+  return msg => {
+    const dispatches = countSubAgentDispatches(msg);
+    if (dispatches > 0) callbacks.onSubAgentDispatches?.(dispatches);
+    const outcome = extractAnthropicResultMessage(msg, callbacks.onProgress, subAgentBriefs);
+    if (!outcome) return undefined;
+    callbacks.onOutstandingSubAgents?.(subAgentBriefs.size);
+    return { content: outcome.trim() };
+  };
 };
 
 const stageResponseSchemas: Partial<Record<AgentStageName, string>> = {
@@ -1828,17 +1884,17 @@ export class StageAgentService {
   async reviewCode(
     diff: string, guidelines: string[], repoDir?: string, priorStageSummary?: string,
     resumeProviderSessionId?: string, onProgress?: StageProgressCallback, opts?: ReviewCodeOpts,
-  ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string; subAgentDispatches?: number }> {
+  ): Promise<ReviewCodeResult> {
     const systemPrompt = this.buildReviewSystemPrompt(opts?.screenshots);
     const prompt = buildReviewPrompt({ diff, guidelines, figmaContextSection: opts?.figmaContextSection });
     const base = { prompt, systemPrompt, repoDir, priorStageSummary, resumeProviderSessionId, onProgress };
-    const tally = createDispatchTally();
-    const { content: response, sessionId, modelUsed } = await this.runReviewStagePrompt(base, opts, tally.record);
+    const tally = createSubAgentTally();
+    const { content: response, sessionId, modelUsed } = await this.runReviewStagePrompt(base, opts, tally);
     const review = this.parseStageReviewResponse(diff, response, sessionId);
     if (!opts?.deferEpilogue) {
       await this.sendReviewEpilogue({ sessionId, repoDir, priorStageSummary, screenshots: opts?.screenshots });
     }
-    return { review, sessionId, modelUsed, subAgentDispatches: tally.total() };
+    return buildReviewCodeResult({ review, sessionId, modelUsed }, tally);
   }
 
   async sendReviewEpilogue(request: ReviewEpilogueRequest): Promise<void> {
@@ -1850,12 +1906,12 @@ export class StageAgentService {
 
   private async runReviewStagePrompt(
     base: Pick<StagePromptParams, 'prompt' | 'systemPrompt' | 'repoDir' | 'priorStageSummary' | 'resumeProviderSessionId' | 'onProgress'>,
-    opts?: ReviewCodeOpts, onSubAgentDispatches?: SubAgentDispatchCallback,
+    opts?: ReviewCodeOpts, tally?: Pick<ReturnType<typeof createSubAgentTally>, 'record' | 'recordOutstanding'>,
   ) {
     return this.runStagePrompt({
       stage: 'review', ...base, forkSession: opts?.forkSession, screenshots: opts?.screenshots,
       readDirs: opts?.contextRepoDirs, onProviderSessionId: opts?.onProviderSessionId,
-      onSubAgentDispatches,
+      onSubAgentDispatches: tally?.record, onOutstandingSubAgents: tally?.recordOutstanding,
     });
   }
 
@@ -2127,9 +2183,10 @@ export class StageAgentService {
     const anthropicContext = await loadAiContextConfig(path.join(os.homedir(), '.claude', 'CLAUDE.md'), 'CLAUDE.md', 'anthropic', true);
     const options = this.buildAnthropicStagePromptOptions(params, apiKey, anthropicContext);
     const { query } = await loadAnthropicAgentSdk();
-    return this.processAnthropicStageResult(
-      query(options), params.onProgress, params.onProviderSessionId, params.onSubAgentDispatches
-    );
+    return this.processAnthropicStageResult(query(options), {
+      onProgress: params.onProgress, onProviderSessionId: params.onProviderSessionId,
+      ...pickSubAgentCallbacks(params),
+    });
   }
 
   private buildAnthropicStagePromptOptions(
@@ -2163,16 +2220,14 @@ export class StageAgentService {
   }
 
   private async processAnthropicStageResult(
-    session: AsyncIterable<Record<string, unknown>> & { close: () => void }, onProgress?: StageProgressCallback,
-    onProviderSessionId?: ProviderSessionIdCallback, onSubAgentDispatches?: SubAgentDispatchCallback
+    session: AsyncIterable<Record<string, unknown>> & { close: () => void },
+    callbacks: AnthropicStageCallbacks
   ): Promise<{ content: string; sessionId?: string }> {
-    onSubAgentDispatches?.(0);
-    return drainAnthropicSession(session, msg => {
-      const dispatches = countSubAgentDispatches(msg);
-      if (dispatches > 0) onSubAgentDispatches?.(dispatches);
-      const outcome = extractAnthropicResultMessage(msg, onProgress);
-      return outcome ? { content: outcome.trim() } : undefined;
-    }, `  [${ANTHROPIC_AGENT_LABEL}] Provider session: `, this.presenter, onProviderSessionId);
+    callbacks.onSubAgentDispatches?.(0);
+    return drainAnthropicSession(
+      session, createAnthropicStageHandler(callbacks), `  [${ANTHROPIC_AGENT_LABEL}] Provider session: `,
+      this.presenter, callbacks.onProviderSessionId
+    );
   }
 
   private async runOpenAiStagePrompt(params: StagePromptParams): Promise<string> {
@@ -2185,7 +2240,7 @@ export class StageAgentService {
     });
     const { content } = await this.processOpenAiStageResult(
       agent, runner, context, params.prompt, OPENAI_STAGE_MAX_TURNS, params.onProgress,
-      { model: resolvedModel, onSubAgentDispatches: params.onSubAgentDispatches }
+      { model: resolvedModel, ...pickSubAgentCallbacks(params) }
     );
     return content;
   }
@@ -2240,13 +2295,14 @@ export class StageAgentService {
   private async processOpenAiStageResult(
     agent: Agent<OpenAiStageContext>, runner: Runner, context: OpenAiStageContext,
     input: string, maxTurns: number, onProgress?: StageProgressCallback,
-    run?: { model?: string; onSubAgentDispatches?: SubAgentDispatchCallback }
+    run?: { model?: string } & SubAgentCallbacks
   ): Promise<{ content: string; costUsd?: number }> {
-    const { model, onSubAgentDispatches } = run ?? {};
+    const { model, onSubAgentDispatches, onOutstandingSubAgents } = run ?? {};
     const streamedRun = await runner.run(agent, input, { stream: true, context, maxTurns });
     const progress = createOpenAiStreamProgress();
     for await (const event of streamedRun) this.accumulateOpenAiStreamEvent({ event, onProgress, progress });
     onSubAgentDispatches?.(progress.subAgentDispatches);
+    onOutstandingSubAgents?.(progress.toolActivity.subAgentBriefs.size);
     if (streamedRun.error) throw new AiProviderError(`OpenAI agent run failed: ${this.extractStreamError(streamedRun.error)}`);
     const costUsd = model ? estimateOpenAiStageCostUsd(model, progress.counts) : undefined;
     return { content: serializeOpenAiFinalOutput(streamedRun.finalOutput), costUsd };
@@ -2377,7 +2433,7 @@ export class StageAgentService {
         : params.jsonSchema ?? claudeCliStageResponseSchemas[params.stage],
       resumeProviderSessionId: params.resumeProviderSessionId, onProgress: params.onProgress,
       onProviderSessionId: params.onProviderSessionId, responseValidator: params.responseValidator,
-      onSubAgentDispatches: params.onSubAgentDispatches,
+      ...pickSubAgentCallbacks(params),
       forkSession: params.forkSession, screenshots: params.screenshots, readDirs: params.readDirs,
     };
   }
@@ -2558,6 +2614,7 @@ export class StageAgentService {
   ): Promise<CliPassResult> {
     const result = await this.streamCliPass(opts, args, prompt);
     opts.onSubAgentDispatches?.(result.subAgentDispatches);
+    opts.onOutstandingSubAgents?.(result.outstandingSubAgents);
     return result;
   }
 

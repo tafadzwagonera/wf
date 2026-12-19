@@ -25,6 +25,14 @@ describe('buildPullStepAssessorPrompt', () => {
       ...overrides,
     });
 
+  it('asks the assessor to cite the unmet plan text and the inspected file', () => {
+    const prompt = buildPrompt();
+    expect(prompt).toContain('quote the exact unmet plan text');
+    expect(prompt).toContain('name the file you inspected');
+    expect(prompt).toContain('exists in the current repository state, mark the step done');
+    expect(prompt).toContain('Ignore failures in files outside this change\'s diff');
+  });
+
   it('requires repository inspection before assessment', () => {
     const prompt = buildPrompt();
     expect(prompt).toContain('git diff abc123 --stat');
@@ -115,6 +123,19 @@ describe('PullStepAssessorService', () => {
     }));
     expect(mockChatTurn.mock.calls[0][0].session).toBeUndefined();
     expect(mockChatTurn.mock.calls[0][0].responseValidator.label).toBe('plan_step_assessment');
+  });
+
+  it('sends the cite-the-gap rule in the system prompt', async () => {
+    mockChatTurn.mockResolvedValue({ content: donePayload(), session: { provider: 'anthropic' } });
+
+    await service.assess({ ...baseParams, steps: [{ index: 0, text: 'Step A' }] });
+
+    expect(mockChatTurn).toHaveBeenCalledTimes(1);
+    const { systemPrompt } = mockChatTurn.mock.calls[0][0];
+    expect(systemPrompt).toContain('quote the exact unmet plan text');
+    expect(systemPrompt).toContain('name the file you inspected');
+    expect(systemPrompt).toContain('exists in the current repository state, mark the step done');
+    expect(systemPrompt).toContain('Ignore failures in files outside this change\'s diff');
   });
 
   it('forwards supported overrides and rejects unsupported pull providers', async () => {

@@ -48,6 +48,26 @@ const countStatuses = (statuses: Iterable<StepAssessment>): Record<StepAssessmen
   return counts;
 };
 
+const normaliseMissing = (missing?: string): string => (missing ?? '').trim().replaceAll(/\s+/g, ' ').toLowerCase();
+
+const toFindingKeys = (findings: readonly StepAssessment[]): string[] => findings
+  .toSorted((a, b) => a.index - b.index)
+  .map(finding => JSON.stringify([finding.index, normaliseMissing(finding.missing)]));
+
+export const isSameFindings = (previous: readonly StepAssessment[], current: readonly StepAssessment[]): boolean => {
+  if (!previous.length) return false;
+  const previousKeys = toFindingKeys(previous);
+  const currentKeys = toFindingKeys(current);
+  return previousKeys.length === currentKeys.length && previousKeys.every((key, i) => key === currentKeys[i]);
+};
+
+type StallReason = 'identical-findings' | 'window';
+
+const buildStalledLine = (stallReason: StallReason | undefined, pending: number, pendingHistory: number[]): string =>
+  stallReason === 'identical-findings'
+    ? `step-verify.stalled reason=identical-findings pending=${pending}`
+    : `step-verify.stalled pending=${pending} window=${JSON.stringify(pendingHistory)}`;
+
 const STEP_ASSESSOR_SYSTEM_PROMPT
   = 'You are a meticulous implementation auditor. Judge only from the evidence provided. Output ONLY valid JSON.';
 
@@ -61,6 +81,13 @@ const stepAssessorPreamble = [
   '',
   '## Steps to assess',
 ];
+
+const citeTheGapRule
+  = 'For any step not marked done, quote the exact unmet plan text and name the file you inspected.'
+    + ' If the code that satisfies the quoted text exists in the current repository state, mark the step done.'
+    + ' Ignore failures in files outside this change\'s diff.';
+
+const citeTheGapLines = ['', citeTheGapRule];
 
 const commandEvidenceRules = [
   '## Command evidence rules',
@@ -108,6 +135,15 @@ export type ExecutionEvidence = {
   commitPolicy?: CommitPolicy;
   stagedFiles: string[];
   commitsSinceBaseline?: number;
+};
+
+type StallHistory = { pendingHistory: number[]; previousPending: StepAssessment[] };
+
+type PendingRoundContext = {
+  sessionId: string | undefined;
+  extraPassCount: number;
+  stallReason: StallReason | undefined;
+  pendingHistory: number[];
 };
 
 type PushEvidenceParams = {
@@ -372,7 +408,7 @@ export const buildStepAssessorPrompt = (
     ...stepAssessorPreamble, numbered, buildPushEvidenceBody(evidence),
     ...(section ? [section, ''] : []), ...gapAwareStatusRules(evidence.budgetReport, steps.map(step => step.index)),
     ...redGreenStepRules(steps),
-    ...(section ? ['', ...commandEvidenceRules] : []),
+    ...(section ? ['', ...commandEvidenceRules] : []), ...citeTheGapLines,
   ];
   return parts.join('\n');
 };
@@ -544,8 +580,7 @@ export class PlanStepVerificationService {
     const verificationState = this.createAssessmentState(params.steps);
     for (let round = 1; ; round += 1) {
       const result = await this.runOneRound(
-        params, round, state.sessionId, state.extraPassCount, verificationState.pendingHistory,
-        verificationState.settled, verificationState.pendingIndices,
+        params, round, state, verificationState, verificationState.settled, verificationState.pendingIndices,
       );
       if (result.outcome) return result.outcome;
       verificationState.pendingIndices = result.pendingIndices ?? verificationState.pendingIndices;
@@ -561,10 +596,12 @@ export class PlanStepVerificationService {
 
   private createAssessmentState(steps: string[]): {
     pendingHistory: number[];
+    previousPending: StepAssessment[];
     pendingIndices: number[];
     settled: Map<number, StepAssessment>;
   } {
-    return { pendingHistory: [], pendingIndices: steps.map((_, index) => index), settled: new Map() };
+    const pendingIndices = steps.map((_, index) => index);
+    return { pendingHistory: [], previousPending: [], pendingIndices, settled: new Map() };
   }
 
   private checkFailureLimit(
@@ -598,13 +635,13 @@ export class PlanStepVerificationService {
   }
 
   private async runOneRound(
-    params: ResolvedRunParams,
-    round: number, sessionId: string | undefined, extraPassCount: number, pendingHistory: number[],
+    params: ResolvedRunParams, round: number, state: VerificationLoopState, stallHistory: StallHistory,
     settled: Map<number, StepAssessment>, pendingIndices: number[],
   ): Promise<RoundResult> {
     const refreshed = params.refreshSteps ? await params.refreshSteps(pendingIndices) : undefined;
     const activeStepTexts = this.selectPendingStepTexts(pendingIndices, refreshed, params.steps);
-    return this.executeRound(params, round, sessionId, extraPassCount, activeStepTexts, pendingHistory, settled);
+    const { sessionId, extraPassCount } = state;
+    return this.executeRound(params, round, sessionId, extraPassCount, activeStepTexts, stallHistory, settled);
   }
 
   private selectPendingStepTexts(
@@ -615,7 +652,7 @@ export class PlanStepVerificationService {
 
   private async executeRound(
     params: ResolvedRunParams, round: number, sessionId: string | undefined, extraPassCount: number,
-    activeStepTexts: Map<number, string>, pendingHistory: number[], settled: Map<number, StepAssessment>,
+    activeStepTexts: Map<number, string>, stallHistory: StallHistory, settled: Map<number, StepAssessment>,
   ): Promise<RoundResult> {
     this.logRoundStart(params, round);
     const activeSteps = [...activeStepTexts].map(([index, text]) => ({ index, text }));
@@ -624,7 +661,7 @@ export class PlanStepVerificationService {
       round, params, sessionId, extraPassCount, [...activeStepTexts.keys()], failureCause);
     this.settleTerminalAssessments(roundResults, settled);
     const { statusMap, pending } = this.mergeAndLogAssessments(roundResults, settled, params.silent);
-    const outcome = this.resolveRound(statusMap, pending, round, params, sessionId, extraPassCount, pendingHistory);
+    const outcome = this.resolveRound(statusMap, pending, round, params, sessionId, extraPassCount, stallHistory);
     if (outcome || !sessionId) return this.finalizeRound(outcome, sessionId, extraPassCount);
     return this.runFixRound(params, pending, round, sessionId, extraPassCount, activeStepTexts);
   }
@@ -641,10 +678,10 @@ export class PlanStepVerificationService {
   private resolveRound(
     statusMap: Map<number, StepAssessment>, pending: StepAssessment[], round: number,
     params: ResolvedRunParams,
-    sessionId: string | undefined, extraPassCount: number, pendingHistory: number[],
+    sessionId: string | undefined, extraPassCount: number, stallHistory: StallHistory,
   ): PlanStepVerificationOutcome | null {
     return this.resolveRoundOutcome(
-      statusMap, pending, round, params, sessionId, extraPassCount, pendingHistory,
+      statusMap, pending, round, params, sessionId, extraPassCount, stallHistory,
     );
   }
 
@@ -718,14 +755,17 @@ export class PlanStepVerificationService {
   private resolveRoundOutcome(
     statusMap: Map<number, StepAssessment>, nowPending: StepAssessment[], round: number,
     params: ResolvedRunParams,
-    sessionId: string | undefined, extraPassCount: number, pendingHistory: number[],
+    sessionId: string | undefined, extraPassCount: number, stallHistory: StallHistory,
   ): PlanStepVerificationOutcome | null {
     if (!nowPending.length) {
       return this.resolveCompleteRound(statusMap, round, params, sessionId, extraPassCount);
     }
-    const stalled = this.isRoundStalled(params, round, nowPending.length, pendingHistory);
-    if (sessionId && !stalled) return null;
-    return this.resolvePendingRound(statusMap, nowPending, round, params, sessionId, extraPassCount, pendingHistory);
+    const stallReason = this.detectStall(params, round, nowPending, stallHistory);
+    if (sessionId && !stallReason) return null;
+    const { pendingHistory } = stallHistory;
+    return this.resolvePendingRound(
+      statusMap, nowPending, round, params, { sessionId, extraPassCount, stallReason, pendingHistory },
+    );
   }
 
   private resolveCompleteRound(
@@ -741,20 +781,26 @@ export class PlanStepVerificationService {
     return { sessionId, summary: { assessments: [...statusMap.values()], rounds: round, done: counts.done + counts['not-applicable'], pending: 0, unverifiable: counts.unverifiable, suppressed: params.getSuppressed?.() ?? 0 }, extraPassCount };
   }
 
-  private isRoundStalled(
-    params: ResolvedRunParams, round: number, pendingCount: number, pendingHistory: number[],
-  ): boolean {
-    if (!params.refreshSteps) return round === params.stallWindow;
-    return this.recordPendingAndCheckStall(pendingHistory, pendingCount, params.stallWindow);
+  private detectStall(
+    params: ResolvedRunParams, round: number, nowPending: StepAssessment[], stallHistory: StallHistory,
+  ): StallReason | undefined {
+    const repeated = isSameFindings(stallHistory.previousPending, nowPending);
+    stallHistory.previousPending.splice(0, stallHistory.previousPending.length, ...nowPending);
+    if (repeated) return 'identical-findings';
+    const { pendingHistory } = stallHistory;
+    const windowFull = this.recordPendingAndCheckStall(pendingHistory, nowPending.length, params.stallWindow);
+    const windowStalled = windowFull || (!params.refreshSteps && round === params.stallWindow);
+    return windowStalled ? 'window' : undefined;
   }
 
   private resolvePendingRound(
     statusMap: Map<number, StepAssessment>, nowPending: StepAssessment[], round: number,
-    params: ResolvedRunParams,
-    sessionId: string | undefined, extraPassCount: number, pendingHistory: number[],
+    params: ResolvedRunParams, outcome: PendingRoundContext,
   ): PlanStepVerificationOutcome {
-    const pending = nowPending.length, reason = sessionId
-      ? `step-verify.stalled pending=${pending} window=${JSON.stringify(pendingHistory)}`
+    const { sessionId, extraPassCount, stallReason, pendingHistory } = outcome;
+    const pending = nowPending.length;
+    const reason = sessionId
+      ? buildStalledLine(stallReason, pending, pendingHistory)
       : `step-verify.skipped reason=provider-session-unavailable pending=${pending}`;
     this.logEventAndAppendToLogFile('WARN', reason, params.silent);
     this.logMissedSteps(nowPending, params.silent);

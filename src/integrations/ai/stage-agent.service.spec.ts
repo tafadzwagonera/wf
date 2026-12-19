@@ -369,6 +369,45 @@ describe('StageAgentService', () => {
       expect(onSubAgentDispatches).toHaveBeenCalledWith(1);
     });
 
+    const runOutstandingCase = async (
+      extraEvents: unknown[], expectedOutstanding: number, expectedDispatches: number
+    ) => {
+      const onSubAgentDispatches = jest.fn();
+      const onOutstandingSubAgents = jest.fn();
+      const events = [
+        toolCalled('c1', 'Task', { description: 'A', prompt: brief }),
+        toolCalled('c2', 'Task', { description: 'B', prompt: brief }),
+        toolOutput('c1', 'Task', report),
+        ...extraEvents,
+      ];
+      const fakeRunner = {
+        run: jest.fn().mockResolvedValue(Object.assign(
+          (async function* () { yield* events; })(), { finalOutput: 'done', error: undefined }
+        )),
+      };
+      const service = createStageAgentService(createConfigService());
+
+      await (service as any).processOpenAiStageResult(
+        {}, fakeRunner, { repoDir: '/tmp/repo' }, 'input', 16, undefined,
+        { onSubAgentDispatches, onOutstandingSubAgents }
+      );
+
+      expect(fakeRunner.run).toHaveBeenCalledTimes(1);
+      expect(fakeRunner.run.mock.calls[0][1]).toBe('input');
+      expect(onOutstandingSubAgents).toHaveBeenCalledTimes(1);
+      expect(onOutstandingSubAgents.mock.calls[0][0]).toBe(expectedOutstanding);
+      expect(onSubAgentDispatches).toHaveBeenCalledTimes(1);
+      expect(onSubAgentDispatches.mock.calls[0][0]).toBe(expectedDispatches);
+    };
+
+    it('reports sub-agents still awaiting a result through onOutstandingSubAgents', async () => {
+      await runOutstandingCase([], 1, 1);
+    });
+
+    it('reports zero outstanding sub-agents once every briefed Task has reported', async () => {
+      await runOutstandingCase([toolOutput('c2', 'Task', report)], 0, 2);
+    });
+
     it('serializes a non-string Task output as JSON in the logged sub-agent report', async () => {
       await runNarration([
         toolCalled('c1', 'Task', { description: 'Trace callers', prompt: 'brief' }),
@@ -2803,6 +2842,137 @@ describe('StageAgentService', () => {
     });
   });
 
+  describe('outstanding sub-agent count', () => {
+    const validReviewJson = JSON.stringify({
+      summary: 'Looks good overall', issues: [], suggestions: [], approved: true, traceProvenance: 'unavailable',
+    });
+    const launchAck = 'Async agent launched successfully. agentId: b';
+    const dispatchMessage = {
+      type: 'assistant',
+      message: { content: ['a', 'b'].map(id => ({
+        type: 'tool_use', id, name: 'Task',
+        input: { description: `Trace ${id}`, prompt: `Trace ${id}.`, subagent_type: 'wf-investigator' },
+      })) },
+    };
+    const toolResultMessage = (id: string, text: string, isError = false) => ({
+      type: 'user',
+      message: {
+        content: [{ type: 'tool_result', tool_use_id: id, content: text, ...(isError ? { is_error: true } : {}) }],
+      },
+    });
+    const resultMessage = { type: 'result', subtype: 'success', result: validReviewJson, session_id: 'review-session' };
+    const stream = (messages: Record<string, unknown>[]) => (async function* () {
+      yield* messages;
+    })();
+
+    const createAnthropicAgentConfigService = (): ConfigService =>
+      ({
+        get: jest.fn((key: string, defaultValue?: unknown) => {
+          const values: Record<string, unknown> = {
+            'stages.review.backend': 'agent',
+            'stages.review.provider': 'anthropic',
+            'stages.review.model': 'claude-sonnet-4-6',
+            'ai.provider': 'anthropic',
+            'ai.model': 'claude-sonnet-4-6',
+            'ai.anthropicApiKey': 'test-key',
+          };
+          return key in values ? values[key] : defaultValue;
+        }),
+      }) as unknown as ConfigService;
+
+    const reviewViaAnthropicSdk = async (messages: Record<string, unknown>[]) => {
+      const mockQuery = jest.fn().mockReturnValue(Object.assign(stream(messages), { close: jest.fn() }));
+      mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+      const service = createStageAgentService(createAnthropicAgentConfigService());
+      const result = await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo', undefined, undefined, undefined, {
+        deferEpilogue: true,
+      });
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+      expect(mockQuery.mock.calls[0][0].options).toBeDefined();
+      return result;
+    };
+
+    beforeEach(() => {
+      mockLoadAnthropicAgentSdk.mockReset();
+      spawnCli.mockReset();
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+    });
+
+    it('counts a sub-agent that only returned a launch acknowledgement on the Anthropic SDK path', async () => {
+      const result = await reviewViaAnthropicSdk([
+        dispatchMessage, toolResultMessage('a', 'Report for a'), toolResultMessage('b', launchAck), resultMessage,
+      ]);
+
+      expect(result.outstandingSubAgents).toBe(1);
+    });
+
+    it('reports zero when every sub-agent returned a result on the Anthropic SDK path', async () => {
+      const result = await reviewViaAnthropicSdk([
+        dispatchMessage, toolResultMessage('a', 'Report for a'), toolResultMessage('b', launchAck),
+        toolResultMessage('b', 'Report for b'), resultMessage,
+      ]);
+
+      expect(result.outstandingSubAgents).toBe(0);
+    });
+
+    it('does not count an errored sub-agent result as outstanding on the Anthropic SDK path', async () => {
+      const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile');
+
+      const result = await reviewViaAnthropicSdk([
+        dispatchMessage, toolResultMessage('a', 'report a'), toolResultMessage('b', 'tool failed', true), resultMessage,
+      ]);
+
+      expect(result.outstandingSubAgents).toBe(0);
+      expect(logSpy).toHaveBeenCalledWith(
+        'INFO', expect.stringContaining('Sub-agent ended without a report'), expect.anything()
+      );
+    });
+
+    it('does not count an empty sub-agent result as outstanding on the Anthropic SDK path', async () => {
+      const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile');
+
+      const result = await reviewViaAnthropicSdk([
+        dispatchMessage, toolResultMessage('a', 'report a'), toolResultMessage('b', '   '), resultMessage,
+      ]);
+
+      expect(result.outstandingSubAgents).toBe(0);
+      expect(logSpy).toHaveBeenCalledWith(
+        'INFO', expect.stringContaining('Sub-agent ended without a report'), expect.anything()
+      );
+    });
+
+    it('does not count an errored sub-agent result as outstanding on the Claude CLI path', async () => {
+      spawnCli.mockImplementationOnce(() => stream([
+        dispatchMessage, toolResultMessage('a', 'report a'), toolResultMessage('b', 'tool failed', true), resultMessage,
+      ]));
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
+
+      const result = await service.reviewCode('diff --git a/f b/f', [], undefined, undefined, undefined, undefined, {
+        deferEpilogue: true,
+      });
+
+      expect(spawnCli).toHaveBeenCalledTimes(1);
+      expect(spawnCli.mock.calls[0][2]).toContain('diff --git a/f b/f');
+      expect(result.outstandingSubAgents).toBe(0);
+    });
+
+    it('counts a sub-agent that only returned a launch acknowledgement on the Claude CLI path', async () => {
+      spawnCli.mockImplementationOnce(() => stream([
+        dispatchMessage, toolResultMessage('a', 'Report for a'), toolResultMessage('b', launchAck), resultMessage,
+      ]));
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
+
+      const result = await service.reviewCode('diff --git a/f b/f', [], undefined, undefined, undefined, undefined, {
+        deferEpilogue: true,
+      });
+
+      expect(spawnCli).toHaveBeenCalledTimes(1);
+      expect(spawnCli.mock.calls[0][2]).toContain('diff --git a/f b/f');
+      expect(result.outstandingSubAgents).toBe(1);
+    });
+  });
+
   describe('Agent SDK plan sub-agent grants', () => {
     const validPlanJson = JSON.stringify({
       action: 'fix', summary: 'Fix it', steps: ['step 1'], estimatedComplexity: 'low', affectedFiles: [], risks: [],
@@ -3346,6 +3516,7 @@ describe('StageAgentService', () => {
       const logged = appendSpy.mock.calls.filter(call => call[2] === 'sub-agent');
       expect(logged).toEqual([
         ['INFO', '  [claude-cli] Sub-agent brief (Trace callers):\nTrace refund().', 'sub-agent'],
+        ['INFO', '  [claude-cli] Sub-agent ended without a report (Trace callers)', 'sub-agent'],
       ]);
       expect(onProgress.mock.calls).toEqual([['  Running: Task(Trace callers)']]);
     });

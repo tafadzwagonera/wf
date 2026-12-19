@@ -469,6 +469,11 @@ const buildImplementerCompletionRuleLines = (t: ImplementerToolNames): string[] 
   'The returned progress signal reflects a single verification command, not overall plan completion — treat it as a heuristic.',
   'Use verification commands as intermediate checkpoints to catch regressions. After each passing verification, check whether ALL plan steps are done. If any migration or refactoring work remains, continue working.',
   `After verification passes, run ${t.search} to count remaining matches for the needle, case-insensitive, across the whole repository including non-code files. If any matches remain, keep editing — do not output a summary until the search returns zero matches.`,
+  'Before the final summary, re-read every plan step. For each one, find the code that satisfies it and check each sub-requirement separately.',
+  'Follow the plan literally: use the exact file name, extension and path it names, and complete every removal it asks for.',
+  'A test the plan says should check a call must assert the call\'s arguments; asserting only that the call happened is not enough.',
+  'Run lint on every file you edited, including specs, and re-read edited regions for syntax slips such as duplicated closing lines.',
+  'End the final summary with a step table: `step | file:line evidence | done or not done`.',
   'Stop only when migration search confirms zero remaining instances and all verification commands pass (exit 0), or when no file changes are required. Then output the following summary filled in with actual results.',
 ];
 

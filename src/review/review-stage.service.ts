@@ -40,6 +40,11 @@ import { findMissingReviewEvidenceDelegation, requiredReviewDispatches } from '.
 import { buildMultiRepoFileReader, buildRepoFileReader } from '../common/utils/build-repo-file-reader';
 import type { UiDesignScreenshot } from '../common/types/ui-design-screenshot';
 
+export const REVIEW_OUTSTANDING_SUBAGENTS_RULE_ID = 'review-outstanding-subagents';
+
+const buildOutstandingSubAgentsGuideline = (outstanding: number): string =>
+  `[${REVIEW_OUTSTANDING_SUBAGENTS_RULE_ID}] ${outstanding} outstanding sub-agent result(s) were not awaited`;
+
 const batchSummarisationSystemPrompt
   = "Summarize each file's diff from the user message as concise Markdown bullets. "
     + 'When a structured output schema is enforced, return JSON matching it with one summaries entry per file, using each file path exactly as given. '
@@ -406,8 +411,11 @@ export class ReviewStageService {
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
     try {
       const first = await this.runAgentReview(diff, guidelines, options, { deferEpilogue: true });
-      const result = await this.retryShortReviewDelegation(first, diff, guidelines, options);
-      if (result === first) await this.sendFirstReviewEpilogue(first, options);
+      const delegated = await this.retryShortReviewDelegation(first, diff, guidelines, options);
+      const result = await this.retryOutstandingSubAgents(delegated, diff, guidelines, options);
+      const runs = [...new Set([first, delegated, result])];
+      if (runs.length > 1) this.warnPersistedShortfall(runs);
+      if (result === delegated) await this.sendDeferredReviewEpilogue(result, options);
       return { review: result.review, sessionId: result.sessionId, modelUsed: result.modelUsed };
     } catch (error) {
       return this.recoverFromReviewError(error, diff);
@@ -423,9 +431,9 @@ export class ReviewStageService {
     );
   }
 
-  private sendFirstReviewEpilogue(first: AgentReviewResult, options: ReviewDiffOptions): Promise<void> {
+  private sendDeferredReviewEpilogue(result: AgentReviewResult, options: ReviewDiffOptions): Promise<void> {
     return this.stageAgentService.sendReviewEpilogue({
-      sessionId: first.sessionId, repoDir: options.repoDir,
+      sessionId: result.sessionId, repoDir: options.repoDir,
       priorStageSummary: options.priorStageSummary, screenshots: options.screenshots,
     });
   }
@@ -449,7 +457,7 @@ export class ReviewStageService {
     try {
       return await this.runAgentReview(
         diff, [...guidelines, `[${shortfall.ruleId}] ${shortfall.message}`],
-        { ...options, resumeProviderSessionId: first.sessionId, forkSession: false },
+        { ...options, resumeProviderSessionId: first.sessionId, forkSession: false }, { deferEpilogue: true },
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -458,10 +466,50 @@ export class ReviewStageService {
     }
   }
 
-  private countSessionDispatches(first: AgentReviewResult, retried: AgentReviewResult): number | undefined {
-    if (retried.subAgentDispatches === undefined) return undefined;
-    if (!first.sessionId) return retried.subAgentDispatches;
-    return (first.subAgentDispatches ?? 0) + retried.subAgentDispatches;
+  private async retryOutstandingSubAgents(
+    result: AgentReviewResult,
+    diff: string, guidelines: string[], options: ReviewDiffOptions,
+  ): Promise<AgentReviewResult> {
+    const outstanding = result.outstandingSubAgents ?? 0;
+    if (outstanding === 0) return result;
+    appendToLogFile('INFO', `review.subagents.outstanding count=${outstanding} retrying`, 'review-stage');
+    const retried = await this.runOutstandingRetry(result, outstanding, diff, guidelines, options);
+    const remaining = retried.outstandingSubAgents ?? 0;
+    if (retried !== result && remaining > 0) {
+      appendToLogFile('WARN', `review.subagents.outstanding-persisted count=${remaining}`, 'review-stage');
+    }
+    return retried;
+  }
+
+  private async runOutstandingRetry(
+    result: AgentReviewResult, outstanding: number,
+    diff: string, guidelines: string[], options: ReviewDiffOptions,
+  ): Promise<AgentReviewResult> {
+    try {
+      return await this.runAgentReview(
+        diff, [...guidelines, buildOutstandingSubAgentsGuideline(outstanding)],
+        { ...options, resumeProviderSessionId: result.sessionId, forkSession: false },
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      appendToLogFile('WARN', `review.subagents.retry-failed ${message}`, 'review-stage');
+      return result;
+    }
+  }
+
+  private sumSessionDispatches(runs: AgentReviewResult[]): number | undefined {
+    const last = runs.at(-1);
+    if (last?.subAgentDispatches === undefined) return undefined;
+    const earlier = runs.slice(0, -1).toReversed();
+    const chainLength = earlier.findIndex(run => !run.sessionId);
+    const resumed = chainLength === -1 ? earlier : earlier.slice(0, chainLength);
+    return resumed.reduce((total, run) => total + (run.subAgentDispatches ?? 0), last.subAgentDispatches);
+  }
+
+  private warnPersistedShortfall(runs: AgentReviewResult[]): void {
+    const count = this.sumSessionDispatches(runs);
+    const remaining = findMissingReviewEvidenceDelegation(runs.at(-1)?.review.issues ?? [], count);
+    if (remaining) appendToLogFile('WARN', `review.delegation.shortfall-persisted ${remaining.message}`, 'review-stage');
   }
 
   private async retryShortReviewDelegation(
@@ -471,12 +519,7 @@ export class ReviewStageService {
     const shortfall = this.findReviewShortfall(first);
     if (!shortfall) return first;
     appendToLogFile('WARN', `review.delegation.shortfall ${shortfall.message}`, 'review-stage');
-    const retried = await this.runDelegationRetry(first, shortfall, diff, guidelines, options);
-    if (retried === first) return first;
-    const count = this.countSessionDispatches(first, retried);
-    const remaining = findMissingReviewEvidenceDelegation(retried.review.issues, count);
-    if (remaining) appendToLogFile('WARN', `review.delegation.shortfall-persisted ${remaining.message}`, 'review-stage');
-    return retried;
+    return this.runDelegationRetry(first, shortfall, diff, guidelines, options);
   }
 
   private async recoverFromReviewError(error: unknown, diff: string) {

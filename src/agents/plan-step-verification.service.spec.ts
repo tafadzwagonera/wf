@@ -7,6 +7,7 @@ import {
   buildExecutionEvidenceSection,
   buildPlanStepVerificationPrompt,
   collectPushEvidence,
+  isSameFindings,
   stripRepoNamePrefix,
   stripRepoPrefix,
   type PushEvidence,
@@ -59,6 +60,14 @@ describe('buildStepAssessorPrompt', () => {
     const prompt = buildStepAssessorPrompt([{ index: 0, text: 'Step A' }, { index: 1, text: 'Step B' }], createMockEvidence());
     expect(prompt).toContain('[Plan step 0]');
     expect(prompt).toContain('[Plan step 1]');
+  });
+
+  it('asks the assessor to cite the unmet plan text and the inspected file', () => {
+    const prompt = buildStepAssessorPrompt([{ index: 0, text: 'Step A' }], createMockEvidence());
+    expect(prompt).toContain('quote the exact unmet plan text');
+    expect(prompt).toContain('name the file you inspected');
+    expect(prompt).toContain('exists in the current repository state, mark the step done');
+    expect(prompt).toContain('Ignore failures in files outside this change\'s diff');
   });
 
   it('includes not-applicable rule', () => {
@@ -1464,9 +1473,10 @@ describe('PlanStepVerificationService', () => {
   });
 
   it('terminates as stalled when refreshSteps is set and pending count plateaus over stallWindow rounds', async () => {
-    mockAiExecute.mockResolvedValue({
-      content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing: 'impl' }] }),
-    });
+    mockAiExecute
+      .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing: 'impl' }] }) })
+      .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing: 'impl v2' }] }) })
+      .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing: 'impl v3' }] }) });
     const refreshSteps = jest.fn().mockImplementation((indices: number[]) => Promise.resolve(new Map(indices.map(index => [index, 'Step A']))));
     const runFixRound = jest.fn().mockResolvedValue({ sessionId: 'fix-sess' });
 
@@ -1517,8 +1527,8 @@ describe('PlanStepVerificationService', () => {
   it('terminates as stalled when pending count increases within stallWindow', async () => {
     mockAiExecute
       .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing: 'x' }, { index: 1, status: 'done' }, { index: 2, status: 'done' }] }) })
-      .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing: 'x' }] }) })
-      .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing: 'x' }] }) });
+      .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing: 'x2' }] }) })
+      .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing: 'x3' }] }) });
     const refreshSteps = jest.fn().mockImplementation((indices: number[]) => Promise.resolve(new Map(indices.map(index => [index, ['Step A', 'Step B', 'Step C'][index]]))));
     const runFixRound = jest.fn().mockResolvedValue({ sessionId: 'fix-sess' });
 
@@ -1575,6 +1585,90 @@ describe('PlanStepVerificationService', () => {
 
     expect(runFixRound).toHaveBeenCalled();
     expect(runFixRound.mock.calls[0][0]).toContain('Step 0 (not-done) - plan step 7');
+  });
+
+  describe('identical-findings stop', () => {
+    const finding = (index: number, missing: string): StepAssessment => ({ index, status: 'not-done', missing });
+    const notDonePayload = (missing: string) => ({
+      content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing }] }),
+    });
+    const refreshAll = () => jest.fn().mockImplementation(
+      (indices: number[]) => Promise.resolve(new Map(indices.map(index => [index, 'Step A']))),
+    );
+    const loggedLines = (): string[] => getMockAppendToLogFile().mock.calls
+      .filter(([level]: [string]) => level === 'WARN')
+      .map(([, line]: [string, string]) => line);
+
+    beforeEach(() => getMockAppendToLogFile().mockClear());
+
+    it.each([
+      ['whitespace and case differ', [finding(0, 'Add  the Guard')], [finding(0, ' add the guard ')], true],
+      ['index sets differ', [finding(0, 'x')], [finding(1, 'x')], false],
+      ['missing text changed', [finding(0, 'x')], [finding(0, 'y')], false],
+      ['previous is empty', [], [finding(0, 'x')], false],
+    ])('isSameFindings: %s', (_name, previous, current, expected) => {
+      expect(isSameFindings(previous, current)).toBe(expected);
+    });
+
+    it('stops after the second identical round in push mode with refreshSteps', async () => {
+      mockAiExecute.mockResolvedValue(notDonePayload('impl'));
+      const runFixRound = jest.fn().mockResolvedValue({ sessionId: 'fix-sess' });
+
+      const outcome = await service.run(makeRunParams({ stallWindow: 3, refreshSteps: refreshAll(), runFixRound }));
+
+      expect(outcome.summary?.pending).toBe(1);
+      expect(mockAiExecute.mock.calls).toHaveLength(2);
+      expect(runFixRound.mock.calls).toHaveLength(1);
+      expect(loggedLines().some(line => line.includes('step-verify.stalled')
+        && line.includes('reason=identical-findings'))).toBe(true);
+    });
+
+    it('stops after the second identical round in push mode without refreshSteps', async () => {
+      mockAiExecute.mockResolvedValue(notDonePayload('impl'));
+      const runFixRound = jest.fn().mockResolvedValue({ sessionId: 'fix-sess' });
+
+      const outcome = await service.run(makeRunParams({ stallWindow: 3, runFixRound }));
+
+      expect(outcome.summary?.pending).toBe(1);
+      expect(mockAiExecute.mock.calls).toHaveLength(2);
+      expect(runFixRound.mock.calls).toHaveLength(1);
+      expect(mockAiExecute.mock.calls[1][0].structuredOutput.schema).toBe(stepAssessmentResponseJsonSchema);
+      expect(runFixRound.mock.calls[0][0]).toContain('impl');
+      expect(loggedLines().some(line => line.includes('step-verify.stalled')
+        && line.includes('reason=identical-findings'))).toBe(true);
+    });
+
+    it('stops after the second identical round in pull mode', async () => {
+      mockPullAssess.mockResolvedValue(pullResult([finding(0, 'impl')]));
+      const runFixRound = jest.fn().mockResolvedValue({ sessionId: 'fix-sess' });
+
+      const outcome = await service.run(makeRunParams({
+        modeDirective: pullDirective, stallWindow: 3, refreshSteps: refreshAll(), runFixRound,
+      }));
+
+      expect(outcome.summary?.pending).toBe(1);
+      expect(mockPullAssess.mock.calls).toHaveLength(2);
+      expect(runFixRound.mock.calls).toHaveLength(1);
+      expect(mockPullAssess.mock.calls[1][0]).toMatchObject({ repoDir: '/repo' });
+      expect(runFixRound.mock.calls[0][0]).toContain('impl');
+      expect(loggedLines().some(line => line.includes('step-verify.stalled')
+        && line.includes('reason=identical-findings'))).toBe(true);
+    });
+
+    it('keeps looping until the window rule ends it when the missing text changes each round', async () => {
+      mockAiExecute
+        .mockResolvedValueOnce(notDonePayload('first gap'))
+        .mockResolvedValueOnce(notDonePayload('second gap'))
+        .mockResolvedValueOnce(notDonePayload('third gap'));
+      const runFixRound = jest.fn().mockResolvedValue({ sessionId: 'fix-sess' });
+
+      await service.run(makeRunParams({ stallWindow: 3, refreshSteps: refreshAll(), runFixRound }));
+
+      expect(mockAiExecute.mock.calls).toHaveLength(3);
+      const stalledLines = loggedLines().filter(line => line.includes('step-verify.stalled'));
+      expect(stalledLines).toHaveLength(1);
+      expect(stalledLines[0]).not.toContain('reason=identical-findings');
+    });
   });
 
   describe('logSkip', () => {

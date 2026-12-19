@@ -460,9 +460,23 @@ describe('resumedReviewDelegationReminder', () => {
     expect(resumedReviewDelegationReminder).toMatch(/sub-agent/i);
     expect(resumedReviewDelegationReminder).toMatch(/delegat/i);
   });
+
+  it('tells the reviewer to wait for every dispatched sub-agent result', () => {
+    expect(resumedReviewDelegationReminder).toContain(
+      'Do not return the final JSON until every sub-agent you dispatched has returned a result.',
+    );
+    expect(resumedReviewDelegationReminder).toContain('A launch acknowledgement is not a result.');
+  });
 });
 
 describe('reviewSubAgentGuidance', () => {
+  it('tells the reviewer to wait for every dispatched sub-agent result', () => {
+    expect(reviewSubAgentGuidance).toContain(
+      'Do not return the final JSON until every sub-agent you dispatched has returned a result.',
+    );
+    expect(reviewSubAgentGuidance).toContain('A launch acknowledgement is not a result.');
+  });
+
   it('delegates call stack, state transition, and flow-anomaly tracing to parallel read-only sub-agents', () => {
     expect(reviewSubAgentGuidance).toContain('sub-agent');
     expect(reviewSubAgentGuidance).toContain('wf-investigator');

@@ -301,7 +301,10 @@ const implementerSummaryTemplate = `### What I changed
 - **Deleted:** <comma-separated list or "none">
 
 ### Assumptions / risk note
-<Any assumptions made or risks identified. Write "None." if there are none.>` as const;
+<Any assumptions made or risks identified. Write "None." if there are none.>
+
+### Step table
+<One row per plan step: \`step | file:line evidence | done or not done\`>` as const;
 
 const assembleSystemPrompt = (
   behavioralContext: string,

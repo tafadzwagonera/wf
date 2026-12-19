@@ -959,6 +959,26 @@ describe('shared needle search wording', () => {
   });
 });
 
+describe('implementer completion rules', () => {
+  const rules = buildImplementerRulesSection({
+    read: 'Read', write: 'Write', edit: 'Edit', search: 'Grep', glob: 'Glob', verify: 'Bash',
+  });
+
+  it.each([
+    're-read every plan step',
+    'exact file name, extension and path',
+    'must assert the call\'s arguments',
+    'Run lint on every file you edited, including specs',
+    'step | file:line evidence | done or not done',
+    'complete every removal it asks for',
+    'syntax slips such as duplicated closing lines',
+  ])('places "%s" before the stop rule', fragment => {
+    const index = rules.indexOf(fragment);
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(index).toBeLessThan(rules.indexOf('Stop only when'));
+  });
+});
+
 describe('stripRepoPrefix', () => {
   it('strips a matching repo prefix', () => {
     expect(stripRepoPrefix('primary/src/foo.ts', 'primary')).toBe('src/foo.ts');

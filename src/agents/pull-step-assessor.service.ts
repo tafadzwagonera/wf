@@ -24,8 +24,14 @@ export type PullStepAssessmentParams = {
   backend?: WfBackendMode;
 };
 
+const CITE_THE_GAP_RULE
+  = 'For any step not marked done, quote the exact unmet plan text and name the file you inspected.'
+    + ' If the code that satisfies the quoted text exists in the current repository state, mark the step done.'
+    + ' Ignore failures in files outside this change\'s diff.';
+
 const PULL_STEP_ASSESSOR_SYSTEM_PROMPT
-  = 'You are a meticulous implementation auditor with read-only access to the repository. Inspect the repository before judging any step. Output ONLY valid JSON.';
+  = 'You are a meticulous implementation auditor with read-only access to the repository. Inspect the repository before judging any step. Output ONLY valid JSON. '
+    + CITE_THE_GAP_RULE;
 
 const pullStatusRules = [
   '## Status rules',
@@ -43,6 +49,7 @@ const pullEvidenceInstructions = (baseRef: string): string[] => [
   `- For each step, inspect relevant changes with \`git diff ${baseRef} -- <path>\` and read the files themselves.`,
   '- Run `git status` to discover untracked new files and read any that a step names.',
   '- Inspect before judging. Do not assume changes you have not seen.',
+  `- ${CITE_THE_GAP_RULE}`,
 ];
 
 const buildPullResponseInstructions = (indices: number[]): string[] => [

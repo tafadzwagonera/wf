@@ -1469,6 +1469,26 @@ describe('AnthropicAgentAdapter', () => {
     });
   });
 
+  describe('implementer system prompt completion rules', () => {
+    const systemPrompt = buildSystemPrompt({ repoDir: '/tmp/repo' });
+
+    it.each([
+      're-read every plan step',
+      'exact file name, extension and path',
+      "must assert the call's arguments",
+      'Run lint on every file you edited, including specs',
+      'step | file:line evidence | done or not done',
+    ])('contains the rule fragment %p', fragment => {
+      expect(systemPrompt).toContain(fragment);
+    });
+
+    it('places the step table after the assumptions section', () => {
+      expect(systemPrompt.indexOf('### Step table')).toBeGreaterThan(
+        systemPrompt.indexOf('### Assumptions / risk note'),
+      );
+    });
+  });
+
   describe('UI design compliance in system prompt', () => {
     it('appends compliance section when uiDesignScreenshotPaths present', async () => {
       const mockQuery = jest.fn().mockImplementation(() => makeSdkSession([makeResultSuccess()]));
