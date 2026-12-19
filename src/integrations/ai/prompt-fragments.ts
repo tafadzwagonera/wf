@@ -59,11 +59,6 @@ export const consolidateStateGuidance = `(e.g. a parallel array that must stay i
   State a concrete justification (a genuine format-compatibility or performance constraint) before keeping separate
   representations of one piece of state.`;
 
-/**
- * Condensed step-writing principles for the plan prompt.
- * Gen-5 models respond better to judgment-oriented principles than to
- * prescriptive principles, such as "When X, do Y" checklists.
- */
 export const planStepPrinciples = `   Plan step principles — apply judgment, not rote checklists:
    - Be explicit about before and after: renames, moves, type changes, and helper placements state both the current
      and target names/paths/types, so the implementer does not guess.
@@ -90,11 +85,26 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
    - When a step adds or renames a config field, schema property, or option, trace it to its
      consumer and list every copy point (raw schema, normalizer, derived types, docs) in the same
      step — a value that validates but is never read is a defect, not future-proofing.
-   - For phased plans, assign each step to exactly one phase and require writable \`filePaths\` from \`affectedFiles\`; \`verifyAfter\` contains optional checkpoint commands, each registered as an effective enforced check in \`verification.targeted\`.
-   - Plan to write at most ${MAX_PLAN_WRITE_TARGETS} paths (specs, docs, manual tests and deletions count; files only read do not). If investigation shows more are needed, do not drop them: group them into phases[] of ${MAX_PLAN_WRITE_TARGETS} or fewer, each listing its \`filePaths\`. Give each phase a state-check \`verifyAfter\` (for example \`test -f <path>\`) and order the phases so each one leaves the tree green. Above ${MAX_PLAN_TOTAL_WRITE_TARGETS} total paths, say the source must be split.
-   - Unsupported searches and searches for other repositories produce advisories: inspection is incomplete, not successful; registered checks remain enforced during implementation.
-   - Plan a pure relocation as one scripted step: plain \`mv\` for the files, then a TypeScript-compiler script that rewrites import paths, and the agent fixes only what the script reports.
-   - Pair every create or relocate step with an enforced \`test -f <path>\` / \`! test -e <old path>\` check in \`verification.targeted\`.
+   - For phased plans, assign each step to exactly one phase: \`stepIndices\` are 0-based and together name every
+     step once. Also require writable \`filePaths\` from \`affectedFiles\`, with each written path in exactly one phase,
+     so no phase owns a file the plan never lists. \`verifyAfter\` contains optional checkpoint commands, each
+     registered as an effective enforced check in \`verification.targeted\` and copied character for character into
+     its \`run\`, so the tool can match it.
+   - Plan to write at most ${MAX_PLAN_WRITE_TARGETS} paths (specs, docs, manual tests and deletions count; files only
+     read do not). If investigation shows more are needed, do not drop them: group them into
+     phases[] of ${MAX_PLAN_WRITE_TARGETS} or fewer, each listing its \`filePaths\`. Give each phase a state-check
+     \`verifyAfter\` (for example \`test -f <path>\`) and order the phases so each one leaves the tree green.
+     Above ${MAX_PLAN_TOTAL_WRITE_TARGETS} total paths, say the source must be split.
+   - A negated search such as \`! git grep -F -q 'literal'\` passes only once no file matches it, so
+     list every matching file in \`affectedFiles\`: the tool runs the search and rejects any match outside that list.
+     Keep the search to literal words, optional \`-I -i\` flags and no path arguments, pipes or \`$\`; unsupported
+     searches and searches for other repositories produce advisories: inspection is incomplete, not successful;
+     registered checks remain enforced during implementation.
+   - Plan a pure relocation as one scripted step: plain \`mv\` for the files, then
+     a TypeScript-compiler script that rewrites import paths, and the agent fixes only what the script reports.
+   - Pair every create or relocate step with an enforced \`test -f <path>\` / \`! test -e <old path>\` check in
+     \`verification.targeted\` (\`test -d\` for a directory), so the tool can prove the path exists or moved; a step
+     that cannot comply waives it with \`existence-check-required\`.
    - ${implementerSearchRule} ${gitignoreSearchNote}
    - When the issue cites duplicated code, read the cited lines as examples, not the full set:
      search the whole repository for the same body, then migrate every copy found or name it in the
@@ -110,7 +120,8 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
      checkable from the diff. Omit \`intent\` for every other step.
    - When a step would add a field, flag, or parameter that tracks the same real-world state as an existing one
      ${consolidateStateGuidance}
-   - All blocking plan-quality violations share one repair retry. The rules below each have a waiver id for a step that cannot comply; the size rules cannot be waived. Write the passing wording up front:
+   - All blocking plan-quality violations share one repair retry. Each rule below names its waiver id when it has one;
+     the size rules cannot be waived. Write the passing wording up front:
      - \`needle-search-required\`: a removal or rename step naming a backticked term needs a \`verification.targeted\`
        entry with the removed or old term filled in (waive with this id).
        Example: step 'Remove \`OLD_FLAG\` from src/a.ts' paired with
@@ -123,14 +134,49 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
        'asserted called after the act step, arguments read from \`mock.calls\`'. Example: 'Write src/a.spec.ts using
        \`jest.fn\` for the client, with the client asserted called after the act step, arguments read from
        \`mock.calls\`' (waive with \`test-call-assertion-required\`).
-     - \`tdd-red-green-labels\` (when test-driven-development is listed in stages.plan.skills): start each spec-writing step with 'RED:' and the step right after it, which implements that spec, with 'GREEN:', upper-case at the very start of the step (waive with \`tdd-red-green-labels\`).`;
+     - \`tdd-red-green-labels\` (when test-driven-development is listed in stages.plan.skills): start each
+       spec-writing step with 'RED:' and the step right after it, which implements that spec, with 'GREEN:',
+       upper-case at the very start of the step (waive with \`tdd-red-green-labels\`).
+     - \`shell-unsafe-verification-command\` (no waiver): write \`bash -c\` and \`sh -c\` payloads in single quotes. In
+       double quotes the outer shell expands \`$(...)\` and \`$vars\` before bash runs, so the command can never pass.
+     - \`impossible-early-exit\` (no waiver): omit \`earlyExitPattern\` on a check that passes by exit code, because
+       \`(?!)\` never matches any output.
+     - \`pre-implementation-observation\` (no waiver): a check whose \`reason\` is to record, capture or snapshot the
+       workspace state before implementation proves nothing once the work is done. State a falsifiable
+       prerequisite instead, such as \`test -f <path>\` for a file the step needs.
+     - \`verification-inline-allowlist-drift\` (no waiver): in a \`node -e\` command, an array named \`allowed\` or
+       \`files\` holds only paths listed in \`affectedFiles\`, so the check cannot drift from the plan.
+     - \`terraform-fmt-scope\` (no waiver): run \`terraform fmt -check\` on explicit \`.tf\` or \`.tfvars\` files listed
+       in \`affectedFiles\`, never with \`-recursive\`, a directory, or the mutating form without \`-check\`.`;
 
 const retryFeedbackFooter = 'Regenerate the full plan and fix every listed problem.';
 
 export const buildQualityRetryFeedback = (messages: string[]): string =>
   messages.length > 0
-    ? `Previous plan attempt was rejected for these exact reasons:\n${messages.join('\n')}\n\n${retryFeedbackFooter}\n\n`
+    ? `Previous plan attempt was rejected for these exact reasons:\n${messages.join('\n')}\n\n`
+    + `${retryFeedbackFooter}\n\n`
     : '';
+
+const planReferenceSteps = (action: string, repoExample: string): string =>
+  `{"action":"${action}","summary":"Extract shared auth guard into a reusable middleware.",`
+  + `"steps":[{"description":"Write a failing spec in ${repoExample}/src/auth/shared-auth-guard.spec.ts asserting `
+  + `SharedAuthGuard rejects unauthenticated requests"},{"description":"Rename \`LegacyGuard\` to `
+  + `\`SharedAuthGuard\` in ${repoExample}/src/auth/guard.ts","intent":"guard.ts declares SharedAuthGuard and no `
+  + `longer declares LegacyGuard"},{"description":"Update all import paths in ${repoExample}/src/controllers/"}],`;
+
+const planReferenceFiles = (repoExample: string): string =>
+  `"affectedFiles":[{"filePath":"${repoExample}/src/auth/guard.ts","status":"found"},`
+  + `{"filePath":"${repoExample}/src/auth/shared-auth-guard.spec.ts","status":"to-create"},`
+  + `{"filePath":"${repoExample}/src/middleware/auth.middleware.ts","status":"to-create"}],`
+  + `"affectedFilesContext":[{"filePath":"${repoExample}/package.json","status":"found"}],`;
+
+const planReferenceRisksAndChecks = (repoExample: string, manualRun: string): string =>
+  `"affectedRepositories":["${repoExample}"],"newRepositories":[],"risks":[{"description":"Renaming may break `
+  + `downstream consumers","severity":"medium","risk":0.4,`
+  + `"evidence":[{"file":"${repoExample}/src/controllers/user.controller.ts","line":12,"note":"imports LegacyGuard `
+  + `from ../auth/guard"}]}],"verification":{"targeted":[{"id":"manual-review","run":"${manualRun}",`
+  + `"policy":"enforced","reason":"Verify guard behaviour after rename"},{"id":"no-legacy-guard","run":"bash -c '! `
+  + `git grep -I -i -q -F LegacyGuard'","policy":"enforced","reason":"LegacyGuard no longer appears anywhere"}]}}`;
 
 export const buildPlanReferenceExample = (
   action: string,
@@ -138,7 +184,9 @@ export const buildPlanReferenceExample = (
   packageManager: PackageManager,
 ): string => {
   const manualRun = formatRunnerInvocation(packageManager, 'test:manual', 'test-auth-guard');
-  return `{"action":"${action}","summary":"Extract shared auth guard into a reusable middleware.","steps":[{"description":"Write a failing spec in ${repoExample}/src/auth/shared-auth-guard.spec.ts asserting SharedAuthGuard rejects unauthenticated requests"},{"description":"Rename \`LegacyGuard\` to \`SharedAuthGuard\` in ${repoExample}/src/auth/guard.ts","intent":"guard.ts declares SharedAuthGuard and no longer declares LegacyGuard"},{"description":"Update all import paths in ${repoExample}/src/controllers/"}],"affectedFiles":[{"filePath":"${repoExample}/src/auth/guard.ts","status":"found"},{"filePath":"${repoExample}/src/auth/shared-auth-guard.spec.ts","status":"to-create"},{"filePath":"${repoExample}/src/middleware/auth.middleware.ts","status":"to-create"}],"affectedFilesContext":[{"filePath":"${repoExample}/package.json","status":"found"}],"affectedRepositories":["${repoExample}"],"newRepositories":[],"risks":[{"description":"Renaming may break downstream consumers","severity":"medium","risk":0.4,"evidence":[{"file":"${repoExample}/src/controllers/user.controller.ts","line":12,"note":"imports LegacyGuard from ../auth/guard"}]}],"verification":{"targeted":[{"id":"manual-review","run":"${manualRun}","policy":"enforced","reason":"Verify guard behaviour after rename"},{"id":"no-legacy-guard","run":"bash -c '! git grep -I -i -q -F LegacyGuard'","policy":"enforced","reason":"LegacyGuard no longer appears anywhere"}]}}`;
+  return planReferenceSteps(action, repoExample)
+    + planReferenceFiles(repoExample)
+    + planReferenceRisksAndChecks(repoExample, manualRun);
 };
 
 export const subAgentSplitRule = `Sub-agents investigate and the main agent judges. Sub-agents are
@@ -179,8 +227,8 @@ export const investigatorLaunchSuffix: Record<InvestigatorLaunchBackend, string>
   openai: 'To dispatch it, call the Task tool; it runs the wf-investigator sub-agent.',
 };
 
-const planBandDispatchRule = `one ${INVESTIGATOR_AGENT_NAME} sub-agent per high-severity risk, one shared by all medium-severity
-     risks, and one shared by all low-severity risks`;
+const planBandDispatchRule = `one ${INVESTIGATOR_AGENT_NAME} sub-agent per high-severity risk, one shared by all
+     medium-severity risks, and one shared by all low-severity risks`;
 
 export const planSubAgentGuidance = `   Sub-agent delegation — whenever the ${INVESTIGATOR_AGENT_NAME} sub-agent
    is available, delegation is mandatory:
@@ -209,8 +257,9 @@ export const planSubAgentGuidance = `   Sub-agent delegation — whenever the ${
    - ${subAgentEvidenceRule}
    - Compose affectedFiles, affectedFilesContext, and step descriptions only from substantiated findings.`;
 
-export const planDelegationOutputCheck = `Before you return the plan, check every risk you list: you must already have dispatched
-     ${planBandDispatchRule}. If a band has no dispatch yet, dispatch it now and only then return the plan.`;
+export const planDelegationOutputCheck = `Before you return the plan, check every risk you list: you must already have
+     dispatched ${planBandDispatchRule}. If a band has no dispatch yet, dispatch it now and only then return the
+     plan.`;
 
 const formatRepeatedIssue = (issue: CodeIssue): string => {
   const location = issue.line ? `${issue.file}:${issue.line}` : issue.file;
@@ -225,10 +274,10 @@ const existingArtefactLines = (history: ResolutionHistory): string[] => [
   existingArtefactLine('Previous implement diff', history.previousDiffPath),
 ].filter(Boolean);
 
-const resolutionHistorySubAgentSteps = `   Dispatch the low-cost read-only ${INVESTIGATOR_AGENT_NAME} sub-agent once to read the earlier round artefacts named above and
-   report, with file:line citations, (a) why each repeated issue was not fixed, (b) regressions in code the
-   previous diff changed, and (c) approaches that did not work. The main agent decides what to change and records
-   its reasoning in the plan risks with that evidence.
+const resolutionHistorySubAgentSteps = `   Dispatch the low-cost read-only ${INVESTIGATOR_AGENT_NAME} sub-agent once to
+   read the earlier round artefacts named above and report, with file:line citations, (a) why each repeated issue
+   was not fixed, (b) regressions in code the previous diff changed, and (c) approaches that did not work. The main
+   agent decides what to change and records its reasoning in the plan risks with that evidence.
    - ${subAgentSplitRule}
    - ${subAgentBriefRule}
    - ${subAgentEvidenceRule}`;
@@ -269,9 +318,9 @@ export const planFileListingInstructions = `3. Files that will be **modified** �
    every quote against the repository and lowers a risk's severity when the proof is missing or does not match.
    Treat each candidate risk as a working hypothesis: validate it against the actual code before listing it, omit
    "evidence" only when no code citation applies. Evidence for each risk is gathered by sub-agents as described
-   under Sub-agent delegation, when that section is present. Judge severity by blast radius: shared modules, nullable fields,
-   config surfaces, and migration danger. Estimate risk from the call sites and consumers you traced: score low
-   (<= 0.3) when one guarded caller or a rarely used path is affected, and high only when
+   under Sub-agent delegation, when that section is present. Judge severity by blast radius: shared modules,
+   nullable fields, config surfaces, and migration danger. Estimate risk from the call sites and consumers you traced:
+   score low (<= 0.3) when one guarded caller or a rarely used path is affected, and high only when
    many dependents on a common path lack test coverage. Handle assumptions and candidate risks by outcome: an
    assumption confirmed with file:line evidence is not a risk; an assumption
    refuted by the code is reported as a risk with the evidence that disproved it; a speculative risk (not an
@@ -334,11 +383,6 @@ export const formatFigmaPlanPromptSection = (
     values as final in this plan — flag them under "risks" as unconfirmed pending a design reference.`;
 };
 
-/**
- * Judgment-oriented verification principles.
- * Gen-5 models produce better verification steps when guided by intent
- * rather than exhaustive constraint lists.
- */
 export const buildPlanVerificationBlock = (hasNodeInfra: boolean): string => {
   const shellSafety = hasNodeInfra
     ? `\n   - Keep inline \`node -e\` commands shell-safe (single-quoted JS or escaped backticks).`
@@ -363,8 +407,8 @@ export const buildPlanTestConventionsBlock = (hasTestInfra: boolean): string => 
 export const approvalVetoRule = `Set "approved" to false only to veto, for a concern you cannot pin to a line, and
    always say why in "approvalReason"; a veto without a reason is rejected and re-requested.`;
 
-export const reviewApprovalSystemPrompt = `You decide whether a code review approves a change. You receive the issues the
-  review found and the review diff. Reply only with the requested JSON.`;
+export const reviewApprovalSystemPrompt = `You decide whether a code review approves a change. You receive the
+  issues the review found and the review diff. Reply only with the requested JSON.`;
 
 type ReviewApprovalIssue = Pick<
   CodeIssue, 'severity' | 'risk' | 'file' | 'line' | 'message' | 'unverified' | 'evidenceDemotion' | 'origin'
@@ -423,8 +467,8 @@ export const reviewInstructions = `   Review principles — apply judgment to ea
    is rare: score it at or below 0.3 unless the diff shows it is common.
    A failure on every invocation does not make the issue common when a production gate prevents invocation. Score
    risk in two steps:
-   estimate how likely the path is reached in production, then how likely the triggering input occurs once it is reached;
-   risk is the product, so it never exceeds the chance the path is reached. When a gate bounds the path,
+   estimate how likely the path is reached in production, then how likely the triggering input occurs once it is
+   reached; risk is the product, so it never exceeds the chance the path is reached. When a gate bounds the path,
    state the gate, flag or config that bounds the path in the issue message. Judge severity by
    what the person who hits it perceives. For UI, layout, timing and performance issues, state who sees it, when,
    and for how long; use info when the effect is off-screen, brief, or barely perceptible, and
@@ -532,8 +576,40 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever the 
 
 export const resumedReviewDelegationReminder = `This review continues an earlier session. Work done inline in earlier turns does not exempt it: the sub-agent delegation rules above apply in full, so dispatch the ${INVESTIGATOR_AGENT_NAME} sub-agent before reading code yourself. Do not return the final JSON until every sub-agent you dispatched has returned a result. A launch acknowledgement is not a result. Wait for outstanding results, read them, and re-check any finding they affect.`;
 
-export const reviewOutputSchema = `Return ONLY a valid JSON object. Reference:
-{"summary":"Rename display label from X to Y across all user-facing text.","issues":[{"severity":"warning","risk":0.8,"message":"Missing null check on result of repository.find() before property access.","file":"src/service.ts","line":42,"quote":"const user = await repository.find(id);","suggestion":"Guard against an undefined result before reading its fields.","entryPointTrace":{"entryPoint":"POST /api/users/:id","steps":[{"file":"src/controller.ts","line":10,"quote":"async handleRequest(id)"},{"file":"src/service.ts","line":35,"quote":"const user = repository.find(id);"}]},"evidence":[{"file":"src/repository.ts","line":88,"quote":"return rows.find(row => row.id === id);","note":"find() returns undefined when no row matches"}]},{"severity":"error","risk":0.9,"message":"Array index not bounds-checked before access.","file":"src/parser.ts","line":55,"quote":"return items[index];","suggestion":"Add bounds check before accessing the array.","entryPointTrace":{"entryPoint":"parse(data)","steps":[{"file":"src/parser.ts","line":40,"quote":"function parse(data)"},{"file":"src/parser.ts","line":50,"quote":"for (const item of data)"}]},"concreteTrigger":{"input":"items=[1,2,3], index=10","expectedOutput":"RangeError for an out-of-bounds index","actualOutput":"undefined, because the index is never bounds-checked","triggerPath":[{"file":"src/parser.ts","line":55,"quote":"return items[index];"}]},"evidence":[{"file":"src/parser.ts","line":55,"quote":"return items[index];","note":"array access without bounds check"}]},{"severity":"info","risk":0.4,"message":"Unused import spans multiple lines.","file":"src/utils.ts","line":10,"endLine":14},{"severity":"info","risk":0.2,"message":"Log message change loses diagnostic value."},{"severity":"warning","origin":"documentation","message":"New comment restates the code instead of explaining a non-obvious constraint.","file":"src/service.ts","line":55,"evidence":[{"file":"src/service.ts","line":55,"quote":"// Increment the counter by one","note":"the comment repeats the statement below it"}]},{"severity":"warning","risk":0.15,"message":"Retry handler is missing for the payment webhook, which is only reached when the gated legacy-billing flag is enabled for a single market.","file":"src/billing.ts","line":120,"evidence":[{"file":"src/billing.ts","line":120,"quote":"await client.post(webhookUrl, payload);","note":"the webhook call has no retry wrapper"}]},{"severity":"info","risk":0.2,"message":"Badge insertion causes a brief layout shift below the first screen, seen only by in-market visitors about a second after load.","file":"src/badge.ts","line":30}],"traceProvenance":"evidence-based","callStack":[{"frame":"Service.method(params)","children":[{"frame":"Helper.transform(input)","children":[]}]}],"stateTransition":{"from":"entry-frame","to":"exit-frame","steps":[{"frame":"Service.method(params)","captured":[{"name":"dep","value":"Dep { ... }"}],"changes":[{"name":"dep","before":"old","after":"new"}],"children":[{"frame":"Helper.transform(input)","captured":[],"changes":[{"name":"result","before":null,"after":"transformed"}],"children":[]}]}]},"suggestions":["Extract predicate into a named helper for readability."],"approvalReason":"...","approved":true}
+export const reviewOutputSchema = `Return ONLY a valid JSON object. Reference:\n`
+  + `{"summary":"Rename display label from X to Y across all user-facing text.","issues":[{"severity":"warning",`
+  + `"risk":0.8,"message":"Missing null check on result of repository.find() before property access.",`
+  + `"file":"src/service.ts","line":42,"quote":"const user = await repository.find(id);","suggestion":"Guard `
+  + `against an undefined result before reading its fields.","entryPointTrace":{"entryPoint":"POST /api/users/:id",`
+  + `"steps":[{"file":"src/controller.ts","line":10,"quote":"async handleRequest(id)"},{"file":"src/service.ts",`
+  + `"line":35,"quote":"const user = repository.find(id);"}]},"evidence":[{"file":"src/repository.ts","line":88,`
+  + `"quote":"return rows.find(row => row.id === id);","note":"find() returns undefined when no row matches"}]},`
+  + `{"severity":"error","risk":0.9,"message":"Array index not bounds-checked before access.",`
+  + `"file":"src/parser.ts","line":55,"quote":"return items[index];","suggestion":"Add bounds check before `
+  + `accessing the array.","entryPointTrace":{"entryPoint":"parse(data)","steps":[{"file":"src/parser.ts",`
+  + `"line":40,"quote":"function parse(data)"},{"file":"src/parser.ts","line":50,"quote":"for (const item of `
+  + `data)"}]},"concreteTrigger":{"input":"items=[1,2,3], index=10","expectedOutput":"RangeError for an `
+  + `out-of-bounds index","actualOutput":"undefined, because the index is never bounds-checked",`
+  + `"triggerPath":[{"file":"src/parser.ts","line":55,"quote":"return items[index];"}]},`
+  + `"evidence":[{"file":"src/parser.ts","line":55,"quote":"return items[index];","note":"array access without `
+  + `bounds check"}]},{"severity":"info","risk":0.4,"message":"Unused import spans multiple lines.",`
+  + `"file":"src/utils.ts","line":10,"endLine":14},{"severity":"info","risk":0.2,"message":"Log message change `
+  + `loses diagnostic value."},{"severity":"warning","origin":"documentation","message":"New comment restates the `
+  + `code instead of explaining a non-obvious constraint.","file":"src/service.ts","line":55,`
+  + `"evidence":[{"file":"src/service.ts","line":55,"quote":"// Increment the counter by one","note":"the comment `
+  + `repeats the statement below it"}]},{"severity":"warning","risk":0.15,"message":"Retry handler is missing for `
+  + `the payment webhook, which is only reached when the gated legacy-billing flag is enabled for a single `
+  + `market.","file":"src/billing.ts","line":120,"evidence":[{"file":"src/billing.ts","line":120,"quote":"await `
+  + `client.post(webhookUrl, payload);","note":"the webhook call has no retry wrapper"}]},{"severity":"info",`
+  + `"risk":0.2,"message":"Badge insertion causes a brief layout shift below the first screen, seen only by `
+  + `in-market visitors about a second after load.","file":"src/badge.ts","line":30}],`
+  + `"traceProvenance":"evidence-based","callStack":[{"frame":"Service.method(params)",`
+  + `"children":[{"frame":"Helper.transform(input)","children":[]}]}],"stateTransition":{"from":"entry-frame",`
+  + `"to":"exit-frame","steps":[{"frame":"Service.method(params)","captured":[{"name":"dep","value":"Dep { ... `
+  + `}"}],"changes":[{"name":"dep","before":"old","after":"new"}],"children":[{"frame":"Helper.transform(input)",`
+  + `"captured":[],"changes":[{"name":"result","before":null,"after":"transformed"}],"children":[]}]}]},`
+  + `"suggestions":["Extract predicate into a named helper for readability."],"approvalReason":"...",`
+  + `"approved":true}
 
 Prefer an absolute line number. Use a line range (line + endLine) when the issue spans multiple lines; omit both
 when it cannot be pinned to specific lines. Populate each issue's "evidence" array with the file:line citations that
@@ -545,7 +621,8 @@ ${citationQuoteRule}
 ${issueQuoteRule}
 When an optional field has no value, omit it from the JSON entirely. Do not use null.
 
-Return the final review exactly once, after every sub-agent report has arrived. A successful return, including one made through a structured-output tool, ends the review: do not return it again to revise, extend or polish it.
+Return the final review exactly once, after every sub-agent report has arrived. A successful return, including one
+made through a structured-output tool, ends the review: do not return it again to revise, extend or polish it.
 
 ${JSON_OUTPUT_RULES}`;
 
@@ -649,10 +726,11 @@ export function formatUiDesignScreenshotsPlanPromptSection(paths: string[]): str
 
 const UI_DESIGN_SCREENSHOT_PATHS_INSPECTION_RULE = `Open every screenshot listed above with your
   file-reading tool before any UI work, because the plan text cannot carry exact spacing, colour or copy. Take
-  layout structure, alignment, spacing, sizing, spatial relationships between components, colour, typography, iconography, border radii, elevation, exact copy and label
-  casing, content order, component states, affordance types (button vs link), divider usage, badge and count
-  formatting, truncation and ellipsis rules, image treatment (crops, overlays, gradients), responsive behaviour
-  across frame widths, and any empty, loading, or error layouts shown from these images, not from guesses.`;
+  layout structure, alignment, spacing, sizing, spatial relationships between components, colour, typography,
+  iconography, border radii, elevation, exact copy and label casing, content order, component states, affordance
+  types (button vs link), divider usage, badge and count formatting, truncation and ellipsis rules, image treatment
+  (crops, overlays, gradients), responsive behaviour across frame widths, and any empty, loading, or error layouts
+  shown from these images, not from guesses.`;
 
 export function formatUiDesignScreenshotPathsPromptSection(paths: string[]): string {
   if (!paths.length) return '';

@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+  INVESTIGATOR_AGENT_NAME,
   resolutionHistoryGuidance,
   subAgentBriefRule,
   subAgentEvidenceRule,
@@ -467,6 +468,16 @@ describe('resumedReviewDelegationReminder', () => {
     );
     expect(resumedReviewDelegationReminder).toContain('A launch acknowledgement is not a result.');
   });
+
+  it('keeps the reminder as a single unwrapped line', () => {
+    expect(resumedReviewDelegationReminder).toBe(
+      'This review continues an earlier session. Work done inline in earlier turns does not exempt it: '
+      + 'the sub-agent delegation rules above apply in full, so dispatch the ' + INVESTIGATOR_AGENT_NAME
+      + ' sub-agent before reading code yourself. Do not return the final JSON until every sub-agent you '
+      + 'dispatched has returned a result. A launch acknowledgement is not a result. Wait for outstanding '
+      + 'results, read them, and re-check any finding they affect.',
+    );
+  });
 });
 
 describe('reviewSubAgentGuidance', () => {
@@ -475,6 +486,14 @@ describe('reviewSubAgentGuidance', () => {
       'Do not return the final JSON until every sub-agent you dispatched has returned a result.',
     );
     expect(reviewSubAgentGuidance).toContain('A launch acknowledgement is not a result.');
+  });
+
+  it('keeps the wait bullet on a single unwrapped line', () => {
+    expect(reviewSubAgentGuidance).toContain(
+      '   - Do not return the final JSON until every sub-agent you dispatched has returned a result. '
+      + 'A launch acknowledgement is not a result. Wait for outstanding results, read them, and re-check any '
+      + 'finding they affect.',
+    );
   });
 
   it('delegates call stack, state transition, and flow-anomaly tracing to parallel read-only sub-agents', () => {
@@ -788,8 +807,27 @@ describe('planStepPrinciples', () => {
     'needle-search-required',
     'rename-target-required',
     'test-call-assertion-required',
+    'shell-unsafe-verification-command',
+    'impossible-early-exit',
+    'pre-implementation-observation',
+    'verification-inline-allowlist-drift',
+    'terraform-fmt-scope',
+    'existence-check-required',
   ])('teaches the passing wording: %s', wording => {
     expect(planStepPrinciples).toContain(wording);
+  });
+
+  it.each([
+    '`stepIndices` are 0-based',
+    'each written path in exactly one phase',
+    'character for character',
+    'list every matching file in `affectedFiles`',
+    "`! git grep -F -q 'literal'`",
+    '(`test -d` for a directory)',
+    'in single quotes',
+    'falsifiable',
+  ])('states the plan-quality constraint: %s', constraint => {
+    expect(planStepPrinciples).toContain(constraint);
   });
 });
 
