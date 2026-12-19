@@ -5,7 +5,8 @@
  * Run: nr test:manual skill-gate-claude-edit-gate.smoke
  *
  * Verifies:
- *   1. check denies a .ts edit (and a notebook edit) when no skill markers exist for the session
+ *   1. check denies a .ts edit (and a notebook edit) when no skill markers exist for the session,
+ *      with a reason that opens with the Skill-tool command
  *   2. check ignores non-code files and /private/tmp paths
  *   3. check exits silently under WF_MANAGED_SESSION=1 even with no markers
  *   4. marking coding-style alone still denies; .ts also needs test-driven-development and typescript
@@ -34,10 +35,22 @@ const isDeny = (stdout: string): boolean => {
   }
 };
 
+const denyReasonOf = (stdout: string): string => {
+  try {
+    const parsed = JSON.parse(stdout) as { hookSpecificOutput?: { permissionDecisionReason?: string } };
+    return parsed.hookSpecificOutput?.permissionDecisionReason ?? '';
+  } catch {
+    return '';
+  }
+};
+
 const checkDeniesWithoutMarkers = (gateEnv: NodeJS.ProcessEnv): void => {
   console.log(colors.bold('Test 1: unmarked session is denied'));
   const edit = runGate('check', { input: editCheckInput(sessionId, '/x/src/a.ts'), env: gateEnv });
   assert('.ts edit is denied', isDeny(edit.stdout), edit.stdout + edit.stderr);
+  const reason = denyReasonOf(edit.stdout);
+  assert('deny reason opens with the Skill-tool command', reason.startsWith('Call the Skill tool now.'), reason);
+  assert('deny reason forbids retrying the edit', reason.split('\n')[0].includes('Do not retry the edit'), reason);
   assert('deny exits 0 so Claude Code reads the decision', edit.status === 0);
   const notebook = runGate('check', { input: notebookCheckInput(sessionId, '/x/n.py'), env: gateEnv });
   assert('notebook edit is denied', isDeny(notebook.stdout), notebook.stdout + notebook.stderr);

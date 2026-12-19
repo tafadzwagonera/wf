@@ -192,10 +192,11 @@ case "${1:-}" in
       [ -f "$(markerPathFor "$sessionKey" "$skill")" ] || missingSkills+=("$skill")
     done
     [ "${#missingSkills[@]}" -gt 0 ] || exit 0
-    reason="Skill gate: load the required team skills before editing code in an interactive session."
+    reason="Call the Skill tool now. Do not retry the edit until every skill below is loaded."
     for skill in "${missingSkills[@]}"; do
-      reason+=$'\n'"Invoke the Skill tool with \"$skill\"."
+      reason+=$'\n'"Skill tool, skill: \"$skill\""
     done
+    reason+=$'\n'"Skill gate: team skills must be loaded before editing code in an interactive session."
     reason+=$'\n'"Each skill is recorded automatically and only needs to be loaded once per session."
     jq -cn --arg reason "$reason" \
       '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$reason}}'
