@@ -760,6 +760,18 @@ describe('validatePlanQuality', () => {
     });
   });
 
+  it('flags a later wrong-suffix name when the first one is a found file', () => {
+    const result = validatePlanQuality({
+      plan: {
+        steps: [{ description: 'Edit wf/src/auth/auth.service.test.ts and wf/src/auth/other.test.ts accordingly.' }],
+        affectedFiles: [{ filePath: 'wf/src/auth/auth.service.test.ts', status: 'found' as const }],
+      },
+      testInfra: mockTestInfra,
+    });
+    const ruleIds = result.map(v => v.ruleId);
+    expect(ruleIds.includes('test-file-suffix')).toBe(true);
+  });
+
   it('flags test guidance that contradicts detected conventions', () => {
     const result = validatePlanQuality({
       plan: {

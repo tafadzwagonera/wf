@@ -17,6 +17,7 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { filterVerificationStepsForRepo } from './verification-manifest';
 import { MAX_PLAN_TOTAL_WRITE_TARGETS, MAX_PLAN_WRITE_TARGETS } from '../constant';
+import type { LegacyPlanQualityRuleId, PlanQualityRuleId } from './plan-quality-rule-ids';
 
 export interface PlanQualityViolation {
   ruleId: string;
@@ -47,7 +48,9 @@ const EXPLICIT_REPLACEMENT_TARGET_PATTERN
 const NAMED_REPLACEMENT_TARGET_PATTERN
   = new RegExp(`\\b(?:new name|new path)\\b\\s*(?::|=|\\bis\\b)?\\s*${QUOTED_OR_BARE_VALUE.source}`, 'i');
 
-const createViolation = (ruleId: PlanQualityViolation['ruleId'], message: string): PlanQualityViolation => ({
+const createViolation = (
+  ruleId: PlanQualityRuleId | LegacyPlanQualityRuleId, message: string,
+): PlanQualityViolation => ({
   ruleId,
   message,
 });
@@ -101,7 +104,7 @@ const needleViolationMessage = (flaggedSteps: FlaggedStep[]): string => {
   const placeholderSuggestions = hasUnsafeTerm ? ['`bash -c \'! git grep -I -i -q -F -e "<term>"\'`'] : [];
   const quotingNote = hasUnsafeTerm ? 'quoting each term for the shell, ' : '';
   return `Removal in ${listFlaggedSteps(flaggedSteps)} but verification.targeted has no negated `
-    + 'case-insensitive zero-match command without \\b patterns. '
+    + String.raw`case-insensitive zero-match command without \b patterns. `
     + `Add ${[...safeSuggestions, ...placeholderSuggestions].join(', ')} to verification.targeted, `
     + quotingNote
     + `or waive it with a verification.waivers entry with id "${NEEDLE_RULE_ID}".`;
@@ -662,12 +665,12 @@ const detectPhaseManifestViolations = (
 
 const EXISTENCE_CHECK_RULE_ID = 'existence-check-required';
 const BACKTICKED_PATH_PATTERN = '`([\\w@./-]*(?:/|\\.\\w+)[\\w@./-]*)`';
-const CREATE_VERB_PATTERN = '(?:create\\s+(?:(?:a|an|the|new|folder|file|directory|module)\\s+)*'
-  + '|add\\s+(?:(?:a|an|the)\\s+)*(?:new|folder|file|directory|module)\\s+(?:(?:folder|file|directory|module)\\s+)*)';
+const CREATE_VERB_PATTERN = String.raw`(?:create\s+(?:(?:a|an|the|new|folder|file|directory|module)\s+)*`
+  + String.raw`|add\s+(?:(?:a|an|the)\s+)*(?:new|folder|file|directory|module)\s+(?:(?:folder|file|directory|module)\s+)*)`;
 const CREATE_STEP_PATTERN = new RegExp(
   `^(?:(?:RED|GREEN):\\s*)?${CREATE_VERB_PATTERN}${BACKTICKED_PATH_PATTERN}`, 'i'
 );
-const CHECK_TERMINATOR_PATTERN = '(?=$|[\\s\'";&|)])';
+const CHECK_TERMINATOR_PATTERN = String.raw`(?=$|[\s'";&|)])`;
 const RELOCATE_STEP_PATTERN = new RegExp(
   `\\b(?:relocate|move|mv)\\s+${BACKTICKED_PATH_PATTERN}\\s+to\\s+${BACKTICKED_PATH_PATTERN}`, 'i'
 );
@@ -707,10 +710,13 @@ const missingExistenceChecks = (requirement: ExistenceRequirement, runs: string[
   return [...presenceMissing, ...absenceMissing];
 };
 
-const existenceViolationMessage = (requirement: ExistenceRequirement, missing: string[]): string =>
-  `Step ${requirement.stepNumber} changes \`${requirement.path}\` but no enforced verification.targeted check runs `
-  + `${missing.map(command => `\`${command}\``).join(' and ')}. Add it, `
-  + `or waive it with a verification.waivers entry with id "${EXISTENCE_CHECK_RULE_ID}".`;
+const existenceViolationMessage = (requirement: ExistenceRequirement, missing: string[]): string => {
+  const missingCommands = missing.map(command => `\`${command}\``).join(' and ');
+  const change = `Step ${requirement.stepNumber} changes \`${requirement.path}\``;
+  return `${change} but no enforced verification.targeted check runs `
+    + `${missingCommands}. Add it, `
+    + `or waive it with a verification.waivers entry with id "${EXISTENCE_CHECK_RULE_ID}".`;
+};
 
 interface ExistenceCheckParams {
   steps: string[];
@@ -785,7 +791,9 @@ const countWriteTargets = (
   };
 };
 
-const legacyAware = (source: 'generated' | 'loaded', id: string): string => source === 'loaded' ? `legacy-${id}` : id;
+const legacyAware = (
+  source: 'generated' | 'loaded', id: PlanQualityRuleId,
+): PlanQualityRuleId | LegacyPlanQualityRuleId => source === 'loaded' ? `legacy-${id}` : id;
 
 const detectPhaseCoverageViolations = (
   plan: Partial<ResolutionPlan>, source: 'generated' | 'loaded', repositories: string[]
