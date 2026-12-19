@@ -111,6 +111,7 @@
     "boxen": "^5.1.2",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "cli-highlight": "^2.1.11",
     "consola": "^3",
     "dayjs": "^1.11.20",
     "fast-xml-parser": "^5.11.2",
@@ -124,6 +125,7 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "simple-git": "^4.0.2",
+    "string-width": "^4.2.3",
     "typescript": "^5.7.3",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"

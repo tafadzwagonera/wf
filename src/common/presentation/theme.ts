@@ -16,7 +16,7 @@ export const colors: typeof consolaColors = Object.fromEntries(
   ]),
 ) as typeof consolaColors;
 
-const COLOR_ENABLED = colors.red('x') !== 'x';
+export const COLOR_ENABLED = colors.red('x') !== 'x';
 
 export type OutcomeType = 'success' | 'warning' | 'skip' | 'error' | 'info';
 
@@ -46,14 +46,40 @@ const supportsTrueColor = (): boolean => ['truecolor', '24bit'].includes(process
 
 const supports256Colors = (): boolean => (process.env.TERM ?? '').endsWith('256color');
 
-const darkGreen = (text: string): string => {
-  if (!COLOR_ENABLED) return text;
-  if (supportsTrueColor()) return `\u001B[38;2;46;125;50m${text}\u001B[39m`;
-  if (supports256Colors()) return `\u001B[38;5;28m${text}\u001B[39m`;
-  return colors.green(text);
+type DiffTheme = 'light' | 'dark';
+
+type DiffKind = 'added' | 'removed';
+
+const diffPalette: Record<DiffTheme, Record<DiffKind, { rgb: [number, number, number]; ansi256: number }>> = {
+  light: {
+    added: { rgb: [200, 240, 205], ansi256: 194 },
+    removed: { rgb: [250, 205, 205], ansi256: 224 },
+  },
+  dark: {
+    added: { rgb: [30, 80, 40], ansi256: 22 },
+    removed: { rgb: [100, 30, 35], ansi256: 52 },
+  },
 };
 
-export const diffColors = {
-  added: (text: string): string => darkGreen(colors.dim(text)),
-  removed: (text: string): string => colors.red(colors.dim(text)),
+const LIGHT_BACKGROUND_CODES = [7, 15];
+
+const resolveDiffTheme = (): DiffTheme => {
+  const configured = process.env.WF_DIFF_THEME;
+  if (configured === 'light' || configured === 'dark') return configured;
+  const background = Number(process.env.COLORFGBG?.split(';').at(-1));
+  if (!process.env.COLORFGBG || Number.isNaN(background)) return 'dark';
+  return LIGHT_BACKGROUND_CODES.includes(background) ? 'light' : 'dark';
+};
+
+const paintBackground = (kind: DiffKind, fallback: (text: string) => string) => (text: string): string => {
+  if (!COLOR_ENABLED) return text;
+  const { rgb, ansi256 } = diffPalette[resolveDiffTheme()][kind];
+  if (supportsTrueColor()) return `\u001B[48;2;${rgb.join(';')}m${text}\u001B[49m`;
+  if (supports256Colors()) return `\u001B[48;5;${ansi256}m${text}\u001B[49m`;
+  return fallback(text);
+};
+
+export const diffBackgrounds = {
+  added: paintBackground('added', text => colors.bgGreen(text)),
+  removed: paintBackground('removed', text => colors.bgRed(text)),
 };

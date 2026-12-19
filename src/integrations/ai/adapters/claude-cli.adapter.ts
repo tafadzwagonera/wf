@@ -363,21 +363,40 @@ const logCliProgressEvent = (
 const stringInput = (input: Record<string, unknown>, key: string): string =>
   typeof input[key] === 'string' ? input[key] : '';
 
-const findEditStartLine = (absolutePath: string, oldString: string): number | undefined => {
+const readFileOrUndefined = (absolutePath: string): string | undefined => {
   try {
-    return findLineNumber(fs.readFileSync(absolutePath, 'utf-8'), oldString);
+    return fs.readFileSync(absolutePath, 'utf-8');
   } catch {
     return undefined;
   }
 };
 
-const buildWriteEditDiffLines = (toolName: string, input: Record<string, unknown>, absolutePath: string): string[] =>
+const findEditStartLine = (content: string | undefined, oldString: string): number | undefined =>
+  content === undefined ? undefined : findLineNumber(content, oldString);
+
+const buildWriteDiffLines = (input: Record<string, unknown>): string[] =>
   formatEditDiffLines({
-    oldText: toolName === 'Write' ? '' : stringInput(input, 'old_string'),
-    newText: stringInput(input, toolName === 'Write' ? 'content' : 'new_string'),
-    startLine: toolName === 'Write' ? 1 : findEditStartLine(absolutePath, stringInput(input, 'old_string')),
+    oldText: '',
+    newText: stringInput(input, 'content'),
+    startLine: 1,
+    filePath: stringInput(input, 'file_path'),
     maxLines: DIFF_LINE_CAP,
   });
+
+const buildEditDiffLines = (input: Record<string, unknown>, absolutePath: string): string[] => {
+  const content = readFileOrUndefined(absolutePath);
+  return formatEditDiffLines({
+    oldText: stringInput(input, 'old_string'),
+    newText: stringInput(input, 'new_string'),
+    startLine: findEditStartLine(content, stringInput(input, 'old_string')),
+    filePath: stringInput(input, 'file_path'),
+    fileText: content,
+    maxLines: DIFF_LINE_CAP,
+  });
+};
+
+const buildWriteEditDiffLines = (toolName: string, input: Record<string, unknown>, absolutePath: string): string[] =>
+  toolName === 'Write' ? buildWriteDiffLines(input) : buildEditDiffLines(input, absolutePath);
 
 const logWriteEditEvent = (
   toolName: string,

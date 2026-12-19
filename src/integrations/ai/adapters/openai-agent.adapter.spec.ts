@@ -996,8 +996,9 @@ describe('OpenAIAgentAdapter', () => {
 
         const index = logCalls.findIndex(message => message.includes('File updated: src/foo.ts'));
         expect(index).toBeGreaterThanOrEqual(0);
-        expect(logCalls[index + 1]).toContain('3 - a = 1');
-        expect(logCalls[index + 2]).toContain('3 + a = 2');
+        const removedIndex = logCalls.findIndex((message, at) => at > index && message.includes('3 - a = 1'));
+        expect(removedIndex).toBeGreaterThan(index);
+        expect(logCalls[removedIndex + 1]).toContain('3 + a = 2');
       });
 
       it('shows old lines as removed and new lines as added for write_file over an existing file', async () => {

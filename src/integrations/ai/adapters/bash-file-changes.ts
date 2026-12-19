@@ -67,7 +67,9 @@ export const logFileChange = (
   { relativePath, action, oldText, newText }: FileChange, label: string, presenter: CliPresenter = new CliPresenter(),
 ): void => {
   presenter.agentLine(label, `File ${action}: ${relativePath}`, 'muted', { logToFile: true });
-  const diff = { oldText, newText, startLine: 1, maxLines: DIFF_LINE_CAP };
+  const diff = {
+    oldText, newText, startLine: 1, maxLines: DIFF_LINE_CAP, fileText: oldText, filePath: relativePath,
+  };
   for (const line of formatEditDiffLines(diff)) presenter.printValue(line, { logToFile: false });
 };
 

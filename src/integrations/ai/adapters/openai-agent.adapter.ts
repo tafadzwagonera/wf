@@ -659,7 +659,8 @@ const executeWriteFile = async (
   const oldText = existed ? await readTextOrEmpty(abs) : '';
   await fs.writeFile(abs, input.content, 'utf-8');
   const rel = path.relative(ctx.repoDir, abs);
-  recordFileChange({ rel, status, mutable, diff: { oldText, newText: input.content, startLine: 1 } }, presenter);
+  const diff = { oldText, newText: input.content, startLine: 1, filePath: rel, fileText: oldText };
+  recordFileChange({ rel, status, mutable, diff }, presenter);
   return JSON.stringify({ path: rel, status });
 };
 
@@ -675,7 +676,8 @@ const executeDeleteFile = async (
   const oldText = await readTextOrEmpty(abs);
   await fs.unlink(abs);
   const rel = path.relative(ctx.repoDir, abs);
-  recordFileChange({ rel, status: 'deleted', mutable, diff: { oldText, newText: '', startLine: 1 } }, presenter);
+  const diff = { oldText, newText: '', startLine: 1, filePath: rel, fileText: oldText };
+  recordFileChange({ rel, status: 'deleted', mutable, diff }, presenter);
   return JSON.stringify({ path: rel, status: 'deleted' });
 };
 
@@ -891,6 +893,8 @@ const buildEditDiff = (content: string, input: EditFileInput): EditDiffText => (
   oldText: input.old_string,
   newText: input.new_string,
   startLine: findLineNumber(content, input.old_string),
+  filePath: input.path,
+  fileText: content,
 });
 
 const executeEditFile = async (

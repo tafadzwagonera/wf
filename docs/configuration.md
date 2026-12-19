@@ -50,6 +50,7 @@ When multiple files exist, `wf` uses this precedence order from top to bottom. W
 
 - Built-in defaults cover provider and model selection, branch prefixes, the workflow directory, and the log level.
 - State files go to `~/.wf/state` and logs go to `~/.wf/logs`. To change either, set `state.directory` or `log.directory` to an absolute path. Relative paths are silently ignored. See [Artifact Resolution Rules](architecture.md#artifact-resolution-rules).
+- `WF_DIFF_THEME=light|dark` picks the implement-stage diff background palette; without it wf reads `COLORFGBG`, else uses dark.
 - `ai[].provider` selects the AI provider for each entry.
 - `ai[].default` can be left out when only one provider is configured. It is required when two or more providers are configured.
 - `ai[].maxTokens` only applies to Gemini provider entries that use Gemini models. Other providers ignore it.

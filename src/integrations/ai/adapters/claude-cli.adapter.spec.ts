@@ -766,8 +766,9 @@ describe('ClaudeCliAdapter', () => {
     const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
     const updatedIndex = logCalls.findIndex(l => /File updated.*src\/app\.ts/.test(l));
     expect(updatedIndex).toBeGreaterThanOrEqual(0);
-    expect(logCalls[updatedIndex + 1]).toContain('- a');
-    expect(logCalls[updatedIndex + 2]).toContain('+ b');
+    const removedIndex = logCalls.findIndex((l, at) => at > updatedIndex && /- a/.test(l));
+    expect(removedIndex).toBeGreaterThan(updatedIndex);
+    expect(logCalls[removedIndex + 1]).toContain('+ b');
     const createdIndex = logCalls.findIndex(l => /File created.*src\/new\.ts/.test(l));
     expect(createdIndex).toBeGreaterThanOrEqual(0);
     expect(logCalls[createdIndex + 1]).toContain('+ x');
@@ -827,8 +828,11 @@ describe('ClaudeCliAdapter', () => {
     const logCalls = consoleSpy.mock.calls.map(c => String(c[0]));
     const updatedIndex = logCalls.findIndex(l => /File updated.*app\.ts/.test(l));
     expect(updatedIndex).toBeGreaterThanOrEqual(0);
-    expect(logCalls[updatedIndex + 1]).toContain('3 - alpha');
-    expect(logCalls[updatedIndex + 2]).toContain('3 + beta');
+    const removedIndex = logCalls.findIndex((l, at) => at > updatedIndex && l.includes('3 - alpha'));
+    expect(removedIndex).toBeGreaterThan(updatedIndex);
+    expect(logCalls[removedIndex - 2]).toContain('1   one');
+    expect(logCalls[removedIndex - 1]).toContain('2   two');
+    expect(logCalls[removedIndex + 1]).toContain('3 + beta');
     const createdIndex = logCalls.findIndex(l => /File created.*new\.ts/.test(l));
     expect(createdIndex).toBeGreaterThanOrEqual(0);
     expect(logCalls[createdIndex + 1]).toContain('1 + x');
@@ -913,8 +917,9 @@ describe('ClaudeCliAdapter', () => {
 
       const updatedIndex = logCalls.findIndex(l => /File updated.*app\.ts/.test(l));
       expect(updatedIndex).toBeGreaterThanOrEqual(0);
-      expect(logCalls[updatedIndex + 1]).toContain('2 - two');
-      expect(logCalls[updatedIndex + 2]).toContain('2 + TWO');
+      const removedIndex = logCalls.findIndex((l, at) => at > updatedIndex && l.includes('2 - two'));
+      expect(removedIndex).toBeGreaterThan(updatedIndex);
+      expect(logCalls[removedIndex + 1]).toContain('2 + TWO');
       const createdIndex = logCalls.findIndex(l => /File created.*new\.ts/.test(l));
       expect(createdIndex).toBeGreaterThanOrEqual(0);
       expect(logCalls[createdIndex + 1]).toContain('1 + n');
