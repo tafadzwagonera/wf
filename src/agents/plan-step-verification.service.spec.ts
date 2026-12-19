@@ -831,6 +831,42 @@ describe('PlanStepVerificationService', () => {
       );
     });
 
+    it('drops extra indices without a retry when the push assessor covers every expected index', async () => {
+      mockAiExecute
+        .mockResolvedValueOnce({ content: roundOneStatuses })
+        .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [3, 5, 6, 8, 9].map(index => ({ index, status: 'done' })) }) });
+      const mockAppendToLogFile = getMockAppendToLogFile();
+      mockAppendToLogFile.mockClear();
+
+      const outcome = await service.run(subsetParams());
+
+      expect(outcome.summary?.pending).toBe(0);
+      expect(mockAiExecute).toHaveBeenCalledTimes(2);
+      expect(mockAppendToLogFile).toHaveBeenCalledWith(
+        'WARN', 'step-verify.assess.partial dropped-index=3', 'step-verification',
+      );
+    });
+
+    it('still rejects a push reply that has extra indices and omits an expected one', async () => {
+      mockAiExecute
+        .mockResolvedValueOnce({ content: roundOneStatuses })
+        .mockResolvedValue({ content: JSON.stringify({ statuses: [0, 5, 6].map(index => ({ index, status: 'done' })) }) });
+
+      await expect(service.run(subsetParams())).rejects.toThrow('unfinished steps: 6, 7, 9, 10');
+
+      expect(mockAiExecute).toHaveBeenCalledTimes(1 + 2 + 2);
+    });
+
+    it('names the rejected assessor reply in the final error instead of only listing unfinished steps', async () => {
+      mockAiExecute
+        .mockResolvedValueOnce({ content: roundOneStatuses })
+        .mockResolvedValue({ content: renumberedStatuses });
+
+      await expect(service.run(subsetParams())).rejects.toThrow(
+        'unfinished steps: 6, 7, 9, 10 (assessor reply rejected: Assessor returned indices [0,1,2,3] but expected [5,6,8,9])',
+      );
+    });
+
     it('fails the round when the push assessor returns an empty statuses array', async () => {
       mockAiExecute.mockResolvedValue({ content: JSON.stringify({ statuses: [] }) });
 

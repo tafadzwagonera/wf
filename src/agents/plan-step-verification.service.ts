@@ -631,7 +631,7 @@ export class PlanStepVerificationService {
     if (!params.refreshSteps || count < params.stallWindow) return null;
     const causeTag = failureCause ? ` cause=${failureCause}` : '';
     this.logEventAndAppendToLogFile('WARN', `step-verify.exhausted reason=assessor-failed-${count}-rounds-in-a-row${causeTag} stallWindow=${params.stallWindow}`, params.silent);
-    throw this.assessmentExhausted(params, pendingIndices);
+    throw this.assessmentExhausted(params, pendingIndices, failureCause);
   }
 
   private async runOneRound(
@@ -744,12 +744,15 @@ export class PlanStepVerificationService {
     const causeTag = failureCause ? ` cause=${failureCause}` : '';
     const reason = `step-verify.exhausted${causeTag} reason=assessment-failed-on-final-round round=${round} stallWindow=${params.stallWindow}`;
     this.logEventAndAppendToLogFile('WARN', reason, params.silent);
-    throw this.assessmentExhausted(params, pendingIndices);
+    throw this.assessmentExhausted(params, pendingIndices, failureCause);
   }
 
-  private assessmentExhausted(params: ResolvedRunParams, pendingIndices: number[]): ExecutionError {
+  private assessmentExhausted(
+    params: ResolvedRunParams, pendingIndices: number[], failureCause?: string,
+  ): ExecutionError {
     const steps = pendingIndices.map(index => params.planStepNumbers?.[index] ?? index + 1).join(', ');
-    return new ExecutionError(`Step assessment failed for unfinished steps: ${steps}`);
+    const causeTag = failureCause ? ` (assessor reply rejected: ${failureCause})` : '';
+    return new ExecutionError(`Step assessment failed for unfinished steps: ${steps}${causeTag}`);
   }
 
   private resolveRoundOutcome(
@@ -979,7 +982,8 @@ export class PlanStepVerificationService {
     const returnedIndices = statuses.map(status => status.index);
     const outOfScope = returnedIndices.filter(index => !expected.has(index));
     const coversAny = returnedIndices.some(index => expected.has(index));
-    if (coversAny && !outOfScope.length) return;
+    const coversAll = expectedIndices.every(index => returnedIndices.includes(index));
+    if (coversAll || (coversAny && !outOfScope.length)) return;
     throw new Error(
       `Assessor returned indices [${returnedIndices.join(',')}] but expected [${expectedIndices.join(',')}]`,
     );

@@ -17,7 +17,8 @@
  *   2. The log records step-verify.assess.invalid and step-verify.exhausted.
  *   3. No missing-index anomaly and no step-verify.missed line is logged.
  *   4. No fix-pass prompt carries the 'Not assessed in this round' fallback text.
- *   5. The CLI exits 0 without hanging.
+ *   5. The final error names the rejected assessor reply.
+ *   6. The CLI exits 1 without hanging.
  *
  * Wire up: support/implement-cli-harness.ts (assessorRenumber mode) and support/step-verify-scenario.ts; needs `yarn
  *   build`.
@@ -44,7 +45,9 @@ const verifyRun = (run: StepVerifyRun): void => {
   assert('no step-verify.missed line', run.log.includes('step-verify.missed') === false);
   assert('no fabricated fallback in fix prompts',
     run.fixPrompts.every(prompt => prompt.includes('Not assessed in this round') === false));
-  assert('CLI exits 0', run.result.exitCode === 0, String(run.result.exitCode));
+  assert('final error names the rejected reply',
+    run.log.includes('(assessor reply rejected: Assessor returned indices [0,1,2,3] but expected [5,6,8,9])'));
+  assert('CLI exits 1 without hanging', run.result.exitCode === 1, String(run.result.exitCode));
 };
 
 const verifyScenario = (): void => {

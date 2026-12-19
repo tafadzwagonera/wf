@@ -13,7 +13,8 @@ export const distMainPath = path.join(projectRoot, 'dist', 'main.js');
 
 export type FakeClaudeMode
   = | 'noop' | 'declare' | 'declareFormatted' | 'declareAndEdit' | 'writeEachPass' | 'deleteOrphan'
-    | 'assessorProbe' | 'assessorRenumber' | 'assessorOmitOne' | 'assessorPullOutOfScope' | 'intentFidelity'
+    | 'assessorProbe' | 'assessorRenumber' | 'assessorOmitOne' | 'assessorPullOutOfScope' | 'assessorSuperset'
+    | 'assessorPartialOverlap' | 'intentFidelity'
     | 'planProblem' | 'planProblemMalformed' | 'planProblemNoChange' | 'untrackedFidelity' | 'interleavedToolResults' | 'fixOnFailure'
     | 'editWithDiff' | 'bashEditWithDiff' | 'writeNestedTernary' | 'nestedTernaryThenFix';
 
@@ -80,7 +81,12 @@ const respondAsAssessor = () => {
     pending.includes(index) ? { index, status: 'not-done', missing: 'still missing' } : done(index)
   ));
   const secondRound = mode === 'assessorOmitOne' && call === 2 ? tags.filter(index => index !== 9).map(done) : tags.map(done);
-  const laterRound = mode === 'assessorRenumber' ? [0, 1, 2, 3].map(done) : secondRound;
+  const laterRounds = {
+    assessorRenumber: [0, 1, 2, 3].map(done),
+    assessorSuperset: [3, ...tags].map(done),
+    assessorPartialOverlap: [0, 5, 6].map(done),
+  };
+  const laterRound = laterRounds[mode] ?? secondRound;
   const planProblemRound = tags.map(index => (
     call === 1 ? { index, status: 'not-done', missing: 'still missing' } : done(index)
   ));
@@ -114,6 +120,10 @@ if (mode === 'planProblemMalformed' && n === 1) {
   fs.appendFileSync('src/a.ts', '// implemented\\n');
   toolUse('Edit', 'src/a.ts');
   text = 'Done.\\nPLAN-PROBLEM: 1 | only two parts';
+}
+if (mode.startsWith('assessor') && n === 1) {
+  fs.appendFileSync('src/a.ts', '// implemented\\n');
+  toolUse('Edit', 'src/a.ts');
 }
 if (mode === 'intentFidelity' && n === 1) {
   fs.appendFileSync('src/a.ts', '// implemented\\n');
