@@ -48,6 +48,17 @@ const countStatuses = (statuses: Iterable<StepAssessment>): Record<StepAssessmen
   return counts;
 };
 
+const formatStatusCounts = (counts: Record<StepAssessment['status'], number>): string => [
+  `done=${counts.done}`,
+  `not-applicable=${counts['not-applicable']}`,
+  `unverifiable=${counts.unverifiable}`,
+  `partially-done=${counts['partially-done']}`,
+  `not-done=${counts['not-done']}`,
+].join(' ');
+
+const describeAssessment = (assessment: StepAssessment): string =>
+  `index=${assessment.index} status=${assessment.status} missing=${assessment.missing ?? 'n/a'}`;
+
 const normaliseMissing = (missing?: string): string => (missing ?? '').trim().replaceAll(/\s+/g, ' ').toLowerCase();
 
 const toFindingKeys = (findings: readonly StepAssessment[]): string[] => findings
@@ -71,10 +82,10 @@ const buildStalledLine = (stallReason: StallReason | undefined, pending: number,
 const STEP_ASSESSOR_SYSTEM_PROMPT
   = 'You are a meticulous implementation auditor. Judge only from the evidence provided. Output ONLY valid JSON.';
 
-const STEP_ASSESSOR_SYSTEM_PROMPT_WITH_SCHEMA
-  = STEP_ASSESSOR_SYSTEM_PROMPT
-    + '\n\nRespond with a JSON object matching this schema exactly:\n'
-    + JSON.stringify(stepAssessmentResponseJsonSchema, null, 2);
+const STEP_ASSESSOR_SYSTEM_PROMPT_WITH_SCHEMA = `${STEP_ASSESSOR_SYSTEM_PROMPT}
+
+Respond with a JSON object matching this schema exactly:
+${JSON.stringify(stepAssessmentResponseJsonSchema, null, 2)}`;
 
 const stepAssessorPreamble = [
   STEP_ASSESSOR_SYSTEM_PROMPT,
@@ -82,10 +93,9 @@ const stepAssessorPreamble = [
   '## Steps to assess',
 ];
 
-const citeTheGapRule
-  = 'For any step not marked done, quote the exact unmet plan text and name the file you inspected.'
-    + ' If the code that satisfies the quoted text exists in the current repository state, mark the step done.'
-    + ' Ignore failures in files outside this change\'s diff.';
+const citeTheGapRule = 'For any step not marked done, quote the exact unmet plan text and name the file you inspected.'
+  + ' If the code that satisfies the quoted text exists in the current repository state, mark the step done.'
+  + ' Ignore failures in files outside this change\'s diff.';
 
 const citeTheGapLines = ['', citeTheGapRule];
 
@@ -250,7 +260,7 @@ const countCommitsSinceBaseline = async (repoDir: string, baseRef?: string): Pro
     fn: () => execFileAsync('git', gitArgs, { cwd: repoDir, maxBuffer: GIT_MAX_BUFFER }),
     onError: () => undefined,
   });
-  const count = parseInt(result?.stdout ?? '', 10);
+  const count = Number.parseInt(result?.stdout ?? '', 10);
   return Number.isFinite(count) ? count : undefined;
 };
 
@@ -355,7 +365,8 @@ const capOutcomeOutput = (output: string): string =>
 
 const renderOutcomeLine = (outcome: VerificationOutcome): string => {
   if (outcome.status === 'passed') {
-    return `- \`${outcome.command}\` → passed (exit 0; output not captured for passing commands) [policy: ${outcome.policy}]`;
+    const passedDetail = 'exit 0; output not captured for passing commands';
+    return `- \`${outcome.command}\` → passed (${passedDetail}) [policy: ${outcome.policy}]`;
   }
   const base = `- \`${outcome.command}\` → ${outcome.status} [policy: ${outcome.policy}]`;
   if (!outcome.output) return base;
@@ -424,7 +435,8 @@ const buildPushEvidenceBody = (evidence: PushEvidence): string => [
   buildEvidenceCompletenessSection(evidence.budgetReport),
   '',
 ].join('\n');
-const buildUntrackedEvidenceNote = (sections: string[]): string => sections.length ? `\n\n## Untracked new files\n\n${sections.join('\n\n')}` : '';
+const buildUntrackedEvidenceNote = (sections: string[]): string =>
+  sections.length ? `\n\n## Untracked new files\n\n${sections.join('\n\n')}` : '';
 
 type FixPromptArgs = {
   pending: StepAssessment[];
@@ -440,7 +452,8 @@ const formatPlanStepSuffix = (planStepNumber: number | undefined): string =>
 export const buildPlanStepVerificationPrompt = (args: FixPromptArgs): string => {
   const { pending, round, stallWindow, stepTexts, planStepNumbers } = args;
   const stallWindowTag = stallWindow === undefined ? '' : ` (stall window: ${stallWindow})`;
-  const roundHeader = `Verification round ${round}${stallWindowTag}: a post-implementation audit found plan steps that are not fully implemented.`;
+  const roundSummary = 'a post-implementation audit found plan steps that are not fully implemented';
+  const roundHeader = `Verification round ${round}${stallWindowTag}: ${roundSummary}.`;
   const stepLines = pending.flatMap(step => [
     `Step ${step.index} (${step.status})${formatPlanStepSuffix(planStepNumbers?.[step.index])}`,
     stepTexts.get(step.index) ?? '[Enriched step text unavailable]',
@@ -608,7 +621,7 @@ export class PlanStepVerificationService {
     state: VerificationLoopState, params: ResolvedRunParams, pendingIndices: number[],
   ): PlanStepVerificationOutcome | null {
     return this.checkConsecutiveFailureLimit(
-      state.consecutiveFailures, params, state.sessionId, state.extraPassCount, pendingIndices, state.lastFailureCause,
+      state.consecutiveFailures, params, pendingIndices, state.lastFailureCause,
     );
   }
 
@@ -625,12 +638,14 @@ export class PlanStepVerificationService {
   }
 
   private checkConsecutiveFailureLimit(
-    count: number, params: ResolvedRunParams,
-    sessionId: string | undefined, extraPassCount: number, pendingIndices: number[], failureCause?: string,
+    count: number, params: ResolvedRunParams, pendingIndices: number[], failureCause?: string,
   ): PlanStepVerificationOutcome | null {
     if (!params.refreshSteps || count < params.stallWindow) return null;
     const causeTag = failureCause ? ` cause=${failureCause}` : '';
-    this.logEventAndAppendToLogFile('WARN', `step-verify.exhausted reason=assessor-failed-${count}-rounds-in-a-row${causeTag} stallWindow=${params.stallWindow}`, params.silent);
+    const reason = `assessor-failed-${count}-rounds-in-a-row`;
+    this.logEventAndAppendToLogFile(
+      'WARN', `step-verify.exhausted reason=${reason}${causeTag} stallWindow=${params.stallWindow}`, params.silent,
+    );
     throw this.assessmentExhausted(params, pendingIndices, failureCause);
   }
 
@@ -713,7 +728,8 @@ export class PlanStepVerificationService {
 
   private logRoundStart(params: ResolvedRunParams, round: number): void {
     const roundLabel = params.refreshSteps ? `${round}/?` : `${round}/${params.stallWindow}`;
-    this.logEventAndAppendToLogFile('INFO', `step-verify.round.start round=${roundLabel} stallWindow=${params.stallWindow}`, params.silent);
+    const message = `step-verify.round.start round=${roundLabel} stallWindow=${params.stallWindow}`;
+    this.logEventAndAppendToLogFile('INFO', message, params.silent);
   }
 
   private buildFixPrompt(
@@ -742,7 +758,8 @@ export class PlanStepVerificationService {
       return { sessionId, extraPassCount, assessmentFailed: true, assessmentFailureCause: failureCause };
     }
     const causeTag = failureCause ? ` cause=${failureCause}` : '';
-    const reason = `step-verify.exhausted${causeTag} reason=assessment-failed-on-final-round round=${round} stallWindow=${params.stallWindow}`;
+    const failure = `reason=assessment-failed-on-final-round round=${round} stallWindow=${params.stallWindow}`;
+    const reason = `step-verify.exhausted${causeTag} ${failure}`;
     this.logEventAndAppendToLogFile('WARN', reason, params.silent);
     throw this.assessmentExhausted(params, pendingIndices, failureCause);
   }
@@ -778,7 +795,7 @@ export class PlanStepVerificationService {
     const counts = countStatuses(statusMap.values());
     this.logEventAndAppendToLogFile(
       'INFO',
-      `step-verify.complete rounds=${round} steps=${statusMap.size} done=${counts.done} not-applicable=${counts['not-applicable']} unverifiable=${counts.unverifiable} partially-done=${counts['partially-done']} not-done=${counts['not-done']} pending=0`,
+      `step-verify.complete rounds=${round} steps=${statusMap.size} ${formatStatusCounts(counts)} pending=0`,
       params.silent,
     );
     return { sessionId, summary: { assessments: [...statusMap.values()], rounds: round, done: counts.done + counts['not-applicable'], pending: 0, unverifiable: counts.unverifiable, suppressed: params.getSuppressed?.() ?? 0 }, extraPassCount };
@@ -820,7 +837,7 @@ export class PlanStepVerificationService {
 
   private logMissedSteps(nowPending: StepAssessment[], silent?: boolean): void {
     for (const p of nowPending) {
-      this.logEventAndAppendToLogFile('WARN', `step-verify.missed index=${p.index} status=${p.status} missing=${p.missing ?? 'n/a'}`, silent);
+      this.logEventAndAppendToLogFile('WARN', `step-verify.missed ${describeAssessment(p)}`, silent);
     }
   }
 
@@ -1042,12 +1059,12 @@ export class PlanStepVerificationService {
 
   private logAssessmentSummary(
     statusMap: Map<number, StepAssessment>,
-    counts: Record<string, number>,
+    counts: Record<StepAssessment['status'], number>,
     silent?: boolean,
   ): void {
     this.logEventAndAppendToLogFile(
       'INFO',
-      `step-verify.assessed steps=${statusMap.size} done=${counts.done} not-applicable=${counts['not-applicable']} unverifiable=${counts.unverifiable} partially-done=${counts['partially-done']} not-done=${counts['not-done']}`,
+      `step-verify.assessed steps=${statusMap.size} ${formatStatusCounts(counts)}`,
       silent,
     );
   }
@@ -1058,7 +1075,7 @@ export class PlanStepVerificationService {
     const counts = countStatuses(statusMap.values());
     for (const [, s] of statusMap) {
       if (s.status !== 'done' && s.status !== 'not-applicable') {
-        this.logEventAndAppendToLogFile('INFO', `step-verify.status index=${s.index} status=${s.status} missing=${s.missing ?? 'n/a'}`, silent);
+        this.logEventAndAppendToLogFile('INFO', `step-verify.status ${describeAssessment(s)}`, silent);
       }
     }
     this.logAssessmentSummary(statusMap, counts, silent);
@@ -1092,10 +1109,8 @@ export class PlanStepVerificationService {
     const untracked = evidence.sections.filter(s => s.kind === 'untracked').length;
     const files = evidence.sections.length - untracked;
     const { totalMeasured, budget } = evidence.budgetReport;
-    this.logEventAndAppendToLogFile(
-      'INFO', `step-verify.evidence.budget measured=${totalMeasured} budget=${budget} files=${files} untracked=${untracked}`,
-      silent,
-    );
+    const measures = `measured=${totalMeasured} budget=${budget} files=${files} untracked=${untracked}`;
+    this.logEventAndAppendToLogFile('INFO', `step-verify.evidence.budget ${measures}`, silent);
   }
 
   private logEvidenceGaps(report: EvidenceBudgetReport, silent?: boolean): void {

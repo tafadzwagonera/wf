@@ -146,6 +146,15 @@ describe('buildStepAssessorPrompt', () => {
     expect(result).toContain('## Command evidence rules');
     expect(result).toContain('Do not assume changes you cannot see.\n\n## Command evidence rules');
   });
+
+  it('keeps the assessor rules on single lines', () => {
+    const prompt = buildStepAssessorPrompt([{ index: 0, text: 'Step A' }], createMockEvidence(), {
+      outcomes: [{ id: 'v1', command: 'yarn test', policy: 'enforced', status: 'passed' }],
+      stagedFiles: [],
+    });
+    expect(prompt).toContain('name the file you inspected. If the code that satisfies the quoted text exists in the current repository state, mark the step done. Ignore failures');
+    expect(prompt).toContain('mark done — the implement stage intentionally leaves work staged; this satisfies the step');
+  });
 });
 
 describe('buildExecutionEvidenceSection', () => {
@@ -227,6 +236,11 @@ describe('buildExecutionEvidenceSection', () => {
 
     const withoutBaseline = buildExecutionEvidenceSection({ outcomes: [], stagedFiles: [] });
     expect(withoutBaseline).not.toContain('Commits created since baseline');
+  });
+
+  it('renders zero commits since baseline', () => {
+    const result = buildExecutionEvidenceSection({ outcomes: [], stagedFiles: [], commitsSinceBaseline: 0 });
+    expect(result).toContain('Commits created since baseline: 0');
   });
 });
 
