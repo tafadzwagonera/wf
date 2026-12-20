@@ -19,6 +19,7 @@ export type PullStepAssessmentParams = {
   changedPaths: string[];
   untrackedPaths: string[];
   executionEvidenceSection?: string;
+  implementerResponseSection?: string;
   provider?: WfAiProviderName;
   model?: string;
   backend?: WfBackendMode;
@@ -67,7 +68,7 @@ const buildInspectionChecklistSection = (
 ];
 
 type PullPromptArgs = Pick<PullStepAssessmentParams, 'steps' | 'baseRef' | 'changedPaths' | 'untrackedPaths'>
-  & { executionEvidenceSection?: string };
+  & { executionEvidenceSection?: string; implementerResponseSection?: string };
 
 const renderNumberedSteps = (steps: AssessableStep[]): string =>
   steps.map(step => `[Plan step ${step.index}]\n${step.text}`).join('\n\n');
@@ -81,6 +82,7 @@ export const buildPullStepAssessorPrompt = (args: PullPromptArgs): string => [
   ...buildInspectionChecklistSection(args),
   '',
   ...(args.executionEvidenceSection ? [args.executionEvidenceSection, ''] : []),
+  ...(args.implementerResponseSection ? [args.implementerResponseSection, ''] : []),
   ...pullStatusRules,
   ...redGreenStepRules(args.steps),
   '',

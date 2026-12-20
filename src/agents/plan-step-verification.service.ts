@@ -16,6 +16,7 @@ import { isAiProviderErrorLike } from '../common/utils/errors';
 import { mentionsPath } from '../common/utils/mentions-path';
 import type { WfAiProviderName, WfBackendMode, WfStepVerificationMode } from '../common/types/config.schema';
 import { PullStepAssessorService, type PullStepAssessmentParams } from './pull-step-assessor.service';
+import { MAX_IMPLEMENTER_REPLY_CHARS, buildImplementerResponseSection, capImplementerReply } from './implementer-reply';
 import { redGreenStepRules } from './red-green-step-rules';
 import type { AssessableStep } from './step-spec-fidelity.service';
 import { collectUntrackedFiles, type UntrackedFile } from './untracked-files';
@@ -271,6 +272,7 @@ type RoundResult = {
   assessmentFailed?: boolean;
   assessmentFailureCause?: string;
   pendingIndices?: number[];
+  implementerReply?: string;
 };
 
 type VerificationLoopState = {
@@ -278,7 +280,14 @@ type VerificationLoopState = {
   extraPassCount: number;
   consecutiveFailures: number;
   lastFailureCause?: string;
+  implementerReply?: string;
 };
+
+type RoundState = {
+  activeStepTexts: Map<number, string>; stallHistory: StallHistory; settled: Map<number, StepAssessment>;
+};
+
+type AssessmentContext = { executionEvidence?: ExecutionEvidence; implementerReply?: string };
 
 export type StepVerificationModeDirective
   = | { source: 'user'; mode: WfStepVerificationMode }
@@ -323,7 +332,9 @@ export interface PlanStepVerificationRunParams {
   silent?: boolean;
   planStepNumbers?: number[];
   planProblemLedger?: { add: (problems?: { step: number; reason: string; instead: string }[]) => void };
-  runFixRound: (prompt: string, sessionId: string) => Promise<{ sessionId?: string; passCount?: number }>;
+  runFixRound: (
+    prompt: string, sessionId: string,
+  ) => Promise<{ sessionId?: string; passCount?: number; finalMessage?: string }>;
   /**
    * Called at the start of each assessment round to refresh the step list with
    * current spec-fidelity errors for only the supplied pending indices. When set, stall is detected by a rolling
@@ -408,16 +419,25 @@ export const buildExecutionEvidenceSection = (evidence?: ExecutionEvidence): str
   ].join('\n');
 };
 
+const buildPullPromptSections = (context: AssessmentContext): Partial<PullStepAssessmentParams> => {
+  const executionEvidenceSection = buildExecutionEvidenceSection(context.executionEvidence);
+  const implementerResponseSection = buildImplementerResponseSection(context.implementerReply);
+  return {
+    ...(executionEvidenceSection && { executionEvidenceSection }),
+    ...(implementerResponseSection && { implementerResponseSection }),
+  };
+};
+
 export const buildStepAssessorPrompt = (
-  steps: AssessableStep[],
-  evidence: PushEvidence,
-  executionEvidence?: ExecutionEvidence,
+  steps: AssessableStep[], evidence: PushEvidence, context: AssessmentContext = {},
 ): string => {
   const numbered = steps.map(step => `[Plan step ${step.index}]\n${step.text}`).join('\n\n');
-  const section = buildExecutionEvidenceSection(executionEvidence);
+  const section = buildExecutionEvidenceSection(context.executionEvidence);
+  const optionalSections = [section, buildImplementerResponseSection(context.implementerReply)]
+    .flatMap(optional => (optional ? [optional, ''] : []));
   const parts = [
-    ...stepAssessorPreamble, numbered, buildPushEvidenceBody(evidence),
-    ...(section ? [section, ''] : []), ...gapAwareStatusRules(evidence.budgetReport, steps.map(step => step.index)),
+    ...stepAssessorPreamble, numbered, buildPushEvidenceBody(evidence), ...optionalSections,
+    ...gapAwareStatusRules(evidence.budgetReport, steps.map(step => step.index)),
     ...redGreenStepRules(steps),
     ...(section ? ['', ...commandEvidenceRules] : []), ...citeTheGapLines,
   ];
@@ -627,13 +647,17 @@ export class PlanStepVerificationService {
 
   private resolveNextLoopState(state: VerificationLoopState, result: RoundResult): VerificationLoopState {
     if (!result.assessmentFailed) {
-      return { sessionId: result.sessionId, extraPassCount: result.extraPassCount, consecutiveFailures: 0 };
+      return {
+        sessionId: result.sessionId, extraPassCount: result.extraPassCount, consecutiveFailures: 0,
+        implementerReply: result.implementerReply,
+      };
     }
     return {
       sessionId: result.sessionId,
       extraPassCount: result.extraPassCount,
       consecutiveFailures: state.consecutiveFailures + 1,
       lastFailureCause: result.assessmentFailureCause ?? state.lastFailureCause,
+      implementerReply: state.implementerReply,
     };
   }
 
@@ -655,8 +679,10 @@ export class PlanStepVerificationService {
   ): Promise<RoundResult> {
     const refreshed = params.refreshSteps ? await params.refreshSteps(pendingIndices) : undefined;
     const activeStepTexts = this.selectPendingStepTexts(pendingIndices, refreshed, params.steps);
-    const { sessionId, extraPassCount } = state;
-    return this.executeRound(params, round, sessionId, extraPassCount, activeStepTexts, stallHistory, settled);
+    const { sessionId, extraPassCount, implementerReply } = state;
+    return this.executeRound(
+      params, round, { sessionId, extraPassCount, implementerReply }, { activeStepTexts, stallHistory, settled },
+    );
   }
 
   private selectPendingStepTexts(
@@ -666,14 +692,23 @@ export class PlanStepVerificationService {
   }
 
   private async executeRound(
-    params: ResolvedRunParams, round: number, sessionId: string | undefined, extraPassCount: number,
-    activeStepTexts: Map<number, string>, stallHistory: StallHistory, settled: Map<number, StepAssessment>,
+    params: ResolvedRunParams, round: number,
+    loop: Pick<VerificationLoopState, 'sessionId' | 'extraPassCount' | 'implementerReply'>,
+    roundState: RoundState,
   ): Promise<RoundResult> {
     this.logRoundStart(params, round);
-    const activeSteps = [...activeStepTexts].map(([index, text]) => ({ index, text }));
-    const { steps: roundResults, failureCause } = await this.assessSteps(params, activeSteps);
+    const activeSteps = [...roundState.activeStepTexts].map(([index, text]) => ({ index, text }));
+    const { steps: roundResults, failureCause } = await this.assessSteps(params, activeSteps, loop.implementerReply);
     if (!roundResults) return this.handleAssessmentFailure(
-      round, params, sessionId, extraPassCount, [...activeStepTexts.keys()], failureCause);
+      round, params, loop.sessionId, loop.extraPassCount, [...roundState.activeStepTexts.keys()], failureCause);
+    return this.advanceAssessedRound(params, round, roundResults, loop, roundState);
+  }
+
+  private advanceAssessedRound(
+    params: ResolvedRunParams, round: number, roundResults: Map<number, StepAssessment>,
+    { sessionId, extraPassCount }: Pick<VerificationLoopState, 'sessionId' | 'extraPassCount'>,
+    { activeStepTexts, stallHistory, settled }: RoundState,
+  ): Promise<RoundResult> | RoundResult {
     this.settleTerminalAssessments(roundResults, settled);
     const { statusMap, pending } = this.mergeAndLogAssessments(roundResults, settled, params.silent);
     const outcome = this.resolveRound(statusMap, pending, round, params, sessionId, extraPassCount, stallHistory);
@@ -719,7 +754,18 @@ export class PlanStepVerificationService {
       sessionId: fix.sessionId,
       extraPassCount: extraPassCount + (fix.passCount ?? 0),
       pendingIndices: pending.map(step => step.index),
+      implementerReply: this.recordImplementerReply(fix.finalMessage, params.silent),
     };
+  }
+
+  private recordImplementerReply(reply: string | undefined, silent?: boolean): string | undefined {
+    if (!reply) return undefined;
+    this.logEventAndAppendToLogFile('INFO', `step-verify.fix.reply chars=${reply.length}`, silent);
+    if (reply.length > MAX_IMPLEMENTER_REPLY_CHARS) {
+      const truncated = `step-verify.fix.reply-truncated chars=${reply.length} max=${MAX_IMPLEMENTER_REPLY_CHARS}`;
+      this.logEventAndAppendToLogFile('WARN', truncated, silent);
+    }
+    return capImplementerReply(reply);
   }
 
   private findPendingAssessments(statusMap: Map<number, StepAssessment>): StepAssessment[] {
@@ -842,13 +888,13 @@ export class PlanStepVerificationService {
   }
 
   private async assessSteps(
-    params: ResolvedRunParams, steps: AssessableStep[],
+    params: ResolvedRunParams, steps: AssessableStep[], implementerReply?: string,
   ): Promise<{ steps: Map<number, StepAssessment> | undefined; failureCause?: string }> {
     const strippedSteps = stripRepoNamePrefix(steps, params.repoDir);
     const measure = this.createRoundMeasurer(params, strippedSteps);
     let failureCause: string | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const result = await this.attemptAssessment(params, strippedSteps, measure, c => {
+      const result = await this.attemptAssessment(params, { strippedSteps, implementerReply }, measure, c => {
         failureCause = c;
       });
       if (result) return { steps: result };
@@ -880,32 +926,34 @@ export class PlanStepVerificationService {
   }
 
   private async attemptAssessment(
-    params: ResolvedRunParams, strippedSteps: AssessableStep[], measure: () => Promise<MeasuredEvidence>,
-    onFailureCause?: (cause: string) => void,
+    params: ResolvedRunParams, round: { strippedSteps: AssessableStep[]; implementerReply?: string },
+    measure: () => Promise<MeasuredEvidence>, onFailureCause?: (cause: string) => void,
   ): Promise<Map<number, StepAssessment> | undefined> {
     return measure()
-      .then(measured => this.runSingleAssessmentAttempt(params, { strippedSteps, ...measured }))
+      .then(measured => this.runSingleAssessmentAttempt(params, { ...round, ...measured }))
       .catch(error => this.handleAssessmentAttemptError(error, onFailureCause));
   }
 
   private async runSingleAssessmentAttempt(
     params: ResolvedRunParams,
-    { strippedSteps, evidence, executionEvidence }: MeasuredEvidence & { strippedSteps: AssessableStep[] },
+    { strippedSteps, evidence, executionEvidence, implementerReply }:
+      MeasuredEvidence & { strippedSteps: AssessableStep[]; implementerReply?: string },
   ): Promise<Map<number, StepAssessment>> {
+    const context = { executionEvidence, implementerReply };
     const statuses = params.mode === 'pull'
-      ? await this.runPullAssessment(params, strippedSteps, evidence, executionEvidence)
-      : await this.runPushAssessment(params, strippedSteps, evidence, executionEvidence);
+      ? await this.runPullAssessment(params, strippedSteps, evidence, context)
+      : await this.runPushAssessment(params, strippedSteps, evidence, context);
     return this.reconcilePartialAssessments(statuses, strippedSteps.map(step => step.index), params.silent);
   }
 
   private async runPullAssessment(
     params: ResolvedRunParams, strippedSteps: AssessableStep[], evidence: PushEvidence,
-    executionEvidence?: ExecutionEvidence,
+    context: AssessmentContext,
   ): Promise<StepAssessment[]> {
     const changedPaths = parseChangedPaths(evidence.nameStatus);
     const untrackedPaths = evidence.sections.filter(s => s.kind === 'untracked').map(s => s.path);
     const { statuses, inspectedPaths } = await this.pullStepAssessor.assess(
-      this.buildPullAssessmentParams(params, strippedSteps, { changedPaths, untrackedPaths, executionEvidence }),
+      this.buildPullAssessmentParams(params, strippedSteps, { changedPaths, untrackedPaths, ...context }),
     );
     const uncoveredPaths = findUninspectedPaths([...changedPaths, ...untrackedPaths], inspectedPaths, params.repoDir);
     return this.enforcePullCoverage(params, strippedSteps, statuses, uncoveredPaths);
@@ -913,16 +961,15 @@ export class PlanStepVerificationService {
 
   private buildPullAssessmentParams(
     params: ResolvedRunParams, strippedSteps: AssessableStep[],
-    checklist: { changedPaths: string[]; untrackedPaths: string[]; executionEvidence?: ExecutionEvidence },
+    checklist: { changedPaths: string[]; untrackedPaths: string[] } & AssessmentContext,
   ): PullStepAssessmentParams {
-    const executionEvidenceSection = buildExecutionEvidenceSection(checklist.executionEvidence);
     return {
       steps: strippedSteps,
       repoDir: params.repoDir,
       baseRef: params.baseRef ?? 'HEAD',
       changedPaths: checklist.changedPaths,
       untrackedPaths: checklist.untrackedPaths,
-      ...(executionEvidenceSection && { executionEvidenceSection }),
+      ...buildPullPromptSections(checklist),
       ...buildPullAssessorTarget(params),
     };
   }
@@ -948,11 +995,11 @@ export class PlanStepVerificationService {
 
   private async runPushAssessment(
     params: ResolvedRunParams, strippedSteps: AssessableStep[], evidence: PushEvidence,
-    executionEvidence?: ExecutionEvidence,
+    context: AssessmentContext,
   ): Promise<StepAssessment[]> {
     const statuses: StepAssessment[] = [];
     for (const group of this.planAssessmentGroups(params, strippedSteps, evidence)) {
-      statuses.push(...await this.assessGroup(params, group, executionEvidence));
+      statuses.push(...await this.assessGroup(params, group, context));
     }
     return statuses;
   }
@@ -981,9 +1028,9 @@ export class PlanStepVerificationService {
   private async assessGroup(
     params: ResolvedRunParams,
     group: { steps: AssessableStep[]; evidence: PushEvidence },
-    executionEvidence?: ExecutionEvidence,
+    context: AssessmentContext,
   ): Promise<StepAssessment[]> {
-    const prompt = buildStepAssessorPrompt(group.steps, group.evidence, executionEvidence);
+    const prompt = buildStepAssessorPrompt(group.steps, group.evidence, context);
     this.logEvidenceGaps(group.evidence.budgetReport, params.silent);
     if (prompt.length > OVERSIZE_PROMPT_CHARS) {
       this.logEventAndAppendToLogFile('WARN', `step-verify.prompt.oversize chars=${prompt.length}`, params.silent);

@@ -950,11 +950,11 @@ export class ImplementerAgent {
 
   private async runFixRoundRecordingPlanProblems(
     args: VerificationRunParamsArgs, prompt: string, sessionId: string,
-  ): Promise<{ sessionId?: string; passCount?: number }> {
+  ): Promise<{ sessionId?: string; passCount?: number; finalMessage?: string }> {
     const { ticket, scopedPlan, options, resolved } = args;
     const fix = await this.runVerificationFixRound(ticket, scopedPlan, options, resolved, prompt, sessionId);
     args.planProblemLedger.add(fix.planProblems);
-    return { sessionId: fix.sessionId, passCount: fix.passCount };
+    return { sessionId: fix.sessionId, passCount: fix.passCount, finalMessage: fix.finalMessage };
   }
 
   private async enrichStepsWithFidelityAndPlanProblems(args: EnrichStepsArgs): Promise<Map<number, string>> {
@@ -1042,15 +1042,15 @@ export class ImplementerAgent {
   private async runVerificationFixRound(
     ticket: TicketArtifact, scopedPlan: PlanArtifact, options: ImplementerOptions,
     resolved: FileResolution, prompt: string, sessionId: string,
-  ): Promise<{ sessionId?: string; passCount?: number; planProblems?: PlanProblem[] }> {
+  ): Promise<{ sessionId?: string; passCount?: number; planProblems?: PlanProblem[]; finalMessage?: string }> {
     try {
       const policy = resolveCommitPolicy(scopedPlan.plan.estimatedComplexity);
       const baseline = await this.captureCommitBaseline(options.repoDir);
-      const res = await this.executeBackendAdapter(
-        ticket, scopedPlan, this.buildFixRoundOptions(options, sessionId, prompt), resolved,
-      );
+      const fixOptions = this.buildFixRoundOptions(options, sessionId, prompt);
+      const res = await this.executeBackendAdapter(ticket, scopedPlan, fixOptions, resolved);
       await this.enforceCommitPolicy(policy, baseline, options.repoDir);
-      return { sessionId: res.sessionId, passCount: res.passCount, planProblems: res.planProblems ?? [] };
+      return { sessionId: res.sessionId, passCount: res.passCount, finalMessage: res.finalMessage,
+        planProblems: res.planProblems ?? [] };
     } catch (error) {
       if (isAiProviderErrorLike(error) && error.category === 'auth') throw error;
       const cause = error instanceof Error ? error.message : String(error);

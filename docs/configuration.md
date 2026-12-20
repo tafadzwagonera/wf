@@ -180,6 +180,7 @@ On the Anthropic agent (SDK) backend, the plan stage keeps reading for late sub-
 - `done`, `not-applicable`, and `unverifiable` are final and are kept.
 - Only pending steps get another spec-fidelity pre-pass and fix round.
 - `stallWindow` (default: 3) stops the loop when the number of pending steps stops going down.
+- The loop also stops when two assessed rounds in a row report identical findings; a failed audit round is not counted, so the rounds on either side of it are compared. Each audit round after a fix round sees the implementer's final reply from that round (up to 4000 characters), and must refute each claim with a reason and an inspected file or mark the step done. If that audit round fails, its retry sees the same reply.
 - `fidelityConcurrency` (default: 2) caps how many spec-fidelity AI calls run in parallel; `--fidelity-concurrency` overrides it.
 - Assessed and completed events include `unverifiable` counts.
 

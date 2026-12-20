@@ -110,7 +110,7 @@ describe('buildStepAssessorPrompt', () => {
     const result = buildStepAssessorPrompt(
       [{ index: 0, text: 'RED: Add a.spec.ts' }, { index: 1, text: 'GREEN: Implement a.ts' }],
       createMockEvidence(),
-      { outcomes: [{ id: 'v1', command: 'yarn test', policy: 'enforced', status: 'passed' }], stagedFiles: [] },
+      { executionEvidence: { outcomes: [{ id: 'v1', command: 'yarn test', policy: 'enforced', status: 'passed' }], stagedFiles: [] } },
     );
     expect(result).toContain('judge by the diff.\n\n## Command evidence rules');
   });
@@ -137,8 +137,10 @@ describe('buildStepAssessorPrompt', () => {
 
   it('inserts execution evidence section in order when called with three args', () => {
     const result = buildStepAssessorPrompt([{ index: 0, text: 'Step A' }], createMockEvidence(), {
-      outcomes: [{ id: 'v1', command: 'yarn test', policy: 'enforced', status: 'passed' }],
-      stagedFiles: [],
+      executionEvidence: {
+        outcomes: [{ id: 'v1', command: 'yarn test', policy: 'enforced', status: 'passed' }],
+        stagedFiles: [],
+      },
     });
     expect(result).toContain('## Command execution evidence');
     expect(result.indexOf('## Per-file diffs')).toBeLessThan(result.indexOf('## Command execution evidence'));
@@ -149,11 +151,30 @@ describe('buildStepAssessorPrompt', () => {
 
   it('keeps the assessor rules on single lines', () => {
     const prompt = buildStepAssessorPrompt([{ index: 0, text: 'Step A' }], createMockEvidence(), {
-      outcomes: [{ id: 'v1', command: 'yarn test', policy: 'enforced', status: 'passed' }],
-      stagedFiles: [],
+      executionEvidence: {
+        outcomes: [{ id: 'v1', command: 'yarn test', policy: 'enforced', status: 'passed' }],
+        stagedFiles: [],
+      },
     });
     expect(prompt).toContain('name the file you inspected. If the code that satisfies the quoted text exists in the current repository state, mark the step done. Ignore failures');
     expect(prompt).toContain('mark done — the implement stage intentionally leaves work staged; this satisfies the step');
+  });
+
+  it('places the implementer response after the execution evidence when a reply is given', () => {
+    const prompt = buildStepAssessorPrompt([{ index: 0, text: 'Step A' }], createMockEvidence(), {
+      executionEvidence: {
+        outcomes: [{ id: 'v1', command: 'yarn test', policy: 'enforced', status: 'passed' }],
+        stagedFiles: [],
+      },
+      implementerReply: 'r',
+    });
+    expect(prompt.indexOf('## Command execution evidence')).toBeLessThan(prompt.indexOf('## Implementer response'));
+    expect(prompt.indexOf('## Implementer response')).toBeLessThan(prompt.indexOf('## Status rules'));
+  });
+
+  it('omits the implementer response heading without a reply', () => {
+    const prompt = buildStepAssessorPrompt([{ index: 0, text: 'Step A' }], createMockEvidence(), {});
+    expect(prompt).not.toContain('## Implementer response');
   });
 });
 
@@ -736,6 +757,99 @@ describe('PlanStepVerificationService', () => {
       expect(mockAppendToLogFile).toHaveBeenCalledWith(
         'INFO', 'step-verify.mode=push (default)', 'step-verification',
       );
+    });
+  });
+
+  describe('implementer reply in the next audit round', () => {
+    const notDone = (missing: string) => ({ statuses: [{ index: 0, status: 'not-done', missing }] });
+    const done = { statuses: [{ index: 0, status: 'done' }] };
+    const mockRounds = (...rounds: object[]) => {
+      for (const round of rounds) mockAiExecute.mockResolvedValueOnce({ content: JSON.stringify(round) });
+    };
+    const promptOfRound = (round: number): string => mockAiExecute.mock.calls[round - 1][0].prompt;
+    const runWithReplies = (...fixResults: object[]) => {
+      const runFixRound = jest.fn();
+      for (const result of fixResults) runFixRound.mockResolvedValueOnce(result);
+      return { runFixRound, run: service.run(makeRunParams({ runFixRound, stallWindow: 4 })) };
+    };
+
+    it('shows the reply in round 2 only and clears it before round 3', async () => {
+      mockRounds(notDone('first gap'), notDone('second gap'), done);
+      const { runFixRound, run } = runWithReplies(
+        { sessionId: 's2', passCount: 1, finalMessage: 'Step 0 done in src/a.ts:3' }, { sessionId: 's3' },
+      );
+
+      await run;
+
+      expect(runFixRound).toHaveBeenCalledTimes(2);
+      expect(mockAiExecute).toHaveBeenCalledTimes(3);
+      expect(promptOfRound(1)).not.toContain('## Implementer response');
+      expect(promptOfRound(2)).toContain('## Implementer response');
+      expect(promptOfRound(2)).toContain('Step 0 done in src/a.ts:3');
+      expect(promptOfRound(3)).not.toContain('## Implementer response');
+    });
+
+    it('keeps the reply for the retry after a failed audit round', async () => {
+      mockRounds(notDone('first gap'));
+      mockAiExecute.mockResolvedValueOnce({ content: 'not json' });
+      mockAiExecute.mockResolvedValueOnce({ content: 'not json' });
+      mockRounds(done);
+      const { runFixRound, run } = runWithReplies(
+        { sessionId: 's2', passCount: 1, finalMessage: 'Step 0 done in src/a.ts:3' },
+      );
+
+      await run;
+
+      expect(runFixRound).toHaveBeenCalledTimes(1);
+      expect(mockAiExecute).toHaveBeenCalledTimes(4);
+      expect(mockAiExecute.mock.calls[0][0].prompt).not.toContain('## Implementer response');
+      expect(mockAiExecute.mock.calls[1][0].prompt).toContain('Step 0 done in src/a.ts:3');
+      expect(mockAiExecute.mock.calls[2][0].prompt).toContain('Step 0 done in src/a.ts:3');
+      expect(mockAiExecute.mock.calls[3][0].prompt).toContain('## Implementer response');
+      expect(mockAiExecute.mock.calls[3][0].prompt).toContain('Step 0 done in src/a.ts:3');
+    });
+
+    it('adds no section when the fix round never returns a final message', async () => {
+      mockRounds(notDone('first gap'), notDone('second gap'), done);
+      const { runFixRound, run } = runWithReplies({ sessionId: 's2' }, { sessionId: 's3' });
+
+      await run;
+
+      expect(runFixRound).toHaveBeenCalledTimes(2);
+      expect(mockAiExecute).toHaveBeenCalledTimes(3);
+      for (const [request] of mockAiExecute.mock.calls) expect(request.prompt).not.toContain('## Implementer response');
+    });
+
+    it('cuts a 5000-character reply to the cap and logs both lengths', async () => {
+      mockRounds(notDone('first gap'), done);
+      const mockAppendToLogFile = getMockAppendToLogFile();
+      mockAppendToLogFile.mockClear();
+      const { runFixRound, run } = runWithReplies({ sessionId: 's2', finalMessage: 'a'.repeat(5000) });
+
+      await run;
+
+      expect(runFixRound).toHaveBeenCalledTimes(1);
+      expect(mockAiExecute).toHaveBeenCalledTimes(2);
+      expect(promptOfRound(2)).toContain(`${'a'.repeat(4000)} [truncated]`);
+      expect(promptOfRound(2)).not.toContain('a'.repeat(4001));
+      expect(mockAppendToLogFile).toHaveBeenCalledWith('INFO', 'step-verify.fix.reply chars=5000', 'step-verification');
+      expect(mockAppendToLogFile).toHaveBeenCalledWith(
+        'WARN', 'step-verify.fix.reply-truncated chars=5000 max=4000', 'step-verification',
+      );
+    });
+
+    it('passes the reply to the pull assessor as a prebuilt section', async () => {
+      mockPullAssess
+        .mockResolvedValueOnce(pullResult([{ index: 0, status: 'not-done', missing: 'first gap' }]))
+        .mockResolvedValueOnce(pullResult([{ index: 0, status: 'done' }]));
+      const runFixRound = jest.fn().mockResolvedValueOnce({ sessionId: 's2', finalMessage: 'Step 0 done in src/a.ts:3' });
+
+      await service.run(makeRunParams({ runFixRound, modeDirective: pullDirective, stallWindow: 4 }));
+
+      expect(runFixRound).toHaveBeenCalledTimes(1);
+      expect(mockPullAssess).toHaveBeenCalledTimes(2);
+      expect(mockPullAssess.mock.calls[0][0]).not.toHaveProperty('implementerResponseSection');
+      expect(mockPullAssess.mock.calls[1][0].implementerResponseSection).toContain('Step 0 done in src/a.ts:3');
     });
   });
 
@@ -1684,6 +1798,23 @@ describe('PlanStepVerificationService', () => {
       expect(runFixRound.mock.calls).toHaveLength(1);
       expect(mockAiExecute.mock.calls[1][0].structuredOutput.schema).toBe(stepAssessmentResponseJsonSchema);
       expect(runFixRound.mock.calls[0][0]).toContain('impl');
+      expect(loggedLines().some(line => line.includes('step-verify.stalled')
+        && line.includes('reason=identical-findings'))).toBe(true);
+    });
+
+    it('compares the assessed rounds on either side of a failed round as consecutive', async () => {
+      mockAiExecute
+        .mockResolvedValueOnce(notDonePayload('impl'))
+        .mockResolvedValueOnce({ content: 'not json' })
+        .mockResolvedValueOnce({ content: 'not json' })
+        .mockResolvedValueOnce(notDonePayload('impl'));
+      const runFixRound = jest.fn().mockResolvedValue({ sessionId: 's2', passCount: 1 });
+
+      const outcome = await service.run(makeRunParams({ stallWindow: 3, runFixRound }));
+
+      expect(outcome.summary?.pending).toBe(1);
+      expect(mockAiExecute.mock.calls).toHaveLength(4);
+      expect(runFixRound.mock.calls).toHaveLength(1);
       expect(loggedLines().some(line => line.includes('step-verify.stalled')
         && line.includes('reason=identical-findings'))).toBe(true);
     });

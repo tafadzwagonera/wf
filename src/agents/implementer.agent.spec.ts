@@ -3270,6 +3270,26 @@ describe('ImplementerAgent', () => {
       expect(fix).toEqual({ sessionId: 'sess-1', passCount: undefined, planProblems: [reportOne] });
     });
 
+    it.each([
+      ['returns the adapter finalMessage from runFixRoundRecordingPlanProblems', 'Step 3 done in src/a.ts:10'],
+      ['returns no finalMessage from runFixRoundRecordingPlanProblems when the adapter omits it', undefined],
+    ])('%s', async (_name, finalMessage) => {
+      setupWithChanges();
+      const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({
+        sessionId: 's2', passCount: 1, planProblems: [], finalMessage,
+      } as never);
+      const args = {
+        ticket: ticketArtifact, scopedPlan: buildPlan(), options: baseOptions, resolved: resolvedFiles,
+        planProblemLedger: { add: jest.fn() },
+      };
+
+      const result = await (agent as any).runFixRoundRecordingPlanProblems(args, 'fix prompt', 's1');
+
+      expect(adapterSpy).toHaveBeenCalledTimes(1);
+      expect(adapterSpy.mock.calls[0][0].options.initialPromptOverride).toBe('fix prompt');
+      expect(result).toStrictEqual({ sessionId: 's2', passCount: 1, finalMessage });
+    });
+
     it('returns no planProblems when the fix round fails', async () => {
       setupWithChanges();
       jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockRejectedValue(new Error('boom'));

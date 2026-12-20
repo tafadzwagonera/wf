@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PullStepAssessorService, buildPullStepAssessorPrompt } from './pull-step-assessor.service';
+import { buildImplementerResponseSection } from './implementer-reply';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import { pullStepAssessmentResponseJsonSchema } from '../common/types/step-verification.schema';
 
@@ -91,6 +92,16 @@ describe('buildPullStepAssessorPrompt', () => {
     expect(buildPrompt({ executionEvidenceSection: section })).toContain(section);
     expect(buildPrompt()).not.toContain('## Command execution evidence');
   });
+
+  it('includes the implementer response section and refute-or-done rule when given', () => {
+    const implementerResponseSection = buildImplementerResponseSection('Step 0 done in src/a.ts:3');
+    const prompt = buildPrompt({ implementerResponseSection });
+    expect(prompt).toContain('## Implementer response');
+    expect(prompt).toContain('Step 0 done in src/a.ts:3');
+    expect(prompt).toContain('A claim about a file you cannot find is not evidence of done.');
+    expect(prompt.indexOf('## Implementer response')).toBeLessThan(prompt.indexOf('## Status rules'));
+    expect(buildPrompt()).not.toContain('## Implementer response');
+  });
 });
 
 describe('PullStepAssessorService', () => {
@@ -123,6 +134,16 @@ describe('PullStepAssessorService', () => {
     }));
     expect(mockChatTurn.mock.calls[0][0].session).toBeUndefined();
     expect(mockChatTurn.mock.calls[0][0].responseValidator.label).toBe('plan_step_assessment');
+  });
+
+  it('sends the implementer response section in the user message', async () => {
+    mockChatTurn.mockResolvedValue({ content: donePayload(), session: { provider: 'anthropic' } });
+    const implementerResponseSection = buildImplementerResponseSection('Step 0 done in src/a.ts:3');
+
+    await service.assess({ ...baseParams, steps: [{ index: 0, text: 'Step A' }], implementerResponseSection });
+
+    expect(mockChatTurn).toHaveBeenCalledTimes(1);
+    expect(mockChatTurn.mock.calls[0][0].userMessage).toContain(implementerResponseSection);
   });
 
   it('sends the cite-the-gap rule in the system prompt', async () => {
