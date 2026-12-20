@@ -570,6 +570,14 @@ describe('planSubAgentGuidance', () => {
     expect(planSubAgentGuidance).not.toContain('multiple repositories or distinct areas');
   });
 
+  it('tells the planner to wait for every dispatched sub-agent result', () => {
+    const flattened = planSubAgentGuidance.replaceAll(/\s+/g, ' ');
+
+    expect(flattened).toContain('Do not return the plan until every sub-agent you dispatched has returned a result.');
+    expect(flattened).toContain('A launch acknowledgement is not a result.');
+    expect(flattened).toContain('re-check any risk they affect');
+  });
+
   it('makes delegation mandatory and forbids inline risk validation, even for small tickets', () => {
     const flattened = planSubAgentGuidance.replaceAll(/\s+/g, ' ');
 
@@ -651,6 +659,13 @@ describe('planSubAgentGuidance', () => {
 });
 
 describe('planDelegationOutputCheck', () => {
+  it('tells the planner not to return the plan while sub-agent results are outstanding', () => {
+    const flattened = planDelegationOutputCheck.replaceAll(/\s+/g, ' ');
+
+    expect(flattened).toContain('Do not return the plan until every sub-agent you dispatched has returned a result.');
+    expect(flattened).toContain('A launch acknowledgement is not a result.');
+  });
+
   it('asks for the missing per-band dispatches before the plan is returned', () => {
     const flattened = planDelegationOutputCheck.replaceAll(/\s+/g, ' ');
 

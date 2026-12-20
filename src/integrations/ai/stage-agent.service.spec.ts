@@ -2907,6 +2907,34 @@ describe('StageAgentService', () => {
       expect(result.outstandingSubAgents).toBe(1);
     });
 
+    it('returns on the first result without draining a stalled review stream on the Anthropic SDK path', async () => {
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const mockClose = jest.fn();
+      const stalledStream = (async function* () {
+        yield dispatchMessage;
+        yield toolResultMessage('a', 'Report for a');
+        yield toolResultMessage('b', launchAck);
+        yield resultMessage;
+        await new Promise(() => {});
+      })();
+      const mockQuery = jest.fn().mockReturnValue(Object.assign(stalledStream, { close: mockClose }));
+      mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+      const service = createStageAgentService(createAnthropicAgentConfigService());
+
+      const result = await service.reviewCode('diff --git a/f b/f', [], '/tmp/repo', undefined, undefined, undefined, {
+        deferEpilogue: true,
+      });
+
+      expect(result.outstandingSubAgents).toBe(1);
+      expect(result.review.approved).toBe(true);
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+      expect(mockQuery.mock.calls[0][0].prompt).toContain('diff --git a/f b/f');
+      expect(mockClose).toHaveBeenCalledTimes(1);
+      expect(mockClose.mock.calls[0]).toEqual([]);
+      const warnMessages = appendSpy.mock.calls.filter(([level]) => level === 'WARN').map(([, message]) => message);
+      expect(warnMessages.some(message => message.includes('stage.sdk.post-result-deadline'))).toBe(false);
+    });
+
     it('reports zero when every sub-agent returned a result on the Anthropic SDK path', async () => {
       const result = await reviewViaAnthropicSdk([
         dispatchMessage, toolResultMessage('a', 'Report for a'), toolResultMessage('b', launchAck),
@@ -2978,7 +3006,7 @@ describe('StageAgentService', () => {
       action: 'fix', summary: 'Fix it', steps: ['step 1'], estimatedComplexity: 'low', affectedFiles: [], risks: [],
     });
 
-    const createAnthropicAgentPlanConfigService = (): ConfigService =>
+    const createAnthropicAgentPlanConfigService = (overrides: Record<string, unknown> = {}): ConfigService =>
       ({
         get: jest.fn((key: string, defaultValue?: unknown) => {
           const values: Record<string, unknown> = {
@@ -2988,6 +3016,7 @@ describe('StageAgentService', () => {
             'ai.provider': 'anthropic',
             'ai.model': 'claude-sonnet-4-6',
             'ai.anthropicApiKey': 'test-key',
+            ...overrides,
           };
 
           return key in values ? values[key] : defaultValue;
@@ -2997,6 +3026,11 @@ describe('StageAgentService', () => {
     beforeEach(() => {
       mockLoadAnthropicAgentSdk.mockReset();
       jest.spyOn(console, 'log').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
     });
 
     it('grants the plan agent SDK pass sub-agent tools', async () => {
@@ -3038,6 +3072,216 @@ describe('StageAgentService', () => {
 
       expect(mockQuery).toHaveBeenCalledTimes(1);
       expect(result.subAgentDispatches).toBe(1);
+    });
+
+    describe('outstanding sub-agents', () => {
+      const taskDispatch = {
+        type: 'assistant',
+        message: { content: [{
+          type: 'tool_use', id: 'task-1', name: 'Task',
+          input: { description: 'Trace it', prompt: 'Trace it.', subagent_type: 'wf-investigator', run_in_background: true },
+        }] },
+      };
+      const launchAck = {
+        type: 'user',
+        message: { content: [{
+          type: 'tool_result', tool_use_id: 'task-1', content: 'Async agent launched successfully. agentId: x',
+        }] },
+      };
+      const taskNotification = { type: 'system', subtype: 'task_notification', tool_use_id: 'task-1' };
+      const successResult = (summary: string) => ({
+        type: 'result', subtype: 'success', session_id: 'plan-session',
+        result: JSON.stringify({
+          action: 'fix', summary, steps: ['step 1'], estimatedComplexity: 'low', affectedFiles: [], risks: [],
+        }),
+      });
+
+      const runPlanWithStream = async (
+        events: Iterable<Record<string, unknown>> | AsyncIterable<Record<string, unknown>>,
+        issueContent: string,
+        configOverrides: Record<string, unknown> = {}
+      ) => {
+        const mockClose = jest.fn();
+        const mockQuery = jest.fn().mockReturnValue(Object.assign(
+          (async function* () {
+            yield* events;
+          })(),
+          { close: mockClose }
+        ));
+        mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+        const service = createStageAgentService(createAnthropicAgentPlanConfigService(configOverrides));
+
+        const result = await service.generatePlan({ action: 'fix', issueContent });
+
+        expect(mockQuery).toHaveBeenCalledTimes(1);
+        expect(mockQuery.mock.calls[0][0].prompt).toContain(issueContent);
+        expect(mockClose).toHaveBeenCalledTimes(1);
+        expect(mockClose.mock.calls[0]).toEqual([]);
+        return result;
+      };
+
+      it('counts a background launch whose task_notification never arrives', async () => {
+        const result = await runPlanWithStream(
+          [taskDispatch, launchAck, successResult('Fix it')], 'Notification never arrives'
+        );
+
+        expect(result.outstandingSubAgents).toBe(1);
+      });
+
+      it('counts a dispatch that arrives after the SDK result', async () => {
+        const result = await runPlanWithStream([successResult('Fix it'), taskDispatch], 'Dispatch after result');
+
+        expect(result.subAgentDispatches).toBe(1);
+        expect(result.outstandingSubAgents).toBe(1);
+      });
+
+      it('stops draining after the stage inactivity timeout once the result has arrived', async () => {
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => {});
+        const stalledStream = (async function* () {
+          yield taskDispatch;
+          yield launchAck;
+          yield successResult('Fix it');
+          await new Promise(() => {});
+        })();
+
+        const result = await runPlanWithStream(stalledStream, 'Stalled stream', {
+          'stages.plan.inactivityTimeoutMs': 20,
+        });
+
+        expect(result.plan.summary).toBe('Fix it');
+        expect(result.outstandingSubAgents).toBe(1);
+        expect(appendSpy).toHaveBeenCalled();
+        const warnMessages = appendSpy.mock.calls.filter(([level]) => level === 'WARN').map(([, message]) => message);
+        expect(warnMessages).toContain('stage.sdk.post-result-deadline budgetMs=20');
+      });
+
+      it('keeps the plan when the SDK stream rejects after the result', async () => {
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => {});
+        const failingStream = (async function* () {
+          yield taskDispatch;
+          yield launchAck;
+          yield successResult('Fix it');
+          throw new Error('stream reset');
+        })();
+
+        const result = await runPlanWithStream(failingStream, 'Stream rejects after result');
+
+        expect(result.plan.summary).toBe('Fix it');
+        expect(result.outstandingSubAgents).toBe(1);
+        expect(appendSpy).toHaveBeenCalled();
+        const warnMessages = appendSpy.mock.calls.filter(([level]) => level === 'WARN').map(([, message]) => message);
+        expect(warnMessages).toContain('stage.sdk.post-result-read-failed error=stream reset');
+      });
+
+      it('stops draining at the total post-result budget while messages keep arriving', async () => {
+        jest.useFakeTimers();
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => {});
+        let resolveResumed: () => void = () => {};
+        const resumedAfterResult = new Promise<void>(resolve => {
+          resolveResumed = resolve;
+        });
+        const chattyStream = (async function* () {
+          yield taskDispatch;
+          yield launchAck;
+          yield successResult('Fix it');
+          resolveResumed();
+          while (true) {
+            await new Promise(resolve => setTimeout(resolve, 10_000));
+            yield { type: 'system', subtype: 'status' };
+          }
+        })();
+
+        const run = runPlanWithStream(chattyStream, 'Chatty stream', { 'stages.plan.inactivityTimeoutMs': 0 });
+        await resumedAfterResult;
+        await jest.advanceTimersByTimeAsync(30000);
+        const result = await run;
+
+        expect(result.plan.summary).toBe('Fix it');
+        expect(appendSpy).toHaveBeenCalled();
+        const warnMessages = appendSpy.mock.calls.filter(([level]) => level === 'WARN').map(([, message]) => message);
+        expect(warnMessages).toContain('stage.sdk.post-result-deadline budgetMs=30000');
+      });
+
+      it('caps the post-result drain when stages.plan.inactivityTimeoutMs is 0', async () => {
+        jest.useFakeTimers();
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => {});
+        let resolveResumed: () => void = () => {};
+        const resumedAfterResult = new Promise<void>(resolve => {
+          resolveResumed = resolve;
+        });
+        const stalledStream = (async function* () {
+          yield taskDispatch;
+          yield launchAck;
+          yield successResult('Fix it');
+          resolveResumed();
+          await new Promise(() => {});
+        })();
+
+        const run = runPlanWithStream(stalledStream, 'Unbounded setting', { 'stages.plan.inactivityTimeoutMs': 0 });
+        await resumedAfterResult;
+        await jest.advanceTimersByTimeAsync(30000);
+        const result = await run;
+
+        expect(result.plan.summary).toBe('Fix it');
+        expect(result.outstandingSubAgents).toBe(1);
+        expect(appendSpy).toHaveBeenCalled();
+        const warnMessages = appendSpy.mock.calls.filter(([level]) => level === 'WARN').map(([, message]) => message);
+        expect(warnMessages).toContain('stage.sdk.post-result-deadline budgetMs=30000');
+      });
+
+      it('reports zero outstanding when the task notification precedes the SDK result', async () => {
+        const result = await runPlanWithStream(
+          [taskDispatch, launchAck, taskNotification, successResult('Fix it')], 'Notification first'
+        );
+
+        expect(result.outstandingSubAgents).toBe(0);
+      });
+
+      it('clears a background brief whose task_notification follows the SDK result', async () => {
+        const result = await runPlanWithStream(
+          [taskDispatch, launchAck, successResult('Fix it'), taskNotification], 'Notification after result'
+        );
+
+        expect(result.outstandingSubAgents).toBe(0);
+        expect(result.plan.summary).toBe('Fix it');
+      });
+
+      it('keeps the first SDK result when a second result follows', async () => {
+        const result = await runPlanWithStream(
+          [taskDispatch, launchAck, successResult('First plan'), successResult('Second plan')], 'Two results'
+        );
+
+        expect(result.plan.summary).toBe('First plan');
+      });
+
+      it('fails loudly when the SDK success result has empty text', async () => {
+        const investigatorDispatch = {
+          type: 'assistant',
+          message: { content: ['a', 'b'].map(id => ({
+            type: 'tool_use', id, name: 'Agent',
+            input: { description: `Trace ${id}`, prompt: `Trace ${id}.`, subagent_type: 'wf-investigator' },
+          })) },
+        };
+        const mockClose = jest.fn();
+        const mockQuery = jest.fn().mockReturnValue(Object.assign(
+          (async function* () {
+            yield investigatorDispatch;
+            yield { type: 'result', subtype: 'success', result: '', session_id: 'plan-session' };
+          })(),
+          { close: mockClose }
+        ));
+        mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+        jest.spyOn(console, 'log').mockImplementation(() => {});
+        const service = createStageAgentService(createAnthropicAgentPlanConfigService());
+
+        await expect(service.generatePlan({ action: 'fix', issueContent: 'Empty SDK result' }))
+          .rejects.toThrow('Claude Agent SDK finished without returning a result.');
+
+        expect(mockQuery).toHaveBeenCalledTimes(1);
+        expect(mockQuery.mock.calls[0][0].prompt).toContain('Empty SDK result');
+        expect(mockClose).toHaveBeenCalledTimes(1);
+        expect(mockClose.mock.calls[0]).toEqual([]);
+      });
     });
   });
 
@@ -3619,7 +3863,7 @@ describe('StageAgentService', () => {
       expect(spawnCli).toHaveBeenCalledTimes(2);
       expect(spawnCli.mock.calls[0][2]).toContain('Count failure');
       expect(error).toMatchObject({ category: 'parse', recoverable: true, details: {
-        response, sessionId: 'count-session', subAgentDispatches: count,
+        response, sessionId: 'count-session', subAgentDispatches: count, outstandingSubAgents: 0,
       } });
     });
 
@@ -3639,6 +3883,7 @@ describe('StageAgentService', () => {
       expect(spawnCli.mock.calls[0][2]).toContain('Structured failure');
       expect(error).toMatchObject({ category: 'parse', recoverable: true, details: {
         response: JSON.stringify(response), sessionId: 'structured-session', subAgentDispatches: count,
+        outstandingSubAgents: 0,
       } });
     });
 
@@ -3707,6 +3952,232 @@ describe('StageAgentService', () => {
       expect(mockRunStagePrompt).toHaveBeenCalledTimes(1);
       expect(mockRunStagePrompt.mock.calls[0][0]).toEqual(expect.objectContaining({ stage: 'plan' }));
       expect(result).toMatchObject({ subAgentDispatches: undefined });
+    });
+
+    describe('outstanding sub-agents', () => {
+      const validPlanJson = JSON.stringify({
+        action: 'fix', summary: 'Fix it', steps: ['step 1'], affectedFiles: [], risks: [],
+      });
+      const investigatorDispatch = {
+        type: 'assistant',
+        message: { content: ['a', 'b'].map(id => ({
+          type: 'tool_use', id, name: 'Agent',
+          input: { description: `Trace ${id}`, prompt: `Trace ${id}.`, subagent_type: 'wf-investigator' },
+        })) },
+      };
+      const investigatorReport = (id: string) => ({
+        type: 'user',
+        message: { content: [{ type: 'tool_result', tool_use_id: id, content: `Report for ${id}` }] },
+      });
+      const planResult = { type: 'result', subtype: 'success', result: validPlanJson, session_id: 'plan-session' };
+
+      it('counts a dispatched sub-agent that never reported', async () => {
+        spawnCli.mockReturnValue((async function* () {
+          yield investigatorDispatch;
+          yield investigatorReport('a');
+          yield planResult;
+        })());
+        const service = createStageAgentService(createClaudeCliPlanConfigService());
+
+        const result = await service.generatePlan({ action: 'fix', issueContent: 'Outstanding' });
+
+        expect(spawnCli).toHaveBeenCalledTimes(1);
+        expect(spawnCli.mock.calls[0][2]).toContain('Outstanding');
+        expect(result.outstandingSubAgents).toBe(1);
+      });
+
+      it('counts a non-investigator sub-agent that never reported as outstanding', async () => {
+        async function* generalPurposePass() {
+          yield {
+            type: 'assistant',
+            message: { content: [{
+              type: 'tool_use', id: 'gp-1', name: 'Agent',
+              input: { subagent_type: 'general-purpose', description: 'scan', prompt: 'look' },
+            }] },
+          };
+          yield planResult;
+        }
+        spawnCli.mockImplementationOnce(generalPurposePass);
+        const service = createStageAgentService(createClaudeCliPlanConfigService());
+
+        const result = await service.generatePlan({ action: 'fix', issueContent: 'General purpose' });
+
+        expect(spawnCli).toHaveBeenCalledTimes(1);
+        expect(spawnCli.mock.calls[0][2]).toContain('General purpose');
+        expect(result.outstandingSubAgents).toBe(1);
+        expect(result.subAgentDispatches).toBe(0);
+      });
+
+      it('reports zero when every briefed sub-agent reported', async () => {
+        spawnCli.mockReturnValue((async function* () {
+          yield investigatorDispatch;
+          yield investigatorReport('a');
+          yield investigatorReport('b');
+          yield planResult;
+        })());
+        const service = createStageAgentService(createClaudeCliPlanConfigService());
+
+        const result = await service.generatePlan({ action: 'fix', issueContent: 'All reported' });
+
+        expect(spawnCli).toHaveBeenCalledTimes(1);
+        expect(spawnCli.mock.calls[0][2]).toContain('All reported');
+        expect(result.outstandingSubAgents).toBe(0);
+      });
+
+      it('leaves the outstanding count undefined when the backend does not report it', async () => {
+        const service = createStageAgentService(createClaudeCliPlanConfigService());
+        const mockRunStagePrompt = jest.spyOn(service as never, 'runStagePrompt').mockResolvedValue({
+          content: validPlanJson,
+        } as never);
+
+        const result = await service.generatePlan({ action: 'fix', issueContent: 'Silent backend' });
+
+        expect(mockRunStagePrompt).toHaveBeenCalledTimes(1);
+        expect(mockRunStagePrompt.mock.calls[0][0]).toEqual(expect.objectContaining({ stage: 'plan' }));
+        expect(result.outstandingSubAgents).toBeUndefined();
+      });
+
+      it('preserves the outstanding count on a parse error', async () => {
+        spawnCli.mockReturnValue((async function* () {
+          yield investigatorDispatch;
+          yield investigatorReport('a');
+          yield { type: 'result', subtype: 'success', structured_output: { action: 'fix' }, session_id: 's' };
+        })());
+        const service = createStageAgentService(createClaudeCliPlanConfigService());
+
+        const error = await service.generatePlan({ action: 'fix', issueContent: 'Parse outstanding' })
+          .catch(err => err);
+
+        expect(spawnCli).toHaveBeenCalledTimes(1);
+        expect(spawnCli.mock.calls[0][2]).toContain('Parse outstanding');
+        expect(error).toMatchObject({ category: 'parse', details: { subAgentDispatches: 2, outstandingSubAgents: 1 } });
+      });
+
+      it('clears a brief reported in a resumed CLI pass', async () => {
+        async function* firstPass() {
+          yield investigatorDispatch;
+          yield investigatorReport('a');
+          yield { type: 'result', subtype: 'success', result: 'invalid json', session_id: 'plan-session' };
+        }
+        async function* secondPass() {
+          yield investigatorReport('b');
+          yield planResult;
+        }
+        spawnCli.mockImplementationOnce(firstPass).mockImplementationOnce(secondPass);
+        const service = createStageAgentService(createClaudeCliPlanConfigService());
+
+        const result = await service.generatePlan({ action: 'fix', issueContent: 'Resumed report' });
+
+        expect(spawnCli).toHaveBeenCalledTimes(2);
+        expect(spawnCli.mock.calls[0][2]).toContain('Resumed report');
+        expect(result.outstandingSubAgents).toBe(0);
+      });
+
+      it('resets briefs on a CLI pass that does not resume', async () => {
+        async function* firstPass() {
+          yield investigatorDispatch;
+          yield investigatorReport('a');
+        }
+        async function* secondPass() {
+          yield { type: 'result', subtype: 'success', result: validPlanJson };
+        }
+        spawnCli.mockImplementationOnce(firstPass).mockImplementationOnce(secondPass);
+        const service = createStageAgentService(createClaudeCliPlanConfigService());
+
+        const result = await service.generatePlan({ action: 'fix', issueContent: 'Fresh session' });
+
+        expect(spawnCli).toHaveBeenCalledTimes(2);
+        expect(spawnCli.mock.calls[0][2]).toContain('Fresh session');
+        expect(result.outstandingSubAgents).toBe(0);
+      });
+
+      it('carries an unreported brief into a resumed CLI pass', async () => {
+        async function* firstPass() {
+          yield investigatorDispatch;
+          yield investigatorReport('a');
+          yield { type: 'result', subtype: 'success', result: 'invalid json', session_id: 'plan-session' };
+        }
+        async function* secondPass() {
+          yield planResult;
+        }
+        spawnCli.mockImplementationOnce(firstPass).mockImplementationOnce(secondPass);
+        const service = createStageAgentService(createClaudeCliPlanConfigService());
+
+        const result = await service.generatePlan({ action: 'fix', issueContent: 'Multi-pass outstanding' });
+
+        expect(spawnCli).toHaveBeenCalledTimes(2);
+        expect(result.outstandingSubAgents).toBe(1);
+      });
+
+      const backgroundDispatch = {
+        ...investigatorDispatch,
+        message: {
+          content: [{
+            ...investigatorDispatch.message.content[0],
+            id: 'bg-1',
+            input: { ...investigatorDispatch.message.content[0].input, run_in_background: true },
+          }],
+        },
+      };
+      const backgroundAck = {
+        type: 'user',
+        message: { content: [{
+          type: 'tool_result', tool_use_id: 'bg-1', content: 'Async agent launched successfully. agentId: bg-1',
+        }] },
+      };
+      const backgroundNotification = {
+        type: 'system', subtype: 'task_notification', tool_use_id: 'bg-1', status: 'completed', summary: 'done',
+      };
+
+      it('clears a background launch once its task_notification arrives', async () => {
+        async function* stream() {
+          yield backgroundDispatch;
+          yield backgroundAck;
+          yield backgroundNotification;
+          yield planResult;
+        }
+        spawnCli.mockImplementationOnce(stream);
+        const service = createStageAgentService(createClaudeCliPlanConfigService());
+
+        const result = await service.generatePlan({ action: 'fix', issueContent: 'Background notified' });
+
+        expect(spawnCli).toHaveBeenCalledTimes(1);
+        expect(spawnCli.mock.calls[0][2]).toContain('Background notified');
+        expect(result.outstandingSubAgents).toBe(0);
+      });
+
+      it('counts a background launch with no task_notification as outstanding', async () => {
+        async function* stream() {
+          yield backgroundDispatch;
+          yield backgroundAck;
+          yield planResult;
+        }
+        spawnCli.mockImplementationOnce(stream);
+        const service = createStageAgentService(createClaudeCliPlanConfigService());
+
+        const result = await service.generatePlan({ action: 'fix', issueContent: 'Background silent' });
+
+        expect(spawnCli).toHaveBeenCalledTimes(1);
+        expect(spawnCli.mock.calls[0][2]).toContain('Background silent');
+        expect(result.outstandingSubAgents).toBe(1);
+      });
+
+      it('clears a background brief whose task_notification follows the result message', async () => {
+        async function* stream() {
+          yield backgroundDispatch;
+          yield backgroundAck;
+          yield planResult;
+          yield backgroundNotification;
+        }
+        spawnCli.mockImplementationOnce(stream);
+        const service = createStageAgentService(createClaudeCliPlanConfigService());
+
+        const result = await service.generatePlan({ action: 'fix', issueContent: 'Background late' });
+
+        expect(spawnCli).toHaveBeenCalledTimes(1);
+        expect(spawnCli.mock.calls[0][2]).toContain('Background late');
+        expect(result.outstandingSubAgents).toBe(0);
+      });
     });
 
     it('grants the plan CLI access to context repositories', async () => {

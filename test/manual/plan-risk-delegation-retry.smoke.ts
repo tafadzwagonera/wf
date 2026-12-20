@@ -102,6 +102,9 @@ process.stdin.on('end', () => {
     emit({ type: 'assistant', message: { content: toolUses.map((input, i) => (
       { type: 'tool_use', id: 'agent-' + n + '-' + i, name: 'Agent', input }
     )) } });
+    emit({ type: 'user', message: { content: toolUses.map((_, i) => (
+      { type: 'tool_result', tool_use_id: 'agent-' + n + '-' + i, content: 'Investigator report: no issues found.' }
+    )) } });
   }
   emit({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(plan), num_turns: 1 });
 });
@@ -201,6 +204,9 @@ const hasDelegationQualityRisk = (artifactPath: string): boolean =>
   readArtifactRisks(artifactPath).some(risk =>
     risk.description?.startsWith('[plan-quality]') && risk.description.includes('risk-evidence-delegation-required'));
 
+const hasOutstandingSubAgentsRisk = (artifactPath: string): boolean =>
+  readArtifactRisks(artifactPath).some(risk => risk.description?.includes('[plan-outstanding-subagents]'));
+
 type PlanRun = { exitCode: number | null; output: string };
 
 const withScenario = (scenario: Scenario, verify: (layout: Layout, run: PlanRun) => void): void => {
@@ -225,11 +231,14 @@ function verifyCommonOutcome(label: string, layout: Layout, { exitCode, output }
   }
   const artifacts = savedPlanArtifacts(layout);
   assert(`${label}: a plan artifact was saved`, artifacts.length === 1, output.slice(-800));
-  if (artifacts.length === 1) {
-    const descriptions = readArtifactRisks(artifacts[0]).map(risk => risk.description ?? '');
-    assert(`${label}: artifact lists the plan's own risks`, descriptions.some(text => text.startsWith('The note may')), descriptions.join(' | '));
-    assert(`${label}: artifact has no [plan-quality] delegation risk`, !hasDelegationQualityRisk(artifacts[0]));
-  }
+  if (artifacts.length === 1) verifyArtifactRisks(label, artifacts[0]);
+}
+
+function verifyArtifactRisks(label: string, artifactPath: string): void {
+  const descriptions = readArtifactRisks(artifactPath).map(risk => risk.description ?? '');
+  assert(`${label}: artifact lists the plan's own risks`, descriptions.some(text => text.startsWith('The note may')), descriptions.join(' | '));
+  assert(`${label}: artifact has no [plan-quality] delegation risk`, !hasDelegationQualityRisk(artifactPath));
+  assert(`${label}: artifact has no plan-outstanding-subagents risk`, !hasOutstandingSubAgentsRisk(artifactPath));
 }
 
 function verifySessionContinuation(label: string, layout: Layout): void {

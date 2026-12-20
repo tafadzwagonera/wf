@@ -166,6 +166,8 @@ Similarly, `review.approval: {}` is rejected; at least one of `provider`, `model
 
 A model that works for 8 minutes in total is fine: the wall-clock limit has not fired, and the quiet-time limit keeps resetting. A model that thinks silently for 2 minutes is stopped by the quiet-time limit, even if wall-clock time remains. For models with extended thinking, raise `inactivityTimeoutMs` (for example `600000` for 10 minutes). Set either value to `0` to remove that limit. `timeoutMs: 0` removes the wall-clock stop. `inactivityTimeoutMs: 0` removes the quiet-time stop.
 
+On the Anthropic agent (SDK) backend, the plan stage keeps reading for late sub-agent reports for at most 30 seconds in total after its result, or `stages.plan.inactivityTimeoutMs` if that is shorter; `0` does not remove this 30-second cap. If the stream fails during that time, the plan already returned is kept.
+
 **Stall stop (Codex CLI only).** Separately from both limits, if the Codex CLI sends ten chat messages in a row with no command run, file change, or tool call in between, `wf` stops the run as stalled (`subtype: no_progress`). This is reported as an `AiProviderError` that is not retried. It catches an agent that keeps talking without doing anything, well before either time limit fires.
 
 ## Plan Step Verification

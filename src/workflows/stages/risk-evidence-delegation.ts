@@ -5,6 +5,8 @@ import { INVESTIGATOR_AGENT_NAME } from '../../integrations/ai/prompt-fragments'
 export const RISK_EVIDENCE_DELEGATION_RULE_ID = 'risk-evidence-delegation-required';
 export const REVIEW_EVIDENCE_DELEGATION_RULE_ID = 'review-evidence-delegation-required';
 
+export const PLAN_OUTSTANDING_SUBAGENTS_RULE_ID = 'plan-outstanding-subagents';
+
 const DELEGATION_INSTRUCTION = `Use the read-only ${INVESTIGATOR_AGENT_NAME} sub-agent to investigate risk evidence: one per high risk, `
   + 'one shared for medium risks, and one shared for all low risks. Include call sites, consumers and tests.';
 
@@ -33,6 +35,15 @@ export const findInsufficientDelegation = (
 ): DelegationShortfall | undefined => {
   if (count === undefined || count >= required) return undefined;
   return { ruleId, message: `${message} (expected ${required}, saw ${count})` };
+};
+
+export const findOutstandingPlanSubAgents = (count?: number): DelegationShortfall | undefined => {
+  if (!count) return undefined;
+  return {
+    ruleId: PLAN_OUTSTANDING_SUBAGENTS_RULE_ID,
+    message: `${count} sub-agent result(s) were not awaited before the plan was returned; `
+      + 'wait for them, read them, and update any risk they affect.',
+  };
 };
 
 export const findMissingRiskEvidenceDelegation = (risks?: PlanRisk[], count?: number) =>

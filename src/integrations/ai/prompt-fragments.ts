@@ -255,11 +255,15 @@ export const planSubAgentGuidance = `   Sub-agent delegation — whenever the ${
      A failed assumption is itself a risk — report it with the evidence that disproved it.
      Populate each surviving risk's "evidence" array with the citations that substantiated it.
    - ${subAgentEvidenceRule}
+   - Do not return the plan until every sub-agent you dispatched has returned a result.
+     A launch acknowledgement is not a result. Wait for outstanding results, read them, and re-check any risk they
+     affect.
    - Compose affectedFiles, affectedFilesContext, and step descriptions only from substantiated findings.`;
 
 export const planDelegationOutputCheck = `Before you return the plan, check every risk you list: you must already have
      dispatched ${planBandDispatchRule}. If a band has no dispatch yet, dispatch it now and only then return the
-     plan.`;
+     plan. Do not return the plan until every sub-agent you dispatched has returned a result.
+     A launch acknowledgement is not a result.`;
 
 const formatRepeatedIssue = (issue: CodeIssue): string => {
   const location = issue.line ? `${issue.file}:${issue.line}` : issue.file;

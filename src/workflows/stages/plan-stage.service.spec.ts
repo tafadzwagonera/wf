@@ -627,6 +627,9 @@ describe('PlanStageService', () => {
     ]);
     expect(result).toMatchObject({ plan: mockPlan, sessionId: 'repair-session' });
     expect(result.subAgentDispatches).toBeUndefined();
+    expect(result.plan.risks ?? []).not.toContainEqual(
+      expect.objectContaining({ description: expect.stringContaining('risk-evidence-delegation-required') })
+    );
   });
 
   it.each([0, 1, undefined])('preserves dispatch count %s when repairing a plan', async count => {
@@ -2373,6 +2376,155 @@ describe('PlanStageService', () => {
 
     it('PlanArtifactNotFoundError is a subtype of ValidationError', () => {
       expect(new PlanArtifactNotFoundError('test')).toBeInstanceOf(ValidationError);
+    });
+  });
+
+  describe('outstanding sub-agents', () => {
+    const enoughDispatches = { subAgentDispatches: 1 };
+    const loggedLines = (spy: jest.SpyInstance, level: string): string[] => spy.mock.calls
+      .filter(call => call[0] === level)
+      .map(call => String(call[1]));
+    const spyOnLog = () => jest.spyOn(require('../../common/logger/log-file-writer'), 'appendToLogFile')
+      .mockImplementation(() => undefined);
+
+    it('does not retry when no sub-agent is outstanding', async () => {
+      const { service, stageAgentService } = await buildService(true);
+      const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+      mockGeneratePlan.mockResolvedValueOnce({ plan: mockPlan, ...enoughDispatches, outstandingSubAgents: 0 });
+      const appendSpy = spyOnLog();
+
+      await service.generatePlan('Ticket body', { action: 'fix' });
+
+      expect(mockGeneratePlan).toHaveBeenCalledTimes(1);
+      expect(mockGeneratePlan.mock.calls[0][0]).toEqual(expect.objectContaining({ issueContent: 'Ticket body' }));
+      expect(loggedLines(appendSpy, 'INFO')).toContain('plan.subagents.outstanding count=0');
+    });
+
+    it('logs an unreported outstanding count when the backend does not report it', async () => {
+      const { service, stageAgentService } = await buildService(true);
+      const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+      mockGeneratePlan.mockResolvedValueOnce({ plan: mockPlan, ...enoughDispatches });
+      const appendSpy = spyOnLog();
+
+      const result = await service.generatePlan('Ticket body', { action: 'fix' });
+
+      expect(mockGeneratePlan).toHaveBeenCalledTimes(1);
+      expect(mockGeneratePlan.mock.calls[0][0]).toEqual(expect.objectContaining({ issueContent: 'Ticket body' }));
+      expect(appendSpy).toHaveBeenCalled();
+      expect(appendSpy.mock.calls).toContainEqual(
+        ['INFO', 'plan.subagents.outstanding count=unreported', 'plan-stage']
+      );
+      expect(loggedLines(appendSpy, 'INFO')).toContain('plan.subagents.outstanding count=unreported');
+      expect(loggedLines(appendSpy, 'WARN').filter(line => line.startsWith('plan.subagents.outstanding')))
+        .toHaveLength(0);
+      expect(JSON.stringify(result.plan.risks ?? [])).not.toContain('[plan-outstanding-subagents]');
+    });
+
+    it('retries once with feedback when a sub-agent is outstanding, then accepts a clean retry', async () => {
+      const { service, stageAgentService } = await buildService(true);
+      const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+      mockGeneratePlan.mockResolvedValueOnce({ plan: mockPlan, ...enoughDispatches, outstandingSubAgents: 2 })
+        .mockResolvedValueOnce({ plan: mockPlan, ...enoughDispatches, outstandingSubAgents: 0 });
+      const appendSpy = spyOnLog();
+
+      await service.generatePlan('Ticket body', { action: 'fix' });
+
+      expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+      expect(mockGeneratePlan.mock.calls[1][0].planQualityFeedback).toEqual(
+        expect.arrayContaining([expect.stringContaining('plan-outstanding-subagents')])
+      );
+      expect(loggedLines(appendSpy, 'WARN')).toContain('plan.subagents.outstanding count=2');
+      expect(loggedLines(appendSpy, 'INFO')).toContain('plan.subagents.outstanding count=0');
+    });
+
+    it('persists the violation as a plan-quality risk without throwing when the retry still has outstanding agents', async () => {
+      const { service, stageAgentService } = await buildService(true);
+      const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+      mockGeneratePlan.mockResolvedValueOnce({ plan: mockPlan, ...enoughDispatches, outstandingSubAgents: 1 })
+        .mockResolvedValueOnce({ plan: mockPlan, ...enoughDispatches, outstandingSubAgents: 1 });
+      const appendSpy = spyOnLog();
+
+      const result = await service.generatePlan('Ticket body', { action: 'fix' });
+
+      expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+      expect(mockGeneratePlan.mock.calls[1][0].planQualityFeedback).toEqual(
+        expect.arrayContaining([expect.stringContaining('plan-outstanding-subagents')])
+      );
+      expect(result.plan.risks).toContainEqual({
+        description: expect.stringContaining('[plan-quality] [plan-outstanding-subagents]'),
+        severity: 'medium',
+      });
+      expect(loggedLines(appendSpy, 'WARN')).toContain('plan.subagents.outstanding-persisted count=1');
+    });
+
+    it('does not log the persisted outstanding count when a critical violation throws', async () => {
+      const { service, stageAgentService } = await buildService(true);
+      const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+      const oversizedPlan = {
+        ...mockPlan,
+        affectedFiles: Array.from({ length: 46 }, (_, index) => ({ filePath: `src/w${index}.ts`, status: 'to-create' })),
+      };
+      mockGeneratePlan.mockResolvedValue({ plan: oversizedPlan, ...enoughDispatches, outstandingSubAgents: 1 });
+      const appendSpy = spyOnLog();
+
+      await expect(service.generatePlan('Ticket body', { action: 'fix' })).rejects.toThrow('plan-size-ceiling');
+
+      expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+      expect(mockGeneratePlan.mock.calls[0][0]).toEqual(expect.objectContaining({ issueContent: 'Ticket body' }));
+      expect(mockGeneratePlan.mock.calls[1][0].planQualityFeedback).toEqual(
+        expect.arrayContaining([expect.stringContaining('plan-size-ceiling')])
+      );
+      expect(appendSpy).toHaveBeenCalled();
+      const warnings = loggedLines(appendSpy, 'WARN');
+      expect(warnings).toContain('plan.subagents.outstanding count=1');
+      expect(warnings).not.toContain('plan.subagents.outstanding-persisted count=1');
+    });
+
+    it('retries when a recovered parse-error plan carries an outstanding count', async () => {
+      const { service, aiService, stageAgentService } = await buildService(true);
+      const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+      const parseError = new AiProviderError('Failed to parse resolution plan from agent response', {
+        response: 'prose plan', subAgentDispatches: 1, outstandingSubAgents: 2,
+      }, true, 'parse');
+      mockGeneratePlan.mockRejectedValueOnce(parseError)
+        .mockResolvedValueOnce({ plan: mockPlan, ...enoughDispatches, outstandingSubAgents: 0 });
+      (aiService.validatePlanJson as jest.Mock).mockResolvedValueOnce(mockPlan);
+      const appendSpy = spyOnLog();
+
+      await service.generatePlan('Ticket body', { action: 'fix' });
+
+      expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+      expect(mockGeneratePlan.mock.calls[1][0].planQualityFeedback).toEqual(
+        expect.arrayContaining([expect.stringContaining('plan-outstanding-subagents')])
+      );
+      expect(aiService.validatePlanJson).toHaveBeenCalledTimes(1);
+      expect((aiService.validatePlanJson as jest.Mock).mock.calls[0][0]).toBe('prose plan');
+      expect(appendSpy).toHaveBeenCalled();
+      expect(loggedLines(appendSpy, 'WARN')).toContain('plan.subagents.outstanding count=2');
+    });
+
+    it('runs the outstanding check on the parse-error fallback completion path', async () => {
+      const { service, aiService, stageAgentService } = await buildService(true);
+      const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+      const mockValidatePlanJson = aiService.validatePlanJson as jest.Mock;
+      const parseError = () => new AiProviderError('Failed to parse resolution plan from agent response', {
+        response: 'prose', sessionId: 'fallback-session', subAgentDispatches: 2, outstandingSubAgents: 1,
+      }, true, 'parse');
+      mockGeneratePlan.mockRejectedValueOnce(parseError()).mockRejectedValueOnce(parseError());
+      mockValidatePlanJson.mockRejectedValueOnce(new Error('Repair failed'))
+        .mockRejectedValueOnce(new Error('Repair failed'));
+      const appendSpy = spyOnLog();
+
+      const result = await service.generatePlan('Ticket body', { action: 'fix' });
+
+      expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+      expect(mockGeneratePlan.mock.calls[0][0]).toEqual(expect.objectContaining({ issueContent: 'Ticket body' }));
+      expect(result.plan.risks).toContainEqual({
+        description: expect.stringContaining('[plan-quality] [plan-outstanding-subagents]'),
+        severity: 'medium',
+      });
+      expect(appendSpy).toHaveBeenCalled();
+      expect(loggedLines(appendSpy, 'WARN')).toContain('plan.subagents.outstanding count=1');
     });
   });
 

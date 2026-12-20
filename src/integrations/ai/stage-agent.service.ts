@@ -304,6 +304,10 @@ const createSubAgentTally = () => {
   return { record, recordOutstanding, total: () => total, outstanding: () => outstanding };
 };
 
+const tallyCounts = (tally: ReturnType<typeof createSubAgentTally>) => (
+  { subAgentDispatches: tally.total(), outstandingSubAgents: tally.outstanding() }
+);
+
 type SubAgentCallbacks = Pick<StagePromptParams, 'onSubAgentDispatches' | 'onOutstandingSubAgents'>;
 
 const pickSubAgentCallbacks = (
@@ -662,6 +666,7 @@ type StageGeneratePlanParams = GeneratePlanParams & {
 
 type StageGeneratePlanResult = {
   plan: ResolutionPlan; sessionId?: string; modelUsed?: string; subAgentDispatches?: number;
+  outstandingSubAgents?: number;
 };
 
 type ChatTurnParams = {
@@ -1283,9 +1288,11 @@ const finalizeCliPass = (acc: CliPassAccumulator): CliPassResult => {
   };
 };
 
-const createCliPassAccumulator = (untaggedProgress: boolean): CliPassAccumulator => ({
+const createCliPassAccumulator = (
+  untaggedProgress: boolean, subAgentBriefs: SubAgentBriefs = new Map()
+): CliPassAccumulator => ({
   result: '', source: undefined, stopReason: undefined, sessionId: undefined, lastAssistantText: '', diagnostics: [],
-  subAgentBriefs: new Map(), structuredOutputCalls: new Set(), subAgentDispatches: 0,
+  subAgentBriefs, structuredOutputCalls: new Set(), subAgentDispatches: 0,
   untaggedProgress,
 });
 
@@ -1293,6 +1300,7 @@ type CliPassStreaming = {
   onProgress?: StageProgressCallback;
   onProviderSessionId?: ProviderSessionIdCallback;
   untaggedProgress?: boolean;
+  subAgentBriefs?: SubAgentBriefs;
 };
 
 const processCliPassMessages = async (
@@ -1303,7 +1311,7 @@ const processCliPassMessages = async (
   inactivityTimeoutMs?: number,
   streaming: CliPassStreaming = {}
 ): Promise<CliPassResult> => {
-  const acc = createCliPassAccumulator(streaming.untaggedProgress ?? false);
+  const acc = createCliPassAccumulator(streaming.untaggedProgress ?? false, streaming.subAgentBriefs);
   for await (const message of spawnCli(args, repoDir, prompt, undefined, wallClockTimeoutMs, inactivityTimeoutMs)) {
     accumulateCliMessage(acc, message, streaming.onProgress, streaming.onProviderSessionId);
   }
@@ -1504,19 +1512,106 @@ const finalizeAnthropicSessionResult = (
   return { ...result, sessionId };
 };
 
-const drainAnthropicSession = async (
-  session: AnthropicSession, handler: AnthropicResultHandler, sessionLogPrefix: string, presenter: CliPresenter,
-  onProviderSessionId?: ProviderSessionIdCallback
-): Promise<{ content: string; sessionId?: string }> => {
-  let sessionId: string | undefined;
+type AnthropicDrainAfterResult = {
+  onMessage: (message: Record<string, unknown>) => void;
+  budgetMs: number;
+};
+
+type DrainAnthropicSessionOptions = {
+  session: AnthropicSession;
+  handler: AnthropicResultHandler;
+  sessionLogPrefix: string;
+  presenter: CliPresenter;
+  onProviderSessionId?: ProviderSessionIdCallback;
+  drainAfterResult?: AnthropicDrainAfterResult;
+  onEnd?: () => void;
+};
+
+type AnthropicSessionRead = { firstResult?: { content: string }; sessionId?: string; deadline?: number };
+
+const anthropicDeadlineMarker = Symbol('anthropic-deadline');
+
+/** Unit: milliseconds. */
+const postResultBudgetCapMs = 30_000;
+
+const nextBeforeDeadline = async <T>(
+  iterator: AsyncIterator<T>, deadline: number
+): Promise<IteratorResult<T> | typeof anthropicDeadlineMarker> => {
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<typeof anthropicDeadlineMarker>(resolve => {
+    timer = setTimeout(() => resolve(anthropicDeadlineMarker), Math.max(0, deadline - Date.now()));
+  });
   try {
-    for await (const message of session) {
-      sessionId = observeAnthropicSessionId(message, sessionId, onProviderSessionId);
-      const result = handler(message);
-      if (result) return finalizeAnthropicSessionResult(result, sessionId, sessionLogPrefix, presenter);
+    return await Promise.race([iterator.next(), expired]);
+  } finally { clearTimeout(timer); }
+};
+
+const logPostResultReadFailure = (error: unknown): undefined => {
+  const reason = error instanceof Error ? error.message : String(error);
+  appendToLogFile('WARN', `stage.sdk.post-result-read-failed error=${reason}`, 'stage-agent');
+  return undefined;
+};
+
+const nextAnthropicMessageBeforeDeadline = async (
+  iterator: AsyncIterator<Record<string, unknown>>, drainAfterResult: AnthropicDrainAfterResult, deadline: number
+): Promise<Record<string, unknown> | undefined> => {
+  try {
+    const step = await nextBeforeDeadline(iterator, deadline);
+    if (step === anthropicDeadlineMarker) {
+      appendToLogFile('WARN', `stage.sdk.post-result-deadline budgetMs=${drainAfterResult.budgetMs}`, 'stage-agent');
+      return undefined;
+    }
+    return step.done ? undefined : step.value;
+  } catch (error) {
+    return logPostResultReadFailure(error);
+  }
+};
+
+const nextAnthropicMessage = async (
+  iterator: AsyncIterator<Record<string, unknown>>, drainAfterResult: AnthropicDrainAfterResult | undefined,
+  deadline: number | undefined
+): Promise<Record<string, unknown> | undefined> => {
+  if (deadline === undefined || !drainAfterResult) {
+    const step = await iterator.next();
+    return step.done ? undefined : step.value;
+  }
+  return nextAnthropicMessageBeforeDeadline(iterator, drainAfterResult, deadline);
+};
+
+const recordAnthropicMessage = (
+  read: AnthropicSessionRead, message: Record<string, unknown>, options: DrainAnthropicSessionOptions
+): void => {
+  const { handler, onProviderSessionId, drainAfterResult } = options;
+  read.sessionId = observeAnthropicSessionId(message, read.sessionId, onProviderSessionId);
+  if (read.firstResult) {
+    drainAfterResult?.onMessage(message);
+    return;
+  }
+  read.firstResult = handler(message);
+  if (read.firstResult && drainAfterResult) read.deadline = Date.now() + drainAfterResult.budgetMs;
+};
+
+const readAnthropicSession = async (options: DrainAnthropicSessionOptions): Promise<AnthropicSessionRead> => {
+  const { session, drainAfterResult } = options;
+  const read: AnthropicSessionRead = {};
+  const iterator = session[Symbol.asyncIterator]();
+  try {
+    const next = () => nextAnthropicMessage(iterator, drainAfterResult, read.deadline);
+    for (let message = await next(); message; message = await next()) {
+      recordAnthropicMessage(read, message, options);
+      if (read.firstResult && !drainAfterResult) break;
     }
   } finally { session.close(); }
-  throw new AiProviderError('Claude Agent SDK finished without returning a result.');
+  return read;
+};
+
+const drainAnthropicSession = async (
+  options: DrainAnthropicSessionOptions
+): Promise<{ content: string; sessionId?: string }> => {
+  const { firstResult, sessionId } = await readAnthropicSession(options);
+  if (!firstResult) throw new AiProviderError('Claude Agent SDK finished without returning a result.');
+  options.onEnd?.();
+  return finalizeAnthropicSessionResult(firstResult, sessionId, options.sessionLogPrefix, options.presenter);
 };
 
 const RESUME_SESSION_REFERENCE_PATTERN = /\b(?:session(?:[_ ]?id)?|conversation|thread)\b/i;
@@ -1562,16 +1657,34 @@ const extractAnthropicResultMessage = (
 
 type AnthropicStageCallbacks = SubAgentCallbacks & Pick<StagePromptParams, 'onProgress' | 'onProviderSessionId'>;
 
-const createAnthropicStageHandler = (callbacks: AnthropicStageCallbacks): AnthropicResultHandler => {
+const buildAnthropicStageResultHandler = (
+  callbacks: AnthropicStageCallbacks, subAgentBriefs: SubAgentBriefs,
+  recordDispatches: (message: Record<string, unknown>) => void
+): AnthropicResultHandler => msg => {
+  recordDispatches(msg);
+  const outcome = extractAnthropicResultMessage(msg, callbacks.onProgress, subAgentBriefs);
+  return outcome ? { content: outcome.trim() } : undefined;
+};
+
+const createDispatchRecorder = (callbacks: AnthropicStageCallbacks) => (message: Record<string, unknown>): void => {
+  const dispatches = countSubAgentDispatches(message);
+  if (dispatches > 0) callbacks.onSubAgentDispatches?.(dispatches);
+};
+
+const createAnthropicStageDrain = (
+  callbacks: AnthropicStageCallbacks, postResultBudgetMs: number | undefined
+): Pick<DrainAnthropicSessionOptions, 'handler' | 'drainAfterResult' | 'onEnd'> => {
   const subAgentBriefs: SubAgentBriefs = new Map();
-  return msg => {
-    const dispatches = countSubAgentDispatches(msg);
-    if (dispatches > 0) callbacks.onSubAgentDispatches?.(dispatches);
-    const outcome = extractAnthropicResultMessage(msg, callbacks.onProgress, subAgentBriefs);
-    if (!outcome) return undefined;
-    callbacks.onOutstandingSubAgents?.(subAgentBriefs.size);
-    return { content: outcome.trim() };
+  const { onOutstandingSubAgents } = callbacks;
+  const recordDispatches = createDispatchRecorder(callbacks);
+  const handler = buildAnthropicStageResultHandler(callbacks, subAgentBriefs, recordDispatches);
+  const onMessage = (message: Record<string, unknown>): void => {
+    recordDispatches(message);
+    emitAnthropicProgressLines(message, { label: ANTHROPIC_AGENT_LABEL, subAgentBriefs }, callbacks.onProgress);
   };
+  const onEnd = (): void => onOutstandingSubAgents?.(subAgentBriefs.size);
+  const drainAfterResult = postResultBudgetMs === undefined ? undefined : { onMessage, budgetMs: postResultBudgetMs };
+  return { handler, onEnd, drainAfterResult };
 };
 
 const stageResponseSchemas: Partial<Record<AgentStageName, string>> = {
@@ -1804,23 +1917,33 @@ export class StageAgentService {
   }
 
   async generatePlan(params: StageGeneratePlanParams): Promise<StageGeneratePlanResult> {
-    const screenshots = toPlanScreenshots(params.uiDesignScreenshots);
-    let subAgentDispatches: number | undefined;
+    const tally = createSubAgentTally();
     try {
-      const { content: response, sessionId, modelUsed } = await this.runStagePrompt({
-        stage: 'plan', prompt: await buildStagePlanPrompt(params, this.configService), systemPrompt: planSystemPrompt,
-        repoDir: process.cwd(), readDirs: params.contextRepoDirs, onProgress: params.onProgress,
-        priorStageSummary: params.priorStageSummary, resumeProviderSessionId: params.resumeProviderSessionId,
-        onSubAgentDispatches: count => { subAgentDispatches = (subAgentDispatches ?? 0) + count; },
-        ...(screenshots.length ? { screenshots } : {}),
-      });
-      return { ...this.parseStagePlanResponse(response, sessionId, modelUsed), subAgentDispatches };
-    } catch (error) { return this.rethrowPlanParseError(error, subAgentDispatches); }
+      const { content: response, sessionId, modelUsed } = await this.runStagePrompt(
+        await this.buildPlanPromptParams(params, tally)
+      );
+      return { ...this.parseStagePlanResponse(response, sessionId, modelUsed), ...tallyCounts(tally) };
+    } catch (error) { return this.rethrowPlanParseError(error, tally); }
   }
 
-  private rethrowPlanParseError(error: unknown, subAgentDispatches?: number): never {
-    if (isAiProviderErrorLike(error) && error.category === 'parse' && subAgentDispatches !== undefined) {
-      error.details = { ...error.details, subAgentDispatches };
+  private async buildPlanPromptParams(
+    params: StageGeneratePlanParams, tally: ReturnType<typeof createSubAgentTally>
+  ): Promise<StagePromptParams> {
+    const screenshots = toPlanScreenshots(params.uiDesignScreenshots);
+    return {
+      stage: 'plan', prompt: await buildStagePlanPrompt(params, this.configService), systemPrompt: planSystemPrompt,
+      repoDir: process.cwd(), readDirs: params.contextRepoDirs, onProgress: params.onProgress,
+      priorStageSummary: params.priorStageSummary, resumeProviderSessionId: params.resumeProviderSessionId,
+      onSubAgentDispatches: tally.record, onOutstandingSubAgents: tally.recordOutstanding,
+      ...(screenshots.length ? { screenshots } : {}),
+    };
+  }
+
+  private rethrowPlanParseError(error: unknown, tally: ReturnType<typeof createSubAgentTally>): never {
+    if (isAiProviderErrorLike(error) && error.category === 'parse') {
+      const counts = Object.entries(tallyCounts(tally));
+      const reported = Object.fromEntries(counts.filter(([, value]) => value !== undefined));
+      error.details = { ...error.details, ...reported };
     }
     throw error;
   }
@@ -2050,6 +2173,12 @@ export class StageAgentService {
     return this.configService.get<number>(`stages.${stage}.inactivityTimeoutMs`, CLI_INACTIVITY_TIMEOUT_MS);
   }
 
+  private resolvePostResultBudgetMs(stage: AgentStageName): number | undefined {
+    if (stage !== 'plan') return undefined;
+    const inactivityMs = this.resolveStageInactivityTimeoutMs(stage);
+    return inactivityMs > 0 ? Math.min(inactivityMs, postResultBudgetCapMs) : postResultBudgetCapMs;
+  }
+
   private resolveStageJsonSchema(stage: AgentStageName): string | undefined {
     return stageResponseSchemas[stage];
   }
@@ -2186,7 +2315,7 @@ export class StageAgentService {
     return this.processAnthropicStageResult(query(options), {
       onProgress: params.onProgress, onProviderSessionId: params.onProviderSessionId,
       ...pickSubAgentCallbacks(params),
-    });
+    }, params.stage);
   }
 
   private buildAnthropicStagePromptOptions(
@@ -2221,13 +2350,16 @@ export class StageAgentService {
 
   private async processAnthropicStageResult(
     session: AsyncIterable<Record<string, unknown>> & { close: () => void },
-    callbacks: AnthropicStageCallbacks
+    callbacks: AnthropicStageCallbacks,
+    stage: AgentStageName
   ): Promise<{ content: string; sessionId?: string }> {
     callbacks.onSubAgentDispatches?.(0);
-    return drainAnthropicSession(
-      session, createAnthropicStageHandler(callbacks), `  [${ANTHROPIC_AGENT_LABEL}] Provider session: `,
-      this.presenter, callbacks.onProviderSessionId
-    );
+    const drain = createAnthropicStageDrain(callbacks, this.resolvePostResultBudgetMs(stage));
+    const { handler, drainAfterResult, onEnd } = drain;
+    return drainAnthropicSession({
+      session, handler, sessionLogPrefix: `  [${ANTHROPIC_AGENT_LABEL}] Provider session: `,
+      presenter: this.presenter, onProviderSessionId: callbacks.onProviderSessionId, drainAfterResult, onEnd,
+    });
   }
 
   private async runOpenAiStagePrompt(params: StagePromptParams): Promise<string> {
@@ -2369,13 +2501,14 @@ export class StageAgentService {
     session: AsyncIterable<Record<string, unknown>> & { close: () => void }, existingSessionId?: string
   ): Promise<AgentChatTurnResult> {
     let costUsd: number | undefined;
-    const result = await drainAnthropicSession(session, msg => {
+    const handler: AnthropicResultHandler = msg => {
       const outcome = extractAnthropicResultMessage(msg);
       if (!outcome) return undefined;
       const rawCost = (msg as { total_cost_usd?: unknown }).total_cost_usd;
       if (typeof rawCost === 'number') costUsd = rawCost;
       return { content: outcome.trim() };
-    }, '', this.presenter);
+    };
+    const result = await drainAnthropicSession({ session, handler, sessionLogPrefix: '', presenter: this.presenter });
     const sessionId = result.sessionId ?? existingSessionId;
     return { content: result.content, costUsd, session: { provider: 'anthropic' as const, sessionId } };
   }
@@ -2484,10 +2617,11 @@ export class StageAgentService {
   private async runCliRetryLoop(
     passOpts: CliStagePassOpts, stage: AgentStageName, initialSessionId?: string
   ): Promise<{ content: string; costUsd?: number; sessionId?: string }> {
+    const subAgentBriefs: SubAgentBriefs = new Map();
     return this.runGenericCliRetryLoop(
       stage, initialSessionId, Boolean(passOpts.jsonSchema),
       (sessionId, passNumber, schemaIssues) =>
-        this.runCliStagePass({ ...passOpts, sessionId, passNumber, schemaIssues }),
+        this.runCliStagePass({ ...passOpts, sessionId, passNumber, schemaIssues, subAgentBriefs }),
       passOpts.responseValidator, true
     );
   }
@@ -2566,9 +2700,10 @@ export class StageAgentService {
   }
 
   private async runCliStagePass(
-    opts: CliStagePassOpts & { passNumber: number; schemaIssues?: string }
+    opts: CliStagePassOpts & { passNumber: number; schemaIssues?: string; subAgentBriefs?: SubAgentBriefs }
   ): Promise<CliPassResult> {
     const isResume = this.isCliResumePass(opts);
+    if (!isResume) opts.subAgentBriefs?.clear();
     const retryPrompt = opts.jsonSchema ? cliRetryPrompt : cliChatRetryPrompt;
     const retryWithIssues = opts.schemaIssues ? `${retryPrompt}\nValidation errors: ${opts.schemaIssues}` : retryPrompt;
     const prompt = isResume && opts.passNumber > 1
@@ -2619,15 +2754,17 @@ export class StageAgentService {
   }
 
   private async streamCliPass(
-    opts: CliStagePassOpts & { passNumber: number }, args: ReturnType<typeof buildCliArgs>, prompt: string
+    opts: CliStagePassOpts & { passNumber: number; subAgentBriefs?: SubAgentBriefs },
+    args: ReturnType<typeof buildCliArgs>, prompt: string
   ): Promise<CliPassResult> {
     return processCliPassMessages(
-      args,
-      opts.repoDir ?? process.cwd(),
-      prompt,
+      args, opts.repoDir ?? process.cwd(), prompt,
       this.resolveStageTimeoutMs(opts.stage),
       this.resolveStageInactivityTimeoutMs(opts.stage),
-      { onProgress: opts.onProgress, onProviderSessionId: opts.onProviderSessionId, untaggedProgress: opts.stage === 'plan' }
+      {
+        onProgress: opts.onProgress, onProviderSessionId: opts.onProviderSessionId,
+        untaggedProgress: opts.stage === 'plan', subAgentBriefs: opts.subAgentBriefs,
+      }
     );
   }
 

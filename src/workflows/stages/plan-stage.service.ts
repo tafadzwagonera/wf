@@ -42,11 +42,24 @@ import type { ReuseCandidateContext } from '../../common/utils/detect-reuse-cand
 import { gatherPlanCorrelation } from '../../common/utils/detect-prior-plans';
 import { executeAsyncWithCatch } from '../../common/utils/execute-with-catch';
 import { PromptService } from '../../common/presentation/prompt.service';
-import { findMissingRiskEvidenceDelegation, requiredPlanDispatches, withDelegationReminder } from './risk-evidence-delegation';
+import {
+  findMissingRiskEvidenceDelegation, findOutstandingPlanSubAgents, requiredPlanDispatches, withDelegationReminder,
+} from './risk-evidence-delegation';
 
 type PlanResult = {
   plan: ResolutionPlan; sessionId?: string; modelUsed?: string; planCorrelation?: PlanCorrelationResult;
-  subAgentDispatches?: number;
+  subAgentDispatches?: number; outstandingSubAgents?: number;
+};
+
+const toNonNegativeInteger = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+
+const readReportedSubAgentCounts = (details: Record<string, unknown>): Pick<PlanResult, 'subAgentDispatches' | 'outstandingSubAgents'> => {
+  const counts = {
+    subAgentDispatches: toNonNegativeInteger(details.subAgentDispatches),
+    outstandingSubAgents: toNonNegativeInteger(details.outstandingSubAgents),
+  };
+  return Object.fromEntries(Object.entries(counts).filter(([, value]) => value !== undefined));
 };
 
 interface PlanGenerationContext {
@@ -153,6 +166,7 @@ export class PlanStageService {
     const retryAttempt = await this.generatePlanAttempt(retryCtx, firstBlocking);
     const retry = await this.validateAttemptViolations(retryAttempt, ctx);
     assertNoCriticalViolations(retry.blocking);
+    this.logPersistedOutstandingSubAgents(retryAttempt);
     return this.withAdvisoryRisks(retryAttempt, formatViolations([...retry.blocking, ...retry.advisory]));
   }
 
@@ -190,10 +204,9 @@ export class PlanStageService {
     sessionId?: string
   ): Promise<PlanResult | undefined> {
     if (!isAiProviderErrorLike(error) || error.category !== 'parse' || typeof error.details?.response !== 'string') return undefined;
-    const count: unknown = error.details.subAgentDispatches;
-    const subAgentDispatches = typeof count === 'number' && Number.isInteger(count) && count >= 0 ? count : undefined;
+    const reported = readReportedSubAgentCounts(error.details);
     return this.aiService.validatePlanJson(error.details.response)
-      .then(plan => ({ plan, sessionId, ...(subAgentDispatches === undefined ? {} : { subAgentDispatches }) }))
+      .then(plan => ({ plan, sessionId, ...reported }))
       .catch(repairError => {
         const msg = repairError instanceof Error ? repairError.message : String(repairError);
         appendToLogFile('WARN', `plan.repair failed cause=${msg.replaceAll('\n', ' | ')}`, 'plan-stage');
@@ -534,9 +547,28 @@ export class PlanStageService {
   ): Promise<PlanQualityViolations> {
     const violations = await this.validatePlanViolations(attempt.plan, ctx);
     this.logDelegationCount(attempt);
+    this.logOutstandingSubAgents(attempt);
     const delegation = findMissingRiskEvidenceDelegation(attempt.plan.risks, attempt.subAgentDispatches);
     if (delegation) violations.blocking.push(delegation);
+    const outstanding = findOutstandingPlanSubAgents(attempt.outstandingSubAgents);
+    if (outstanding) violations.blocking.push(outstanding);
     return violations;
+  }
+
+  private logPersistedOutstandingSubAgents(attempt: PlanResult): void {
+    if (!attempt.outstandingSubAgents) return;
+    appendToLogFile(
+      'WARN', `plan.subagents.outstanding-persisted count=${attempt.outstandingSubAgents}`, 'plan-stage',
+    );
+  }
+
+  private logOutstandingSubAgents(attempt: PlanResult): void {
+    const count = attempt.outstandingSubAgents;
+    if (count === undefined) {
+      appendToLogFile('INFO', 'plan.subagents.outstanding count=unreported', 'plan-stage');
+      return;
+    }
+    appendToLogFile(count > 0 ? 'WARN' : 'INFO', `plan.subagents.outstanding count=${count}`, 'plan-stage');
   }
 
   private logDelegationCount(attempt: PlanResult): void {
@@ -675,7 +707,14 @@ export class PlanStageService {
     });
     if (!this.isValidPlan(result)) this.throwInvalidFallbackPlan(agentProse, result);
     this.presenter.outcome('success', 'Fallback produced valid plan');
-    return { plan: result, sessionId };
+    return { plan: result, sessionId, ...this.readFallbackOutstandingSubAgents(error) };
+  }
+
+  private readFallbackOutstandingSubAgents(error: unknown): Pick<PlanResult, 'outstandingSubAgents'> {
+    const { outstandingSubAgents } = isAiProviderErrorLike(error) && error.details
+      ? readReportedSubAgentCounts(error.details)
+      : {};
+    return outstandingSubAgents === undefined ? {} : { outstandingSubAgents };
   }
 
   private async generatePlanAttempt(

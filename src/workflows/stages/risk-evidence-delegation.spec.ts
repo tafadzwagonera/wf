@@ -5,6 +5,8 @@ import {
   findInsufficientDelegation,
   findMissingReviewEvidenceDelegation,
   findMissingRiskEvidenceDelegation,
+  findOutstandingPlanSubAgents,
+  PLAN_OUTSTANDING_SUBAGENTS_RULE_ID,
   requiredPlanDispatches,
   requiredReviewDispatches,
   RISK_EVIDENCE_DELEGATION_RULE_ID,
@@ -82,6 +84,21 @@ describe('findMissingRiskEvidenceDelegation', () => {
 
   it('passes when there are no risks', () => {
     expect(findMissingRiskEvidenceDelegation([], 0)).toBeUndefined();
+  });
+});
+
+describe('findOutstandingPlanSubAgents', () => {
+  it.each([undefined, 0])('returns undefined for %s', count => {
+    expect(findOutstandingPlanSubAgents(count)).toBeUndefined();
+  });
+
+  it('returns a blocking violation naming the outstanding count', () => {
+    const result = findOutstandingPlanSubAgents(2);
+
+    expect(result?.ruleId).toBe(PLAN_OUTSTANDING_SUBAGENTS_RULE_ID);
+    expect(PLAN_OUTSTANDING_SUBAGENTS_RULE_ID).toBe('plan-outstanding-subagents');
+    expect(result?.message).toContain('2 sub-agent result(s)');
+    expect(result?.message).toContain('not awaited');
   });
 });
 
