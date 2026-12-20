@@ -43,31 +43,39 @@ Inferred from the array and operator rules in the coding-style skill, not measur
 - **Targeted:** models tend to wrap everything in `try`/`catch` and swallow the error.
 - **Flexible:** "when you can" leaves the call to the model instead of banning `catch`.
 
-## Examples of the minimum
+## Rule formats: good and bad combinations
 
-### Testable (rule 3)
+Each format pairs a few rules. A pairing works when the rules cover each other's gap.
 
-- **Weak:** "Keep names short."
-- **Strong:** "Keep names under 20 characters."
-- **Why:** the model and a reviewer can both check the strong form.
+### Command rule: testable and targeted
 
-### Singular (rule 2)
+- **Good:** "Run scripts with `nr`, not `npm`."
+- **Bad:** "Run scripts with the right tool. Write readable code."
+- **Why:** the good form can be checked and teaches something the model cannot guess. The bad form is vague, and its second sentence dilutes the first.
 
-- **Weak:** three files say "Add no comments", "Avoid comments" and "Never comment".
-- **Strong:** one file says "Add no comments", and the others link to it.
+### Threshold rule: testable and purposeful
+
+- **Good:** "Keep names under 20 characters, so they fit one line in a diff."
+- **Bad:** "Keep names short, so they are easy to read."
+- **Why:** the bad form has a reason but no number, so nobody can check it. The good form has both.
+
+### Threshold rule with an exception: testable, purposeful and flexible
+
+- **Good:** "Keep functions under 40 lines, so each fits one screen. Match the surrounding code when a lookup table (a long list of fixed pairs) needs more."
+- **Bad:** "Never exceed 40 lines in a function."
+- **Why:** the bad form is checkable but rigid. It breaks on a long lookup table, and without a reason the model cannot tell when to bend.
+
+### Judgement rule: purposeful, flexible and testable
+
+- **Good:** "Match the surrounding code's comment density, so readers need no author to explain it. Comment only what code cannot show, such as a unit or call order."
+- **Bad:** "Use good judgement about comments."
+- **Why:** the bad form is flexible but has no goal and no test, so the model guesses. The good form leaves the call to the model and still says when a comment qualifies.
+
+### Single-source rule: singular and testable
+
+- **Good:** one file says "Add no comments", and the others link to it.
+- **Bad:** three files say "Add no comments", "Avoid comments" and "Never comment".
 - **Why:** three wordings drift apart, so the model follows one or neither.
-
-### Purposeful and flexible (rules 1 and 5)
-
-- **Weak:** "Keep functions short." It breaks on a long lookup table.
-- **Strong:** "Keep functions short, so each fits one screen. Match the surrounding code when a lookup table (a long list of fixed pairs) needs more."
-- **Why:** the goal guides unlisted cases, and the exception leaves the call to the model.
-
-### Targeted (rule 4)
-
-- **Weak:** "Run scripts with `nr`, not `npm`. Write readable code."
-- **Strong:** "Run scripts with `nr`, not `npm`."
-- **Why:** the second line teaches nothing new and dilutes the first.
 
 ## Checking a change
 
