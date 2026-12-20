@@ -1,6 +1,8 @@
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import type { ImplementerResult, PlanArtifact } from '../interfaces';
-import { mergePhaseResults, narrowPlanToPhase, resolvePhaseScopes } from './phase-plan';
+import {
+  buildSkippedPhaseResult, formatPhaseFailure, mergePhaseResults, narrowPlanToPhase, resolvePhaseScopes,
+} from './phase-plan';
 
 jest.mock('../../common/logger/log-file-writer');
 
@@ -30,6 +32,43 @@ describe('mergePhaseResults', () => {
 
   it('leaves step verification absent when no phase produced one', () => {
     expect(mergePhaseResults([createResult({})], createResult({})).stepVerification).toBeUndefined();
+  });
+});
+
+describe('buildSkippedPhaseResult', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  const createPrevious = (): ImplementationResult => createResult({
+    sessionId: 's1', branchName: 'b1', modelsUsed: ['m1'], resolvedSkills: ['k'], hasChanges: true,
+    verificationOutcomes: [{ id: 'a', command: 'yarn test', policy: 'enforced', status: 'passed' }],
+    planProblems: [{ step: 1, reason: 'p' } as unknown as NonNullable<ImplementationResult['planProblems']>[number]],
+    passCount: 2, stepVerification: summary(0),
+  });
+
+  it('keeps session identity and zeroes per-phase work', () => {
+    const skipped = buildSkippedPhaseResult(createPrevious());
+
+    expect(skipped.sessionId).toBe('s1');
+    expect(skipped.branchName).toBe('b1');
+    expect(skipped.modelsUsed).toEqual(['m1']);
+    expect(skipped.resolvedSkills).toEqual(['k']);
+    expect(skipped.hasChanges).toBe(false);
+    expect(skipped.verificationOutcomes).toEqual([]);
+    expect(skipped.planProblems).toEqual([]);
+    expect(skipped.passCount).toBe(0);
+    expect(skipped.stepVerification).toBeUndefined();
+  });
+
+  it('merges as a no-op after the previous result', () => {
+    const previous = createPrevious();
+
+    const merged = mergePhaseResults([previous], buildSkippedPhaseResult(previous));
+
+    expect(merged.sessionId).toBe('s1');
+    expect(merged.modelsUsed).toEqual(['m1']);
+    expect(merged.hasChanges).toBe(true);
+    expect(merged.passCount).toBe(2);
+    expect(merged.verificationOutcomes).toEqual(previous.verificationOutcomes);
   });
 });
 
@@ -111,5 +150,18 @@ describe('narrowPlanToPhase', () => {
     expect(level).toBe('WARN');
     expect(message).toContain('implement.phase.checkpoint-unmatched');
     expect(message).toContain('label=One');
+  });
+});
+
+describe('formatPhaseFailure', () => {
+  it('says re-running repeats earlier phases unless they are already satisfied', () => {
+    const message = formatPhaseFailure({
+      phase: { label: 'Two', stepIndices: [1] }, cause: 'boom', finished: ['One'], planPath: 'plan.json', repoName: 'wf',
+    });
+
+    expect(message).toContain(
+      'finished edits stay in the tree and re-running repeats earlier phases unless they are already satisfied.',
+    );
+    expect(message).toContain('-r wf');
   });
 });

@@ -630,7 +630,8 @@ export const loadClaudeContext = async (
   ].filter(Boolean).join('\n\n');
 };
 
-const addNonEmptyLines = (lines: string, into: Set<string>): void => {
+const addNonEmptyLines = (lines: string | undefined, into: Set<string>): void => {
+  if (!lines) return;
   for (const line of lines.split('\n')) {
     const trimmed = line.trim();
     if (trimmed) into.add(trimmed);
@@ -644,20 +645,24 @@ const handleChangedFilesError = (error: unknown, presenter: CliPresenter): undef
   return undefined;
 };
 
-export const listChangedFiles = async (
-  repoDir: string, presenter: CliPresenter = new CliPresenter(),
+export const listChangedFilesSince = async (
+  repoDir: string, baseRef: string, presenter: CliPresenter = new CliPresenter(),
 ): Promise<Set<string> | undefined> => {
   try {
-    const tracked = await execAsync('git diff --name-only HEAD', { cwd: repoDir });
+    const tracked = await execAsync(`git diff --name-only ${baseRef}`, { cwd: repoDir });
     const untracked = await execAsync('git ls-files --others --exclude-standard', { cwd: repoDir });
     const result = new Set<string>();
-    addNonEmptyLines(tracked.stdout, result);
-    addNonEmptyLines(untracked.stdout, result);
+    addNonEmptyLines(typeof tracked === 'string' ? tracked : tracked.stdout, result);
+    addNonEmptyLines(typeof untracked === 'string' ? untracked : untracked.stdout, result);
     return result;
   } catch (error) {
     return handleChangedFilesError(error, presenter);
   }
 };
+
+export const listChangedFiles = (
+  repoDir: string, presenter: CliPresenter = new CliPresenter(),
+) => listChangedFilesSince(repoDir, 'HEAD', presenter);
 
 export const discoverChangedFiles = async (
   repoDir: string, existing: Set<string>, presenter: CliPresenter = new CliPresenter(),

@@ -18,7 +18,6 @@ export interface VerificationSkipCache {
     scriptIds: readonly string[];
     outcomes: VerificationOutcome[];
   }): Promise<void>;
-  lastGreenSignature(repoDir: string): string | undefined;
 }
 
 const isGreen = (outcomes: VerificationOutcome[]): boolean => {
@@ -76,7 +75,6 @@ const createCache = (
   tryReuse: ({ repoDir, scriptIds }) => tryReuseImpl(greenPasses, repoDir, scriptIds, getChangeSignature),
   remember: ({ repoDir, scriptIds, outcomes }) =>
     rememberImpl(greenPasses, repoDir, scriptIds, outcomes, getChangeSignature),
-  lastGreenSignature: repoDir => greenPasses.get(repoDir)?.signature,
 });
 
 export const createVerificationSkipCache = (options: {

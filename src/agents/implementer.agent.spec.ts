@@ -15,6 +15,8 @@ import { FigmaStageService, UiDesignScreenshotsStageService } from '../review';
 import { AnthropicAgentAdapter } from '../integrations/ai/adapters/anthropic-agent.adapter';
 import { OpenAIAgentAdapter } from '../integrations/ai/adapters/openai-agent.adapter';
 import type { ImplementBackendSelection, ImplementRunArtifact, PlanArtifact, TicketArtifact } from './interfaces';
+import { isPhaseSatisfied } from './implementation-phases/phase-satisfaction';
+import * as routing from '../integrations/ai/adapters/shared-routing';
 import { knownSkills, registerSkill } from '../skills/skill-registry';
 import { isRepoResolvable } from './utils';
 import { normalizeWfConfig } from '../config/wf-config-loader';
@@ -37,6 +39,7 @@ const createMockChangeSignature = () => {
 };
 
 jest.mock('../common/logger/log-file-writer');
+jest.mock('./implementation-phases/phase-satisfaction');
 
 jest.mock('../common/utils/plan-artifact', () => {
   const actual = jest.requireActual('../common/utils/plan-artifact');
@@ -206,7 +209,9 @@ describe('ImplementerAgent', () => {
           provide: StepSpecFidelityService,
           useValue: {
             run: jest.fn().mockResolvedValue([]),
-            verifyAll: jest.fn().mockResolvedValue([[]]),
+            verifyAll: jest.fn().mockResolvedValue({
+              findingsPerStep: new Map(), failures: [], uncheckedStepIndices: [],
+            }),
           },
         },
         {
@@ -661,7 +666,11 @@ describe('ImplementerAgent', () => {
             provide: StepSpecFidelityService,
             useValue: {
               run: jest.fn().mockResolvedValue([]),
-              verifyAll: jest.fn().mockResolvedValue({ findingsPerStep: new Map([[0, []]]), failures: [] }),
+              verifyAll: jest.fn().mockResolvedValue({
+                findingsPerStep: new Map([[0, []]]),
+                failures: [],
+                uncheckedStepIndices: [],
+              }),
             },
           },
           { provide: FigmaStageService, useValue: { resolveIfEnabled: jest.fn().mockResolvedValue(undefined) } },
@@ -767,7 +776,11 @@ describe('ImplementerAgent', () => {
             provide: StepSpecFidelityService,
             useValue: {
               run: jest.fn().mockResolvedValue([]),
-              verifyAll: jest.fn().mockResolvedValue({ findingsPerStep: new Map([[0, []]]), failures: [] }),
+              verifyAll: jest.fn().mockResolvedValue({
+                findingsPerStep: new Map([[0, []]]),
+                failures: [],
+                uncheckedStepIndices: [],
+              }),
             },
           },
           { provide: FigmaStageService, useValue: { resolveIfEnabled: jest.fn().mockResolvedValue(undefined) } },
@@ -865,16 +878,27 @@ describe('ImplementerAgent', () => {
 
     it('passes one verificationSkipCache shared by every generateAndVerify call of a run', async () => {
       const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
-        .mockResolvedValue({ sessionId: 'test', verificationOutcomes: [] });
+        .mockResolvedValue({ sessionId: 'sess-fallback', verificationOutcomes: [] })
+        .mockResolvedValueOnce({ sessionId: 'sess-1', verificationOutcomes: [{ id: 'lint', command: 'lint', policy: 'enforced' as const, status: 'passed' as const }] })
+        .mockResolvedValueOnce({ sessionId: 'sess-2', verificationOutcomes: [{ id: 'lint', command: 'lint', policy: 'enforced' as const, status: 'passed' as const }] });
       gitService.getChangeSignature.mockResolvedValue('sig-1');
 
-      await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
+      const twoPhasePlan = buildPlan({
+        steps: ['a', 'b'].map(name => ({ description: `Update src/${name}.ts` })),
+        affectedFiles: ['a', 'b'].map(name => `repo-a/src/${name}.ts`),
+        phases: [
+          { label: 'One', stepIndices: [0], filePaths: ['src/a.ts'], verifyAfter: ['yarn test a'] },
+          { label: 'Two', stepIndices: [1], filePaths: ['src/b.ts'], verifyAfter: ['yarn test b'] },
+        ],
+      });
+
+      await agent.execute(ticketArtifact, twoPhasePlan, {
         trackerName: 'jira',
         repoDir: '/tmp/repo-a',
         silent: true,
       });
 
-      expect(adapterSpy.mock.calls.length).toBeGreaterThan(0);
+      expect(adapterSpy.mock.calls).toHaveLength(2);
       const firstCache = (adapterSpy.mock.calls[0][0] as any).verificationSkipCache;
       expect(firstCache).toBeDefined();
       for (const call of adapterSpy.mock.calls) {
@@ -2097,6 +2121,8 @@ describe('ImplementerAgent', () => {
         summary: createStepVerificationSummary(),
       });
 
+      (isPhaseSatisfied as jest.Mock).mockReset().mockResolvedValue(false);
+
       const result = await agent.execute(ticketArtifact, phasedPlan(), runOptions);
 
       expect(result).toEqual(expect.objectContaining({ finishedPhases: ['One', 'Two'] }));
@@ -2105,9 +2131,224 @@ describe('ImplementerAgent', () => {
       expect(stepTexts(adapterSpy.mock.calls[1][0])).toEqual(['Update src/b.ts']);
       expect(planStepVerificationService.run).toHaveBeenCalledTimes(2);
       expect(verificationReport.runProgrammaticVerification).not.toHaveBeenCalled();
+      expect((isPhaseSatisfied as jest.Mock).mock.calls.map(call => call[0].scope.phase.label)).toEqual(['Two']);
       expect(appendToLogFile).not.toHaveBeenCalledWith(
-        'INFO', 'implement.phase.skip label=One', 'implement-phase',
+        'INFO', 'implement.phase.skipped reason=already-satisfied label=Two', 'implement-phase',
       );
+    });
+
+    describe('with a satisfied middle phase', () => {
+      const threePhasePlan = (): PlanArtifact => buildPlan({
+        steps: ['a', 'b', 'c'].map(name => ({ description: `Update src/${name}.ts` })),
+        affectedFiles: ['a', 'b', 'c'].map(name => `repo-a/src/${name}.ts`),
+        phases: [
+          { label: 'One', stepIndices: [0], filePaths: ['src/a.ts'], verifyAfter: ['yarn test a'] },
+          { label: 'Two', stepIndices: [1], filePaths: ['src/b.ts'], verifyAfter: ['yarn test b'] },
+          { label: 'Three', stepIndices: [2], filePaths: ['src/c.ts'], verifyAfter: ['yarn test c'] },
+        ],
+        verification: { targeted: [
+          { id: 'a', run: 'yarn test a', policy: 'enforced' },
+          { id: 'b', run: 'yarn test b', policy: 'enforced' },
+          { id: 'c', run: 'yarn test c', policy: 'enforced' },
+        ] },
+      });
+      const mockSatisfied = (answers: Record<string, boolean>) => {
+        (isPhaseSatisfied as jest.Mock).mockImplementation(
+          async ({ scope }: { scope: { phase: { label: string } } }) => answers[scope.phase.label] ?? false,
+        );
+      };
+      const mockBackend = () => jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockResolvedValue({ sessionId: 'sess-1', verificationOutcomes: [outcome('a', 'passed')] });
+
+      beforeEach(() => {
+        (isPhaseSatisfied as jest.Mock).mockReset();
+        (appendToLogFile as jest.Mock).mockClear();
+        planStepVerificationService.run.mockResolvedValue({
+          sessionId: 'sess-1', extraPassCount: 0, summary: createStepVerificationSummary(),
+        });
+      });
+
+      afterEach(() => {
+        (isPhaseSatisfied as jest.Mock).mockReset();
+        jest.restoreAllMocks();
+      });
+
+      it('skips only the satisfied later phase and never checks the first', async () => {
+        const adapterSpy = mockBackend();
+        mockSatisfied({ Two: true });
+
+        const result = await agent.execute(ticketArtifact, threePhasePlan(), runOptions);
+
+        expect(result).toEqual(expect.objectContaining({ finishedPhases: ['One', 'Two', 'Three'] }));
+        expect(adapterSpy).toHaveBeenCalledTimes(2);
+        expect(stepTexts(adapterSpy.mock.calls[0][0])).toEqual(['Update src/a.ts']);
+        expect(stepTexts(adapterSpy.mock.calls[1][0])).toEqual(['Update src/c.ts']);
+        const scopes = (isPhaseSatisfied as jest.Mock).mock.calls.map(call => call[0].scope.phase.label);
+        expect(scopes).toEqual(['Two', 'Three']);
+        expect((isPhaseSatisfied as jest.Mock).mock.calls[0][0].repoDir).toBe('/tmp/repo-a');
+        const logged = (appendToLogFile as jest.Mock).mock.calls.map(call => call[1]);
+        expect(logged).not.toContain('implement.phase.start label=Two steps=1');
+        const skipped = (appendToLogFile as jest.Mock).mock.calls.filter(
+          call => String(call[1]).startsWith('implement.phase.skipped'),
+        );
+        expect(skipped).toEqual([
+          ['INFO', 'implement.phase.skipped reason=already-satisfied label=Two', 'implement-phase'],
+        ]);
+        expect(isPhaseSatisfied).toHaveBeenCalledTimes(2);
+        expect(stepSpecFidelityService.verifyAll.mock.calls).toEqual([]);
+      });
+
+      it('never checks phase satisfaction when plan-step verification is disabled', async () => {
+        (configService.get as jest.Mock).mockImplementation((key: string, fallback?: unknown) => {
+          if (key === 'stages.implement.planStepVerification') return { enabled: false };
+          if (key === 'stages.implement.verificationConditions') return undefined;
+          if (key === 'stages.implement.provider') return 'anthropic';
+          if (key === 'git.branchPrefixMapping') return { feature: 'feature', fix: 'bugfix', investigate: 'chore' };
+          return fallback;
+        });
+        mockSatisfied({ Two: true });
+        const adapterSpy = mockBackend();
+
+        await agent.execute(ticketArtifact, threePhasePlan(), runOptions);
+
+        expect(adapterSpy).toHaveBeenCalledTimes(3);
+        expect(adapterSpy.mock.calls.map(call => stepTexts(call[0]))).toEqual([
+          ['Update src/a.ts'], ['Update src/b.ts'], ['Update src/c.ts'],
+        ]);
+        expect(isPhaseSatisfied).not.toHaveBeenCalled();
+        const skipped = (appendToLogFile as jest.Mock).mock.calls.filter(
+          call => String(call[1]).startsWith('implement.phase.skipped'),
+        );
+        expect(skipped).toEqual([]);
+      });
+
+      it('passes repo-stripped steps and the previous phase baseline to step fidelity', async () => {
+        const adapterSpy = mockBackend();
+        mockSatisfied({});
+        jest.spyOn(routing, 'listChangedFilesSince').mockResolvedValue(new Set());
+        const phaseOneCommit = [{ hash: 'phase-one-sha', message: 'one', author: 'a', date: new Date('2024-01-01') }];
+        gitService.getRecentCommits
+          .mockResolvedValueOnce(phaseOneCommit)
+          .mockResolvedValueOnce(phaseOneCommit);
+
+        await agent.execute(ticketArtifact, threePhasePlan(), runOptions);
+
+        expect(gitService.getRecentCommits.mock.calls.length).toBeGreaterThanOrEqual(2);
+
+        expect(adapterSpy).toHaveBeenCalledTimes(3);
+        expect(adapterSpy.mock.calls.map(call => stepTexts(call[0]))).toEqual([
+          ['Update src/a.ts'], ['Update src/b.ts'], ['Update src/c.ts'],
+        ]);
+        expect(isPhaseSatisfied).toHaveBeenCalled();
+        const gateArgs = (isPhaseSatisfied as jest.Mock).mock.calls[0][0];
+        expect(Object.keys(gateArgs).sort()).toEqual([
+          'affectedRepositories', 'listChangedFiles', 'repoDir', 'repoName', 'scope', 'verifyAll',
+        ]);
+        expect(gateArgs.affectedRepositories).toEqual(threePhasePlan().plan.affectedRepositories ?? []);
+        await gateArgs.listChangedFiles('/tmp/repo-a');
+        expect((routing.listChangedFilesSince as jest.Mock).mock.calls[0]).toEqual(['/tmp/repo-a', 'phase-one-sha']);
+        stepSpecFidelityService.verifyAll.mockClear();
+
+        await gateArgs.verifyAll([{ index: 0, text: 'Update repo-a/src/b.ts' }], '/tmp/repo-a');
+
+        expect(stepSpecFidelityService.verifyAll).toHaveBeenCalledTimes(1);
+        expect(stepSpecFidelityService.verifyAll.mock.calls[0]).toEqual([
+          [{ index: 0, text: 'Update src/b.ts' }],
+          '/tmp/repo-a',
+          expect.objectContaining({ baseRef: 'phase-one-sha' }),
+        ]);
+      });
+
+      it('checks the phase after a skipped one against the last run phase baseline', async () => {
+        const fourPhasePlan = (): PlanArtifact => buildPlan({
+          steps: ['a', 'b', 'c', 'd'].map(name => ({ description: `Update src/${name}.ts` })),
+          affectedFiles: ['a', 'b', 'c', 'd'].map(name => `repo-a/src/${name}.ts`),
+          phases: [
+            { label: 'One', stepIndices: [0], filePaths: ['src/a.ts'], verifyAfter: ['yarn test a'] },
+            { label: 'Two', stepIndices: [1], filePaths: ['src/b.ts'], verifyAfter: ['yarn test b'] },
+            { label: 'Three', stepIndices: [2], filePaths: ['src/c.ts'], verifyAfter: ['yarn test c'] },
+            { label: 'Four', stepIndices: [3], filePaths: ['src/d.ts'], verifyAfter: ['yarn test d'] },
+          ],
+          verification: { targeted: [
+            { id: 'a', run: 'yarn test a', policy: 'enforced' },
+            { id: 'b', run: 'yarn test b', policy: 'enforced' },
+            { id: 'c', run: 'yarn test c', policy: 'enforced' },
+            { id: 'd', run: 'yarn test d', policy: 'enforced' },
+          ] },
+        });
+
+        const adapterSpy = mockBackend();
+        mockSatisfied({ Two: true });
+        jest.spyOn(routing, 'listChangedFilesSince').mockResolvedValue(new Set());
+        const phaseOneCommit = [{ hash: 'phase-one-sha', message: 'one', author: 'a', date: new Date('2024-01-01') }];
+        gitService.getRecentCommits.mockResolvedValue(phaseOneCommit);
+
+        await agent.execute(ticketArtifact, fourPhasePlan(), runOptions);
+
+        const satisfiedCalls = (isPhaseSatisfied as jest.Mock).mock.calls.map(call => call[0].scope.phase.label);
+        expect(satisfiedCalls).toEqual(['Two', 'Three', 'Four']);
+
+        const threeCall = (isPhaseSatisfied as jest.Mock).mock.calls.find(call => call[0].scope.phase.label === 'Three');
+        await threeCall[0].listChangedFiles('/tmp/repo-a');
+        await threeCall[0].verifyAll([{ index: 0, text: 'x' }], '/tmp/repo-a');
+
+        expect((routing.listChangedFilesSince as jest.Mock).mock.calls[0]).toEqual(['/tmp/repo-a', 'phase-one-sha']);
+        expect(stepSpecFidelityService.verifyAll.mock.calls[0]).toEqual(
+          expect.arrayContaining([expect.anything(), expect.anything(), expect.objectContaining({ baseRef: 'phase-one-sha' })]),
+        );
+      });
+
+      it('returns the final phase run session and models when a middle phase is skipped', async () => {
+        const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+          .mockResolvedValueOnce({
+            sessionId: 'sess-one', verificationOutcomes: [outcome('a', 'passed')], modelsUsed: ['m-one'],
+          })
+          .mockResolvedValueOnce({
+            sessionId: 'sess-three', verificationOutcomes: [outcome('c', 'passed')], modelsUsed: ['m-three'],
+          });
+        planStepVerificationService.run
+          .mockResolvedValueOnce({ sessionId: 'sess-one', extraPassCount: 0, summary: createStepVerificationSummary() })
+          .mockResolvedValueOnce({ sessionId: 'sess-three', extraPassCount: 0, summary: createStepVerificationSummary() });
+        mockSatisfied({ Two: true });
+
+        const result = await agent.execute(ticketArtifact, threePhasePlan(), runOptions);
+
+        expect(result).toEqual(expect.objectContaining({
+          type: 'implementation',
+          sessionId: 'sess-three',
+          modelsUsed: ['m-three'],
+          finishedPhases: ['One', 'Two', 'Three'],
+        }));
+        expect(adapterSpy).toHaveBeenCalledTimes(2);
+        expect(adapterSpy.mock.calls.map(call => stepTexts(call[0]))).toEqual([['Update src/a.ts'], ['Update src/c.ts']]);
+        expect(planStepVerificationService.run).toHaveBeenCalledTimes(2);
+        expect(planStepVerificationService.run.mock.calls.map(call => call[0].sessionId)).toEqual([
+          'sess-one', 'sess-three',
+        ]);
+        expect((isPhaseSatisfied as jest.Mock).mock.calls.map(call => call[0].scope.phase.label)).toEqual(['Two', 'Three']);
+      });
+
+      it('runs every phase when none is satisfied', async () => {
+        const adapterSpy = mockBackend();
+        mockSatisfied({});
+
+        await agent.execute(ticketArtifact, threePhasePlan(), runOptions);
+
+        expect(adapterSpy).toHaveBeenCalledTimes(3);
+        expect(adapterSpy.mock.calls.map(call => stepTexts(call[0]))).toEqual([
+          ['Update src/a.ts'], ['Update src/b.ts'], ['Update src/c.ts'],
+        ]);
+        expect(isPhaseSatisfied).toHaveBeenCalledTimes(2);
+        expect((isPhaseSatisfied as jest.Mock).mock.calls.map(call => call[0].scope.phase.label)).toEqual(['Two', 'Three']);
+        const logged = (appendToLogFile as jest.Mock).mock.calls.map(call => call[1]);
+        expect(logged).toEqual(expect.arrayContaining([
+          'implement.phase.start label=One steps=1',
+          'implement.phase.start label=Two steps=1',
+          'implement.phase.start label=Three steps=1',
+        ]));
+        expect(logged).not.toContain('implement.phase.skipped reason=already-satisfied label=Two');
+        expect(stepSpecFidelityService.verifyAll.mock.calls).toEqual([]);
+      });
     });
 
     describe('with five steps in two phases', () => {
@@ -2976,7 +3217,11 @@ describe('ImplementerAgent', () => {
             provide: StepSpecFidelityService,
             useValue: {
               run: jest.fn().mockResolvedValue([]),
-              verifyAll: jest.fn().mockResolvedValue({ findingsPerStep: new Map([[0, []]]), failures: [] }),
+              verifyAll: jest.fn().mockResolvedValue({
+                findingsPerStep: new Map([[0, []]]),
+                failures: [],
+                uncheckedStepIndices: [],
+              }),
             },
           },
           { provide: FigmaStageService, useValue: { resolveIfEnabled: jest.fn().mockResolvedValue(undefined) } },
@@ -3093,7 +3338,9 @@ describe('ImplementerAgent', () => {
         isClean: () => false, modified: ['src/example.ts'], staged: [], deleted: [], renamed: [], conflicted: [],
         not_added: [], files: [{ path: 'src/example.ts' }],
       });
-      stepSpecFidelityService.verifyAll.mockResolvedValue({ findingsPerStep: new Map(), failures: [] });
+      stepSpecFidelityService.verifyAll.mockResolvedValue({
+        findingsPerStep: new Map(), failures: [], uncheckedStepIndices: [],
+      });
       planStepVerificationService.run.mockResolvedValue({
         sessionId: undefined, summary: undefined, extraPassCount: 0,
       });
@@ -3293,6 +3540,7 @@ describe('ImplementerAgent', () => {
       stepSpecFidelityService.verifyAll.mockResolvedValue({
         findingsPerStep: new Map([[0, [{ severity: 'error', claim: 'uses helper', deviation: 'helper missing' }]]]),
         failures: [],
+        uncheckedStepIndices: [],
       });
       mockAdapter(undefined);
       planStepVerificationService.run.mockImplementation(async (params: {
@@ -4404,6 +4652,7 @@ describe('ImplementerAgent', () => {
       stepSpecFidelityService.verifyAll.mockResolvedValue({
         findingsPerStep: new Map([[0, [{ severity: 'error', claim: '/\\.ts$/', deviation: 'diff uses /\\.js$/' }]]]),
         failures: [],
+        uncheckedStepIndices: [],
       });
       jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({
         sessionId: 'sess-1', verificationOutcomes: [],
@@ -4465,6 +4714,7 @@ describe('ImplementerAgent', () => {
       stepSpecFidelityService.verifyAll.mockResolvedValue({
         findingsPerStep: new Map([[0, [{ severity: 'error', claim: '/\\.ts$/', deviation: 'diff uses /\\.js$/' }]]]),
         failures: [],
+        uncheckedStepIndices: [],
       });
       jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({
         sessionId: 'sess-1', verificationOutcomes: [],
@@ -4501,7 +4751,9 @@ describe('ImplementerAgent', () => {
         overrides: Partial<PlanArtifact['plan']>, extraOptions = {}, refreshIndices = [0, 1],
       ) => {
         setupWithChanges();
-        stepSpecFidelityService.verifyAll.mockResolvedValue({ findingsPerStep: new Map(), failures: [] });
+        stepSpecFidelityService.verifyAll.mockResolvedValue({
+          findingsPerStep: new Map(), failures: [], uncheckedStepIndices: [],
+        });
         planStepVerificationService.run.mockResolvedValue({
           sessionId: undefined, summary: undefined, extraPassCount: 0,
         });
@@ -4574,7 +4826,7 @@ describe('ImplementerAgent', () => {
       setupWithChanges();
       const finding = { severity: 'error' as const, claim: '/\\.ts$/', deviation: 'diff uses /\\.js$/' };
       stepSpecFidelityService.verifyAll.mockResolvedValue({
-        findingsPerStep: new Map([[0, [finding, finding]]]), failures: [],
+        findingsPerStep: new Map([[0, [finding, finding]]]), failures: [], uncheckedStepIndices: [],
       });
       let refreshed: Map<number, string> | undefined;
       let getSuppressed: (() => number) | undefined;
@@ -4609,6 +4861,7 @@ describe('ImplementerAgent', () => {
       stepSpecFidelityService.verifyAll.mockResolvedValue({
         findingsPerStep: new Map([[0, []]]),
         failures: [{ category: 'provider', stepIndex: 0, cause: 'timeout' }],
+        uncheckedStepIndices: [],
       });
       jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({
         sessionId: 'sess-1', verificationOutcomes: [],
@@ -4630,6 +4883,7 @@ describe('ImplementerAgent', () => {
       stepSpecFidelityService.verifyAll.mockResolvedValue({
         findingsPerStep: new Map([[0, []]]),
         failures: [{ category: 'provider', stepIndex: 0, cause: 'timeout' }],
+        uncheckedStepIndices: [],
       });
       jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({
         sessionId: 'sess-1', verificationOutcomes: [],
@@ -4822,7 +5076,11 @@ describe('ImplementerAgent', () => {
             provide: StepSpecFidelityService,
             useValue: {
               run: jest.fn().mockResolvedValue([]),
-              verifyAll: jest.fn().mockResolvedValue({ findingsPerStep: new Map([[0, []]]), failures: [] }),
+              verifyAll: jest.fn().mockResolvedValue({
+                findingsPerStep: new Map([[0, []]]),
+                failures: [],
+                uncheckedStepIndices: [],
+              }),
             },
           },
           { provide: FigmaStageService, useValue: { resolveIfEnabled: jest.fn().mockResolvedValue(undefined) } },

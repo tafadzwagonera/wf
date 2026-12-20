@@ -75,9 +75,11 @@ import type {
 import { filterVerificationStepsForRepo, loadVerificationManifest, mergeVerificationSteps, normalizeTargetedStepCommand, type VerificationStep } from '../common/utils/verification-manifest';
 import { warnIfImplementationIncomplete } from './implementation-completion/completion-guard';
 import {
-  formatPhaseFailure, mergePhaseResults, narrowPlanToPhase, resolvePhaseScopes, type PhaseScope,
-  type PhaseStep,
+  buildSkippedPhaseResult, formatPhaseFailure, mergePhaseResults, narrowPlanToPhase, resolvePhaseScopes,
+  type PhaseScope, type PhaseStep,
 } from './implementation-phases/phase-plan';
+import { isPhaseSatisfied } from './implementation-phases/phase-satisfaction';
+import { listChangedFilesSince } from '../integrations/ai/adapters/shared-routing';
 import { AnthropicAgentAdapter } from '../integrations/ai/adapters/anthropic-agent.adapter';
 import { OpenAIAgentAdapter } from '../integrations/ai/adapters/openai-agent.adapter';
 import { ClaudeCliAdapter } from '../integrations/ai/adapters/claude-cli.adapter';
@@ -409,7 +411,14 @@ export class ImplementerAgent {
   private async runPhases(args: PhaseRunArgs): Promise<BackendRun> {
     const finished: string[] = [];
     const runs: PhaseRun[] = [];
-    for (const scope of args.scopes) {
+    for (const [index, scope] of args.scopes.entries()) {
+      const previous = index > 0 ? runs.at(-1) : undefined;
+      if (previous && await this.isPhaseAlreadySatisfied(args, scope, previous.baseline)) {
+        appendToLogFile('INFO', `implement.phase.skipped reason=already-satisfied label=${scope.phase.label}`, 'implement-phase');
+        runs.push({ result: buildSkippedPhaseResult(previous.result), baseline: previous.baseline });
+        finished.push(scope.phase.label);
+        continue;
+      }
       runs.push(await this.runPhase(args, scope, finished));
       finished.push(scope.phase.label);
     }
@@ -418,6 +427,23 @@ export class ImplementerAgent {
     const previous = runs.slice(0, -1).map(run => run.result);
     const merged = mergePhaseResults(previous, last.result);
     return { result: { ...merged, finishedPhases: finished }, baseline: runs[0].baseline };
+  }
+
+  private isPhaseAlreadySatisfied(args: PhaseRunArgs, scope: PhaseScope, baseline: PhaseRun['baseline']): Promise<boolean> {
+    const { repoDir } = args.options;
+    if (!repoDir) return Promise.resolve(false);
+    const cfg = this.configService.get<WfPlanStepVerificationConfig>('stages.implement.planStepVerification');
+    if (cfg?.enabled === false) return Promise.resolve(false);
+    const assessorTarget = this.resolveAssessorTarget(cfg);
+    const concurrency = this.resolveFidelityConcurrency(args.options, cfg);
+    return isPhaseSatisfied({
+      scope, repoDir, repoName: args.resolved.repoName,
+      affectedRepositories: args.planArtifact.plan.affectedRepositories ?? [],
+      listChangedFiles: dir => listChangedFilesSince(dir, baseline?.sha ?? 'HEAD'),
+      verifyAll: (steps, dir) => this.stepSpecFidelity.verifyAll(stripRepoNamePrefix(steps, dir), dir, {
+        baseRef: baseline?.sha, assessorTarget, concurrency,
+      }),
+    });
   }
 
   private async runPhase(args: PhaseRunArgs, scope: PhaseScope, finished: string[]): Promise<PhaseRun> {

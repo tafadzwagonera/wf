@@ -16,7 +16,8 @@ export type FakeClaudeMode
     | 'assessorProbe' | 'assessorRenumber' | 'assessorOmitOne' | 'assessorPullOutOfScope' | 'assessorSuperset'
     | 'assessorPartialOverlap' | 'intentFidelity'
     | 'planProblem' | 'planProblemMalformed' | 'planProblemNoChange' | 'untrackedFidelity' | 'interleavedToolResults' | 'fixOnFailure'
-    | 'editWithDiff' | 'bashEditWithDiff' | 'writeNestedTernary' | 'nestedTernaryThenFix';
+    | 'editWithDiff' | 'bashEditWithDiff' | 'writeNestedTernary' | 'nestedTernaryThenFix'
+    | 'phasesSatisfied' | 'phasesUnchanged' | 'phasesFinding' | 'phasesUnchecked' | 'phasesMalformed';
 
 export type PlanOverrides = {
   steps?: string[];
@@ -108,6 +109,14 @@ const respondAsAssessor = () => {
 const isAssessorPrompt = fullPrompt.includes('Index each step ONLY by its [Plan step N] tag');
 const respondAsImplementer = () => {
 let text = 'done';
+if (mode.startsWith('phases') && n === 1) {
+  fs.appendFileSync('src/a.ts', '// implemented\\n');
+  toolUse('Edit', 'src/a.ts');
+  if (mode !== 'phasesUnchanged') {
+    fs.appendFileSync('src/b.ts', '// implemented\\n');
+    toolUse('Edit', 'src/b.ts');
+  }
+}
 if (mode === 'planProblem' && n === 1) {
   fs.appendFileSync('src/a.ts', '// implemented\\n');
   toolUse('Edit', 'src/a.ts');
@@ -211,8 +220,22 @@ if (mode === 'declareAndEdit' && n === 2) {
 result(text);
 };
 const isFidelityPrompt = fullPrompt.includes('## Plan step') && fullPrompt.includes('## Your task');
-const usesFidelityStub = mode === 'intentFidelity' || mode === 'untrackedFidelity' || mode.startsWith('planProblem');
-if (usesFidelityStub && isFidelityPrompt) result('{"findings":[]}');
+const usesFidelityStub = mode === 'intentFidelity' || mode === 'untrackedFidelity' || mode.startsWith('planProblem')
+  || mode.startsWith('phases');
+const phaseFidelityReplies = {
+  phasesFinding: { claimCount: 1, findings: [{ severity: 'error', claim: 'claim', deviation: 'deviation' }] },
+  phasesUnchecked: { claimCount: 0, findings: [] },
+};
+const respondAsPhaseFidelity = () => {
+  if (mode === 'phasesMalformed') return result('not json');
+  emit({
+    type: 'result', subtype: 'success', is_error: false, result: '',
+    structured_output: phaseFidelityReplies[mode] ?? { claimCount: 1, findings: [] },
+    session_id: 's1', num_turns: 1,
+  });
+};
+if (mode.startsWith('phases') && isFidelityPrompt) respondAsPhaseFidelity();
+else if (usesFidelityStub && isFidelityPrompt) result('{"findings":[]}');
 else if ((mode.startsWith('assessor') || usesFidelityStub) && isAssessorPrompt) respondAsAssessor();
 else respondAsImplementer();
 `;

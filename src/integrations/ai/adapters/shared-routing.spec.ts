@@ -1,4 +1,7 @@
-import { buildPlanContext, buildImplementerRulesSection, resolveModelRouting, resolveProviderModel, buildTaskBrief, buildBehavioralContext, detectMechanicalTask, buildInitialUserPrompt, buildContinuationTaskBrief, resolveContinuationSkillFragment, resolveInitialUserPrompt, resolveLoadedSkillNames, parseNoChangeDeclarations, acceptNoChangeDeclarations, noChangeInstruction, continuationTail, stripRepoPrefix, isGlobPattern, parsePlanProblems, collectPlanProblems, planProblemInstruction, headlessOperationInstruction, formatRisksSection } from './shared-routing';
+import * as childProcess from 'node:child_process';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { buildPlanContext, buildImplementerRulesSection, resolveModelRouting, resolveProviderModel, buildTaskBrief, buildBehavioralContext, detectMechanicalTask, buildInitialUserPrompt, buildContinuationTaskBrief, resolveContinuationSkillFragment, resolveInitialUserPrompt, resolveLoadedSkillNames, parseNoChangeDeclarations, acceptNoChangeDeclarations, noChangeInstruction, continuationTail, stripRepoPrefix, isGlobPattern, parsePlanProblems, collectPlanProblems, planProblemInstruction, headlessOperationInstruction, formatRisksSection, listChangedFilesSince, listChangedFiles } from './shared-routing';
 import * as logFileWriter from '../../../common/logger/log-file-writer';
 import type { PlanProblem } from '../../../common/types/agent.schema';
 import { implementerDeleteOrphanRule, implementerSearchRule } from '../prompt-fragments';
@@ -6,6 +9,7 @@ import { normalizeFileEntries } from '../ai.service';
 import type { VerificationScript } from '../../../common/types/agent.schema';
 import type { ResolutionPlan } from '../ai.service';
 import { ConfigService } from '@nestjs/config';
+import { createTempDir } from '../../../common/testing/temp-dir';
 
 describe('normalizeFileEntries', () => {
   it('converts string entries to FileEntry with status found', () => {
@@ -1040,4 +1044,67 @@ describe('resolveLoadedSkillNames', () => {
   it('falls back to skillNames when allSkillNames is absent', () => {
     expect(resolveLoadedSkillNames({ skillNames: ['coding-style'] }, {})).toEqual(['coding-style']);
   });
+});
+
+describe('listChangedFilesSince', () => {
+  it('returns committed and untracked files since a base ref', async () => {
+    const dir = createTempDir('changed-files');
+    childProcess.execFileSync('git', ['init', '-q'], { cwd: dir, stdio: 'ignore' });
+    childProcess.execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+
+    fs.writeFileSync(path.join(dir, 'a.ts'), 'a');
+    childProcess.execFileSync('git', ['add', 'a.ts'], { cwd: dir, stdio: 'ignore' });
+    childProcess.execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'a'], { cwd: dir, stdio: 'ignore' });
+
+    const baseSha = childProcess.execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir }).toString().trim();
+
+    fs.writeFileSync(path.join(dir, 'b.ts'), 'b');
+    childProcess.execFileSync('git', ['add', 'b.ts'], { cwd: dir, stdio: 'ignore' });
+    childProcess.execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'b'], { cwd: dir, stdio: 'ignore' });
+
+    fs.writeFileSync(path.join(dir, 'c.ts'), 'c');
+
+    const result = await listChangedFilesSince(dir, baseSha);
+    expect(result).toEqual(new Set(['b.ts', 'c.ts']));
+  });
+
+  it('listChangedFiles still returns only untracked files against HEAD', async () => {
+    const dir = createTempDir('changed-files');
+    childProcess.execFileSync('git', ['init', '-q'], { cwd: dir, stdio: 'ignore' });
+    childProcess.execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+
+    fs.writeFileSync(path.join(dir, 'a.ts'), 'a');
+    childProcess.execFileSync('git', ['add', 'a.ts'], { cwd: dir, stdio: 'ignore' });
+    childProcess.execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'a'], { cwd: dir, stdio: 'ignore' });
+
+    fs.writeFileSync(path.join(dir, 'b.ts'), 'b');
+    childProcess.execFileSync('git', ['add', 'b.ts'], { cwd: dir, stdio: 'ignore' });
+    childProcess.execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'b'], { cwd: dir, stdio: 'ignore' });
+
+    fs.writeFileSync(path.join(dir, 'c.ts'), 'c');
+
+    const result = await listChangedFiles(dir);
+    expect(result).toEqual(new Set(['c.ts']));
+  });
+
+  it('returns undefined when baseRef is invalid', async () => {
+    const dir = createTempDir('changed-files');
+    childProcess.execFileSync('git', ['init', '-q'], { cwd: dir, stdio: 'ignore' });
+    childProcess.execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: dir, stdio: 'ignore' });
+
+    fs.writeFileSync(path.join(dir, 'a.ts'), 'a');
+    childProcess.execFileSync('git', ['add', 'a.ts'], { cwd: dir, stdio: 'ignore' });
+    childProcess.execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'a'], { cwd: dir, stdio: 'ignore' });
+
+    fs.writeFileSync(path.join(dir, 'b.ts'), 'b');
+    childProcess.execFileSync('git', ['add', 'b.ts'], { cwd: dir, stdio: 'ignore' });
+    childProcess.execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'b'], { cwd: dir, stdio: 'ignore' });
+
+    fs.writeFileSync(path.join(dir, 'c.ts'), 'c');
+
+    const result = await listChangedFilesSince(dir, 'not-a-ref');
+    expect(result).toBeUndefined();
+  });
+
+  afterEach(() => jest.restoreAllMocks());
 });

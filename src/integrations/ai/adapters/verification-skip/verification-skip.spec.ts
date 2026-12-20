@@ -67,7 +67,6 @@ describe('verification skip cache', () => {
       const reused = await cache.tryReuse({ repoDir, scriptIds });
 
       expect(reused).toBeUndefined();
-      expect(cache.lastGreenSignature(repoDir)).toBeUndefined();
       expect(getChangeSignature.mock.calls).toHaveLength(0);
     });
 
@@ -90,7 +89,6 @@ describe('verification skip cache', () => {
       const reused = await cache.tryReuse({ repoDir, scriptIds });
 
       expect(reused).toBeUndefined();
-      expect(cache.lastGreenSignature(repoDir)).toBeUndefined();
       expect(getChangeSignature.mock.calls).toHaveLength(0);
     });
 
@@ -157,28 +155,6 @@ describe('verification skip cache', () => {
 
       expect(reused).toBeUndefined();
       expect(getChangeSignature.mock.calls).toHaveLength(0);
-    });
-  });
-
-  describe('lastGreenSignature', () => {
-    it('lastGreenSignature is undefined before the first green pass', async () => {
-      const getChangeSignature = jest.fn().mockResolvedValue('sig-a');
-      const cache = createVerificationSkipCache({ getChangeSignature });
-      const repoDir = os.tmpdir();
-
-      expect(cache.lastGreenSignature(repoDir)).toBeUndefined();
-
-      const scriptIds = ['lint'] as const;
-      const passedOutcome: VerificationOutcome = {
-        id: 'lint',
-        command: 'yarn eslint',
-        policy: 'enforced',
-        status: 'passed',
-      };
-      await cache.remember({ repoDir, scriptIds, outcomes: [passedOutcome] });
-      expect(getChangeSignature.mock.calls).toHaveLength(1);
-
-      expect(cache.lastGreenSignature(repoDir)).toBe('sig-a');
     });
   });
 });

@@ -40,7 +40,7 @@ describe('StepSpecFidelityService', () => {
   describe('run()', () => {
     it('returns empty findings with no failure when diff is whitespace only', async () => {
       const result = await service.run({ stepText: 'step', diff: '   ' });
-      expect(result).toEqual({ findings: [] });
+      expect(result).toEqual({ findings: [], claimCount: 0 });
       expect(mockAiExecute).not.toHaveBeenCalled();
     });
 
@@ -133,9 +133,37 @@ describe('StepSpecFidelityService', () => {
     });
   });
 
+  describe('claimCount', () => {
+    const steps = [{ index: 0, text: 'Update src/a.ts' }];
+    const verifyOne = () => service.verifyAll(steps, '/repo', { baseRef: 'base', concurrency: 1 });
+
+    it.each([
+      ['two claims were checked', '{"claimCount":2,"findings":[]}', []],
+      ['zero claims were checked', '{"claimCount":0,"findings":[]}', [0]],
+      ['the count is missing', '{"findings":[]}', [0]],
+    ])('reports unchecked steps when %s', async (_name, content, expected) => {
+      mockAiExecute.mockResolvedValue({ content });
+      const result = await verifyOne();
+      expect(mockAiExecute).toHaveBeenCalledTimes(1);
+      const call = mockAiExecute.mock.calls[0][0];
+      expect(call.prompt).toContain('claimCount');
+      expect(call.structuredOutput.schema.required).toContain('claimCount');
+      expect(result.uncheckedStepIndices).toEqual(expected);
+      expect(result.failures).toEqual([]);
+    });
+
+    it('reports the step as unchecked without calling the AI when the diff is empty', async () => {
+      mockGitService.getDiffFromRef.mockResolvedValue('');
+      const result = await verifyOne();
+      expect(mockGitService.getDiffFromRef).toHaveBeenCalledTimes(1);
+      expect(result.uncheckedStepIndices).toEqual([0]);
+      expect(mockAiExecute).not.toHaveBeenCalled();
+    });
+  });
+
   describe('verifyAll()', () => {
     it('forwards each step intent to run()', async () => {
-      const runSpy = jest.spyOn(service, 'run').mockResolvedValue({ findings: [] });
+      const runSpy = jest.spyOn(service, 'run').mockResolvedValue({ findings: [], claimCount: 1 });
       await service.verifyAll([{ index: 0, text: 'step-a', intent: 'goal' }], '/repo', { concurrency: 1 });
       expect(runSpy).toHaveBeenCalledTimes(1);
       expect(runSpy.mock.calls[0][0].intent).toBe('goal');
@@ -508,7 +536,7 @@ describe('StepSpecFidelityService', () => {
 
     it('includes the JSON output shape instruction', () => {
       const prompt = buildSpecFidelityPrompt({ stepText: 'step', diff: 'diff' });
-      expect(prompt).toContain('{"findings":[');
+      expect(prompt).toContain('{"claimCount":');
     });
 
     it('adds an Intent section with the downgrade rule when an intent is given', () => {
@@ -552,7 +580,9 @@ describe('StepSpecFidelityService', () => {
         .replace(/\n\nThe implementer reported this step as wrong[\s\S]*$/, '');
       expect(stripped).toBe(prompt);
       expect(prompt.startsWith('## Plan step\n\nstep\n\n## Changed files diff\n\ndiff\n\n## Your task\n\n')).toBe(true);
-      expect(prompt.endsWith('Return {"findings":[]} when there are no deviations.')).toBe(true);
+      expect(prompt.endsWith(
+        'Return {"claimCount":<n>,"findings":[]} when there are no deviations; claimCount is 0 when the step makes no literal claim.',
+      )).toBe(true);
       expect(prompt).not.toContain('Implementer reported');
     });
 
@@ -569,6 +599,7 @@ describe('StepSpecFidelityService', () => {
       expect((stepFidelityResponseJsonSchema as Record<string, unknown>).type).toBe('object');
       expect((stepFidelityResponseJsonSchema as Record<string, unknown>).additionalProperties).toBe(false);
       expect((stepFidelityResponseJsonSchema as Record<string, unknown>).required).toContain('findings');
+      expect((stepFidelityResponseJsonSchema as Record<string, unknown>).required).toContain('claimCount');
     });
 
     it('has finding items with all three properties required and no propertyNames keyword', () => {

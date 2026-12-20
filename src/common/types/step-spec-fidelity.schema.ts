@@ -7,14 +7,16 @@ export const stepFidelityFindingSchema = z.object({
 });
 
 export const stepFidelityResponseSchema = z.object({
+  claimCount: z.number().int().nonnegative().default(0),
   findings: z.array(stepFidelityFindingSchema),
 });
 
 export const stepFidelityResponseJsonSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['findings'],
+  required: ['claimCount', 'findings'],
   properties: {
+    claimCount: { type: 'integer' },
     findings: {
       type: 'array',
       items: {
@@ -44,4 +46,5 @@ export interface StepFidelityFailure {
 export interface StepFidelityVerificationResult {
   findingsPerStep: Map<number, StepFidelityFinding[]>;
   failures: StepFidelityFailure[];
+  uncheckedStepIndices: number[];
 }

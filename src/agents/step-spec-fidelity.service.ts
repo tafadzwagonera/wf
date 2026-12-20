@@ -48,7 +48,7 @@ export interface StepSpecFidelityRunParams {
   backend?: WfBackendMode;
 }
 
-type RunResult = { findings: StepFidelityFinding[]; failure?: StepFidelityFailure };
+type RunResult = { findings: StepFidelityFinding[]; claimCount: number; failure?: StepFidelityFailure };
 
 const fidelityTaskInstructions = [
   'Extract every LITERAL, CONCRETE claim the plan step makes — claims that can be proven or',
@@ -71,9 +71,9 @@ const fidelityTaskInstructions = [
   '  - Steps whose content is "run tests" or "commit" — those are not verifiable from a diff',
   '',
   'Return ONLY valid JSON:',
-  '{"findings":[{"severity":"error","claim":"<exact literal>","deviation":"<what diff shows or lacks>"}]}',
+  '{"claimCount":<number of literal claims you extracted and checked>,"findings":[{"severity":"error","claim":"<exact literal>","deviation":"<what diff shows or lacks>"}]}',
   '',
-  'Return {"findings":[]} when there are no deviations.',
+  'Return {"claimCount":<n>,"findings":[]} when there are no deviations; claimCount is 0 when the step makes no literal claim.',
 ].join('\n');
 
 const EVIDENCE_GAP_NOTE = [
@@ -199,7 +199,7 @@ export class StepSpecFidelityService {
   }
 
   private createVerificationResult(steps: AssessableStep[]): StepFidelityVerificationResult {
-    return { findingsPerStep: new Map(steps.map(step => [step.index, []])), failures: [] };
+    return { findingsPerStep: new Map(steps.map(step => [step.index, []])), failures: [], uncheckedStepIndices: [] };
   }
 
   private async processSteps(
@@ -224,6 +224,7 @@ export class StepSpecFidelityService {
   private mergeRuns(steps: AssessableStep[], runs: RunResult[], result: StepFidelityVerificationResult): void {
     for (const [i, step] of steps.entries()) {
       result.findingsPerStep.set(step.index, runs[i].findings);
+      if (runs[i].claimCount === 0) result.uncheckedStepIndices.push(step.index);
       if (runs[i].failure) {
         result.failures.push({ ...runs[i].failure, stepIndex: step.index });
       }
@@ -231,7 +232,7 @@ export class StepSpecFidelityService {
   }
 
   async run(params: StepSpecFidelityRunParams): Promise<RunResult> {
-    if (!params.diff.trim()) return { findings: [] };
+    if (!params.diff.trim()) return { findings: [], claimCount: 0 };
     try {
       const res = await this.aiService.execute({
         prompt: buildSpecFidelityPrompt(params),
@@ -242,15 +243,16 @@ export class StepSpecFidelityService {
       });
       return this.parseAndReturn(res.content);
     } catch (e) {
-      return { findings: [], failure: { category: 'provider', cause: this.extractCause(e) } };
+      return { findings: [], claimCount: 0, failure: { category: 'provider', cause: this.extractCause(e) } };
     }
   }
 
   private parseAndReturn(content: string): RunResult {
     try {
-      return { findings: stepFidelityResponseSchema.parse(parseJsonResponse(content)).findings };
+      const { findings, claimCount } = stepFidelityResponseSchema.parse(parseJsonResponse(content));
+      return { findings, claimCount };
     } catch (e) {
-      return { findings: [], failure: { category: 'response', cause: this.extractCause(e) } };
+      return { findings: [], claimCount: 0, failure: { category: 'response', cause: this.extractCause(e) } };
     }
   }
 

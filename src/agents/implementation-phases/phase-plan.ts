@@ -87,6 +87,11 @@ export const mergePhaseResults = (
   };
 };
 
+export const buildSkippedPhaseResult = (previous: ImplementationResult): ImplementationResult => {
+  const { stepVerification: _stepVerification, ...rest } = previous;
+  return { ...rest, hasChanges: false, verificationOutcomes: [], planProblems: [], passCount: 0 };
+};
+
 export const formatPhaseFailure = (
   options: { phase: PlanPhase; cause: string; finished: string[]; planPath: string; repoName?: string },
 ): string => {
@@ -94,5 +99,5 @@ export const formatPhaseFailure = (
   const repoFlag = options.repoName ? ` -r ${options.repoName}` : '';
   return `Phase "${options.phase.label}" did not finish: ${options.cause}. Finished phases: ${finished}. `
     + `Fix the problem and re-run \`wf issue:implement ${options.planPath}${repoFlag}\` to resume; `
-    + 'finished edits stay in the tree and re-running repeats earlier phases.';
+    + 'finished edits stay in the tree and re-running repeats earlier phases unless they are already satisfied.';
 };
