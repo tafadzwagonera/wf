@@ -848,6 +848,59 @@ describe('ImplementerAgent', () => {
 
       expect(result.type === 'implementation' && result.hasChanges).toBe(true);
     });
+
+    it('passes a getChangeSignature closure bound to options.repoDir to generateAndVerify', async () => {
+      const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockResolvedValue({ sessionId: 'test', verificationOutcomes: [] });
+      gitService.getChangeSignature.mockResolvedValue('sig-1');
+
+      await runImplement();
+      const { getChangeSignature } = adapterSpy.mock.calls[0][0] as { getChangeSignature?: () => Promise<string> };
+      gitService.getChangeSignature.mockClear();
+
+      expect(getChangeSignature).toEqual(expect.any(Function));
+      expect(await getChangeSignature?.()).toBe('sig-1');
+      expect(gitService.getChangeSignature.mock.calls.at(-1)).toEqual(['/tmp/repo-a']);
+    });
+
+    it('passes one verificationSkipCache shared by every generateAndVerify call of a run', async () => {
+      const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockResolvedValue({ sessionId: 'test', verificationOutcomes: [] });
+      gitService.getChangeSignature.mockResolvedValue('sig-1');
+
+      await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
+        trackerName: 'jira',
+        repoDir: '/tmp/repo-a',
+        silent: true,
+      });
+
+      expect(adapterSpy.mock.calls.length).toBeGreaterThan(0);
+      const firstCache = (adapterSpy.mock.calls[0][0] as any).verificationSkipCache;
+      expect(firstCache).toBeDefined();
+      for (const call of adapterSpy.mock.calls) {
+        expect((call[0] as any).verificationSkipCache).toBe(firstCache);
+      }
+    });
+
+    it('creates a fresh verificationSkipCache for each execute run', async () => {
+      const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockResolvedValue({ sessionId: 'test', verificationOutcomes: [] });
+      gitService.getChangeSignature.mockResolvedValue('sig-1');
+
+      const plan = buildPlan({ affectedFiles: ['repo-a/src/example.ts'] });
+      const options = { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true };
+
+      await agent.execute(ticketArtifact, plan, options);
+      const firstRunCache = (adapterSpy.mock.calls[0][0] as any).verificationSkipCache;
+
+      adapterSpy.mockClear();
+      await agent.execute(ticketArtifact, plan, options);
+      const secondRunCache = (adapterSpy.mock.calls[0][0] as any).verificationSkipCache;
+
+      expect(firstRunCache).toBeDefined();
+      expect(secondRunCache).toBeDefined();
+      expect(firstRunCache).not.toBe(secondRunCache);
+    });
   });
 
   describe('commit policy enforcement', () => {
@@ -4867,6 +4920,65 @@ describe('ImplementerAgent', () => {
       await agent.execute(ticketArtifact, singleRepoPlan(), options);
 
       expect(offsetOfCall(spy, 1)).toBe(0);
+    });
+  });
+
+  describe('verification skip cache', () => {
+    beforeEach(() => {
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+    });
+
+    it('a two-phase execute with an unchanged working tree reuses the first phase outcomes in the second phase', async () => {
+      const passedOutcome = {
+        id: 'lint',
+        command: 'yarn lint',
+        policy: 'enforced' as const,
+        status: 'passed' as const,
+      };
+      const spy = jest
+        .spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockResolvedValue({ sessionId: undefined, verificationOutcomes: [passedOutcome] });
+
+      const plan = buildPlan({ affectedFiles: ['repo-a/src/example.ts'] });
+      const opts = { trackerName: 'jira' as const, repoDir: '/tmp/repo-a' };
+      const resolved = { repoName: 'repo-a', repoDir: '/tmp/repo-a', repoFiles: [], contextFiles: [] };
+
+      await agent.execute(ticketArtifact, plan, opts);
+      spy.mockClear();
+      gitService.getChangeSignature.mockClear();
+
+      await (agent as any).executeBackendAdapter(ticketArtifact, plan, opts, resolved);
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(gitService.getChangeSignature.mock.calls).toHaveLength(0);
+    });
+
+    it('a two-phase execute with a changed working tree reruns verification in the second phase', async () => {
+      const passedOutcome = {
+        id: 'lint',
+        command: 'yarn lint',
+        policy: 'enforced' as const,
+        status: 'passed' as const,
+      };
+      const spy = jest
+        .spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockResolvedValue({ sessionId: undefined, verificationOutcomes: [passedOutcome] });
+
+      gitService.getChangeSignature
+        .mockResolvedValueOnce('sig-a')
+        .mockResolvedValueOnce('sig-b');
+
+      const plan = buildPlan({ affectedFiles: ['repo-a/src/example.ts'] });
+      const opts = { trackerName: 'jira' as const, repoDir: '/tmp/repo-a' };
+      const resolved = { repoName: 'repo-a', repoDir: '/tmp/repo-a', repoFiles: [], contextFiles: [] };
+
+      await agent.execute(ticketArtifact, plan, opts);
+      spy.mockClear();
+
+      await (agent as any).executeBackendAdapter(ticketArtifact, plan, opts, resolved);
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(gitService.getChangeSignature.mock.calls).toHaveLength(2);
     });
   });
 });

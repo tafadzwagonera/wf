@@ -6,6 +6,7 @@ import type { CodeIssue } from './review.schema';
 import { designConformanceFindingSchema } from './design-conformance.schema';
 import type { verificationOutcomeSchema } from './verification.schema';
 import type { StageRecordEntry } from './session.schema';
+import type { VerificationSkipCache } from '../../integrations/ai/adapters/verification-skip/verification-skip';
 
 export const verificationScriptSchema = z.object({
   id: z.string(),
@@ -228,6 +229,8 @@ export type ImplementerBackend = {
     figmaContextSection?: string;
     uiDesignScreenshotPaths?: string[];
     verificationPassOffset?: number;
+    getChangeSignature?: () => Promise<string>;
+    verificationSkipCache?: VerificationSkipCache;
   }): Promise<{
     sessionId?: string;
     verificationOutcomes: VerificationOutcome[];

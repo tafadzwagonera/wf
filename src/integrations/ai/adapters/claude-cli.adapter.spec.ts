@@ -10,6 +10,10 @@ import * as cliRunner from './claude-cli-runner';
 import * as skillContent from '../../../skills/skill-content';
 import { STALL_THRESHOLD, runProgrammaticVerification } from './verification-report';
 import { runStyleCheck } from '../../../common/style-check/style-check-runner';
+import { GitError } from '../../../common/errors/app.error';
+import { createStallTracker, DEFAULT_STALL_WINDOW } from '../../../common/stall/stall-tracker';
+import { createVerificationSkipCache } from './verification-skip/verification-skip';
+import type { VerificationOutcome } from '../../../common/types/agent.schema';
 
 jest.mock('@anthropic-ai/claude-agent-sdk', () => ({ __esModule: true }));
 jest.mock('./claude-cli-runner');
@@ -2038,7 +2042,7 @@ describe('ClaudeCliAdapter', () => {
       const createFixState = (overrides: Record<string, unknown>) => ({
         outcomes: [], codeFailures: [styleFail], sessionId: 's1',
         failureHistory: {}, stalled: 0, readOnly: 0, passNumber: 1,
-        exhausted: false, ...overrides,
+        exhausted: false, changeTracker: createStallTracker({ window: DEFAULT_STALL_WINDOW }), ...overrides,
       });
       const styleCheck = { enabled: true };
       const findingsFail = (findingCount: number) => ({ ...styleFail, findingCount });
@@ -2059,6 +2063,229 @@ describe('ClaudeCliAdapter', () => {
         expect(mockRunStyleCheck).toHaveBeenCalledTimes(1);
         expect(mockRunStyleCheck.mock.calls[0][0]).toMatchObject({ repoDir: os.tmpdir(), config: styleCheck });
       });
+    });
+  });
+
+  describe('verification-fix change-signature stall', () => {
+    const lintScript = {
+      id: 'lint', name: 'Lint', command: 'lint', policy: 'enforced' as const, aliases: [],
+    };
+    const failingOutcome = (findingCount: number) => [{
+      id: 'lint', command: 'lint', policy: 'enforced' as const,
+      status: 'failed' as const, output: 'a.ts:1 bad', findingCount,
+    }];
+    const mockPresenter = {
+      agentLine: jest.fn(), accent: jest.fn(), section: jest.fn(), note: jest.fn(),
+      progress: jest.fn(), printValue: jest.fn(), blank: jest.fn(), outcome: jest.fn(),
+    };
+    const noteMessages = (): string[] => mockPresenter.note.mock.calls.map(call => String(call[1]));
+
+    const setup = async (decreasingFindingCounts: number[] = [], configOverrides: Record<string, unknown> = {}) => {
+      mockRunProgrammaticVerification.mockResolvedValue(failingOutcome(5));
+      for (const count of decreasingFindingCounts) {
+        mockRunProgrammaticVerification.mockResolvedValueOnce(failingOutcome(count));
+      }
+      const adapter = new ClaudeCliAdapter(
+        createMockConfigService(configOverrides) as unknown as ConfigService,
+        mockPresenter as unknown as CliPresenter,
+      );
+      const state = await (adapter as any).initVerificationFixState(
+        { verificationScripts: [lintScript], repoDir: os.tmpdir() }, 's1',
+      );
+      const applyFix = (getChangeSignature?: () => Promise<string>) =>
+        (adapter as any).applySuccessfulFix([lintScript], os.tmpdir(), state, getChangeSignature);
+      return { state, applyFix };
+    };
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('exhausts the loop when the change signature repeats', async () => {
+      const getChangeSignature = jest.fn().mockResolvedValue('sig-a');
+      const { state, applyFix } = await setup();
+
+      await applyFix(getChangeSignature);
+      expect(state.exhausted).toBe(false);
+      await applyFix(getChangeSignature);
+
+      expect(state.exhausted).toBe(true);
+      expect(noteMessages().some(message => message.includes('verification.stalled reason=identical-snapshot window=[')))
+        .toBe(true);
+      expect(getChangeSignature.mock.calls).toHaveLength(2);
+    });
+
+    it('keeps going when the change signature changes', async () => {
+      const getChangeSignature = jest.fn()
+        .mockResolvedValueOnce('sig-a').mockResolvedValueOnce('sig-b').mockResolvedValueOnce('sig-c');
+      const { state, applyFix } = await setup([5, 4, 3, 2]);
+
+      await applyFix(getChangeSignature);
+      await applyFix(getChangeSignature);
+      await applyFix(getChangeSignature);
+
+      expect(state.exhausted).toBe(false);
+      expect(noteMessages().some(message => message.includes('reason=identical-snapshot'))).toBe(false);
+      expect(getChangeSignature.mock.calls).toHaveLength(3);
+    });
+
+    it("keeps today's behaviour when getChangeSignature is absent", async () => {
+      const { state, applyFix } = await setup([], { 'stages.implement.stallThresholdForVerificationFix': 5 });
+
+      await applyFix();
+      await applyFix();
+      await applyFix();
+
+      expect(state.exhausted).toBe(false);
+      expect(noteMessages().some(message => message.includes('verification.stalled'))).toBe(false);
+    });
+
+    it('ignores a flat failure count below the configured threshold when signatures change', async () => {
+      const getChangeSignature = jest.fn()
+        .mockResolvedValueOnce('sig-a').mockResolvedValueOnce('sig-b').mockResolvedValueOnce('sig-c');
+      const { state, applyFix } = await setup([], { 'stages.implement.stallThresholdForVerificationFix': 5 });
+
+      await applyFix(getChangeSignature);
+      await applyFix(getChangeSignature);
+      await applyFix(getChangeSignature);
+
+      expect(state.exhausted).toBe(false);
+      expect(noteMessages().some(message => message.includes('verification.stalled'))).toBe(false);
+      expect(getChangeSignature.mock.calls).toHaveLength(3);
+    });
+
+    it('falls back when getChangeSignature rejects', async () => {
+      const getChangeSignature = jest.fn().mockRejectedValue(new GitError('boom'));
+      const { state, applyFix } = await setup();
+
+      await applyFix(getChangeSignature);
+      await applyFix(getChangeSignature);
+
+      expect(state.exhausted).toBe(false);
+      expect(noteMessages().some(message => message.includes('verification.change-signature.failed'))).toBe(true);
+      expect(getChangeSignature.mock.calls).toHaveLength(2);
+    });
+  });
+
+  describe('verification skip on unchanged signature', () => {
+    const lintScript = {
+      id: 'lint', name: 'Lint', command: 'lint', policy: 'enforced' as const, aliases: [],
+    };
+    const passedOutcome: VerificationOutcome = {
+      id: 'lint', command: 'lint', policy: 'enforced' as const, status: 'passed' as const,
+    };
+    const mockPresenter = {
+      agentLine: jest.fn(), accent: jest.fn(), section: jest.fn(), note: jest.fn(),
+      progress: jest.fn(), printValue: jest.fn(), blank: jest.fn(), outcome: jest.fn(),
+    };
+    const noteMessages = (): string[] => mockPresenter.note.mock.calls.map(call => String(call[1]));
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('skips the second pass on an unchanged tree', async () => {
+      const getChangeSignature = jest.fn().mockResolvedValue('sig-a');
+      const cache = createVerificationSkipCache({ getChangeSignature });
+      mockRunProgrammaticVerification.mockResolvedValue([passedOutcome]);
+      const adapter = new ClaudeCliAdapter(
+        createMockConfigService() as unknown as ConfigService,
+        mockPresenter as unknown as CliPresenter,
+      );
+
+      const p = {
+        verificationScripts: [lintScript],
+        repoDir: os.tmpdir(),
+        verificationSkipCache: cache,
+      };
+      const state = await (adapter as any).initVerificationFixState(p, 's1');
+      await (adapter as any).applySuccessfulFix([lintScript], os.tmpdir(), state, undefined, cache);
+      mockRunProgrammaticVerification.mockClear();
+      getChangeSignature.mockClear();
+
+      await (adapter as any).applySuccessfulFix([lintScript], os.tmpdir(), state, undefined, cache);
+
+      expect(mockRunProgrammaticVerification.mock.calls).toHaveLength(0);
+      expect(noteMessages().some(message => message.includes('verification.skipped reason=unchanged-signature pass=2')))
+        .toBe(true);
+      expect(getChangeSignature.mock.calls).toHaveLength(1);
+    });
+
+    it('runs again when the tree changed', async () => {
+      const getChangeSignature = jest.fn()
+        .mockResolvedValueOnce('sig-a')
+        .mockResolvedValueOnce('sig-b')
+        .mockResolvedValueOnce('sig-b')
+        .mockResolvedValueOnce('sig-c');
+      const cache = createVerificationSkipCache({ getChangeSignature });
+      mockRunProgrammaticVerification.mockResolvedValue([passedOutcome]);
+      const adapter = new ClaudeCliAdapter(
+        createMockConfigService() as unknown as ConfigService,
+        mockPresenter as unknown as CliPresenter,
+      );
+
+      const p = {
+        verificationScripts: [lintScript],
+        repoDir: os.tmpdir(),
+        verificationSkipCache: cache,
+      };
+      const state = await (adapter as any).initVerificationFixState(p, 's1');
+      await (adapter as any).applySuccessfulFix([lintScript], os.tmpdir(), state, undefined, cache);
+      mockRunProgrammaticVerification.mockClear();
+      getChangeSignature.mockClear();
+
+      await (adapter as any).applySuccessfulFix([lintScript], os.tmpdir(), state, undefined, cache);
+
+      expect(mockRunProgrammaticVerification.mock.calls).toHaveLength(1);
+      expect(getChangeSignature.mock.calls).toHaveLength(2);
+    });
+
+    it('runs again after a failed pass', async () => {
+      const getChangeSignature = jest.fn().mockResolvedValue('sig-a');
+      const cache = createVerificationSkipCache({ getChangeSignature });
+      const failedOutcome: VerificationOutcome = {
+        id: 'lint', command: 'lint', policy: 'enforced' as const, status: 'failed' as const,
+      };
+      mockRunProgrammaticVerification.mockResolvedValueOnce([failedOutcome])
+        .mockResolvedValueOnce([passedOutcome])
+        .mockResolvedValueOnce([passedOutcome]);
+      const adapter = new ClaudeCliAdapter(
+        createMockConfigService() as unknown as ConfigService,
+        mockPresenter as unknown as CliPresenter,
+      );
+
+      const p = {
+        verificationScripts: [lintScript],
+        repoDir: os.tmpdir(),
+        verificationSkipCache: cache,
+      };
+      const state = await (adapter as any).initVerificationFixState(p, 's1');
+      await (adapter as any).applySuccessfulFix([lintScript], os.tmpdir(), state, undefined, cache);
+      mockRunProgrammaticVerification.mockClear();
+      getChangeSignature.mockClear();
+
+      await (adapter as any).applySuccessfulFix([lintScript], os.tmpdir(), state, undefined, cache);
+
+      expect(mockRunProgrammaticVerification.mock.calls).toHaveLength(0);
+      expect(getChangeSignature.mock.calls).toHaveLength(1);
+    });
+
+    it('behaves as today without a cache', async () => {
+      const getChangeSignature = jest.fn().mockResolvedValue('sig-a');
+      mockRunProgrammaticVerification.mockResolvedValue([passedOutcome]);
+      const adapter = new ClaudeCliAdapter(
+        createMockConfigService() as unknown as ConfigService,
+        mockPresenter as unknown as CliPresenter,
+      );
+
+      const p = {
+        verificationScripts: [lintScript],
+        repoDir: os.tmpdir(),
+      };
+      const state = await (adapter as any).initVerificationFixState(p, 's1');
+      await (adapter as any).applySuccessfulFix([lintScript], os.tmpdir(), state, undefined, undefined);
+      mockRunProgrammaticVerification.mockClear();
+
+      await (adapter as any).applySuccessfulFix([lintScript], os.tmpdir(), state, undefined, undefined);
+
+      expect(mockRunProgrammaticVerification.mock.calls).toHaveLength(1);
+      expect(getChangeSignature.mock.calls).toHaveLength(0);
     });
   });
 });

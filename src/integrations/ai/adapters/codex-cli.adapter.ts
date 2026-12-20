@@ -15,6 +15,7 @@ import type {
   VerificationScript,
   VerificationOutcome,
 } from '../../../common/types/agent.schema';
+import type { VerificationSkipCache } from './verification-skip/verification-skip';
 import { DEFAULT_OPENAI_MODEL, DEFAULT_OPENAI_MECHANICAL_MODEL, resolveModelRouting, resolveProviderModel, discoverChangedFiles, redGreenWorkflowInstruction, collectPlanProblems, planProblemInstruction, buildTaskBrief, resolveLoadedSkillNames } from './shared-routing';
 import { buildSystemPrompt } from './anthropic-agent.adapter';
 import { formatUiDesignScreenshotPathsPromptSection } from '../prompt-fragments';
@@ -23,8 +24,9 @@ import { assertCodexCliAvailable, buildCodexCliArgs, CLI_INACTIVITY_TIMEOUT_MS, 
 import {
   printVerificationReport, getEnforcedFailures,
   advanceVerificationStall, buildVerificationFixPrompt, runProgrammaticVerification, type FailureSetHistory,
-  partitionFailures, STALL_THRESHOLD,
+  countFailureUnits, partitionFailures, STALL_THRESHOLD,
 } from './verification-report';
+import { createStallTracker, DEFAULT_STALL_WINDOW, type StallTracker } from '../../../common/stall/stall-tracker';
 import { appendStyleCheckAfterPolicy } from './style-check-verification';
 import type { WfStyleCheckConfig } from '../../../common/types/config.schema';
 import { logFileSummary } from './file-summary';
@@ -49,6 +51,8 @@ type GenerateAndVerifyParams = {
   figmaContextSection?: string;
   uiDesignScreenshotPaths?: string[];
   verificationPassOffset?: number;
+  getChangeSignature?: () => Promise<string>;
+  verificationSkipCache?: VerificationSkipCache;
 };
 
 type CodexSessionResult = {
@@ -379,6 +383,7 @@ interface VerificationFixState {
   passNumber: number;
   exhausted: boolean;
   lastText: string;
+  changeTracker: StallTracker;
 }
 
 @Injectable()
@@ -471,20 +476,39 @@ export class CodexCliAdapter implements ImplementerBackend {
     return { sessionId, wrote, finalMessageText };
   }
 
+  private logSkippedCommandFailures(commandFailures: VerificationOutcome[]): void {
+    for (const cf of commandFailures) {
+      this.presenter.progress(`    [${CODEX_ADAPTER_LABEL}] Skipping unfixable command: ${cf.command}`);
+    }
+  }
+
+  private async tryReuseVerification(
+    repoDir: string, scriptIds: readonly string[], passNumber: number, verificationSkipCache?: VerificationSkipCache,
+  ): Promise<{ outcomes: VerificationOutcome[]; codeFailures: VerificationOutcome[] } | undefined> {
+    const reused = await verificationSkipCache?.tryReuse({ repoDir, scriptIds });
+    if (!reused) return undefined;
+    this.presenter.note('info', `\n  [${CODEX_ADAPTER_LABEL}] verification.skipped reason=unchanged-signature pass=${passNumber}`, 0);
+    const { codeFailures, commandFailures } = partitionFailures(getEnforcedFailures(reused));
+    this.logSkippedCommandFailures(commandFailures);
+    return { outcomes: reused, codeFailures };
+  }
+
   private async evaluateVerificationPass(
-    scripts: VerificationScript[], repoDir: string, passNumber: number,
+    scripts: VerificationScript[], repoDir: string, passNumber: number, verificationSkipCache?: VerificationSkipCache,
   ): Promise<{ outcomes: VerificationOutcome[]; codeFailures: VerificationOutcome[] }> {
     this.presenter.section(`\n  Running verification (pass ${passNumber})...`);
+    const scriptIds = scripts.map(s => s.id) as readonly string[];
+    const reused = await this.tryReuseVerification(repoDir, scriptIds, passNumber, verificationSkipCache);
+    if (reused) return reused;
     const outcomes = await appendStyleCheckAfterPolicy({
       outcomes: await runProgrammaticVerification(scripts, repoDir, this.presenter),
       repoDir,
       config: this.configService.get<WfStyleCheckConfig>('stages.implement.styleCheck'),
       presenter: this.presenter,
     });
+    await verificationSkipCache?.remember({ repoDir, scriptIds, outcomes });
     const { codeFailures, commandFailures } = partitionFailures(getEnforcedFailures(outcomes));
-    for (const cf of commandFailures) {
-      this.presenter.progress(`    [${CODEX_ADAPTER_LABEL}] Skipping unfixable command: ${cf.command}`);
-    }
+    this.logSkippedCommandFailures(commandFailures);
     return { outcomes, codeFailures };
   }
 
@@ -515,11 +539,12 @@ export class CodexCliAdapter implements ImplementerBackend {
   private async initVerificationFixState(p: CodexVerificationLoopParams): Promise<VerificationFixState> {
     const passNumber = (p.params.verificationPassOffset ?? 0) + 1;
     const { outcomes, codeFailures } = await this.evaluateVerificationPass(
-      p.params.verificationScripts, p.repoDir, passNumber
+      p.params.verificationScripts, p.repoDir, passNumber, p.params.verificationSkipCache
     );
     return {
       outcomes, codeFailures, sessionId: p.sessionId,
       failureHistory: {}, stalled: 0, readOnly: 0, passNumber, exhausted: false, lastText: '',
+      changeTracker: createStallTracker({ window: DEFAULT_STALL_WINDOW }),
     };
   }
 
@@ -534,11 +559,23 @@ export class CodexCliAdapter implements ImplementerBackend {
       && state.readOnly < this.resolveStallThreshold();
   }
 
+  private async readChangeSignature(getChangeSignature?: () => Promise<string>): Promise<string | undefined> {
+    if (!getChangeSignature) return undefined;
+    try {
+      return await getChangeSignature();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.presenter.note('warning', `\n  [${CODEX_ADAPTER_LABEL}] verification.change-signature.failed error=${message}`, 0);
+      return undefined;
+    }
+  }
+
   private async applySuccessfulFix(
-    scripts: VerificationScript[], repoDir: string, state: VerificationFixState
+    scripts: VerificationScript[], repoDir: string, state: VerificationFixState,
+    getChangeSignature?: () => Promise<string>, verificationSkipCache?: VerificationSkipCache,
   ): Promise<void> {
     state.readOnly = 0;
-    const next = await this.evaluateVerificationPass(scripts, repoDir, ++state.passNumber);
+    const next = await this.evaluateVerificationPass(scripts, repoDir, ++state.passNumber, verificationSkipCache);
     state.outcomes = next.outcomes;
     state.codeFailures = next.codeFailures;
     const progress = advanceVerificationStall({
@@ -548,6 +585,21 @@ export class CodexCliAdapter implements ImplementerBackend {
     state.stalled = progress.stalled;
     state.failureHistory = progress.history;
     if (state.stalled < 0) state.exhausted = true;
+    await this.recordChangeStall(state, getChangeSignature);
+  }
+
+  private async recordChangeStall(
+    state: VerificationFixState, getChangeSignature?: () => Promise<string>,
+  ): Promise<void> {
+    const snapshotKey = await this.readChangeSignature(getChangeSignature);
+    const verdict = state.changeTracker.record({ metric: countFailureUnits(state.codeFailures), snapshotKey });
+    if (verdict !== 'identical-snapshot') return;
+    this.presenter.note(
+      'warning',
+      `\n  [${CODEX_ADAPTER_LABEL}] verification.stalled reason=${verdict} window=[${state.changeTracker.history.join(',')}]`,
+      0,
+    );
+    state.exhausted = true;
   }
 
   private async runVerificationFixIteration(
@@ -560,7 +612,9 @@ export class CodexCliAdapter implements ImplementerBackend {
     state.sessionId = fix.sessionId;
     if (fix.finalMessageText.trim()) state.lastText = fix.finalMessageText;
     if (!state.sessionId || !fix.wrote) return;
-    await this.applySuccessfulFix(p.params.verificationScripts, p.repoDir, state);
+    await this.applySuccessfulFix(
+      p.params.verificationScripts, p.repoDir, state, p.params.getChangeSignature, p.params.verificationSkipCache
+    );
   }
 
   private async runProgrammaticVerificationLoop(

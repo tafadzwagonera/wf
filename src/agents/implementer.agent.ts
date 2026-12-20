@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { DEFAULT_FIDELITY_CONCURRENCY } from '../common/constant';
 import { colors } from '../common/presentation/theme';
 import { DEFAULT_STALL_WINDOW, createStallTracker } from '../common/stall/stall-tracker';
+import { createVerificationSkipCache, type VerificationSkipCache } from '../integrations/ai/adapters/verification-skip/verification-skip';
 import { violatesUppercaseDescription } from '../common/utils/commit-subject-case';
 import { GitService } from '../integrations/git/git.service';
 import { safeBranchNamePattern, sanitizeBranchNameInput, validateBranchNameInput } from '../integrations/git/branch-name';
@@ -329,6 +330,8 @@ export class ImplementerAgent {
 
   private verificationPassOffset = 0;
 
+  private verificationSkipCache: VerificationSkipCache | undefined;
+
   private latestRunArtifactPath: string | undefined;
 
   private latestUiDesignScreenshotPaths: string[] | undefined;
@@ -361,6 +364,22 @@ export class ImplementerAgent {
    *   repo paths as read-only context (writes stay scoped to `repoDir`)
    * @returns An ImplementerResult: either an implementation with branchName or an investigation artifact
    */
+  private async prepareImplementationPlan(
+    ticket: TicketArtifact, planArtifact: PlanArtifact, options: ImplementerOptions,
+  ): Promise<{ branchName: string | null; resolved: any; phaseArgs: any; originalSteps: any; filteredSteps: any }> {
+    this.printImplementationHeader(options);
+    this.validateImplementationScope(planArtifact, options.repoDir, options.allowMultiRepoScope);
+    const branchName = await this.handleBranchWorkflow(ticket, planArtifact, options);
+    const resolved = this.resolveFiles(planArtifact, options);
+    const originalSteps = toPlannedSteps(planArtifact);
+    const filteredSteps = this.filterStepsForRepo(originalSteps, resolved.repoFiles, resolved.repoName);
+    this.logPlanSteps(filteredSteps.map(step => step.text));
+    const scopedPlan = scopePlanToSteps(planArtifact, filteredSteps);
+    const scopes = resolvePhaseScopes(originalSteps, filteredSteps, planArtifact.plan.phases ?? []);
+    const phaseArgs = { ticket, planArtifact: scopedPlan, scopes, originalSteps, options, branchName, resolved };
+    return { branchName, resolved, phaseArgs, originalSteps, filteredSteps };
+  }
+
   async execute(
     ticket: TicketArtifact,
     planArtifact: PlanArtifact,
@@ -369,19 +388,15 @@ export class ImplementerAgent {
     if (planArtifact.action === 'investigate') return this.executeInvestigation(ticket, planArtifact);
 
     this.resetRunCounters();
-    this.printImplementationHeader(options);
-    this.validateImplementationScope(planArtifact, options.repoDir, options.allowMultiRepoScope);
-    const branchName = await this.handleBranchWorkflow(ticket, planArtifact, options);
-
-    const resolved = this.resolveFiles(planArtifact, options);
-    const originalSteps = toPlannedSteps(planArtifact);
-    const filteredSteps = this.filterStepsForRepo(originalSteps, resolved.repoFiles, resolved.repoName);
-    this.logPlanSteps(filteredSteps.map(step => step.text));
-    const scopedPlan = scopePlanToSteps(planArtifact, filteredSteps);
-    const scopes = resolvePhaseScopes(originalSteps, filteredSteps, planArtifact.plan.phases ?? []);
-    const phaseArgs = { ticket, planArtifact: scopedPlan, scopes, originalSteps, options, branchName, resolved };
-    const run = await this.runScopedBackend(phaseArgs);
-    return this.verifyAndFinalize({ ticket, scopedPlan, options, resolved, filteredSteps, originalSteps, ...run });
+    this.verificationSkipCache = createVerificationSkipCache({
+      getChangeSignature: () => this.gitService.getChangeSignature(options.repoDir),
+    });
+    const prep = await this.prepareImplementationPlan(ticket, planArtifact, options);
+    const run = await this.runScopedBackend(prep.phaseArgs);
+    return this.verifyAndFinalize({
+      ticket, scopedPlan: prep.phaseArgs.planArtifact, options, resolved: prep.resolved,
+      filteredSteps: prep.filteredSteps, originalSteps: prep.originalSteps, ...run
+    });
   }
 
   private runScopedBackend(args: PhaseRunArgs): Promise<BackendRun> {
@@ -1265,6 +1280,16 @@ export class ImplementerAgent {
     };
   }
 
+  private async callGenerateAndVerify(
+    backendSelection: ImplementBackendSelection, params: any,
+  ): Promise<any> {
+    return this.createAdapter(backendSelection).generateAndVerify({
+      ...params,
+      getChangeSignature: () => this.gitService.getChangeSignature(params.options.repoDir),
+      verificationSkipCache: this.verificationSkipCache,
+    });
+  }
+
   private async executeBackendAdapter(
     ticket: TicketArtifact, planArtifact: PlanArtifact, options: ImplementerOptions, resolved: FileResolution,
   ) {
@@ -1277,10 +1302,9 @@ export class ImplementerAgent {
     this.latestRunArtifactPath = this.writeRunArtifact(ticket, options, backendSelection, verificationScripts);
     const skillParams = await this.resolveSkillParams(ticket, options, planArtifact.path);
     this.stageAgentService.logResolvedStageTarget('implement');
-    const res = await this.createAdapter(backendSelection).generateAndVerify({
+    const res = await this.callGenerateAndVerify(backendSelection, {
       ticket, planArtifact, options, verificationScripts, contextFiles,
-      repoName, ...tracked, conventionsSection, ...skillParams,
-      verificationPassOffset: this.verificationPassOffset,
+      repoName, ...tracked, conventionsSection, ...skillParams, verificationPassOffset: this.verificationPassOffset,
     });
     this.recordPassOutcome(options, res);
     return res;
