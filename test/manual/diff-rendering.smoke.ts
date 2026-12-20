@@ -10,11 +10,11 @@
  *   4. The added row, stripped of ANSI codes, is as wide as the terminal (process.stdout.columns, else 80).
  * And with FORCE_COLOR=0 that no escape character appears.
  * Palette values:
- *   5. Truecolor light rows use 48;2;172;232;182 (added) and 48;2;246;176;176 (removed).
- *   6. 256-colour light rows use 48;5;151 (added) and 48;5;217 (removed) and no truecolor escape.
- *   7. Each light tint is darker than the previous pale palette (200,240,205 and 250,205,205).
- *   8. Each light tint keeps at least 7:1 contrast against black text.
- *   9. Dark rows are unchanged: 48;2;30;80;40 (added) and 48;2;100;30;35 (removed).
+ *   5. Truecolor light rows use 48;2;200;240;205 (added) and 48;2;250;205;205 (removed).
+ *   6. 256-colour light rows use 48;5;194 (added) and 48;5;224 (removed) and no truecolor escape.
+ *   7. Each light tint keeps at least 7:1 contrast against black text.
+ *   8. Dark rows are unchanged: 48;2;30;80;40 (added) and 48;2;100;30;35 (removed).
+ *   9. Non-keyword code text on added rows is gray (ESC[90m), the shade of write-target lines.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -122,10 +122,9 @@ const verifyPlain = (): void => {
 
 type Rgb = [number, number, number];
 
-const lightAdded: Rgb = [172, 232, 182];
-const lightRemoved: Rgb = [246, 176, 176];
-const previousLightAdded: Rgb = [200, 240, 205];
-const previousLightRemoved: Rgb = [250, 205, 205];
+const lightAdded: Rgb = [200, 240, 205];
+const lightRemoved: Rgb = [250, 205, 205];
+const MUTED_GRAY = `${ESCAPE}[90m`;
 const MIN_CONTRAST_AGAINST_BLACK = 7;
 
 const channelLuminance = (channel: number): number => {
@@ -166,28 +165,29 @@ const verify256ColourPalette = (): void => {
   const rows = renderDiff({
     FORCE_COLOR: '3', COLORTERM: undefined, TERM: 'xterm-256color', WF_DIFF_THEME: 'light',
   });
-  assertBackground('light 256-colour added background', rows, '+', `${BACKGROUND_PREFIX}5;151m`);
-  assertBackground('light 256-colour removed background', rows, '-', `${BACKGROUND_PREFIX}5;217m`);
+  assertBackground('light 256-colour added background', rows, '+', `${BACKGROUND_PREFIX}5;194m`);
+  assertBackground('light 256-colour removed background', rows, '-', `${BACKGROUND_PREFIX}5;224m`);
   assert('256-colour rows carry no truecolor escape', !rows.join('\n').includes(TRUECOLOR_BACKGROUND));
 };
 
-const verifyTintStrength = (): void => {
-  assert('added tint is darker than the previous pale tint', luminance(lightAdded) < luminance(previousLightAdded));
-  assert(
-    'removed tint is darker than the previous pale tint',
-    luminance(lightRemoved) < luminance(previousLightRemoved),
-  );
+const verifyTintContrast = (): void => {
   for (const [label, rgb] of [['added', lightAdded], ['removed', lightRemoved]] as const) {
     const ratio = contrastAgainstBlack(rgb);
     assert(`${label} tint contrast against black is ${ratio.toFixed(1)} / 1`, ratio >= MIN_CONTRAST_AGAINST_BLACK);
   }
 };
 
+const verifyCodeTextShade = (): void => {
+  const added = renderDiff(colourEnv('light')).find(row => stripAnsi(row).includes(' + ')) ?? '';
+  assert('plain code text on an added row is muted gray', added.includes(MUTED_GRAY), JSON.stringify(added));
+};
+
 const verifyPalette = (): void => {
   console.log('\n  palette values:');
   verifyTruecolorPalette();
   verify256ColourPalette();
-  verifyTintStrength();
+  verifyTintContrast();
+  verifyCodeTextShade();
 };
 
 const main = (): void => {

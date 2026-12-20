@@ -6,6 +6,7 @@ import { COLOR_ENABLED, colors } from '../presentation/theme';
 const LOG_CONTEXT = 'syntax-highlight';
 
 const styledTokens: Partial<Record<keyof Theme, (text: string) => string>> = {
+  default: colors.gray,
   keyword: colors.blue,
   literal: colors.blue,
   class: colors.blue,

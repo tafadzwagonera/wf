@@ -41,6 +41,15 @@ describe('highlightLines', () => {
       expect(stripAnsi(result[0])).toBe('const a = 1;');
     });
 
+    it('paints non-keyword text in the muted gray used for write-target lines', () => {
+      const { highlightLines } = loadHighlighter({ FORCE_COLOR: '1' });
+
+      const [line] = highlightLines(['const total = count;'], 'a.ts');
+
+      expect(line).toMatch(new RegExp(`${ESC}\\[90m[^${ESC}]*total`));
+      expect(line).toMatch(new RegExp(`${ESC}\\[90m[^${ESC}]*count`));
+    });
+
     it('returns the input unchanged for an unknown extension', () => {
       const { highlightLines } = loadHighlighter({ FORCE_COLOR: '1' });
 

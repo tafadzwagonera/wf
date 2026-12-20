@@ -52,8 +52,8 @@ type DiffKind = 'added' | 'removed';
 
 const diffPalette: Record<DiffTheme, Record<DiffKind, { rgb: [number, number, number]; ansi256: number }>> = {
   light: {
-    added: { rgb: [172, 232, 182], ansi256: 151 },
-    removed: { rgb: [246, 176, 176], ansi256: 217 },
+    added: { rgb: [200, 240, 205], ansi256: 194 },
+    removed: { rgb: [250, 205, 205], ansi256: 224 },
   },
   dark: {
     added: { rgb: [30, 80, 40], ansi256: 22 },
