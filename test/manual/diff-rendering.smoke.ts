@@ -9,6 +9,12 @@
  *   3. The light and dark added rows differ.
  *   4. The added row, stripped of ANSI codes, is as wide as the terminal (process.stdout.columns, else 80).
  * And with FORCE_COLOR=0 that no escape character appears.
+ * Palette values:
+ *   5. Truecolor light rows use 48;2;172;232;182 (added) and 48;2;246;176;176 (removed).
+ *   6. 256-colour light rows use 48;5;151 (added) and 48;5;217 (removed) and no truecolor escape.
+ *   7. Each light tint is darker than the previous pale palette (200,240,205 and 250,205,205).
+ *   8. Each light tint keeps at least 7:1 contrast against black text.
+ *   9. Dark rows are unchanged: 48;2;30;80;40 (added) and 48;2;100;30;35 (removed).
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -114,12 +120,83 @@ const verifyPlain = (): void => {
   assert('FORCE_COLOR=0 output has no escape character', !rows.join('\n').includes(ESCAPE), JSON.stringify(rows));
 };
 
+type Rgb = [number, number, number];
+
+const lightAdded: Rgb = [172, 232, 182];
+const lightRemoved: Rgb = [246, 176, 176];
+const previousLightAdded: Rgb = [200, 240, 205];
+const previousLightRemoved: Rgb = [250, 205, 205];
+const MIN_CONTRAST_AGAINST_BLACK = 7;
+
+const channelLuminance = (channel: number): number => {
+  const scaled = channel / 255;
+  return scaled <= 0.039_28 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
+};
+
+const luminance = ([red, green, blue]: Rgb): number =>
+  0.2126 * channelLuminance(red) + 0.7152 * channelLuminance(green) + 0.0722 * channelLuminance(blue);
+
+const contrastAgainstBlack = (rgb: Rgb): number => (luminance(rgb) + 0.05) / 0.05;
+
+const BACKGROUND_PREFIX = `${ESCAPE}[48;`;
+
+const backgroundOf = (rows: string[], marker: string): string => {
+  const row = rows.find(candidate => stripAnsi(candidate).includes(` ${marker} `)) ?? '';
+  const start = row.indexOf(BACKGROUND_PREFIX);
+  return start === -1 ? '' : row.slice(start, row.indexOf('m', start) + 1);
+};
+
+const truecolor = (rgb: Rgb): string => `${BACKGROUND_PREFIX}2;${rgb.join(';')}m`;
+
+const assertBackground = (label: string, rows: string[], marker: string, expected: string): void => {
+  const actual = backgroundOf(rows, marker);
+  assert(label, actual === expected, `got ${JSON.stringify(actual)}`);
+};
+
+const verifyTruecolorPalette = (): void => {
+  const lightRows = renderDiff(colourEnv('light'));
+  assertBackground('light truecolor added background', lightRows, '+', truecolor(lightAdded));
+  assertBackground('light truecolor removed background', lightRows, '-', truecolor(lightRemoved));
+  const darkRows = renderDiff(colourEnv('dark'));
+  assertBackground('dark added background unchanged', darkRows, '+', truecolor([30, 80, 40]));
+  assertBackground('dark removed background unchanged', darkRows, '-', truecolor([100, 30, 35]));
+};
+
+const verify256ColourPalette = (): void => {
+  const rows = renderDiff({
+    FORCE_COLOR: '3', COLORTERM: undefined, TERM: 'xterm-256color', WF_DIFF_THEME: 'light',
+  });
+  assertBackground('light 256-colour added background', rows, '+', `${BACKGROUND_PREFIX}5;151m`);
+  assertBackground('light 256-colour removed background', rows, '-', `${BACKGROUND_PREFIX}5;217m`);
+  assert('256-colour rows carry no truecolor escape', !rows.join('\n').includes(TRUECOLOR_BACKGROUND));
+};
+
+const verifyTintStrength = (): void => {
+  assert('added tint is darker than the previous pale tint', luminance(lightAdded) < luminance(previousLightAdded));
+  assert(
+    'removed tint is darker than the previous pale tint',
+    luminance(lightRemoved) < luminance(previousLightRemoved),
+  );
+  for (const [label, rgb] of [['added', lightAdded], ['removed', lightRemoved]] as const) {
+    const ratio = contrastAgainstBlack(rgb);
+    assert(`${label} tint contrast against black is ${ratio.toFixed(1)} / 1`, ratio >= MIN_CONTRAST_AGAINST_BLACK);
+  }
+};
+
+const verifyPalette = (): void => {
+  console.log('\n  palette values:');
+  verifyTruecolorPalette();
+  verify256ColourPalette();
+  verifyTintStrength();
+};
+
 const main = (): void => {
   console.log(colors.bold(colors.cyan('\n  Diff rendering — smoke test')));
   const light = verifyTheme('light', renderDiff(colourEnv('light')));
   const dark = verifyTheme('dark', renderDiff(colourEnv('dark')));
   assert('light and dark added rows differ', light !== dark);
   verifyPlain();
+  verifyPalette();
   summarise(counts);
 };
 
