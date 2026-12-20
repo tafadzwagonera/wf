@@ -24,6 +24,7 @@ Goal: pick the construct that states the intent.
 - `str.codePointAt(i)`, not `str.charCodeAt(i)`, so a character outside the Basic Multilingual Plane, such as an emoji, reads as one code point rather than half of a surrogate pair.
 - `str.replaceAll(pattern, repl)` when replacing every occurrence, not `str.replace()` with a `g`-flagged regex.
 - `String.raw` for strings that would otherwise escape backslashes: `` String.raw`C:\temp\file` ``, not `'C:\\temp\\file'`.
+- Write a string whose value spans several lines as one template literal, not `+` concatenation, so the source reads as the text prints. Indentation inside the literal becomes part of the string, so keep continuation lines flush left.
 - Use `Number.parseInt`, `Number.parseFloat`, `Number.isNaN`, `Number.isFinite` over the globals: the intent is numeric and nothing coerces silently. Always pass the radix to `Number.parseInt`.
 - `x ??= y`, not `x = x ?? y`.
 
