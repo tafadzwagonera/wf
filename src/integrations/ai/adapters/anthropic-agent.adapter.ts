@@ -34,6 +34,7 @@ import { buildSkillPromptFragment } from '../../../skills';
 import { detectVerificationStatus, resolveSkippedSteps, printVerificationReport, STALL_THRESHOLD } from './verification-report';
 import { formatStageTag } from '../../../common/presentation/stage-tag';
 import { logFileSummary } from './file-summary';
+import { buildFinalMessageField } from './final-message';
 import {
   DEFAULT_ANTHROPIC_MODEL,
   DEFAULT_ANTHROPIC_MECHANICAL_MODEL,
@@ -579,7 +580,7 @@ const logIdlePassDiagnostic = (result: SDKResultMessage, passNumber: number, pre
   presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Pass ${passNumber} produced no tool calls (idle). AI response: ${text || '(none)'}`, 'warning');
 };
 
-type ContinuationPassResult = { sessionId: string; numTurns: number; madeChanges: boolean };
+type ContinuationPassResult = { sessionId: string; numTurns: number; madeChanges: boolean; resultText: string };
 
 type ContinuationPassParams = {
   query: SdkQueryFn;
@@ -609,7 +610,7 @@ const finalizeContinuationResult = (
   if (!result) throw new AiProviderError(`Claude Agent SDK pass ${passNumber} finished without returning a result.`);
   if (result.num_turns !== undefined && result.num_turns <= 1) logIdlePassDiagnostic(result, passNumber, presenter);
   return { sessionId: validateAndLogPassResult(result, passNumber - 1,
-    presenter), numTurns: result.num_turns ?? 2, madeChanges };
+    presenter), numTurns: result.num_turns ?? 2, madeChanges, resultText: successResultText(result) };
 };
 
 const successResultText = (result: SDKResultMessage | undefined): string =>
@@ -677,6 +678,7 @@ type ContinuationLoopState = {
   consecutiveIdlePasses: number;
   consecutiveNoWritePasses: number;
   stallThreshold: number;
+  lastText: string;
 };
 
 const handleIdlePass = (state: ContinuationLoopState, presenter: CliPresenter): boolean => {
@@ -729,6 +731,7 @@ type ContinuationLoopParams = {
   activityState: ActivityState;
   planStepCount: number;
   initialSessionId: string;
+  initialText: string;
   taskBriefParams: BuildTaskBriefParams;
   conventionsSection?: string;
   stallThresholdOverride?: number;
@@ -742,13 +745,14 @@ const hasReachedHardCap = (passNumber: number, presenter: CliPresenter): boolean
 
 const initContinuationState = (p: ContinuationLoopParams, stallThreshold: number): ContinuationLoopState => ({
   previousWorkload: Infinity, stalledPasses: 0, passNumber: 0, sessionId: p.initialSessionId,
-  consecutiveIdlePasses: 0, consecutiveNoWritePasses: 0, stallThreshold,
+  consecutiveIdlePasses: 0, consecutiveNoWritePasses: 0, stallThreshold, lastText: p.initialText,
 });
 
 const applyContinuationPassResult = (state: ContinuationLoopState, result: ContinuationPassResult): void => {
   state.sessionId = result.sessionId;
   state.lastPassNumTurns = result.numTurns;
   state.lastPassMadeChanges = result.madeChanges;
+  if (result.resultText.trim()) state.lastText = result.resultText;
 };
 
 const buildContinuationPassParams = (
@@ -763,7 +767,11 @@ const buildContinuationPassParams = (
   taskBriefParams: p.taskBriefParams, conventionsSection: p.conventionsSection,
 });
 
-const runSdkContinuationLoop = async (p: ContinuationLoopParams, presenter: CliPresenter): Promise<string> => {
+type SessionOutcome = { sessionId: string; lastText: string };
+
+const runSdkContinuationLoop = async (
+  p: ContinuationLoopParams, presenter: CliPresenter,
+): Promise<SessionOutcome> => {
   const fileCount = p.repoFiles.filter(f => !isGlobPattern(f)).length;
   const stallThreshold = computeStallThreshold(fileCount, p.stallThresholdOverride);
   const state = initContinuationState(p, stallThreshold);
@@ -774,7 +782,7 @@ const runSdkContinuationLoop = async (p: ContinuationLoopParams, presenter: CliP
     applyContinuationPassResult(state, await runContinuationPass(passParams, presenter));
   }
   logFileSummary(p.touchedFiles, p.notApplicableFiles, presenter);
-  return state.sessionId;
+  return { sessionId: state.sessionId, lastText: state.lastText };
 };
 
 type GenerateAndVerifyParams = {
@@ -925,10 +933,11 @@ const buildSdkContinuationParams = (
   touchedFiles: s.touchedFiles, notApplicableFiles: s.notApplicableFiles, activityState: s.activityState,
   planStepCount: s.planStepCount,
   initialSessionId: finalResult.session_id,
+  initialText: successResultText(finalResult),
   taskBriefParams, conventionsSection: s.params.conventionsSection,
 });
 
-const executeAgentSession = async (s: AgentSessionParams, presenter: CliPresenter): Promise<string> => {
+const executeAgentSession = async (s: AgentSessionParams, presenter: CliPresenter): Promise<SessionOutcome> => {
   const skillFragment = s.params.skillNames?.length
     ? await buildSkillPromptFragment(s.params.skillNames, ANTHROPIC_AGENT_LABEL, colors.cyan)
     : '';
@@ -980,28 +989,31 @@ export class AnthropicAgentAdapter implements ImplementerBackend {
 
   private async buildAndExecuteSession(
     params: GenerateAndVerifyParams,
-  ): Promise<{ sessionId: string; activityState: ActivityState; model: string }> {
+  ): Promise<{ sessionId: string; activityState: ActivityState; model: string; lastText: string }> {
     const activityState = this.buildActivityState(params);
     const { model, repoDir, sdkOptions, query, touchedFiles } = await this.prepareSession(params, activityState);
-    const sessionId = await executeAgentSession({
+    const { sessionId, lastText } = await executeAgentSession({
       query, sdkOptions: sdkOptions as Record<string, unknown>,
       params, repoDir, touchedFiles, notApplicableFiles: new Set<string>(), activityState,
       planStepCount: params.planArtifact.plan.steps.length,
     }, this.presenter);
-    return { sessionId, activityState, model };
+    return { sessionId, activityState, model, lastText };
   }
 
   async generateAndVerify(
     params: GenerateAndVerifyParams,
   ): Promise<{
     sessionId?: string; verificationOutcomes: VerificationOutcome[]; modelsUsed?: string[];
-    planProblems?: PlanProblem[];
+    planProblems?: PlanProblem[]; finalMessage?: string;
   }> {
-    const { sessionId, activityState, model } = await this.buildAndExecuteSession(params);
+    const { sessionId, activityState, model, lastText } = await this.buildAndExecuteSession(params);
     const verificationOutcomes = resolveSkippedSteps(
       params.verificationScripts, activityState.verificationOutcomes ?? []
     );
     printVerificationReport(verificationOutcomes, this.presenter);
-    return { sessionId, verificationOutcomes, modelsUsed: [model], planProblems: activityState.planProblems ?? [] };
+    return {
+      sessionId, verificationOutcomes, modelsUsed: [model], planProblems: activityState.planProblems ?? [],
+      ...buildFinalMessageField({ label: ANTHROPIC_AGENT_LABEL, text: lastText, presenter: this.presenter }),
+    };
   }
 }

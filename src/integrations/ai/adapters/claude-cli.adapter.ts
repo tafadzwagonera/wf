@@ -27,6 +27,7 @@ import {
 import { appendStyleCheckAfterPolicy } from './style-check-verification';
 import type { WfStyleCheckConfig } from '../../../common/types/config.schema';
 import { logFileSummary } from './file-summary';
+import { buildFinalMessageField } from './final-message';
 import {
   DEFAULT_ANTHROPIC_MODEL,
   DEFAULT_ANTHROPIC_MECHANICAL_MODEL,
@@ -127,6 +128,7 @@ type CliSessionParams = {
 
 type ContinuationLoopParams = {
   sessionId: string | undefined;
+  initialText: string;
   repoFiles: string[];
   repoName: string;
   touchedFiles: Set<string>;
@@ -300,9 +302,9 @@ const checkStallCondition = (
   return -1;
 };
 
-type ContinuationLoopResult = { sessionId: string | undefined; passCount: number };
+type ContinuationLoopResult = { sessionId: string | undefined; passCount: number; lastText: string };
 
-type ContinuationPassOutcome = { sessionId: string | undefined; madeProgress: boolean };
+type ContinuationPassOutcome = { sessionId: string | undefined; madeProgress: boolean; resultText: string };
 
 type SinglePassResult = { sessionId: string | undefined; wrote: boolean; resultText: string };
 
@@ -601,6 +603,7 @@ interface VerificationFixState {
   readOnly: number;
   passNumber: number;
   exhausted: boolean;
+  lastText: string;
 }
 
 /**
@@ -620,6 +623,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
   ): Promise<{
     sessionId?: string; verificationOutcomes: VerificationOutcome[];
     passCount: number; modelsUsed: string[]; verificationPassCount: number; planProblems: PlanProblem[];
+    finalMessage?: string;
   }> {
     assertClaudeCliAvailable();
     const sessionParams = await this.buildCliSessionParams(params);
@@ -674,14 +678,15 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     p: CliSessionParams,
     sessionId: string | undefined,
     touchedFiles: Set<string>,
-    activityState: ActivityState
+    activityState: ActivityState,
+    initialText: string,
   ): Promise<{
     sessionId?: string; verificationOutcomes: VerificationOutcome[]; passCount: number; verificationPassCount: number;
-    planProblems: PlanProblem[];
+    planProblems: PlanProblem[]; finalMessage?: string;
   }> {
     await discoverChangedFiles(p.repoDir, touchedFiles, this.presenter);
     const notApplicableFiles = new Set<string>();
-    return this.finalizeCliSession({ ...p, sessionId, touchedFiles, notApplicableFiles, activityState });
+    return this.finalizeCliSession({ ...p, sessionId, touchedFiles, notApplicableFiles, activityState, initialText });
   }
 
   private openImplementStream(p: CliSessionParams): AsyncGenerator<ClaudeCliMessage, void, undefined> {
@@ -710,7 +715,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     p: CliSessionParams,
   ): Promise<{
     sessionId?: string; verificationOutcomes: VerificationOutcome[]; passCount: number; verificationPassCount: number;
-    planProblems: PlanProblem[];
+    planProblems: PlanProblem[]; finalMessage?: string;
   }> {
     this.presenter.accent(colors.bold(`\n  [${CLI_ADAPTER_LABEL}] Running CLI agent in ${p.repoDir}...`));
     const touchedFiles = new Set<string>();
@@ -719,28 +724,32 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     collectPlanProblems(activityState.planProblems, resultText, {
       stepCount: p.planStepCount, present: line => this.presenter.printValue(line),
     });
-    return this.completeCliSession(p, sessionId, touchedFiles, activityState);
+    return this.completeCliSession(p, sessionId, touchedFiles, activityState, resultText);
   }
 
   private async finalizeCliSession(
     p: ContinuationLoopParams,
   ): Promise<{
     sessionId?: string; verificationOutcomes: VerificationOutcome[]; passCount: number; verificationPassCount: number;
-    planProblems: PlanProblem[];
+    planProblems: PlanProblem[]; finalMessage?: string;
   }> {
-    const { sessionId, passCount } = await this.runContinuationLoop(p);
+    const { sessionId, passCount, lastText: loopLastText } = await this.runContinuationLoop(p);
     logFileSummary(p.touchedFiles, p.notApplicableFiles, this.presenter);
-    const { outcomes, verificationPassCount } = await this.runProgrammaticVerificationLoop(p, sessionId);
+    const { outcomes, verificationPassCount, lastText: fixLastText }
+      = await this.runProgrammaticVerificationLoop(p, sessionId);
     printVerificationReport(outcomes, this.presenter);
     return {
       sessionId, verificationOutcomes: outcomes, passCount, verificationPassCount,
       planProblems: p.activityState.planProblems,
+      ...buildFinalMessageField({
+        label: CLI_ADAPTER_LABEL, text: fixLastText || loopLastText, presenter: this.presenter,
+      }),
     };
   }
 
   private async runVerificationFixPass(
     p: ContinuationLoopParams, passNumber: number, sessionId: string, codeFailures: VerificationOutcome[],
-  ): Promise<{ sessionId: string | undefined; wrote: boolean }> {
+  ): Promise<SinglePassResult> {
     const result = await this.runSinglePass({
       passNumber: 100 + passNumber, sessionId, currentUnvisited: [],
       promptOverride: buildCliFixPrompt(p, codeFailures),
@@ -779,7 +788,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
 
   private async attemptVerificationFix(
     p: ContinuationLoopParams, passNumber: number, sessionId: string, codeFailures: VerificationOutcome[],
-  ): Promise<{ sessionId: string | undefined; wrote: boolean }> {
+  ): Promise<SinglePassResult> {
     this.logFixPassStart(passNumber, codeFailures.length);
     const fix = await this.runVerificationFixPass(p, passNumber, sessionId, codeFailures);
     if (!fix.wrote) this.presenter.agentLine(CLI_ADAPTER_LABEL, `No files written during fix pass — skipping re-verification`, 'muted');
@@ -795,7 +804,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     );
     return {
       outcomes, codeFailures, sessionId, failureHistory: {}, stalled: 0, readOnly: 0,
-      passNumber, exhausted: false,
+      passNumber, exhausted: false, lastText: '',
     };
   }
 
@@ -839,23 +848,25 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     if (!sessionId) return;
     const fix = await this.attemptVerificationFix(p, state.passNumber, sessionId, state.codeFailures);
     state.sessionId = fix.sessionId;
+    if (fix.resultText.trim()) state.lastText = fix.resultText;
     if (!state.sessionId || !fix.wrote) return;
     await this.applySuccessfulFix(p.verificationScripts, p.repoDir, state);
   }
 
   private async runProgrammaticVerificationLoop(
     p: ContinuationLoopParams, sessionId: string | undefined
-  ): Promise<{ outcomes: VerificationOutcome[]; verificationPassCount: number }> {
+  ): Promise<{ outcomes: VerificationOutcome[]; verificationPassCount: number; lastText: string }> {
     const state = await this.initVerificationFixState(p, sessionId);
     while (this.shouldRunFixIteration(state)) {
       await this.runVerificationFixIteration(p, state);
     }
     const verificationPassCount = state.passNumber - (p.verificationPassOffset ?? 0);
-    return { outcomes: state.outcomes, verificationPassCount };
+    return { outcomes: state.outcomes, verificationPassCount, lastText: state.lastText };
   }
 
   private async runContinuationLoop(p: ContinuationLoopParams): Promise<ContinuationLoopResult> {
     let previousWorkload = Infinity, stalledPasses = 0, passNumber = 0, noOpPasses = 0, sessionId = p.sessionId;
+    let lastText = p.initialText;
     const threshold = computeStallThreshold(p.repoFiles.filter(f => !isGlobPattern(f)).length);
     while (sessionId) {
       const currentUnvisited = computeUnvisitedFiles(p.repoFiles, p.repoName, p.touchedFiles, p.notApplicableFiles);
@@ -865,10 +876,11 @@ export class ClaudeCliAdapter implements ImplementerBackend {
       previousWorkload = currentUnvisited.length;
       const pass = await this.executePassAndDiscover(p, ++passNumber, sessionId, currentUnvisited);
       sessionId = pass.sessionId;
+      if (pass.resultText.trim()) lastText = pass.resultText;
       noOpPasses = pass.madeProgress ? 0 : noOpPasses + 1;
       if (hasReachedNoOpCutoff(noOpPasses, this.presenter)) break;
     }
-    return { sessionId, passCount: passNumber };
+    return { sessionId, passCount: passNumber, lastText };
   }
 
   private async executePassAndDiscover(
@@ -883,7 +895,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
       stepCount: p.planStepCount, present: line => this.presenter.printValue(line),
     });
     const madeProgress = pass.wrote || p.touchedFiles.size > touchedBefore || accepted > 0;
-    return { sessionId: pass.sessionId, madeProgress };
+    return { sessionId: pass.sessionId, madeProgress, resultText: pass.resultText };
   }
 
   private buildPassPrompt(p: SinglePassParams): string {

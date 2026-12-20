@@ -235,5 +235,6 @@ export type ImplementerBackend = {
     modelsUsed?: string[];
     verificationPassCount?: number;
     planProblems?: PlanProblem[];
+    finalMessage?: string;
   }>;
 };

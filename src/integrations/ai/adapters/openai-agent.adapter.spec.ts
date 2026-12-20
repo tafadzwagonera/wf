@@ -2514,6 +2514,53 @@ describe('OpenAIAgentAdapter', () => {
         expect(promptArg).toContain('`NO-CHANGE: <path>`');
       });
 
+      describe('finalMessage', () => {
+        const runWithOutputs = async (outputs: unknown[], repoFiles: string[] = []) => {
+          const repoDir = createManagedTempDir('openai-final-message');
+          fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+          fs.writeFileSync(path.join(repoDir, 'src', 'foo.ts'), 'original\n');
+          const mockRun = jest.fn(async () => makeStreamedRun([], outputs[mockRun.mock.calls.length - 1] as string));
+          mockRunner.mockImplementation(() => ({ run: mockRun, config: {} }));
+          jest.spyOn(console, 'log').mockImplementation(() => {});
+          const result = await (await createAdapter()).generateAndVerify({ ...makeParams(repoDir), repoFiles });
+          return { result, mockRun };
+        };
+
+        it('returns the trimmed final output as finalMessage', async () => {
+          const { result, mockRun } = await runWithOutputs(['  done \n']);
+
+          expect(mockRun).toHaveBeenCalledTimes(1);
+          expect((mockRun.mock.calls[0] as unknown[])[1]).toEqual(expect.any(String));
+          expect(result.finalMessage).toBe('done');
+        });
+
+        it('returns the last continuation run output as finalMessage', async () => {
+          const { result, mockRun } = await runWithOutputs(
+            ['first', 'second\nNO-CHANGE: src/foo.ts'], ['primary/src/foo.ts'],
+          );
+
+          expect(mockRun).toHaveBeenCalledTimes(2);
+          expect((mockRun.mock.calls[1] as unknown[])[1]).toEqual(expect.any(String));
+          expect(result.finalMessage).toBe('second\nNO-CHANGE: src/foo.ts');
+        });
+
+        it('keeps the last non-empty pass text when the final continuation pass is empty', async () => {
+          const { result, mockRun } = await runWithOutputs(['first', ''], ['primary/src/foo.ts']);
+
+          expect(mockRun).toHaveBeenCalledTimes(3);
+          expect((mockRun.mock.calls[1] as unknown[])[1]).toEqual(expect.stringContaining('Progress:'));
+          expect(result.finalMessage).toBe('first');
+        });
+
+        it('omits finalMessage when the final output is not a string', async () => {
+          const { result, mockRun } = await runWithOutputs([undefined]);
+
+          expect(mockRun).toHaveBeenCalledTimes(1);
+          expect((mockRun.mock.calls[0] as unknown[])[1]).toEqual(expect.any(String));
+          expect('finalMessage' in result).toBe(false);
+        });
+      });
+
       describe('plan problem reports', () => {
         const runWithOutputs = async (outputs: unknown[], repoFiles: string[] = []) => {
           const repoDir = createManagedTempDir('openai-plan-problem');

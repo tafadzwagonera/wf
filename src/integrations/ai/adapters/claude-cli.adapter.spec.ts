@@ -1791,6 +1791,133 @@ describe('ClaudeCliAdapter', () => {
     });
   });
 
+  describe('finalMessage', () => {
+    const resultEvent = (result: string) => (async function* () {
+      yield { type: 'result', result, session_id: 's1', num_turns: 1 } as never;
+    })();
+
+    const writeThenResult = (result: string) => (async function* () {
+      yield {
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', id: 't1', name: 'Write', input: { file_path: '/repo/src/app.ts' } }] },
+      } as never;
+      yield { type: 'result', result, session_id: 's1', num_turns: 1 } as never;
+    })();
+
+    const run = async (repoFiles: string[] = []) => {
+      const adapter = await createAdapter();
+      return adapter.generateAndVerify({
+        ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
+        planArtifact: {
+          plan: {
+            action: 'feature', summary: 'test', steps: [{ description: 'step 1' }], estimatedComplexity: 'low',
+            affectedFiles: [], affectedRepositories: [], risks: [],
+          },
+          action: 'feature',
+          path: '/tmp/p.json',
+        },
+        options: { trackerName: 'jira', repoDir: '/repo' },
+        verificationScripts: [],
+        repoFiles,
+        repoName: 'repo',
+        trackedFilePaths: repoFiles,
+      } as never);
+    };
+
+    beforeEach(() => {
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('returns the trimmed final result text as finalMessage', async () => {
+      mockSpawnCli.mockImplementation(() => resultEvent('  Done: step 3 fixed  \n'));
+
+      const result = await run();
+
+      expect(mockSpawnCli).toHaveBeenCalledTimes(1);
+      expect(mockSpawnCli.mock.calls[0][1]).toBe('/repo');
+      expect(result.finalMessage).toBe('Done: step 3 fixed');
+    });
+
+    it('returns the last continuation pass text as finalMessage', async () => {
+      mockSpawnCli
+        .mockImplementationOnce(() => resultEvent('first'))
+        .mockImplementationOnce(() => writeThenResult('second'))
+        .mockImplementation(() => resultEvent('unexpected'));
+
+      const result = await run(['repo/src/app.ts']);
+
+      expect(mockSpawnCli).toHaveBeenCalledTimes(2);
+      expect(mockSpawnCli.mock.calls[1][1]).toBe('/repo');
+      expect(result.finalMessage).toBe('second');
+      expect(result.passCount).toBe(1);
+    });
+
+    it('keeps the earlier pass text when a later continuation pass returns only whitespace', async () => {
+      mockSpawnCli
+        .mockImplementationOnce(() => resultEvent('first'))
+        .mockImplementationOnce(() => writeThenResult('  \n'))
+        .mockImplementation(() => resultEvent(''));
+
+      const result = await run(['repo/src/app.ts']);
+
+      expect(mockSpawnCli.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(mockSpawnCli.mock.calls[1][1]).toBe('/repo');
+      expect(result.finalMessage).toBe('first');
+    });
+
+    it('keeps the loop text when the verification fix pass returns only whitespace', async () => {
+      mockRunProgrammaticVerification
+        .mockResolvedValueOnce([
+          { id: 'test', command: 'yarn test', policy: 'enforced', status: 'failed', output: 'boom' },
+        ] as never)
+        .mockResolvedValue([
+          { id: 'test', command: 'yarn test', policy: 'enforced', status: 'passed', output: '' },
+        ] as never);
+      mockSpawnCli
+        .mockImplementationOnce(() => resultEvent('done'))
+        .mockImplementationOnce(() => writeThenResult('   '));
+
+      const result = await run();
+
+      expect(mockSpawnCli.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(mockSpawnCli.mock.calls[1][1]).toBe('/repo');
+      expect(result.finalMessage).toBe('done');
+    });
+
+    it('omits finalMessage when the run produced no text', async () => {
+      mockSpawnCli.mockImplementation(() => resultEvent('   '));
+
+      const result = await run();
+
+      expect(mockSpawnCli).toHaveBeenCalledTimes(1);
+      expect(mockSpawnCli.mock.calls[0][1]).toBe('/repo');
+      expect('finalMessage' in result).toBe(false);
+    });
+
+    it('returns the verification fix pass text when it ran last', async () => {
+      mockRunProgrammaticVerification
+        .mockResolvedValueOnce([
+          { id: 'test', command: 'yarn test', policy: 'enforced', status: 'failed', output: 'boom' },
+        ] as never)
+        .mockResolvedValue([
+          { id: 'test', command: 'yarn test', policy: 'enforced', status: 'passed', output: '' },
+        ] as never);
+      mockSpawnCli
+        .mockImplementationOnce(() => resultEvent('initial'))
+        .mockImplementationOnce(() => writeThenResult('fixed it'));
+
+      const result = await run();
+
+      expect(mockSpawnCli).toHaveBeenCalledTimes(2);
+      expect(mockSpawnCli.mock.calls[1][1]).toBe('/repo');
+      expect(result.finalMessage).toBe('fixed it');
+    });
+  });
+
   describe('verification pass numbering', () => {
     const yieldCliResult = () =>
       (async function* () {

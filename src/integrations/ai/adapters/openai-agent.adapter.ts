@@ -41,6 +41,7 @@ import type {
   VerificationScript,
   VerificationOutcome,
 } from '../../../common/types/agent.schema';
+import { buildFinalMessageField } from './final-message';
 import { resolveSkippedSteps, printVerificationReport, STALL_THRESHOLD } from './verification-report';
 import {
   buildVerificationCommandOrder,
@@ -1222,6 +1223,7 @@ type ContinuationState = {
   stalled: number;
   passNum: number;
   cur: OaiStreamedRun;
+  lastText: string;
   lastPassTurns?: number;
   lastPassMadeChanges?: boolean;
   idleCount: number;
@@ -1270,7 +1272,7 @@ const hasReachedOaiHardCap = (passNum: number, presenter: CliPresenter): boolean
 };
 
 const initOaiContinuationState = (p: ContinuationLoopParams, fileCount: number): ContinuationState => ({
-  prev: Infinity, stalled: 0, passNum: 0, cur: p.run, idleCount: 0, noWriteCount: 0,
+  prev: Infinity, stalled: 0, passNum: 0, cur: p.run, lastText: finalOutputText(p.run), idleCount: 0, noWriteCount: 0,
   threshold: computeStallThreshold(fileCount, p.stallThresholdOverride),
 });
 
@@ -1297,7 +1299,7 @@ const acceptPassDeclarations = (p: ContinuationLoopParams, run: OaiStreamedRun, 
   });
 };
 
-const runContinuationLoop = async (p: ContinuationLoopParams, presenter: CliPresenter): Promise<void> => {
+const runContinuationLoop = async (p: ContinuationLoopParams, presenter: CliPresenter): Promise<string> => {
   const fileCount = p.repoFiles.filter(f => !isGlobPattern(f)).length;
   const s = initOaiContinuationState(p, fileCount);
   while (!hasReachedOaiHardCap(s.passNum, presenter)) {
@@ -1309,9 +1311,12 @@ const runContinuationLoop = async (p: ContinuationLoopParams, presenter: CliPres
     s.cur = await runContinuationPass(s.passNum, s.cur, buildIterationPrompt(p, s, wl, fileCount), p.config, p.loop,
       presenter);
     s.lastPassTurns = s.cur.currentTurn;
+    const passText = finalOutputText(s.cur);
+    if (passText.trim()) s.lastText = passText;
     const accepted = acceptPassDeclarations(p, s.cur, presenter);
     s.lastPassMadeChanges = p.loop.fileChangeEvents > eventsBefore || accepted > 0;
   }
+  return s.lastText;
 };
 
 const collectSummaryPaths = (map: Map<string, string>, status: string): string[] =>
@@ -1436,6 +1441,7 @@ const buildOaiTaskBriefParams = (params: GenerateAndVerifyParams, repoDir: strin
 
 type OpenAiRunResult = {
   sessionId?: string; verificationOutcomes: VerificationOutcome[]; modelsUsed?: string[]; planProblems?: PlanProblem[];
+  finalMessage?: string;
 };
 
 @Injectable()
@@ -1458,13 +1464,17 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     verificationScripts: VerificationScript[],
     notApplicableFiles: Set<string>,
     planProblems: PlanProblem[],
+    finalText: string,
   ): OpenAiRunResult {
     logFileSummary(
       c.mutable.fileChangeStatus, notApplicableFiles, verificationScripts, buildAllowedCommands(verificationScripts),
       this.presenter);
     const verificationOutcomes = resolveSkippedSteps(verificationScripts, c.vs.verificationOutcomes);
     printVerificationReport(verificationOutcomes, this.presenter);
-    return { sessionId: undefined, verificationOutcomes, modelsUsed: [c.model], planProblems };
+    return {
+      sessionId: undefined, verificationOutcomes, modelsUsed: [c.model], planProblems,
+      ...buildFinalMessageField({ label: OPENAI_AGENT_LABEL, text: finalText, presenter: this.presenter }),
+    };
   }
 
   private async executeAgentRun(
@@ -1479,9 +1489,9 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     collectPlanProblems(planProblems, finalOutputText(run), {
       stepCount: params.planArtifact.plan.steps.length, present: line => this.presenter.printValue(line),
     });
-    await runContinuationLoop(this.buildContinuationLoopParams(params, c, { run, notApplicableFiles, planProblems }),
-      this.presenter);
-    return this.buildRunResult(c, params.verificationScripts, notApplicableFiles, planProblems);
+    const finalText = await runContinuationLoop(
+      this.buildContinuationLoopParams(params, c, { run, notApplicableFiles, planProblems }), this.presenter);
+    return this.buildRunResult(c, params.verificationScripts, notApplicableFiles, planProblems, finalText);
   }
 
   private buildContinuationLoopParams(

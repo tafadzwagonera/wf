@@ -597,6 +597,92 @@ describe('CodexCliAdapter', () => {
     });
   });
 
+  describe('finalMessage', () => {
+    const agentMessage = (text: string) => ({ type: 'item.completed', item: { type: 'agent_message', text } });
+
+    const spawnStreams = (...streams: unknown[][]) => {
+      for (const messages of streams) {
+        mockSpawnCodex.mockImplementationOnce(() => (async function* () {
+          for (const message of messages) yield message as never;
+        })());
+      }
+    };
+
+    const run = async (verificationScripts: unknown[] = []) => {
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      return (await createAdapter()).generateAndVerify({
+        ...createBaseParams(),
+        verificationScripts,
+      } as never);
+    };
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('keeps the initial message when the verification fix pass message is only whitespace', async () => {
+      mockRunProgrammaticVerification
+        .mockResolvedValueOnce([{ id: 'lint', command: 'yarn lint', policy: 'enforced', status: 'failed', output: 'e' }] as never)
+        .mockResolvedValueOnce([{ id: 'lint', command: 'yarn lint', policy: 'enforced', status: 'passed' }] as never);
+      spawnStreams(
+        [{ type: 'thread.started', thread_id: 't1' }, agentMessage('all steps done')],
+        [{ type: 'thread.started', thread_id: 't1', files: [{ filename: 'a.ts' }] }, agentMessage('  \n')],
+      );
+
+      const result = await run([{ id: 'lint', name: 'lint', command: 'yarn lint', policy: 'enforced', aliases: [] }]);
+
+      expect(mockSpawnCodex).toHaveBeenCalledTimes(2);
+      expect(mockSpawnCodex.mock.calls[1][1]).toBe('/repo');
+      expect(result.finalMessage).toBe('all steps done');
+    });
+
+    it('returns the trimmed final agent message as finalMessage', async () => {
+      spawnStreams([agentMessage('  all steps done \n')]);
+
+      const result = await run();
+
+      expect(mockSpawnCodex).toHaveBeenCalledTimes(1);
+      expect(mockSpawnCodex.mock.calls[0][1]).toBe('/repo');
+      expect(result.finalMessage).toBe('all steps done');
+    });
+
+    it('returns the last agent message when several were sent', async () => {
+      spawnStreams([agentMessage('interim'), agentMessage('final')]);
+
+      const result = await run();
+
+      expect(mockSpawnCodex).toHaveBeenCalledTimes(1);
+      expect(mockSpawnCodex.mock.calls[0][1]).toBe('/repo');
+      expect(result.finalMessage).toBe('final');
+    });
+
+    it('omits finalMessage when the stream has no agent message', async () => {
+      spawnStreams([{ type: 'thread.started', thread_id: 't1' }]);
+
+      const result = await run();
+
+      expect(mockSpawnCodex).toHaveBeenCalledTimes(1);
+      expect(mockSpawnCodex.mock.calls[0][1]).toBe('/repo');
+      expect('finalMessage' in result).toBe(false);
+    });
+
+    it('returns the verification fix pass message when it ran last', async () => {
+      mockRunProgrammaticVerification
+        .mockResolvedValueOnce([{ id: 'lint', command: 'yarn lint', policy: 'enforced', status: 'failed', output: 'e' }] as never)
+        .mockResolvedValueOnce([{ id: 'lint', command: 'yarn lint', policy: 'enforced', status: 'passed' }] as never);
+      spawnStreams(
+        [{ type: 'thread.started', thread_id: 't1' }, agentMessage('initial')],
+        [{ type: 'thread.started', thread_id: 't1', files: [{ filename: 'a.ts' }] }, agentMessage('fixed it')],
+      );
+
+      const result = await run([{ id: 'lint', name: 'lint', command: 'yarn lint', policy: 'enforced', aliases: [] }]);
+
+      expect(mockSpawnCodex).toHaveBeenCalledTimes(2);
+      expect(mockSpawnCodex.mock.calls[1][1]).toBe('/repo');
+      expect(result.finalMessage).toBe('fixed it');
+    });
+  });
+
   describe('implement stage stall threshold', () => {
     const makeState = (readOnly: number) => ({
       outcomes: [], codeFailures: [{}], sessionId: 's1',

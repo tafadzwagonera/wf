@@ -28,6 +28,7 @@ import {
 import { appendStyleCheckAfterPolicy } from './style-check-verification';
 import type { WfStyleCheckConfig } from '../../../common/types/config.schema';
 import { logFileSummary } from './file-summary';
+import { buildFinalMessageField } from './final-message';
 import { diffSnapshots, logFileChange, readHeadContent, trySnapshotChangedFiles, type FileSnapshot } from './bash-file-changes';
 
 const CODEX_ADAPTER_LABEL = 'codex-cli';
@@ -56,6 +57,7 @@ type CodexSessionResult = {
   modelsUsed: string[];
   verificationPassCount: number;
   planProblems: PlanProblem[];
+  finalMessage?: string;
 };
 
 type AssistantBlock = { type: string; name?: string; input?: Record<string, unknown> };
@@ -300,7 +302,7 @@ const applyCodexMessage = (
 const processCodexStream = async (
   ctx: StreamContext,
   initialSessionId: string | undefined,
-  presenter: CliPresenter): Promise<{ sessionId: string | undefined; wrote: boolean }> => {
+  presenter: CliPresenter): Promise<{ sessionId: string | undefined; wrote: boolean; finalMessageText: string }> => {
   const state: CodexStreamState = { sessionId: initialSessionId, wrote: false, finalMessageText: '',
     changeBaseline: trySnapshotChangedFiles(ctx.repoDir, CODEX_ADAPTER_LABEL, presenter),
   };
@@ -339,7 +341,7 @@ const resolveCodexModel = (
   return result.model;
 };
 
-type RunCodexStreamResult = { sessionId: string | undefined; touchedFiles: Set<string> };
+type RunCodexStreamResult = { sessionId: string | undefined; touchedFiles: Set<string>; finalMessageText: string };
 
 const buildStreamContext = async (
   params: GenerateAndVerifyParams, repoDir: string, model: string, activityState: ActivityState,
@@ -362,8 +364,9 @@ const runCodexStream = async (
   timeoutMs: number, inactivityTimeoutMs: number,
   presenter: CliPresenter): Promise<RunCodexStreamResult> => {
   const ctx = await buildStreamContext(params, repoDir, model, activityState, timeoutMs, inactivityTimeoutMs);
-  const { sessionId } = await processCodexStream(ctx, params.options.resumeProviderSessionId, presenter);
-  return { sessionId, touchedFiles: ctx.touchedFiles };
+  const { sessionId, finalMessageText }
+    = await processCodexStream(ctx, params.options.resumeProviderSessionId, presenter);
+  return { sessionId, touchedFiles: ctx.touchedFiles, finalMessageText };
 };
 
 interface VerificationFixState {
@@ -375,6 +378,7 @@ interface VerificationFixState {
   readOnly: number;
   passNumber: number;
   exhausted: boolean;
+  lastText: string;
 }
 
 @Injectable()
@@ -397,7 +401,7 @@ export class CodexCliAdapter implements ImplementerBackend {
     params: GenerateAndVerifyParams,
   ): Promise<{
     sessionId?: string; verificationOutcomes: VerificationOutcome[];
-    modelsUsed?: string[]; verificationPassCount: number; planProblems: PlanProblem[];
+    modelsUsed?: string[]; verificationPassCount: number; planProblems: PlanProblem[]; finalMessage?: string;
   }> {
     const repoDir = params.options.repoDir ?? process.cwd();
     assertCodexCliAvailable();
@@ -411,11 +415,13 @@ export class CodexCliAdapter implements ImplementerBackend {
     this.presenter.accent(colors.bold(`\n  [${CODEX_ADAPTER_LABEL}] Running Codex CLI agent in ${repoDir}...`));
     const activityState: ActivityState = { verificationOutcomes: [], planProblems: [] };
     const { timeoutMs, inactivityTimeoutMs } = this.resolveImplementTimeouts();
-    const { sessionId, touchedFiles } = await runCodexStream(
+    const { sessionId, touchedFiles, finalMessageText } = await runCodexStream(
       params, repoDir, model, activityState, timeoutMs, inactivityTimeoutMs,
       this.presenter);
     await discoverChangedFiles(repoDir, touchedFiles, this.presenter);
-    const finalized = await this.finalizeCodexSession(params, activityState, touchedFiles, sessionId, model);
+    const finalized = await this.finalizeCodexSession({
+      params, activityState, touchedFiles, sessionId, model, finalMessageText,
+    });
     return { ...finalized, modelsUsed: [model] };
   }
 
@@ -424,19 +430,25 @@ export class CodexCliAdapter implements ImplementerBackend {
     if (sessionId) this.presenter.agentLine(CODEX_ADAPTER_LABEL, `Provider session: ${sessionId}`, 'muted');
   }
 
-  private async finalizeCodexSession(
-    params: GenerateAndVerifyParams, activityState: ActivityState,
-    touchedFiles: Set<string>, sessionId: string | undefined, model: string,
-  ): Promise<Omit<CodexSessionResult, 'modelsUsed'>> {
+  private async finalizeCodexSession(p: {
+    params: GenerateAndVerifyParams; activityState: ActivityState; touchedFiles: Set<string>;
+    sessionId: string | undefined; model: string; finalMessageText: string;
+  }): Promise<Omit<CodexSessionResult, 'modelsUsed'>> {
+    const { params, activityState, touchedFiles, sessionId, model } = p;
     this.logSessionSummary(touchedFiles, sessionId);
     const repoDir = params.options.repoDir ?? process.cwd();
     const skillNames = resolveLoadedSkillNames(params, params.options);
-    const { outcomes, verificationPassCount } = await this.runProgrammaticVerificationLoop({
+    const { outcomes, verificationPassCount, lastText } = await this.runProgrammaticVerificationLoop({
       params, activityState, touchedFiles, sessionId, model, repoDir, skillNames,
     });
     printVerificationReport(outcomes, this.presenter);
     const { planProblems } = activityState;
-    return { sessionId, verificationOutcomes: outcomes, verificationPassCount, planProblems };
+    return {
+      sessionId, verificationOutcomes: outcomes, verificationPassCount, planProblems,
+      ...buildFinalMessageField({
+        label: CODEX_ADAPTER_LABEL, text: lastText || p.finalMessageText, presenter: this.presenter,
+      }),
+    };
   }
 
   private logFixPassStart(passNumber: number, failureCount: number): void {
@@ -447,16 +459,16 @@ export class CodexCliAdapter implements ImplementerBackend {
   private async runCodexFixPass(p: {
     ctx: StreamContext; sessionId: string; model: string;
     codeFailures: VerificationOutcome[]; passNumber: number; repoFiles: string[]; skillNames?: string[];
-  }): Promise<{ sessionId: string | undefined; wrote: boolean }> {
+  }): Promise<{ sessionId: string | undefined; wrote: boolean; finalMessageText: string }> {
     this.logFixPassStart(p.passNumber, p.codeFailures.length);
     const fixPrompt = buildVerificationFixPrompt(p.codeFailures, p.repoFiles, p.skillNames);
     const fixArgs = buildCodexCliArgs(
       { prompt: fixPrompt, model: p.model, cwd: p.ctx.repoDir, permissionMode: 'full-auto', sessionId: p.sessionId },
     );
     const fixCtx = { ...p.ctx, cliArgs: fixArgs, implementPrompt: fixPrompt };
-    const { sessionId, wrote } = await processCodexStream(fixCtx, p.sessionId, this.presenter);
+    const { sessionId, wrote, finalMessageText } = await processCodexStream(fixCtx, p.sessionId, this.presenter);
     if (sessionId) await discoverChangedFiles(p.ctx.repoDir, p.ctx.touchedFiles, this.presenter);
-    return { sessionId, wrote };
+    return { sessionId, wrote, finalMessageText };
   }
 
   private async evaluateVerificationPass(
@@ -491,7 +503,7 @@ export class CodexCliAdapter implements ImplementerBackend {
   private async attemptCodexFix(
     ctx: StreamContext, p: CodexVerificationLoopParams,
     passNumber: number, sessionId: string, codeFailures: VerificationOutcome[],
-  ): Promise<{ sessionId: string | undefined; wrote: boolean }> {
+  ): Promise<{ sessionId: string | undefined; wrote: boolean; finalMessageText: string }> {
     const fix = await this.runCodexFixPass({
       ctx, sessionId, model: p.model, codeFailures, passNumber, repoFiles: p.params.repoFiles,
       skillNames: p.skillNames,
@@ -507,7 +519,7 @@ export class CodexCliAdapter implements ImplementerBackend {
     );
     return {
       outcomes, codeFailures, sessionId: p.sessionId,
-      failureHistory: {}, stalled: 0, readOnly: 0, passNumber, exhausted: false,
+      failureHistory: {}, stalled: 0, readOnly: 0, passNumber, exhausted: false, lastText: '',
     };
   }
 
@@ -546,19 +558,20 @@ export class CodexCliAdapter implements ImplementerBackend {
     if (!sessionId) return;
     const fix = await this.attemptCodexFix(ctx, p, state.passNumber, sessionId, state.codeFailures);
     state.sessionId = fix.sessionId;
+    if (fix.finalMessageText.trim()) state.lastText = fix.finalMessageText;
     if (!state.sessionId || !fix.wrote) return;
     await this.applySuccessfulFix(p.params.verificationScripts, p.repoDir, state);
   }
 
   private async runProgrammaticVerificationLoop(
     p: CodexVerificationLoopParams,
-  ): Promise<{ outcomes: VerificationOutcome[]; verificationPassCount: number }> {
+  ): Promise<{ outcomes: VerificationOutcome[]; verificationPassCount: number; lastText: string }> {
     const ctx = this.buildBaseStreamContext(p.params, p.activityState, p.touchedFiles, p.repoDir);
     const state = await this.initVerificationFixState(p);
     while (this.shouldRunFixIteration(state)) {
       await this.runVerificationFixIteration(ctx, p, state);
     }
     const verificationPassCount = state.passNumber - (p.params.verificationPassOffset ?? 0);
-    return { outcomes: state.outcomes, verificationPassCount };
+    return { outcomes: state.outcomes, verificationPassCount, lastText: state.lastText };
   }
 }

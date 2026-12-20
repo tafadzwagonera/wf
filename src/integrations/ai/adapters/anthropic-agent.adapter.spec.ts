@@ -1361,6 +1361,59 @@ describe('AnthropicAgentAdapter', () => {
     expect(prompts[1]).toContain('## Skill: test-driven-development');
   });
 
+  describe('finalMessage', () => {
+    const run = async (results: string[], repoFiles: string[] = []) => {
+      const mockQuery = jest.fn();
+      for (const result of results) {
+        mockQuery.mockReturnValueOnce(makeSdkSession([makeResultSuccess({ session_id: 'session-fm', result })]));
+      }
+      mockQuery.mockImplementation(() => makeSdkSession([makeResultSuccess({ session_id: 'session-fm', result: '' })]));
+      mockSdkModule({ query: mockQuery } as never);
+      const params = makeParams();
+      params.repoFiles = repoFiles;
+      const result = await (await createAdapter()).generateAndVerify(params);
+      return { result, mockQuery };
+    };
+
+    beforeEach(() => {
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('returns the trimmed final result text as finalMessage', async () => {
+      const { result, mockQuery } = await run(['  Fixed step 2. \n']);
+
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+      expect(result.finalMessage).toBe('Fixed step 2.');
+    });
+
+    it('returns the last continuation pass text as finalMessage', async () => {
+      const { result, mockQuery } = await run(['first', 'second\nNO-CHANGE: src/foo.ts'], ['primary/src/foo.ts']);
+
+      expect(mockQuery).toHaveBeenCalledTimes(2);
+      expect((mockQuery.mock.calls[1][0] as { prompt: string }).prompt).toContain('Progress:');
+      expect(result.finalMessage).toBe('second\nNO-CHANGE: src/foo.ts');
+    });
+
+    it('keeps the earlier pass text when a later continuation pass returns only whitespace', async () => {
+      const { result, mockQuery } = await run(['first', '  \n'], ['src/foo.ts']);
+
+      expect(mockQuery.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect((mockQuery.mock.calls[1][0] as { prompt: string }).prompt).toContain('Progress:');
+      expect(result.finalMessage).toBe('first');
+    });
+
+    it('omits finalMessage when the result text is whitespace only', async () => {
+      const { result, mockQuery } = await run(['   ']);
+
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+      expect('finalMessage' in result).toBe(false);
+    });
+  });
+
   describe('plan problem reports', () => {
     const run = async (results: string[], repoFiles: string[] = []) => {
       const mockQuery = jest.fn();
