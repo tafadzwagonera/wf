@@ -1849,6 +1849,7 @@ describe('PlanStepVerificationService', () => {
       const stalledLines = loggedLines().filter(line => line.includes('step-verify.stalled'));
       expect(stalledLines).toHaveLength(1);
       expect(stalledLines[0]).not.toContain('reason=identical-findings');
+      expect(stalledLines[0]).toBe('step-verify.stalled pending=1 window=[1,1,1]');
     });
   });
 

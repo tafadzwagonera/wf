@@ -2,6 +2,7 @@ import { Injectable, Inject, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DEFAULT_FIDELITY_CONCURRENCY } from '../common/constant';
 import { colors } from '../common/presentation/theme';
+import { DEFAULT_STALL_WINDOW, createStallTracker } from '../common/stall/stall-tracker';
 import { violatesUppercaseDescription } from '../common/utils/commit-subject-case';
 import { GitService } from '../integrations/git/git.service';
 import { safeBranchNamePattern, sanitizeBranchNameInput, validateBranchNameInput } from '../integrations/git/branch-name';
@@ -102,8 +103,6 @@ type CheckoutFeatureBranchParams = {
   cwd: string | undefined;
   patternOverride?: string;
 };
-
-const DEFAULT_STALL_WINDOW = 3;
 
 type ConformanceLoopState = { passedPaths: Set<string>; skippedInLastRound: string[] };
 
@@ -491,7 +490,7 @@ export class ImplementerAgent {
     state: ConformanceLoopState,
   ): Promise<DesignConformanceFinding[]> {
     const stallWindow = cfg.stallWindow ?? DEFAULT_STALL_WINDOW;
-    const pendingHistory: number[] = [];
+    const stallTracker = createStallTracker({ window: stallWindow });
     let sessionId = this.implementationSessionId(args.result);
     let previous: DesignConformanceFinding[] | undefined;
     for (let round = 1; ; round++) {
@@ -500,7 +499,7 @@ export class ImplementerAgent {
       const pending = previous ? diffPendingFindings(previous, findings) : findings;
       previous = findings;
       this.logDesignConformancePending(pending.length, round);
-      const stalled = this.isDesignConformanceStalled(pendingHistory, pending.length, stallWindow);
+      const stalled = stallTracker.record({ metric: pending.length }) === 'window';
       if (pending.length === 0 || stalled || !sessionId) return findings;
       sessionId = await this.resumeForDesignFix(args, { pending, round, stallWindow }, sessionId);
       if (!sessionId) return findings;
@@ -579,12 +578,6 @@ export class ImplementerAgent {
     return service.check({
       paths, passedPaths, requested: args.options.designConformanceRequested, repoDir: args.options.repoDir, ...diff,
     });
-  }
-
-  private isDesignConformanceStalled(history: number[], pendingCount: number, window: number): boolean {
-    history.push(pendingCount);
-    if (history.length > window) history.shift();
-    return history.length === window && history[window - 1] >= history[0];
   }
 
   private loadDesignConformanceConfig(requested: boolean | undefined) {

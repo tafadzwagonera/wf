@@ -3654,6 +3654,19 @@ describe('ImplementerAgent', () => {
         expect(mocks.mockPersist).toHaveBeenCalledWith(expect.any(String), [heroFinding]);
       });
 
+      it('stops after the default window of 3 rounds when stallWindow is not configured', async () => {
+        const mocks = await runLoop({
+          rounds: [[heroFinding], [heroFinding], [heroFinding]],
+          adapterSessionId: 'sess-1', verifiedSessionId: 'sess-1',
+        });
+
+        expectChecks(mocks, 3);
+        expect(mocks.mockFixRound).toHaveBeenCalledTimes(2);
+        expect(expectFixRoundSession(mocks, 0, 'sess-1')).toContain('stall window: 3');
+        expect(mocks.mockPersist).toHaveBeenCalledTimes(1);
+        expect(mocks.mockPersist).toHaveBeenCalledWith(expect.any(String), [heroFinding]);
+      });
+
       it('sends only the still-pending finding to the next fix round', async () => {
         const mocks = await runLoop({
           rounds: [[heroFinding, navFinding], [navFinding], []], adapterSessionId: 'sess-1', verifiedSessionId: 'sess-1',
