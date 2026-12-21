@@ -1,10 +1,13 @@
-import { execSync, spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 import { colors } from '../../../common/presentation/theme';
 import { needleSearchReminder } from '../prompt-fragments';
 import { buildSkillReminder } from '../../../skills/skill-content';
-import { executeWithCatch } from '../../../common/utils/execute-with-catch';
+import { appendToLogFile } from '../../../common/logger/log-file-writer';
 import { signalProcessTree } from '../../../common/utils/signal-process-tree';
+import { registerSigintHandler } from '../../../common/utils/sigint-registry';
 import type { VerificationOutcome, VerificationScript } from '../../../common/types/agent.schema';
 
 /**
@@ -35,95 +38,110 @@ const statusIcons: Record<VerificationOutcome['status'], string> = {
   passed: colors.green('✔'),
   failed: colors.red('✖'),
   skipped: colors.yellow('⏭'),
+  interrupted: colors.yellow('⏹'),
 };
 
 const SCRIPT_TIMEOUT_MS = 120_000;
 const EARLY_EXIT_KILL_GRACE_MS = 500;
+const MAX_GROUP_SIZE = 2;
 
-/**
- * Extracts stdout and stderr from an execSync error, capped at 4000 chars.
- *
- * @param error - The caught error from execSync.
- * @returns Combined stdout + stderr output string.
- */
-const extractErrorOutput = (error: unknown): string => {
-  const stderr = error instanceof Error && 'stderr' in error ? String((error as { stderr: unknown }).stderr) : '';
-  const stdout = error instanceof Error && 'stdout' in error ? String((error as { stdout: unknown }).stdout) : '';
-  return [stdout, stderr].filter(Boolean).join('\n').slice(0, 4000);
-};
-
-const CD_PREFIX_PATTERN = /^cd\s+(?:'[^']+'|"[^"]+"|\S+)\s*&&\s*(.+)$/;
+const CD_PREFIX_PATTERN = /^cd\s+('[^']+'|"[^"]+"|\S+)\s*&&\s*(.+)$/;
 const LEADING_BINARY_PATTERN = /^([\w./-]+)(?:\s|$)/;
 
-const extractLeadingBinary = (command: string): string | null => {
+type BinaryProbe = { status: 'found' } | { status: 'missing' } | { status: 'error'; message: string };
+
+const liveRuns = new Set<ChildProcess>();
+
+/**
+ * Runs on 'exit', so a forced exit still stops the detached process groups.
+ */
+export const killLiveVerificationRunsSync = (): void => {
+  for (const child of liveRuns) {
+    signalProcessTree(child, 'SIGKILL');
+  }
+  liveRuns.clear();
+};
+
+process.on('exit', killLiveVerificationRunsSync);
+
+const extractLeadingBinary = (command: string, repoDir: string): { binary: string; cwd: string } | null => {
   const trimmed = command.trim();
   const cdMatch = CD_PREFIX_PATTERN.exec(trimmed);
-  const target = cdMatch ? cdMatch[1].trim() : trimmed;
-  const binaryMatch = LEADING_BINARY_PATTERN.exec(target);
-  return binaryMatch ? binaryMatch[1] : null;
-};
-
-const isBinaryAvailable = (binary: string): boolean => {
-  const [, error] = executeWithCatch({
-    fn: () => execSync(`command -v ${binary}`, { stdio: 'pipe' }),
-    onError: (error: unknown) => error,
-  });
-  return !error;
-};
-
-const createSkippedOutcome = (
-  script: VerificationScript, binary: string, presenter: CliPresenter,
-): VerificationOutcome => {
-  presenter.note('warning', `    ⏭ ${script.command}`, 0);
-  return {
-    id: script.id,
-    command: script.command,
-    policy: script.policy,
-    status: 'skipped',
-    output: `${binary}: command not found`,
-  };
-};
-
-const executeScriptAndCreateOutcome = (
-  script: VerificationScript, repoDir: string, presenter: CliPresenter,
-): VerificationOutcome => {
-  const [, error] = executeWithCatch({
-    fn: () => execSync(script.command, { cwd: repoDir, stdio: 'pipe', timeout: SCRIPT_TIMEOUT_MS }),
-    onError: (error: unknown) => error,
-  });
-
-  if (error) {
-    presenter.note('error', `    ✖ ${script.command}`, 0);
-    return { id: script.id, command: script.command, policy: script.policy, status: 'failed', output: extractErrorOutput(error) };
+  if (!cdMatch) {
+    const binaryMatch = LEADING_BINARY_PATTERN.exec(trimmed);
+    return binaryMatch ? { binary: binaryMatch[1], cwd: repoDir } : null;
   }
-
-  presenter.note('success', `    ✔ ${script.command}`, 0);
-  return { id: script.id, command: script.command, policy: script.policy, status: 'passed' };
+  const target = cdMatch[1].replace(/^(['"])(.*)\1$/, '$2');
+  const cwd = path.resolve(repoDir, target);
+  const rest = cdMatch[2].trim();
+  const binaryMatch = LEADING_BINARY_PATTERN.exec(rest);
+  return binaryMatch ? { binary: binaryMatch[1], cwd } : null;
 };
 
-type EarlyExitScript = VerificationScript & { earlyExitPattern: string };
+const probeBinary = (binary: string, cwd: string): Promise<BinaryProbe> => new Promise(resolve => {
+  let settled = false;
+  const settle = (probe: BinaryProbe): void => {
+    if (settled) return;
+    settled = true;
+    if (probe.status === 'error') {
+      appendToLogFile('WARN', `verification.probe-error binary=${binary} message=${probe.message}`, 'verification');
+    }
+    resolve(probe);
+  };
+  const child = spawn(`command -v ${binary}`, { cwd, shell: true, stdio: 'ignore' });
+  child.once('error', (error: Error) => settle({ status: 'error', message: error.message }));
+  child.once('close', (code: number | null) => settle({ status: code === 0 ? 'found' : 'missing' }));
+});
 
-class EarlyExitRun {
-  private readonly script: EarlyExitScript;
+const createSkippedOutcome = (script: VerificationScript, binary: string): VerificationOutcome => ({
+  id: script.id,
+  command: script.command,
+  policy: script.policy,
+  status: 'skipped',
+  output: `${binary}: command not found`,
+});
+
+const createProbeFailedOutcome = (script: VerificationScript, message: string): VerificationOutcome => ({
+  id: script.id,
+  command: script.command,
+  policy: script.policy,
+  status: 'failed',
+  output: `Binary probe failed: ${message}`,
+});
+
+const outcomeLines = {
+  passed: { level: 'success', icon: '✔' },
+  failed: { level: 'error', icon: '✖' },
+  skipped: { level: 'warning', icon: '⏭' },
+  interrupted: { level: 'warning', icon: '⏹' },
+} as const;
+
+const printOutcomeLine = (outcome: VerificationOutcome, presenter: CliPresenter): void => {
+  const { level, icon } = outcomeLines[outcome.status];
+  presenter.note(level, `    ${icon} ${outcome.command}`, 0);
+};
+
+class ScriptRun {
   private readonly timeoutMs: number;
   private readonly child: ReturnType<typeof spawn>;
-  private readonly pattern: RegExp;
+  private readonly pattern: RegExp | undefined;
   private output = '';
   private matched = false;
+  private interrupted = false;
   private settled = false;
   private timeout: ReturnType<typeof setTimeout> | undefined;
   private killGrace: ReturnType<typeof setTimeout> | undefined;
+  private disposeSigint: (() => void) | undefined;
 
   constructor(
-    script: EarlyExitScript,
+    private readonly script: VerificationScript,
     repoDir: string,
     timeoutMs: number,
-    private readonly presenter: CliPresenter,
   ) {
-    this.script = script;
     this.timeoutMs = timeoutMs;
+    this.pattern = script.earlyExitPattern ? new RegExp(script.earlyExitPattern) : undefined;
     this.child = spawn(script.command, { cwd: repoDir, shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    this.pattern = new RegExp(script.earlyExitPattern ?? '');
+    liveRuns.add(this.child);
   }
 
   run(): Promise<VerificationOutcome> {
@@ -131,6 +149,7 @@ class EarlyExitRun {
   }
 
   private listen(resolve: (outcome: VerificationOutcome) => void): void {
+    this.disposeSigint = registerSigintHandler(this.interrupt);
     this.timeout = setTimeout(() => this.fail(resolve, 'Verification check timed out'), this.timeoutMs);
     this.child.stdout?.on('data', this.appendOutput);
     this.child.stderr?.on('data', this.appendOutput);
@@ -138,22 +157,36 @@ class EarlyExitRun {
     this.child.once('close', code => this.close(resolve, code));
   }
 
+  private interrupt = (): void => {
+    appendToLogFile('WARN', `verification.interrupted id=${this.script.id}`, 'verification');
+    this.interrupted = true;
+    this.terminate();
+  };
+
   private appendOutput = (chunk: Buffer): void => {
     this.output = (this.output + chunk.toString()).slice(-4000);
-    if (this.matched || !this.pattern.test(this.output)) return;
+    if (!this.pattern || this.matched || !this.pattern.test(this.output)) return;
     this.matched = true;
     this.terminate();
   };
 
   private close(resolve: (outcome: VerificationOutcome) => void, code: number | null): void {
     if (this.settled) return;
-    if (!this.matched) this.terminate();
-    this.finish(resolve, this.matched ? 'passed' : 'failed', `Command exited before early-exit match (code ${code ?? 'unknown'})`);
+    if (this.interrupted) return this.finish(resolve, 'interrupted', 'Interrupted by SIGINT');
+    if (!this.pattern) {
+      if (code === 0) return this.finish(resolve, 'passed');
+      return this.finish(resolve, 'failed', `Command exited with code ${code ?? 'unknown'}`);
+    }
+    if (this.matched) return this.finish(resolve, 'passed');
+    this.terminate();
+    this.finish(resolve, 'failed', `Command exited before early-exit match (code ${code ?? 'unknown'})`);
   }
 
   private fail(resolve: (outcome: VerificationOutcome) => void, diagnostic: string): void {
+    appendToLogFile('WARN', `verification.failed id=${this.script.id} ${diagnostic}`, 'verification');
     this.terminate();
     signalProcessTree(this.child, 'SIGKILL');
+    if (this.interrupted) return this.finish(resolve, 'interrupted', 'Interrupted by SIGINT');
     this.finish(resolve, 'failed', diagnostic);
   }
 
@@ -164,45 +197,144 @@ class EarlyExitRun {
     this.killGrace = setTimeout(() => signalProcessTree(this.child, 'SIGKILL'), EARLY_EXIT_KILL_GRACE_MS);
   }
 
-  private finish(resolve: (outcome: VerificationOutcome) => void, status: VerificationOutcome['status'], diagnostic: string): void {
+  private finish(
+    resolve: (outcome: VerificationOutcome) => void, status: VerificationOutcome['status'], diagnostic?: string,
+  ): void {
     if (this.settled) return;
     this.settled = true;
     if (this.timeout) clearTimeout(this.timeout);
     if (this.killGrace) clearTimeout(this.killGrace);
-    this.presenter.printValue(status === 'passed' ? colors.green(`    ✔ ${this.script.command}`) : colors.red(`    ✖ ${this.script.command}`));
-    resolve({ id: this.script.id, command: this.script.command, policy: this.script.policy, status, output: `${diagnostic}\n${this.output}`.slice(0, 4000) });
+    this.disposeSigint?.();
+    liveRuns.delete(this.child);
+    const outcome = { id: this.script.id, command: this.script.command, policy: this.script.policy, status };
+    resolve(diagnostic === undefined ? outcome : { ...outcome, output: `${diagnostic}\n${this.output}`.slice(0, 4000) });
   }
 }
 
-export const runScriptWithEarlyExit = (
-  script: EarlyExitScript,
-  repoDir: string,
-  timeoutMs = SCRIPT_TIMEOUT_MS,
-  presenter: CliPresenter = new CliPresenter(),
-): Promise<VerificationOutcome> => new EarlyExitRun(script, repoDir, timeoutMs, presenter).run();
+type StopSignal = { requested: boolean };
+
+const registerStopSignal = (): { stop: StopSignal; dispose: () => void } => {
+  const stop: StopSignal = { requested: false };
+  const dispose = registerSigintHandler(() => {
+    stop.requested = true;
+  });
+  return { stop, dispose };
+};
+
+const createNotRunOutcome = (script: VerificationScript): VerificationOutcome => ({
+  id: script.id,
+  command: script.command,
+  policy: script.policy,
+  status: 'interrupted',
+  output: 'Not run: verification interrupted',
+});
+
+const probeBlockingOutcome = async (
+  script: VerificationScript, repoDir: string,
+): Promise<VerificationOutcome | undefined> => {
+  const result = extractLeadingBinary(script.command, repoDir);
+  if (!result) return undefined;
+  const { binary, cwd } = result;
+  const probe = await probeBinary(binary, cwd);
+  if (probe.status === 'missing') return createSkippedOutcome(script, binary);
+  if (probe.status === 'error') return createProbeFailedOutcome(script, probe.message);
+  return undefined;
+};
+
+const startScriptRun = async (
+  script: VerificationScript, repoDir: string,
+): Promise<VerificationOutcome> => {
+  try {
+    return await new ScriptRun(script, repoDir, SCRIPT_TIMEOUT_MS).run();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    appendToLogFile('WARN', `verification.run-failed id=${script.id} message=${message}`, 'verification');
+    return { id: script.id, command: script.command, policy: script.policy, status: 'failed', output: `Verification run failed: ${message}` };
+  }
+};
 
 const runSingleScript = async (
-  script: VerificationScript, repoDir: string, presenter: CliPresenter,
+  script: VerificationScript, repoDir: string, stop: StopSignal,
 ): Promise<VerificationOutcome> => {
-  const binary = extractLeadingBinary(script.command);
-  if (binary && !isBinaryAvailable(binary)) {
-    return createSkippedOutcome(script, binary, presenter);
+  if (stop.requested) return createNotRunOutcome(script);
+  const blocked = await probeBlockingOutcome(script, repoDir);
+  if (stop.requested) return createNotRunOutcome(script);
+  if (blocked) return blocked;
+  return startScriptRun(script, repoDir);
+};
+
+const toRunGroups = (scripts: VerificationScript[]): VerificationScript[][] =>
+  scripts.reduce<VerificationScript[][]>((acc, script) => {
+    const last = acc.at(-1);
+    const joinsLast = script.group && last && last.length < MAX_GROUP_SIZE && last[0].group === script.group;
+    return joinsLast ? [...acc.slice(0, -1), [...last, script]] : [...acc, [script]];
+  }, []);
+
+const selectGroupMode = (): 'parallel' | 'sequential' => {
+  const loadMeasurable = process.platform !== 'win32';
+  const load = os.loadavg()[0];
+  const mode = loadMeasurable && load < os.cpus().length / 2 ? 'parallel' : 'sequential';
+  const loadLabel = loadMeasurable ? load.toFixed(2) : 'unavailable';
+  appendToLogFile('INFO', `verification.group mode=${mode} load=${loadLabel}`, 'verification');
+  return mode;
+};
+
+const runInOrder = async (
+  group: VerificationScript[], repoDir: string, stop: StopSignal,
+): Promise<VerificationOutcome[]> => {
+  const outcomes: VerificationOutcome[] = [];
+  for (const script of group) {
+    const outcome = await runSingleScript(script, repoDir, stop);
+    outcomes.push(outcome);
+    if (outcome.status === 'interrupted') stop.requested = true;
   }
-  if (script.earlyExitPattern) {
-    const earlyExitScript = { ...script, earlyExitPattern: script.earlyExitPattern };
-    return runScriptWithEarlyExit(earlyExitScript, repoDir, SCRIPT_TIMEOUT_MS, presenter);
+  return outcomes;
+};
+
+const runGroup = async (
+  group: VerificationScript[], repoDir: string, stop: StopSignal,
+): Promise<VerificationOutcome[]> => {
+  if (group.length === 1) return [await runSingleScript(group[0], repoDir, stop)];
+  if (selectGroupMode() === 'sequential') return runInOrder(group, repoDir, stop);
+  return Promise.all(group.map(script => runSingleScript(script, repoDir, stop)));
+};
+
+const reportNotRun = (scripts: VerificationScript[], presenter: CliPresenter): VerificationOutcome[] => {
+  if (scripts.length === 0) return [];
+  const outcomes = scripts.map(script => createNotRunOutcome(script));
+  for (const outcome of outcomes) printOutcomeLine(outcome, presenter);
+  appendToLogFile('INFO', `verification.stopped remaining=${outcomes.length}`, 'verification');
+  return outcomes;
+};
+
+const runGroupsUntilStopped = async (
+  scripts: VerificationScript[], repoDir: string, stop: StopSignal, presenter: CliPresenter,
+): Promise<VerificationOutcome[]> => {
+  const outcomes: VerificationOutcome[] = [];
+  const groups = toRunGroups(scripts);
+  for (const [index, group] of groups.entries()) {
+    const groupOutcomes = await runGroup(group, repoDir, stop);
+    for (const outcome of groupOutcomes) printOutcomeLine(outcome, presenter);
+    outcomes.push(...groupOutcomes);
+    if (!stop.requested && !hasInterruptedOutcome(groupOutcomes)) continue;
+    return [...outcomes, ...reportNotRun(groups.slice(index + 1).flat(), presenter)];
   }
-  return executeScriptAndCreateOutcome(script, repoDir, presenter);
+  return outcomes;
 };
 
 /**
- * Runs each configured verification script programmatically. Scripts with an
+ * Runs each configured verification script programmatically. Consecutive scripts that share
+ * a `group` value form a group of at most two; a group runs in parallel only while the
+ * 1-minute load average is below half the CPU count, otherwise in order (always in order on
+ * Windows, where the load average is unavailable). Groups run one
+ * after another, and a group's ✔/✖/⏭ lines print after it ends, in input order. Scripts with an
  * early-exit pattern pass once their output matches; other scripts run to completion.
+ * One Ctrl+C stops later steps: every step that never ran is reported as interrupted.
  * Returns one outcome per script with the exact configured command.
  *
  * @param scripts - Configured verification scripts to execute.
  * @param repoDir - Working directory for command execution.
- * @returns One outcome per script, in order.
+ * @returns One outcome per script, in input order.
  */
 export async function runProgrammaticVerification(
   scripts: VerificationScript[],
@@ -210,14 +342,17 @@ export async function runProgrammaticVerification(
   presenter: CliPresenter = new CliPresenter(),
 ): Promise<VerificationOutcome[]> {
   if (scripts.length === 0) return [];
-  const outcomes: VerificationOutcome[] = [];
-  for (const script of scripts) outcomes.push(await runSingleScript(script, repoDir, presenter));
-  return outcomes;
+  const { stop, dispose } = registerStopSignal();
+  try {
+    return await runGroupsUntilStopped(scripts, repoDir, stop, presenter);
+  } finally {
+    dispose();
+  }
 }
 
 /**
  * Prints a deterministic verification report to the console.
- * Each step is printed with a status icon: ✔ passed, ✖ failed, ⏭ skipped.
+ * Each step is printed with a status icon: ✔ passed, ✖ failed, ⏭ skipped, ⏹ interrupted.
  *
  * @param outcomes - The complete list of verification outcomes.
  */
@@ -235,13 +370,23 @@ export function printVerificationReport(
 }
 
 /**
- * Returns only the enforced-failed outcomes from the given list.
+ * Returns the enforced outcomes that failed or were interrupted.
  *
  * @param outcomes - Verification outcomes to filter.
- * @returns Enforced outcomes with status 'failed'.
+ * @returns Enforced outcomes with status 'failed' or 'interrupted'.
  */
 export function getEnforcedFailures(outcomes: VerificationOutcome[]): VerificationOutcome[] {
-  return outcomes.filter(o => o.policy === 'enforced' && o.status === 'failed');
+  return outcomes.filter(o => o.policy === 'enforced' && (o.status === 'failed' || o.status === 'interrupted'));
+}
+
+/**
+ * Reports whether any outcome was interrupted by Ctrl+C.
+ *
+ * @param outcomes - Verification outcomes to inspect.
+ * @returns True if at least one outcome has status 'interrupted'.
+ */
+export function hasInterruptedOutcome(outcomes: VerificationOutcome[]): boolean {
+  return outcomes.some(outcome => outcome.status === 'interrupted');
 }
 
 export const commandFailurePatterns = [
@@ -279,6 +424,7 @@ export function partitionFailures(
   const codeFailures: VerificationOutcome[] = [];
   const commandFailures: VerificationOutcome[] = [];
   for (const f of failures) {
+    if (f.status === 'interrupted') continue;
     const target = isCommandFailure(f) ? commandFailures : codeFailures;
     target.push(f);
   }

@@ -95,6 +95,33 @@ describe('verification skip cache', () => {
       expect(getChangeSignature.mock.calls).toHaveLength(0);
     });
 
+    it('remembers nothing when a best_effort step was interrupted', async () => {
+      const getChangeSignature = jest.fn().mockResolvedValue('sig-a');
+      const cache = createVerificationSkipCache({ getChangeSignature });
+      const repoDir = os.tmpdir();
+      const scriptIds = ['lint', 'test'] as const;
+      const passedOutcome: VerificationOutcome = {
+        id: 'lint',
+        command: 'yarn eslint',
+        policy: 'enforced',
+        status: 'passed',
+      };
+      const interruptedOutcome: VerificationOutcome = {
+        id: 'test',
+        command: 'yarn test',
+        policy: 'best_effort',
+        status: 'interrupted',
+      };
+
+      await cache.remember({ repoDir, scriptIds, outcomes: [passedOutcome, interruptedOutcome] });
+      expect(getChangeSignature.mock.calls).toHaveLength(0);
+
+      const reused = await cache.tryReuse({ repoDir, scriptIds });
+
+      expect(reused).toBeUndefined();
+      expect(getChangeSignature.mock.calls).toHaveLength(0);
+    });
+
     it('does not reuse when script ids differ', async () => {
       const getChangeSignature = jest.fn().mockResolvedValue('sig-a');
       const cache = createVerificationSkipCache({ getChangeSignature });

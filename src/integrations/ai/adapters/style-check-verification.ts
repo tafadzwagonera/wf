@@ -19,7 +19,7 @@ export const appendStyleCheckAfterPolicy = async (
   if (config?.enabled !== true) return outcomes;
   if (getEnforcedFailures(outcomes).length > 0) {
     appendToLogFile('INFO', 'style-check.skipped reason=policy-failed', 'style-check');
-    presenter.progress('  Style check skipped: a verification step failed (it runs once every step passes)');
+    presenter.progress('  Style check skipped: a verification step failed or was interrupted (it runs once every step passes)');
     return outcomes;
   }
   return [...outcomes, await runStyleCheck({ repoDir, config, presenter })];

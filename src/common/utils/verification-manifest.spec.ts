@@ -9,6 +9,18 @@ describe('parseVerificationManifest', () => {
     expect(manifest.baseline[0].earlyExitPattern).toBe('Preparing the remote plan');
     expect(plan?.targeted?.[0].earlyExitPattern).toBe('Preparing the remote plan');
   });
+  it('reads, trims and drops empty group values', () => {
+    const manifest = parseVerificationManifest(JSON.stringify({ version: 1, baseline: [
+      { id: 'a', run: 'yarn a', policy: 'enforced', group: '  checks  ' },
+      { id: 'b', run: 'yarn b', policy: 'enforced', group: '   ' },
+      { id: 'c', run: 'yarn c', policy: 'enforced' },
+    ] }), '/tmp/verification.json');
+    const plan = normalizePlanVerification({
+      targeted: [{ id: 'a', run: 'yarn a', policy: 'enforced', group: 'checks' }],
+    }, '/tmp/plan.json');
+    expect(manifest.baseline.map(step => step.group)).toEqual(['checks', undefined, undefined]);
+    expect(plan?.targeted?.[0].group).toBe('checks');
+  });
   it('parses enforced and best-effort baseline steps', () => {
     const manifest = parseVerificationManifest(
       JSON.stringify({

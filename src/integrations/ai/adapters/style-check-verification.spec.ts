@@ -16,6 +16,10 @@ const createMockOutcome = (overrides: Partial<VerificationOutcome> = {}): Verifi
 
 describe('style check after policy steps', () => {
   const styleOutcome = createMockOutcome({ id: 'wf-style', command: 'wf style check' });
+  const skippedMessage = [
+    '  Style check skipped: a verification step failed or was interrupted',
+    '(it runs once every step passes)',
+  ].join(' ');
   const mockPresenter = { progress: jest.fn() };
   const presenter = mockPresenter as unknown as CliPresenter;
 
@@ -39,7 +43,22 @@ describe('style check after policy steps', () => {
       expect(mockAppendToLogFile.mock.calls).toHaveLength(1);
       expect(mockAppendToLogFile.mock.calls[0]).toEqual(['INFO', 'style-check.skipped reason=policy-failed', 'style-check']);
       expect(mockPresenter.progress.mock.calls).toHaveLength(1);
-      expect(mockPresenter.progress.mock.calls[0][0]).toContain('Style check skipped');
+      expect(mockPresenter.progress.mock.calls[0][0]).toBe(skippedMessage);
+    });
+  });
+
+  describe('when an enforced step was interrupted', () => {
+    it('reports a skipped style check when an enforced step was interrupted', async () => {
+      const outcomes = [createMockOutcome({ status: 'interrupted' })];
+      const result = await appendStyleCheckAfterPolicy({
+        outcomes, repoDir: '/repo', config: { enabled: true }, presenter,
+      });
+      expect(result).toEqual(outcomes);
+      expect(mockRunStyleCheck.mock.calls).toHaveLength(0);
+      expect(mockAppendToLogFile.mock.calls).toHaveLength(1);
+      expect(mockAppendToLogFile.mock.calls[0]).toEqual(['INFO', 'style-check.skipped reason=policy-failed', 'style-check']);
+      expect(mockPresenter.progress.mock.calls).toHaveLength(1);
+      expect(mockPresenter.progress.mock.calls[0][0]).toBe(skippedMessage);
     });
   });
 

@@ -11,6 +11,12 @@ describe('verificationScriptSchema earlyExitPattern', () => {
   it('remains backward-compatible without an early-exit pattern', () => {
     expect(verificationScriptSchema.parse({ id: 'lint', name: 'lint', command: 'yarn lint', policy: 'enforced', aliases: [] }).earlyExitPattern).toBeUndefined();
   });
+
+  it('accepts an optional group', () => {
+    const base = { id: 'lint', name: 'lint', command: 'yarn lint', policy: 'enforced', aliases: [] };
+    expect(verificationScriptSchema.parse({ ...base, group: 'checks' }).group).toBe('checks');
+    expect(verificationScriptSchema.parse(base).group).toBeUndefined();
+  });
 });
 
 describe('implementerOptionsSchema initialPromptOverride', () => {

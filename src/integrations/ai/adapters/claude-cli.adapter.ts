@@ -21,7 +21,7 @@ import type {
 } from '../../../common/types/agent.schema';
 import type { VerificationSkipCache } from './verification-skip/verification-skip';
 import {
-  printVerificationReport, getEnforcedFailures,
+  printVerificationReport, getEnforcedFailures, hasInterruptedOutcome,
   advanceVerificationStall, buildVerificationFixPrompt, runProgrammaticVerification, type FailureSetHistory,
   countFailureUnits, detectVerificationStatus, partitionFailures, STALL_THRESHOLD,
 } from './verification-report';
@@ -617,9 +617,12 @@ interface VerificationFixState {
   readOnly: number;
   passNumber: number;
   exhausted: boolean;
+  interrupted: boolean;
   lastText: string;
   changeTracker: StallTracker;
 }
+
+type VerificationPass = Pick<VerificationFixState, 'outcomes' | 'codeFailures' | 'interrupted'>;
 
 /**
  * Claude CLI headless mode (`claude -p`) implementer backend.
@@ -787,19 +790,19 @@ export class ClaudeCliAdapter implements ImplementerBackend {
 
   private async tryReuseVerification(
     repoDir: string, scriptIds: readonly string[], passNumber: number, verificationSkipCache?: VerificationSkipCache,
-  ): Promise<{ outcomes: VerificationOutcome[]; codeFailures: VerificationOutcome[] } | undefined> {
+  ): Promise<VerificationPass | undefined> {
     const reused = await verificationSkipCache?.tryReuse({ repoDir, scriptIds });
     if (!reused) return undefined;
     this.presenter.note('info', `\n  [${CLI_ADAPTER_LABEL}] verification.skipped reason=unchanged-signature pass=${passNumber}`, 0);
     const { codeFailures, commandFailures } = partitionFailures(getEnforcedFailures(reused));
     this.logSkippedCommandFailures(commandFailures);
-    return { outcomes: reused, codeFailures };
+    return { outcomes: reused, codeFailures, interrupted: hasInterruptedOutcome(reused) };
   }
 
   private async evaluateVerificationPass(
     scripts: VerificationScript[], repoDir: string, passNumber: number, verificationSkipCache?: VerificationSkipCache,
     onVerificationStart?: () => void,
-  ): Promise<{ outcomes: VerificationOutcome[]; codeFailures: VerificationOutcome[] }> {
+  ): Promise<VerificationPass> {
     this.presenter.section(`\n  Running verification (pass ${passNumber})...`);
     onVerificationStart?.();
     const scriptIds = scripts.map(s => s.id) as readonly string[];
@@ -814,7 +817,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     await verificationSkipCache?.remember({ repoDir, scriptIds, outcomes });
     const { codeFailures, commandFailures } = partitionFailures(getEnforcedFailures(outcomes));
     this.logSkippedCommandFailures(commandFailures);
-    return { outcomes, codeFailures };
+    return { outcomes, codeFailures, interrupted: hasInterruptedOutcome(outcomes) };
   }
 
   private logFixPassStart(passNumber: number, failureCount: number): void {
@@ -835,11 +838,11 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     p: ContinuationLoopParams, sessionId: string | undefined
   ): Promise<VerificationFixState> {
     const passNumber = (p.verificationPassOffset ?? 0) + 1;
-    const { outcomes, codeFailures } = await this.evaluateVerificationPass(
+    const { outcomes, codeFailures, interrupted } = await this.evaluateVerificationPass(
       p.verificationScripts, p.repoDir, passNumber, p.verificationSkipCache, p.onVerificationStart,
     );
     return {
-      outcomes, codeFailures, sessionId, failureHistory: {}, stalled: 0, readOnly: 0,
+      outcomes, codeFailures, interrupted, sessionId, failureHistory: {}, stalled: 0, readOnly: 0,
       passNumber, exhausted: false, lastText: '',
       changeTracker: createStallTracker({ window: DEFAULT_STALL_WINDOW }),
     };
@@ -856,6 +859,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
 
   private shouldRunFixIteration(state: VerificationFixState): boolean {
     return !state.exhausted
+      && !state.interrupted
       && state.codeFailures.length > 0
       && state.sessionId !== undefined
       && state.readOnly < this.resolveStallThreshold();
@@ -881,8 +885,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     const next = await this.evaluateVerificationPass(
       scripts, repoDir, ++state.passNumber, verificationSkipCache, onVerificationStart,
     );
-    state.outcomes = next.outcomes;
-    state.codeFailures = next.codeFailures;
+    Object.assign(state, next);
     const progress = advanceVerificationStall({
       failures: state.codeFailures, history: state.failureHistory, stalled: state.stalled,
       adapterLabel: CLI_ADAPTER_LABEL, threshold: this.resolveStallThreshold(), presenter: this.presenter,
@@ -928,6 +931,9 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     const state = await this.initVerificationFixState(p, sessionId);
     while (this.shouldRunFixIteration(state)) {
       await this.runVerificationFixIteration(p, state);
+    }
+    if (state.interrupted) {
+      this.presenter.note('warning', `\n  [${CLI_ADAPTER_LABEL}] verification.fix-loop-stopped reason=interrupted`, 0);
     }
     const verificationPassCount = state.passNumber - (p.verificationPassOffset ?? 0);
     return { outcomes: state.outcomes, verificationPassCount, lastText: state.lastText };

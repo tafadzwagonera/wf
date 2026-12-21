@@ -106,7 +106,10 @@ Commands:
                          earlyExitPattern to a valid regex; when stdout or
                          stderr matches it, wf records the check as passed and
                          terminates the command process group, while steps
-                         without it run to normal completion. Set
+                         without it run to normal completion. In backend: cli
+                         runs, consecutive verification steps that share a group
+                         value run together, two at a time, when CPU load is
+                         low; steps without a group run alone, in order. Set
                          stages.implement.provider and stages.implement.backend
                          in wf.config to select the backend. Use backend: agent
                          with provider anthropic or openai for the Agent SDK

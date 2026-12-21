@@ -693,6 +693,8 @@ Example verification manifest:
 
 `earlyExitPattern` is optional on baseline and targeted verification steps. It must be a non-empty valid regular expression. When output from either stdout or stderr matches it, `issue:implement` records the step as passed and terminates that command's process group instead of waiting for normal completion. Omit the field for commands that must run to completion. Choose an acceptance marker that proves the check reached the required state; for Terraform remote runs, `(?:^|\\n)Preparing the remote plan` is preferable to a generic success phrase.
 
+In `backend: cli` runs, `group` is optional on baseline and targeted steps; consecutive steps with the same group run together, at most two at a time and only when the 1-minute load average is below half the CPU count, while steps without it run alone, in order.
+
 Verification step policies:
 
 | Policy | Behaviour |

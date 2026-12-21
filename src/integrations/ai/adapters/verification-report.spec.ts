@@ -1,23 +1,36 @@
 import { EventEmitter } from 'node:events';
-import { execSync, spawn, type ChildProcess } from 'node:child_process';
-import { advanceVerificationStall, countFailureUnits, resolveSkippedSteps, printVerificationReport, checkVerificationStall, STALL_THRESHOLD, buildVerificationFixPrompt, detectVerificationStatus, runProgrammaticVerification, runScriptWithEarlyExit } from './verification-report';
+import { spawn, type ChildProcess } from 'node:child_process';
+import * as os from 'node:os';
+import { getEnforcedFailures, partitionFailures, advanceVerificationStall, countFailureUnits, resolveSkippedSteps, printVerificationReport, checkVerificationStall, STALL_THRESHOLD, buildVerificationFixPrompt, detectVerificationStatus, runProgrammaticVerification, killLiveVerificationRunsSync } from './verification-report';
 import type { VerificationOutcome, VerificationScript } from '../../../common/types/agent.schema';
 import type { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 import { signalProcessTree } from '../../../common/utils/signal-process-tree';
+import { appendToLogFile } from '../../../common/logger/log-file-writer';
 
 jest.mock('node:child_process', () => ({
   ...jest.requireActual('node:child_process'),
-  execSync: jest.fn(),
   spawn: jest.fn(),
+}));
+
+jest.mock('node:os', () => ({
+  ...jest.requireActual('node:os'),
+  loadavg: jest.fn(),
+  cpus: jest.fn(),
 }));
 
 jest.mock('../../../common/utils/signal-process-tree', () => ({
   signalProcessTree: jest.fn(),
 }));
 
-const mockExecSync = execSync as jest.MockedFunction<typeof execSync>;
+jest.mock('../../../common/logger/log-file-writer', () => ({
+  appendToLogFile: jest.fn(),
+}));
+
 const mockSpawn = spawn as jest.MockedFunction<typeof spawn>;
 const mockSignalProcessTree = signalProcessTree as jest.MockedFunction<typeof signalProcessTree>;
+const mockAppendToLogFile = appendToLogFile as jest.MockedFunction<typeof appendToLogFile>;
+const mockLoadavg = os.loadavg as unknown as jest.Mock;
+const mockCpus = os.cpus as unknown as jest.Mock;
 
 const createMockChild = (): ChildProcess => {
   const child = new EventEmitter() as ChildProcess;
@@ -243,22 +256,57 @@ describe('buildVerificationFixPrompt', () => {
 });
 
 describe('runProgrammaticVerification', () => {
+  const probePrefix = 'command -v ';
+  const children = new Map<string, ChildProcess>();
+  let missingBinaries: string[] = [];
+  let probeErrors: Record<string, Error> = {};
+  let heldProbes: string[] = [];
+
+  const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
+  const spawnedCommands = (): string[] =>
+    mockSpawn.mock.calls.map(([command]) => String(command)).filter(command => !command.startsWith(probePrefix));
+  const closeCommand = (command: string, code: number | null, signal: string | null = null): void => {
+    children.get(command)?.emit('close', code, signal);
+  };
+  const createMockPresenter = () => ({ note: jest.fn(), printValue: jest.fn() });
+
   beforeEach(() => {
     jest.spyOn(console, 'log').mockImplementation(() => {});
-    mockExecSync.mockClear();
-    mockSpawn.mockClear();
+    children.clear();
+    missingBinaries = [];
+    probeErrors = {};
+    heldProbes = [];
+    mockSpawn.mockReset();
     mockSignalProcessTree.mockClear();
+    mockAppendToLogFile.mockClear();
+    mockLoadavg.mockReturnValue([0, 0, 0]);
+    mockCpus.mockReturnValue(new Array(4).fill({}));
+    mockSpawn.mockImplementation(((command: string) => {
+      const child = createMockChild();
+      children.set(command, child);
+      if (command.startsWith(probePrefix)) {
+        const binary = command.slice(probePrefix.length);
+        const error = probeErrors[binary];
+        if (heldProbes.includes(binary)) {
+          return child;
+        } else if (error) {
+          process.nextTick(() => child.emit('error', error));
+        } else {
+          const missing = missingBinaries.includes(binary);
+          process.nextTick(() => child.emit('close', missing ? 1 : 0, null));
+        }
+      }
+      return child;
+    }) as unknown as typeof spawn);
   });
 
   afterEach(() => {
+    jest.useRealTimers();
     jest.restoreAllMocks();
   });
 
   it('returns skipped outcome when binary is not in PATH', async () => {
-    mockExecSync.mockImplementation((cmd: string) => {
-      if (String(cmd).startsWith('command -v')) throw new Error('command not found');
-      throw new Error('should not reach real command');
-    });
+    missingBinaries = ['terraform'];
     const scripts = [createMockScript({ id: 'tf', command: 'terraform plan', policy: 'enforced' })];
 
     const outcomes = await runProgrammaticVerification(scripts, '/repo');
@@ -266,86 +314,287 @@ describe('runProgrammaticVerification', () => {
     expect(outcomes).toHaveLength(1);
     expect(outcomes[0].status).toBe('skipped');
     expect(outcomes[0].output).toBe('terraform: command not found');
-    expect(mockExecSync).toHaveBeenCalledTimes(1);
-    expect(mockExecSync).toHaveBeenCalledWith('command -v terraform', { stdio: 'pipe' });
+    expect(mockSpawn).toHaveBeenCalledTimes(1);
+    expect(mockSpawn.mock.calls[0]).toEqual([
+      'command -v terraform', expect.objectContaining({ cwd: '/repo', shell: true }),
+    ]);
   });
 
   it('returns passed outcome when binary exists and script succeeds', async () => {
-    mockExecSync.mockImplementation(() => Buffer.from(''));
     const scripts = [createMockScript({ id: 'tf', command: 'terraform validate', policy: 'enforced' })];
 
-    const outcomes = await runProgrammaticVerification(scripts, '/repo');
+    const result = runProgrammaticVerification(scripts, '/repo');
+    await flush();
+    closeCommand('terraform validate', 0);
+    const outcomes = await result;
 
     expect(outcomes[0].status).toBe('passed');
-    expect(mockExecSync).toHaveBeenCalledTimes(2);
-    expect(mockExecSync).toHaveBeenNthCalledWith(1, 'command -v terraform', { stdio: 'pipe' });
-    expect(mockExecSync).toHaveBeenNthCalledWith(2, 'terraform validate', expect.objectContaining({ cwd: '/repo' }));
+    expect(mockSpawn).toHaveBeenCalledTimes(2);
+    expect(mockSpawn.mock.calls[0][0]).toBe('command -v terraform');
+    expect(mockSpawn.mock.calls[1]).toEqual(['terraform validate', expect.objectContaining({ cwd: '/repo' })]);
   });
 
-  it('returns failed outcome when binary exists but script throws', async () => {
-    const scriptError = Object.assign(new Error('exit 1'), { stdout: 'plan failed', stderr: '' });
-    mockExecSync.mockImplementation((cmd: string) => {
-      if (String(cmd).startsWith('command -v')) return Buffer.from('/usr/bin/terraform');
-      throw scriptError;
-    });
+  it('fails a plain command that exits non-zero', async () => {
     const scripts = [createMockScript({ id: 'tf', command: 'terraform plan', policy: 'enforced' })];
 
-    const outcomes = await runProgrammaticVerification(scripts, '/repo');
+    const result = runProgrammaticVerification(scripts, '/repo');
+    await flush();
+    children.get('terraform plan')?.stderr?.emit('data', Buffer.from('plan failed'));
+    closeCommand('terraform plan', 2);
+    const outcomes = await result;
 
     expect(outcomes[0].status).toBe('failed');
+    expect(outcomes[0].output).toContain('code 2');
     expect(outcomes[0].output).toContain('plan failed');
+    expect(outcomes[0].output?.length).toBeLessThanOrEqual(4000);
+  });
+
+  it('caps the output of a failed command at 4000 characters', async () => {
+    const scripts = [createMockScript({ id: 'tf', command: 'terraform plan', policy: 'enforced' })];
+
+    const result = runProgrammaticVerification(scripts, '/repo');
+    await flush();
+    children.get('terraform plan')?.stderr?.emit('data', Buffer.from('x'.repeat(5000)));
+    closeCommand('terraform plan', 2);
+    const outcomes = await result;
+
+    expect(outcomes[0].status).toBe('failed');
+    expect(outcomes[0].output?.length).toBeLessThanOrEqual(4000);
   });
 
   it('probes the binary after cd prefix, not cd itself', async () => {
-    mockExecSync.mockImplementation((cmd: string) => {
-      if (String(cmd).startsWith('command -v')) throw new Error('not found');
-      return Buffer.from('');
-    });
+    missingBinaries = ['terraform'];
     const scripts = [createMockScript({ id: 'tf', command: 'cd /app && terraform plan', policy: 'enforced' })];
 
     const outcomes = await runProgrammaticVerification(scripts, '/repo');
 
     expect(outcomes[0].status).toBe('skipped');
     expect(outcomes[0].output).toBe('terraform: command not found');
-    expect(mockExecSync).toHaveBeenCalledWith('command -v terraform', { stdio: 'pipe' });
+    expect(mockSpawn).toHaveBeenCalled();
+    expect(mockSpawn.mock.calls[0]).toEqual([
+      'command -v terraform', expect.objectContaining({ cwd: '/app', shell: true }),
+    ]);
   });
 
-  it('skips binary probe and runs real command for ambiguous leading token', async () => {
-    mockExecSync.mockImplementation(() => Buffer.from(''));
-    const scripts = [createMockScript({ id: 'env', command: 'FOO=bar terraform plan', policy: 'enforced' })];
+  it('probes a relative cd target from inside that directory', async () => {
+    missingBinaries = ['./node_modules/.bin/vitest'];
+    const scripts = [createMockScript({ id: 'test', command: 'cd web && ./node_modules/.bin/vitest run', policy: 'enforced' })];
 
     const outcomes = await runProgrammaticVerification(scripts, '/repo');
 
+    expect(outcomes[0].status).toBe('skipped');
+    expect(mockSpawn.mock.calls[0]).toEqual([
+      'command -v ./node_modules/.bin/vitest', expect.objectContaining({ cwd: '/repo/web' }),
+    ]);
+  });
+
+  it('strips quotes from a quoted cd target', async () => {
+    missingBinaries = ['terraform'];
+    const scripts = [createMockScript({ id: 'tf', command: 'cd "my app" && terraform plan', policy: 'enforced' })];
+
+    const outcomes = await runProgrammaticVerification(scripts, '/repo');
+
+    expect(outcomes[0].status).toBe('skipped');
+    expect(mockSpawn.mock.calls[0]).toEqual([
+      'command -v terraform', expect.objectContaining({ cwd: '/repo/my app' }),
+    ]);
+  });
+
+  it('records no diagnostic when an early-exit step passes', async () => {
+    const scripts = [createMockScript({ command: 'terraform apply', earlyExitPattern: 'Preparing the remote plan' })];
+
+    const result = runProgrammaticVerification(scripts, '/repo');
+    await flush();
+    const child = children.get('terraform apply') as ChildProcess;
+    child.stdout?.emit('data', Buffer.from('Preparing the remote plan'));
+    child.emit('close', null, 'SIGTERM');
+
+    const outcomes = await result;
+
+    expect(outcomes[0]).toEqual({ id: 'lint', command: 'terraform apply', policy: 'enforced', status: 'passed' });
+  });
+
+  it('fails a step whose early-exit pattern is invalid without stopping its group mate', async () => {
+    const scripts = [
+      createMockScript({ id: 'a', command: 'yarn a', group: 'g', earlyExitPattern: '(' }),
+      createMockScript({ id: 'b', command: 'yarn b', group: 'g' }),
+    ];
+
+    const result = runProgrammaticVerification(scripts, '/repo');
+    await flush();
+    closeCommand('yarn b', 0);
+    const outcomes = await result;
+
+    expect(outcomes.map(o => o.status)).toEqual(['failed', 'passed']);
+    expect(outcomes[0].output).toContain('Invalid regular expression');
+    expect(spawnedCommands()).not.toContain('yarn a');
+    expect(mockAppendToLogFile.mock.calls).toContainEqual([
+      'WARN', expect.stringContaining('verification.run-failed id=a'), 'verification',
+    ]);
+  });
+
+  it('kills live verification process groups when the process exits', async () => {
+    const scripts = [createMockScript({ command: 'terraform plan' })];
+
+    const result = runProgrammaticVerification(scripts, '/repo');
+    await flush();
+    const child = children.get('terraform plan') as ChildProcess;
+
+    expect(process.listeners('exit')).toContainEqual(expect.any(Function));
+
+    killLiveVerificationRunsSync();
+
+    expect(mockSignalProcessTree.mock.calls).toContainEqual([child, 'SIGKILL']);
+
+    closeCommand('terraform plan', 0);
+    await result;
+
+    mockSignalProcessTree.mockClear();
+    killLiveVerificationRunsSync();
+    expect(mockSignalProcessTree).not.toHaveBeenCalled();
+  });
+
+  it('skips binary probe and runs real command for ambiguous leading token', async () => {
+    const scripts = [createMockScript({ id: 'env', command: 'FOO=bar terraform plan', policy: 'enforced' })];
+
+    const result = runProgrammaticVerification(scripts, '/repo');
+    await flush();
+    closeCommand('FOO=bar terraform plan', 0);
+    const outcomes = await result;
+
     expect(outcomes[0].status).toBe('passed');
-    expect(mockExecSync).toHaveBeenCalledTimes(1);
-    expect(mockExecSync).toHaveBeenCalledWith('FOO=bar terraform plan', expect.objectContaining({ cwd: '/repo' }));
+    expect(mockSpawn).toHaveBeenCalledTimes(1);
+    expect(mockSpawn.mock.calls[0]).toEqual(['FOO=bar terraform plan', expect.objectContaining({ cwd: '/repo' })]);
+  });
+
+  it('terminates a running command on SIGINT and disposes the handler', async () => {
+    const baseline = process.listeners('SIGINT').length;
+    const scripts = [createMockScript({ id: 'lint', command: 'yarn lint', policy: 'enforced' })];
+
+    const result = runProgrammaticVerification(scripts, '/repo');
+    await flush();
+    expect(process.listeners('SIGINT').length).toBe(baseline + 1);
+
+    process.emit('SIGINT');
+    await flush();
+    expect(mockSignalProcessTree.mock.calls).toEqual(expect.arrayContaining([[expect.any(Object), 'SIGTERM']]));
+
+    closeCommand('yarn lint', null);
+    const outcomes = await result;
+
+    expect(outcomes[0].status).toBe('interrupted');
+    expect(outcomes[0].output).toMatch(/^Interrupted by SIGINT/);
+    expect(mockAppendToLogFile).toHaveBeenCalled();
+    expect(mockAppendToLogFile.mock.calls).toContainEqual(['WARN', 'verification.interrupted id=lint', 'verification']);
+    expect(process.listeners('SIGINT').length).toBe(baseline);
+  });
+
+  it('disposes the SIGINT handler when a command passes', async () => {
+    const baseline = process.listeners('SIGINT').length;
+    const scripts = [createMockScript({ id: 'lint', command: 'yarn lint', policy: 'enforced' })];
+
+    const result = runProgrammaticVerification(scripts, '/repo');
+    await flush();
+    expect(process.listeners('SIGINT').length).toBe(baseline + 1);
+
+    closeCommand('yarn lint', 0);
+    await result;
+
+    expect(process.listeners('SIGINT').length).toBe(baseline);
+  });
+
+  it('fails a step when the binary probe errors', async () => {
+    probeErrors.terraform = new Error('spawn /bin/sh ENOENT');
+    const scripts = [createMockScript({ id: 'tf', command: 'terraform plan', policy: 'enforced' })];
+
+    const outcomes = await runProgrammaticVerification(scripts, '/repo');
+
+    expect(outcomes[0].status).toBe('failed');
+    expect(outcomes[0].output).toContain('Binary probe failed: spawn /bin/sh ENOENT');
+    expect(spawnedCommands()).toHaveLength(0);
+    expect(mockAppendToLogFile).toHaveBeenCalled();
+    expect(mockAppendToLogFile.mock.calls[0]).toEqual([
+      'WARN', 'verification.probe-error binary=terraform message=spawn /bin/sh ENOENT', 'verification',
+    ]);
+  });
+
+  it('probes once even when error and close both fire', async () => {
+    mockSpawn.mockImplementation(((command: string) => {
+      const child = createMockChild();
+      children.set(command, child);
+      if (command.startsWith(probePrefix)) {
+        process.nextTick(() => {
+          child.emit('error', new Error('spawn /bin/sh ENOENT'));
+          child.emit('close', 0, null);
+        });
+      }
+      return child;
+    }) as unknown as typeof spawn);
+    const scripts = [createMockScript({ id: 'tf', command: 'terraform plan', policy: 'enforced' })];
+
+    const outcomes = await runProgrammaticVerification(scripts, '/repo');
+
+    expect(outcomes[0].status).toBe('failed');
+    expect(outcomes[0].output).toContain('Binary probe failed: spawn /bin/sh ENOENT');
+    expect(spawnedCommands()).toHaveLength(0);
+  });
+
+  it('fails a plain command whose spawn emits error', async () => {
+    const scripts = [createMockScript({ id: 'lint', command: 'yarn lint', policy: 'enforced' })];
+
+    const result = runProgrammaticVerification(scripts, '/repo');
+    await flush();
+    const child = children.get('yarn lint') as ChildProcess;
+    child.emit('error', new Error('EACCES'));
+
+    const outcomes = await result;
+
+    expect(outcomes[0].status).toBe('failed');
+    expect(outcomes[0].output).toContain('Verification spawn failed: EACCES');
+  });
+
+  it('fails a plain command that times out', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    const scripts = [createMockScript({ id: 'lint', command: 'yarn lint', policy: 'enforced' })];
+
+    const result = runProgrammaticVerification(scripts, '/repo');
+    await flush();
+    jest.advanceTimersByTime(120_000);
+
+    const outcomes = await result;
+
+    expect(outcomes[0].status).toBe('failed');
+    expect(outcomes[0].output).toContain('Verification check timed out');
+    expect(mockSignalProcessTree.mock.calls).toEqual(expect.arrayContaining([[expect.any(Object), 'SIGKILL']]));
+    expect(mockAppendToLogFile).toHaveBeenCalled();
+    expect(mockAppendToLogFile.mock.calls).toContainEqual([
+      'WARN', expect.stringMatching(/^verification\.failed id=lint /), 'verification',
+    ]);
   });
 
   it('stops a spawned process group when stdout matches the early-exit pattern', async () => {
-    mockExecSync.mockReturnValue(Buffer.from('/usr/bin/terraform'));
-    const child = createMockChild();
-    mockSpawn.mockReturnValue(child);
     const scripts = [createMockScript({ command: 'terraform apply', earlyExitPattern: '(?:^|\\n)Preparing the remote plan' })];
 
     const result = runProgrammaticVerification(scripts, '/repo');
+    await flush();
+    const child = children.get('terraform apply') as ChildProcess;
     child.stdout?.emit('data', Buffer.from('Preparing the remote plan'));
     child.emit('close', null, 'SIGTERM');
 
     await expect(result).resolves.toEqual([
       expect.objectContaining({ id: 'lint', status: 'passed' }),
     ]);
-    expect(mockExecSync).toHaveBeenCalledTimes(1);
-    expect(mockSpawn).toHaveBeenCalledWith('terraform apply', expect.objectContaining({
+    expect(mockSpawn).toHaveBeenCalled();
+    expect(mockSpawn.mock.calls.at(-1)).toEqual(['terraform apply', expect.objectContaining({
       cwd: '/repo', detached: true, shell: true,
-    }));
+    })]);
     expect(mockSignalProcessTree).toHaveBeenCalledWith(child, 'SIGTERM');
   });
 
   it('stops a spawned process group when stderr matches the early-exit pattern', async () => {
-    mockExecSync.mockReturnValue(Buffer.from('/usr/bin/terraform'));
-    const child = createMockChild();
-    mockSpawn.mockReturnValue(child);
     const result = runProgrammaticVerification([createMockScript({ earlyExitPattern: 'Preparing the remote plan' })], '/repo');
+    await flush();
+    const child = children.get('yarn lint') as ChildProcess;
     child.stderr?.emit('data', Buffer.from('Preparing the remote plan'));
     child.emit('close', null, 'SIGTERM');
     await expect(result).resolves.toEqual([expect.objectContaining({ status: 'passed' })]);
@@ -353,12 +602,11 @@ describe('runProgrammaticVerification', () => {
   });
 
   it('matches an early-exit pattern split across output chunks', async () => {
-    mockExecSync.mockReturnValue(Buffer.from('/usr/bin/terraform'));
-    const child = createMockChild();
-    mockSpawn.mockReturnValue(child);
     const result = runProgrammaticVerification([
       createMockScript({ earlyExitPattern: 'Preparing the remote plan' }),
     ], '/repo');
+    await flush();
+    const child = children.get('yarn lint') as ChildProcess;
     child.stdout?.emit('data', Buffer.from('Preparing the remote '));
     child.stdout?.emit('data', Buffer.from('plan'));
     child.emit('close', null, 'SIGTERM');
@@ -368,20 +616,18 @@ describe('runProgrammaticVerification', () => {
   });
 
   it('fails when a process exits before its early-exit pattern is observed', async () => {
-    mockExecSync.mockReturnValue(Buffer.from('/usr/bin/terraform'));
-    const child = createMockChild();
-    mockSpawn.mockReturnValue(child);
     const result = runProgrammaticVerification([createMockScript({ earlyExitPattern: 'marker' })], '/repo');
+    await flush();
+    const child = children.get('yarn lint') as ChildProcess;
     child.emit('close', 0, null);
     await expect(result).resolves.toEqual([expect.objectContaining({ status: 'failed' })]);
     expect(mockSignalProcessTree).toHaveBeenCalledWith(child, 'SIGTERM');
   });
 
   it('reports output from a non-zero early-exit process', async () => {
-    mockExecSync.mockReturnValue(Buffer.from('/usr/bin/terraform'));
-    const child = createMockChild();
-    mockSpawn.mockReturnValue(child);
     const result = runProgrammaticVerification([createMockScript({ earlyExitPattern: 'marker' })], '/repo');
+    await flush();
+    const child = children.get('yarn lint') as ChildProcess;
     child.stderr?.emit('data', Buffer.from('terraform failed'));
     child.emit('close', 1, null);
 
@@ -391,15 +637,246 @@ describe('runProgrammaticVerification', () => {
   });
 
   it('fails after an injected early-exit timeout', async () => {
-    const child = createMockChild();
-    mockSpawn.mockReturnValue(child);
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    const mockPresenter = createMockPresenter();
 
-    await expect(runScriptWithEarlyExit(
-      { ...createMockScript(), earlyExitPattern: 'marker' }, '/repo', 1,
-    )).resolves.toEqual(expect.objectContaining({
-      status: 'failed', output: expect.stringContaining('timed out'),
-    }));
-    expect(mockSignalProcessTree).toHaveBeenCalledWith(child, 'SIGKILL');
+    const result = runProgrammaticVerification(
+      [{ ...createMockScript(), earlyExitPattern: 'marker' }], '/repo', mockPresenter as unknown as CliPresenter,
+    );
+    await flush();
+    jest.advanceTimersByTime(120_000);
+
+    const outcomes = await result;
+
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0].status).toBe('failed');
+    expect(outcomes[0].output).toContain('Verification check timed out');
+    expect(mockSpawn.mock.calls.length).toBeGreaterThan(0);
+    expect(mockSignalProcessTree.mock.calls).toContainEqual([children.get('yarn lint'), 'SIGKILL']);
+  });
+
+  describe('grouped steps', () => {
+    const grouped = (id: string, group?: string): VerificationScript =>
+      createMockScript({ id, command: `yarn ${id}`, group });
+
+    it('runs two steps that share a group together', async () => {
+      const result = runProgrammaticVerification([grouped('a', 'x'), grouped('b', 'x')], '/repo');
+      await flush();
+
+      expect(spawnedCommands()).toEqual(['yarn a', 'yarn b']);
+
+      closeCommand('yarn a', 0);
+      closeCommand('yarn b', 0);
+      await result;
+      expect(mockAppendToLogFile).toHaveBeenCalled();
+      expect(mockAppendToLogFile.mock.calls[0]).toEqual(['INFO', 'verification.group mode=parallel load=0.00', 'verification']);
+    });
+
+    it('stops later groups after a Ctrl+C', async () => {
+      const result = runProgrammaticVerification([grouped('a', 'x'), grouped('b', 'x'), grouped('c', 'y')], '/repo');
+      await flush();
+
+      process.emit('SIGINT');
+      await flush();
+      closeCommand('yarn a', null);
+      closeCommand('yarn b', null);
+      const outcomes = await result;
+
+      expect(mockSpawn).toHaveBeenCalled();
+      expect(mockSpawn.mock.calls.some(([command]) => String(command).includes('yarn c'))).toBe(false);
+      expect(outcomes.map(o => o.status)).toEqual(['interrupted', 'interrupted', 'interrupted']);
+      expect(outcomes[2].output).toBe('Not run: verification interrupted');
+      expect(mockAppendToLogFile).toHaveBeenCalled();
+      expect(mockAppendToLogFile.mock.calls).toContainEqual(['INFO', 'verification.stopped remaining=1', 'verification']);
+    });
+
+    it('does not start the sequential sibling after a Ctrl+C', async () => {
+      mockLoadavg.mockReturnValue([3, 0, 0]);
+      const result = runProgrammaticVerification([grouped('a', 'x'), grouped('b', 'x')], '/repo');
+      await flush();
+
+      process.emit('SIGINT');
+      await flush();
+      closeCommand('yarn a', null);
+      const outcomes = await result;
+
+      expect(mockSpawn).toHaveBeenCalled();
+      expect(spawnedCommands()).toEqual(['yarn a']);
+      expect(outcomes.map(o => o.status)).toEqual(['interrupted', 'interrupted']);
+    });
+
+    it('does not run a step whose binary probe is pending when Ctrl+C arrives', async () => {
+      heldProbes = ['yarn'];
+      const result = runProgrammaticVerification([grouped('a')], '/repo');
+      await flush();
+
+      process.emit('SIGINT');
+      children.get('command -v yarn')?.emit('close', null, 'SIGINT');
+      const outcomes = await result;
+
+      expect(mockSpawn).toHaveBeenCalled();
+      expect(spawnedCommands()).toHaveLength(0);
+      expect(outcomes.map(o => o.status)).toEqual(['interrupted']);
+    });
+
+    it('runs consecutive groups in order', async () => {
+      const result = runProgrammaticVerification(
+        [grouped('a', 'x'), grouped('b', 'x'), grouped('c', 'y'), grouped('d', 'y')], '/repo',
+      );
+      await flush();
+      expect(spawnedCommands()).toEqual(['yarn a', 'yarn b']);
+
+      closeCommand('yarn a', 0);
+      await flush();
+      expect(spawnedCommands()).toEqual(['yarn a', 'yarn b']);
+
+      closeCommand('yarn b', 0);
+      await flush();
+      expect(spawnedCommands()).toEqual(['yarn a', 'yarn b', 'yarn c', 'yarn d']);
+
+      closeCommand('yarn c', 0);
+      closeCommand('yarn d', 0);
+      await result;
+    });
+
+    it('returns outcomes in input order', async () => {
+      const result = runProgrammaticVerification([grouped('a', 'x'), grouped('b', 'x')], '/repo');
+      await flush();
+      closeCommand('yarn b', 0);
+      closeCommand('yarn a', 0);
+
+      const outcomes = await result;
+
+      expect(outcomes.map(o => o.id)).toEqual(['a', 'b']);
+    });
+
+    it('finishes a writer step in its own group before the next group starts', async () => {
+      const result = runProgrammaticVerification(
+        [grouped('format', 'w'), grouped('typecheck', 'r'), grouped('build', 'r')], '/repo',
+      );
+      await flush();
+      expect(spawnedCommands()).toEqual(['yarn format']);
+
+      closeCommand('yarn format', 0);
+      await flush();
+      expect(spawnedCommands()).toEqual(['yarn format', 'yarn typecheck', 'yarn build']);
+
+      closeCommand('yarn typecheck', 0);
+      closeCommand('yarn build', 0);
+      await result;
+    });
+
+    it('keeps running group mates when one step fails', async () => {
+      const result = runProgrammaticVerification([grouped('a', 'x'), grouped('b', 'x')], '/repo');
+      await flush();
+      closeCommand('yarn a', 1);
+      closeCommand('yarn b', 0);
+
+      const outcomes = await result;
+
+      expect(outcomes.map(o => o.status)).toEqual(['failed', 'passed']);
+    });
+
+    it('runs a group in order when load is high', async () => {
+      mockLoadavg.mockReturnValue([3, 0, 0]);
+      const result = runProgrammaticVerification([grouped('a', 'x'), grouped('b', 'x')], '/repo');
+      await flush();
+      expect(spawnedCommands()).toEqual(['yarn a']);
+
+      closeCommand('yarn a', 0);
+      await flush();
+      expect(spawnedCommands()).toEqual(['yarn a', 'yarn b']);
+
+      closeCommand('yarn b', 0);
+      await result;
+      expect(mockAppendToLogFile).toHaveBeenCalled();
+      expect(mockAppendToLogFile.mock.calls[0]).toEqual(['INFO', 'verification.group mode=sequential load=3.00', 'verification']);
+    });
+
+    it('runs a group in order on Windows', async () => {
+      const originalPlatform = process.platform;
+      Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+      try {
+        const result = runProgrammaticVerification([grouped('a', 'x'), grouped('b', 'x')], '/repo');
+        await flush();
+        expect(spawnedCommands()).toEqual(['yarn a']);
+
+        closeCommand('yarn a', 0);
+        await flush();
+        expect(spawnedCommands()).toEqual(['yarn a', 'yarn b']);
+
+        closeCommand('yarn b', 0);
+        await result;
+        expect(mockAppendToLogFile).toHaveBeenCalled();
+        expect(mockAppendToLogFile.mock.calls[0]).toEqual([
+          'INFO', 'verification.group mode=sequential load=unavailable', 'verification',
+        ]);
+      } finally {
+        Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+      }
+    });
+
+    it('caps a group at two commands', async () => {
+      const result = runProgrammaticVerification(
+        [grouped('a', 'x'), grouped('b', 'x'), grouped('c', 'x')], '/repo',
+      );
+      await flush();
+      expect(spawnedCommands()).toEqual(['yarn a', 'yarn b']);
+
+      closeCommand('yarn a', 0);
+      closeCommand('yarn b', 0);
+      await flush();
+      expect(spawnedCommands()).toEqual(['yarn a', 'yarn b', 'yarn c']);
+
+      closeCommand('yarn c', 0);
+      await result;
+    });
+
+    it('runs steps without a group alone, in order', async () => {
+      const result = runProgrammaticVerification([grouped('a'), grouped('b')], '/repo');
+      await flush();
+      expect(spawnedCommands()).toEqual(['yarn a']);
+
+      closeCommand('yarn a', 0);
+      await flush();
+      closeCommand('yarn b', 0);
+      await result;
+
+      expect(spawnedCommands()).toEqual(['yarn a', 'yarn b']);
+      expect(mockAppendToLogFile.mock.calls.filter(([, message]) => message.startsWith('verification.group'))).toHaveLength(0);
+    });
+
+    it("prints each group's lines after the group ends in input order", async () => {
+      const presenter = createMockPresenter();
+      const result = runProgrammaticVerification(
+        [grouped('a', 'x'), grouped('b', 'x')], '/repo', presenter as unknown as CliPresenter,
+      );
+      await flush();
+      closeCommand('yarn b', 1);
+      await flush();
+      expect(presenter.note).not.toHaveBeenCalled();
+
+      closeCommand('yarn a', 0);
+      await result;
+
+      expect(presenter.note.mock.calls).toEqual([
+        ['success', '    ✔ yarn a', 0],
+        ['error', '    ✖ yarn b', 0],
+      ]);
+    });
+  });
+});
+
+describe('failure classification', () => {
+  it('counts interrupted enforced outcomes as enforced failures', () => {
+    const interrupted = createMockOutcome({ status: 'interrupted' });
+    expect(getEnforcedFailures([createMockOutcome(), interrupted])).toEqual([interrupted]);
+  });
+
+  it('keeps interrupted outcomes out of code and command failures', () => {
+    const result = partitionFailures([createMockOutcome({ status: 'interrupted' })]);
+    expect(result.codeFailures).toHaveLength(0);
+    expect(result.commandFailures).toHaveLength(0);
   });
 });
 

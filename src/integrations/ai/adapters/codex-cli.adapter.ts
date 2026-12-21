@@ -22,7 +22,7 @@ import { formatUiDesignScreenshotPathsPromptSection } from '../prompt-fragments'
 import { buildSkillPromptFragment, fragmentIncludesSkill, TDD_SKILL_ID } from '../../../skills/skill-content';
 import { assertCodexCliAvailable, buildCodexCliArgs, CLI_INACTIVITY_TIMEOUT_MS, CLI_TIMEOUT_MS, spawnCodex, type CodexCliMessage } from './codex-cli-runner';
 import {
-  printVerificationReport, getEnforcedFailures,
+  printVerificationReport, getEnforcedFailures, hasInterruptedOutcome,
   advanceVerificationStall, buildVerificationFixPrompt, runProgrammaticVerification, type FailureSetHistory,
   countFailureUnits, partitionFailures, STALL_THRESHOLD,
 } from './verification-report';
@@ -383,9 +383,12 @@ interface VerificationFixState {
   readOnly: number;
   passNumber: number;
   exhausted: boolean;
+  interrupted: boolean;
   lastText: string;
   changeTracker: StallTracker;
 }
+
+type VerificationPass = Pick<VerificationFixState, 'outcomes' | 'codeFailures' | 'interrupted'>;
 
 @Injectable()
 export class CodexCliAdapter implements ImplementerBackend {
@@ -485,19 +488,19 @@ export class CodexCliAdapter implements ImplementerBackend {
 
   private async tryReuseVerification(
     repoDir: string, scriptIds: readonly string[], passNumber: number, verificationSkipCache?: VerificationSkipCache,
-  ): Promise<{ outcomes: VerificationOutcome[]; codeFailures: VerificationOutcome[] } | undefined> {
+  ): Promise<VerificationPass | undefined> {
     const reused = await verificationSkipCache?.tryReuse({ repoDir, scriptIds });
     if (!reused) return undefined;
     this.presenter.note('info', `\n  [${CODEX_ADAPTER_LABEL}] verification.skipped reason=unchanged-signature pass=${passNumber}`, 0);
     const { codeFailures, commandFailures } = partitionFailures(getEnforcedFailures(reused));
     this.logSkippedCommandFailures(commandFailures);
-    return { outcomes: reused, codeFailures };
+    return { outcomes: reused, codeFailures, interrupted: hasInterruptedOutcome(reused) };
   }
 
   private async evaluateVerificationPass(
     scripts: VerificationScript[], repoDir: string, passNumber: number, verificationSkipCache?: VerificationSkipCache,
     onVerificationStart?: () => void,
-  ): Promise<{ outcomes: VerificationOutcome[]; codeFailures: VerificationOutcome[] }> {
+  ): Promise<VerificationPass> {
     this.presenter.section(`\n  Running verification (pass ${passNumber})...`);
     onVerificationStart?.();
     const scriptIds = scripts.map(s => s.id) as readonly string[];
@@ -512,7 +515,7 @@ export class CodexCliAdapter implements ImplementerBackend {
     await verificationSkipCache?.remember({ repoDir, scriptIds, outcomes });
     const { codeFailures, commandFailures } = partitionFailures(getEnforcedFailures(outcomes));
     this.logSkippedCommandFailures(commandFailures);
-    return { outcomes, codeFailures };
+    return { outcomes, codeFailures, interrupted: hasInterruptedOutcome(outcomes) };
   }
 
   private buildBaseStreamContext(
@@ -541,11 +544,11 @@ export class CodexCliAdapter implements ImplementerBackend {
 
   private async initVerificationFixState(p: CodexVerificationLoopParams): Promise<VerificationFixState> {
     const passNumber = (p.params.verificationPassOffset ?? 0) + 1;
-    const { outcomes, codeFailures } = await this.evaluateVerificationPass(
+    const { outcomes, codeFailures, interrupted } = await this.evaluateVerificationPass(
       p.params.verificationScripts, p.repoDir, passNumber, p.params.verificationSkipCache, p.params.onVerificationStart
     );
     return {
-      outcomes, codeFailures, sessionId: p.sessionId,
+      outcomes, codeFailures, interrupted, sessionId: p.sessionId,
       failureHistory: {}, stalled: 0, readOnly: 0, passNumber, exhausted: false, lastText: '',
       changeTracker: createStallTracker({ window: DEFAULT_STALL_WINDOW }),
     };
@@ -557,6 +560,7 @@ export class CodexCliAdapter implements ImplementerBackend {
 
   private shouldRunFixIteration(state: VerificationFixState): boolean {
     return !state.exhausted
+      && !state.interrupted
       && state.codeFailures.length > 0
       && state.sessionId !== undefined
       && state.readOnly < this.resolveStallThreshold();
@@ -582,8 +586,7 @@ export class CodexCliAdapter implements ImplementerBackend {
     const next = await this.evaluateVerificationPass(
       scripts, repoDir, ++state.passNumber, verificationSkipCache, onVerificationStart,
     );
-    state.outcomes = next.outcomes;
-    state.codeFailures = next.codeFailures;
+    Object.assign(state, next);
     const progress = advanceVerificationStall({
       failures: state.codeFailures, history: state.failureHistory, stalled: state.stalled,
       adapterLabel: CODEX_ADAPTER_LABEL, threshold: this.resolveStallThreshold(), presenter: this.presenter,
@@ -631,6 +634,9 @@ export class CodexCliAdapter implements ImplementerBackend {
     const state = await this.initVerificationFixState(p);
     while (this.shouldRunFixIteration(state)) {
       await this.runVerificationFixIteration(ctx, p, state);
+    }
+    if (state.interrupted) {
+      this.presenter.note('warning', `\n  [${CODEX_ADAPTER_LABEL}] verification.fix-loop-stopped reason=interrupted`, 0);
     }
     const verificationPassCount = state.passNumber - (p.params.verificationPassOffset ?? 0);
     return { outcomes: state.outcomes, verificationPassCount, lastText: state.lastText };

@@ -27,6 +27,7 @@ const extractStepFields = (rawStep: Record<string, unknown>) => ({
   policy: rawStep.policy,
   reason: typeof rawStep.reason === 'string' ? rawStep.reason.trim() || undefined : undefined,
   earlyExitPattern: typeof rawStep.earlyExitPattern === 'string' ? rawStep.earlyExitPattern.trim() || undefined : undefined,
+  group: typeof rawStep.group === 'string' ? rawStep.group.trim() || undefined : undefined,
   repo: typeof rawStep.repo === 'string' ? rawStep.repo.trim() || undefined : undefined,
 });
 
@@ -60,13 +61,15 @@ const normalizeStep = (value: unknown, filePath: string): VerificationStep => {
   if (!value || typeof value !== 'object') {
     throw new ValidationError(`Verification step is not valid: ${filePath}`);
   }
-  const { id, run, policy, reason, earlyExitPattern, repo } = extractStepFields(value as Record<string, unknown>);
+  const { id, run, policy, reason, earlyExitPattern, group, repo } = extractStepFields(
+    value as Record<string, unknown>,
+  );
   requireStepField(id, 'id', filePath);
   requireStepField(run, 'run command', filePath);
   validateStepPolicy(policy, filePath);
   validateEarlyExitPattern(earlyExitPattern, filePath);
   warnTerraformFmtRecursive(run, id, filePath);
-  return { id, run, policy: policy as VerificationPolicy, reason, earlyExitPattern, repo };
+  return { id, run, policy: policy as VerificationPolicy, reason, earlyExitPattern, group, repo };
 };
 
 const normalizeWaiver = (value: unknown, filePath: string): VerificationWaiver => {

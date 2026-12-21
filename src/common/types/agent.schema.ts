@@ -17,6 +17,7 @@ export const verificationScriptSchema = z.object({
   earlyExitPattern: z.string().min(1).refine(isValidRegexPattern, {
     message: 'must be a valid regular expression',
   }).optional(),
+  group: z.string().min(1).optional(),
   aliases: z.array(z.string()),
 });
 

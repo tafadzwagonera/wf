@@ -20,6 +20,7 @@ export const verificationStepSchema = z.object({
   earlyExitPattern: nullableOptional(z.string().min(1).refine(isValidRegexPattern, {
     message: 'must be a valid regular expression',
   })),
+  group: nullableOptional(z.string().min(1)),
   repo: nullableOptional(z.string()).describe(
     'Repo name this verification step applies to (must match an entry in affectedRepositories). Required whenever affectedRepositories has more than one entry.'
   ),
@@ -44,7 +45,7 @@ export const verificationOutcomeSchema = z.object({
   id: z.string(),
   command: z.string(),
   policy: verificationPolicySchema,
-  status: z.enum(['passed', 'failed', 'skipped']),
+  status: z.enum(['passed', 'failed', 'skipped', 'interrupted']),
   output: z.string().optional(),
   findingCount: z.number().int().nonnegative().optional(),
 });

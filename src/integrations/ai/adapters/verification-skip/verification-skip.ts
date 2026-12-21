@@ -1,5 +1,5 @@
 import { appendToLogFile } from '../../../../common/logger/log-file-writer';
-import { getEnforcedFailures } from '../verification-report';
+import { getEnforcedFailures, hasInterruptedOutcome } from '../verification-report';
 import type { VerificationOutcome } from '../../../../common/types/agent.schema';
 
 interface GreenPass {
@@ -21,6 +21,7 @@ export interface VerificationSkipCache {
 }
 
 const isGreen = (outcomes: VerificationOutcome[]): boolean => {
+  if (hasInterruptedOutcome(outcomes)) return false;
   const enforcedFailures = getEnforcedFailures(outcomes);
   if (enforcedFailures.length > 0) return false;
   const enforcedSkipped = outcomes.filter(o => o.policy === 'enforced' && o.status === 'skipped');

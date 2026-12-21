@@ -1820,6 +1820,7 @@ export class ImplementerAgent {
       policy: effectivePolicy,
       reason: step.reason,
       earlyExitPattern: step.earlyExitPattern,
+      group: step.group,
       aliases: this.findPackageAliases(command, packageScripts),
     };
   }

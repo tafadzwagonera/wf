@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -34,12 +34,7 @@ jest.mock('./shared-routing', () => {
   };
 });
 
-jest.mock('node:child_process', () => ({
-  ...jest.requireActual<typeof import('node:child_process')>('node:child_process'),
-  execSync: jest.fn(),
-}));
 jest.mock('../../../common/style-check/style-check-runner');
-const mockExecSync = execSync as jest.MockedFunction<typeof execSync>;
 const mockRunStyleCheck = runStyleCheck as jest.MockedFunction<typeof runStyleCheck>;
 const defaultStyleOutcome = {
   id: 'wf-style', command: 'wf style check', policy: 'enforced' as const, status: 'skipped' as const,
@@ -468,6 +463,9 @@ describe('CodexCliAdapter', () => {
 
   it('puts the plan steps, files to implement and verification commands in the implement prompt', async () => {
     mockSpawnCodex.mockReturnValue(yieldCodexResult());
+    mockRunProgrammaticVerification.mockResolvedValue([
+      { id: 'smoke', command: 'yarn test readme.spec.ts', policy: 'enforced', status: 'passed' },
+    ]);
     const baseParams = createBaseParams();
 
     const adapter = await createAdapter();
@@ -689,9 +687,52 @@ describe('CodexCliAdapter', () => {
   });
 
   describe('implement stage stall threshold', () => {
-    const makeState = (readOnly: number) => ({
+    const makeState = (readOnly: number, overrides: Record<string, unknown> = {}) => ({
       outcomes: [], codeFailures: [{}], sessionId: 's1',
-      failureHistory: {}, stalled: 0, readOnly, passNumber: 1, exhausted: false,
+      failureHistory: {}, stalled: 0, readOnly, passNumber: 1, exhausted: false, interrupted: false, ...overrides,
+    });
+
+    it('does not run a fix iteration after an interrupted verification pass', async () => {
+      const adapter = await createAdapter();
+      expect((adapter as any).shouldRunFixIteration(makeState(0, { interrupted: true }))).toBe(false);
+    });
+
+    it('does not start a fix pass after an interrupted verification step', async () => {
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const failed: VerificationOutcome = { id: 'lint', command: 'yarn lint', policy: 'enforced', status: 'failed' };
+      const interrupted: VerificationOutcome = { id: 'test', command: 'yarn test', policy: 'enforced', status: 'interrupted' };
+      mockRunProgrammaticVerification.mockResolvedValueOnce([failed, interrupted]);
+      const adapter = await createAdapter();
+      const attemptFix = jest.spyOn(adapter as any, 'attemptCodexFix');
+
+      const result = await (adapter as any).runProgrammaticVerificationLoop({
+        params: { verificationScripts: [], planArtifact: { plan: { steps: [] } }, repoFiles: [] },
+        repoDir: '/repo', sessionId: 's1', activityState: {}, touchedFiles: new Set<string>(),
+      });
+
+      expect(mockRunProgrammaticVerification).toHaveBeenCalledTimes(1);
+      expect(mockRunProgrammaticVerification.mock.calls[0][1]).toBe('/repo');
+      expect(attemptFix).not.toHaveBeenCalled();
+      expect(result.outcomes).toEqual([failed, interrupted]);
+    });
+
+    it('stops the fix loop when a best_effort step is interrupted', async () => {
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const failed: VerificationOutcome = { id: 'lint', command: 'yarn lint', policy: 'enforced', status: 'failed' };
+      const interrupted: VerificationOutcome = { id: 'test', command: 'yarn test', policy: 'best_effort', status: 'interrupted' };
+      mockRunProgrammaticVerification.mockResolvedValueOnce([failed, interrupted]);
+      const adapter = await createAdapter();
+      const attemptFix = jest.spyOn(adapter as any, 'attemptCodexFix');
+
+      const result = await (adapter as any).runProgrammaticVerificationLoop({
+        params: { verificationScripts: [], planArtifact: { plan: { steps: [] } }, repoFiles: [] },
+        repoDir: '/repo', sessionId: 's1', activityState: {}, touchedFiles: new Set<string>(),
+      });
+
+      expect(mockRunProgrammaticVerification).toHaveBeenCalledTimes(1);
+      expect(mockRunProgrammaticVerification.mock.calls[0][1]).toBe('/repo');
+      expect(attemptFix).not.toHaveBeenCalled();
+      expect(result.outcomes).toEqual([failed, interrupted]);
     });
 
     it('resolves stages.implement.stallThresholdForVerificationFix from config', async () => {
@@ -865,10 +906,6 @@ describe('CodexCliAdapter', () => {
         jest.requireActual<typeof import('./verification-report')>('./verification-report').runProgrammaticVerification,
       );
       jest.spyOn(console, 'log').mockImplementation(() => {});
-      mockExecSync.mockImplementation(command => {
-        if (command === 'false') throw Object.assign(new Error('exit 1'), { stdout: '', stderr: 'failed' });
-        return Buffer.from('');
-      });
     });
 
     it('runs once after every policy step passed and passes the repo directory and config', async () => {
@@ -877,15 +914,15 @@ describe('CodexCliAdapter', () => {
       const adapter = await createAdapter({ 'stages.implement.styleCheck': styleCheck });
       const result = await evaluate(adapter, [passingScript]);
       expect(mockRunStyleCheck).toHaveBeenCalledTimes(1);
-      expect(mockRunStyleCheck).toHaveBeenCalledWith(
-        expect.objectContaining({ repoDir: os.tmpdir(), config: styleCheck }),
-      );
+      expect(mockRunStyleCheck.mock.calls[0][0]).toMatchObject({ repoDir: os.tmpdir(), config: styleCheck });
       expect(result.outcomes.map((outcome: { id: string }) => outcome.id)).toEqual(['lint', 'wf-style']);
+      expect(result.outcomes.find((outcome: { id: string }) => outcome.id === 'lint')?.status).toBe('passed');
     });
 
     it('does not run when a policy step failed', async () => {
       const adapter = await createAdapter({ 'stages.implement.styleCheck': { enabled: true } });
       const result = await evaluate(adapter, [failingScript]);
+      expect(result.outcomes.find((outcome: { id: string }) => outcome.id === 'lint')?.status).toBe('failed');
       expect(mockRunStyleCheck).not.toHaveBeenCalled();
       expect(result.outcomes.map((outcome: { id: string }) => outcome.id)).toEqual(['lint']);
     });
