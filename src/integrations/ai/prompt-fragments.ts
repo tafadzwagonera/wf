@@ -566,6 +566,13 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever the 
      (including downgrading it) or discards the issue. Populate each surviving issue's "evidence" array with the
      citations that substantiated it, and include "entryPointTrace" and "concreteTrigger" on issues that meet the
      threshold for those fields.
+   - Work in this order, and finish each step before starting the next:
+     1. Dispatch the investigation sub-agents described above and wait for their results.
+     2. List every candidate issue with its severity and file.
+     3. Dispatch every validating sub-agent together, as parallel dispatches in one message: one per candidate
+     warning or error, plus one per file that has info issues.
+     The tool counts investigation and validating dispatches together, so send every validator even when that total is already met.
+     4. Return the final JSON only after every validating sub-agent has returned.
    - ${subAgentEvidenceRule}
    - ${citationQuoteRule}
    - ${EVIDENCE_REQUIREMENT_RULE}

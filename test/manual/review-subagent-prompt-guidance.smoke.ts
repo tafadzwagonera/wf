@@ -46,11 +46,12 @@ function verifyGuidanceContent(prompt: string): void {
   assert('prompt contains the Sub-agent delegation section', prompt.includes('Sub-agent delegation'),
     prompt.slice(0, 400));
   assert('prompt requires file:line evidence', prompt.includes('file:line'));
-  assert('prompt discards unevidenced claims', prompt.includes('discard unevidenced claims'));
+  assert('prompt discards unevidenced claims', prompt.includes('Discard anything a sub-agent reports without file:line evidence'));
   assert('prompt hunts dead or unreachable code', prompt.includes('dead or unreachable code'));
   assert('prompt hunts impossible states', prompt.includes('impossible states'));
   assert('prompt carries the inline fallback clause', prompt.includes('Without a sub-agent tool'));
   assert('prompt treats issues as working hypotheses', prompt.includes('working hypothesis'));
+  assert('prompt orders validator dispatch before the final JSON', prompt.includes('Work in this order'));
   assert('prompt asks for an evidence array', prompt.includes('"evidence"'));
   assert('prompt asks for a quote on every issue', prompt.includes('Give every issue a "quote"'));
 }

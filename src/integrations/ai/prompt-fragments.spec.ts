@@ -553,6 +553,25 @@ describe('reviewSubAgentGuidance', () => {
     expect(flattened).toContain('dispatch a low-cost read-only sub-agent to validate');
   });
 
+  it('orders investigation, candidate listing, one parallel validator batch, then the final JSON, and states what the tool counts', () => {
+    const flattened = reviewSubAgentGuidance.replaceAll(/\s+/g, ' ');
+
+    expect(flattened).toContain('Work in this order');
+    expect(flattened).toContain('one per candidate warning or error, plus one per file that has info issues');
+    expect(flattened).toContain('The tool counts investigation and validating dispatches together, so send every validator even when that total is already met');
+    expect(flattened).toContain('parallel dispatches in one message');
+
+    const investigate = flattened.indexOf('1. Dispatch the investigation sub-agents');
+    const list = flattened.indexOf('2. List every candidate issue');
+    const validate = flattened.indexOf('3. Dispatch every validating sub-agent together');
+    const finish = flattened.indexOf('4. Return the final JSON only after');
+
+    expect(investigate).toBeGreaterThanOrEqual(0);
+    expect(list).toBeGreaterThan(investigate);
+    expect(validate).toBeGreaterThan(list);
+    expect(finish).toBeGreaterThan(validate);
+  });
+
   it('limits review sub-agents to discovery and recommendations', () => {
     expect(reviewSubAgentGuidance).toContain('only responsible for discovery');
     expect(reviewSubAgentGuidance).toContain('suggestions and recommendations');
