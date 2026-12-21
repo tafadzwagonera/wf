@@ -53,6 +53,7 @@ type GenerateAndVerifyParams = {
   verificationPassOffset?: number;
   getChangeSignature?: () => Promise<string>;
   verificationSkipCache?: VerificationSkipCache;
+  onVerificationStart?: () => void;
 };
 
 type CodexSessionResult = {
@@ -495,8 +496,10 @@ export class CodexCliAdapter implements ImplementerBackend {
 
   private async evaluateVerificationPass(
     scripts: VerificationScript[], repoDir: string, passNumber: number, verificationSkipCache?: VerificationSkipCache,
+    onVerificationStart?: () => void,
   ): Promise<{ outcomes: VerificationOutcome[]; codeFailures: VerificationOutcome[] }> {
     this.presenter.section(`\n  Running verification (pass ${passNumber})...`);
+    onVerificationStart?.();
     const scriptIds = scripts.map(s => s.id) as readonly string[];
     const reused = await this.tryReuseVerification(repoDir, scriptIds, passNumber, verificationSkipCache);
     if (reused) return reused;
@@ -539,7 +542,7 @@ export class CodexCliAdapter implements ImplementerBackend {
   private async initVerificationFixState(p: CodexVerificationLoopParams): Promise<VerificationFixState> {
     const passNumber = (p.params.verificationPassOffset ?? 0) + 1;
     const { outcomes, codeFailures } = await this.evaluateVerificationPass(
-      p.params.verificationScripts, p.repoDir, passNumber, p.params.verificationSkipCache
+      p.params.verificationScripts, p.repoDir, passNumber, p.params.verificationSkipCache, p.params.onVerificationStart
     );
     return {
       outcomes, codeFailures, sessionId: p.sessionId,
@@ -573,9 +576,12 @@ export class CodexCliAdapter implements ImplementerBackend {
   private async applySuccessfulFix(
     scripts: VerificationScript[], repoDir: string, state: VerificationFixState,
     getChangeSignature?: () => Promise<string>, verificationSkipCache?: VerificationSkipCache,
+    onVerificationStart?: () => void,
   ): Promise<void> {
     state.readOnly = 0;
-    const next = await this.evaluateVerificationPass(scripts, repoDir, ++state.passNumber, verificationSkipCache);
+    const next = await this.evaluateVerificationPass(
+      scripts, repoDir, ++state.passNumber, verificationSkipCache, onVerificationStart,
+    );
     state.outcomes = next.outcomes;
     state.codeFailures = next.codeFailures;
     const progress = advanceVerificationStall({
@@ -613,7 +619,8 @@ export class CodexCliAdapter implements ImplementerBackend {
     if (fix.finalMessageText.trim()) state.lastText = fix.finalMessageText;
     if (!state.sessionId || !fix.wrote) return;
     await this.applySuccessfulFix(
-      p.params.verificationScripts, p.repoDir, state, p.params.getChangeSignature, p.params.verificationSkipCache
+      p.params.verificationScripts, p.repoDir, state,
+      p.params.getChangeSignature, p.params.verificationSkipCache, p.params.onVerificationStart,
     );
   }
 

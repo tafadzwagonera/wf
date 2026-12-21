@@ -927,6 +927,95 @@ describe('ImplementerAgent', () => {
     });
   });
 
+  describe('step fidelity prefetch', () => {
+    it('passes onVerificationStart callback to the adapter', async () => {
+      gitService.getChangeSignature.mockResolvedValue('sig-1');
+      const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockResolvedValue({ sessionId: 'sess-1', verificationOutcomes: [] });
+
+      const plan = buildPlan({
+        steps: [
+          { description: 'Step 1' },
+          { description: 'Step 2' },
+        ],
+        affectedFiles: ['repo-a/src/example.ts'],
+      });
+
+      await agent.execute(ticketArtifact, plan, {
+        trackerName: 'jira',
+        repoDir: '/tmp/repo-a',
+        silent: true,
+      });
+
+      const { onVerificationStart } = adapterSpy.mock.calls[0][0] as { onVerificationStart?: () => void };
+      expect(onVerificationStart).toEqual(expect.any(Function));
+    });
+
+    it('creates a fresh prefetch for each execute run', async () => {
+      gitService.getChangeSignature.mockResolvedValue('sig-1');
+      jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockResolvedValue({ sessionId: 'sess-1', verificationOutcomes: [] });
+
+      const plan = buildPlan({ affectedFiles: ['repo-a/src/example.ts'] });
+      const options = { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true };
+
+      const firstRunParams = (await agent.execute(ticketArtifact, plan, options), (agent as any).fidelityPrefetch);
+
+      jest.clearAllMocks();
+
+      const secondRunParams = (await agent.execute(ticketArtifact, plan, options), (agent as any).fidelityPrefetch);
+
+      expect(firstRunParams).toBeDefined();
+      expect(secondRunParams).toBeDefined();
+      expect(firstRunParams).not.toBe(secondRunParams);
+    });
+
+    it('reuses prefetch result when tree unchanged and refreshing all steps', async () => {
+      const prefetchResult = { findingsPerStep: new Map(), failures: [] };
+      const mockPrefetch = { take: jest.fn().mockResolvedValue(prefetchResult) };
+      (agent as any).fidelityPrefetch = mockPrefetch;
+
+      const mockStepSpecFidelity = { verifyAll: jest.fn() };
+      (agent as any).stepSpecFidelity = mockStepSpecFidelity;
+
+      const result = await (agent as any).verifyStepsWithPrefetch(true, [], '/tmp/repo', undefined, undefined, 1);
+
+      expect(result).toBe(prefetchResult);
+      expect(mockPrefetch.take).toHaveBeenCalled();
+      expect(mockStepSpecFidelity.verifyAll).not.toHaveBeenCalled();
+    });
+
+    it('reruns verification when signature changed and prefetch returns undefined', async () => {
+      const freshResult = { findingsPerStep: new Map(), failures: [] };
+      const mockPrefetch = { take: jest.fn().mockResolvedValue(undefined) };
+      (agent as any).fidelityPrefetch = mockPrefetch;
+
+      const mockStepSpecFidelity = { verifyAll: jest.fn().mockResolvedValue(freshResult) };
+      (agent as any).stepSpecFidelity = mockStepSpecFidelity;
+
+      const result = await (agent as any).verifyStepsWithPrefetch(true, [], '/tmp/repo', undefined, undefined, 1);
+
+      expect(result).toBe(freshResult);
+      expect(mockPrefetch.take).toHaveBeenCalled();
+      expect(mockStepSpecFidelity.verifyAll).toHaveBeenCalled();
+    });
+
+    it('ignores prefetch when refreshing a subset of steps', async () => {
+      const freshResult = { findingsPerStep: new Map(), failures: [] };
+      const mockPrefetch = { take: jest.fn().mockResolvedValue({ findingsPerStep: new Map(), failures: [] }) };
+      (agent as any).fidelityPrefetch = mockPrefetch;
+
+      const mockStepSpecFidelity = { verifyAll: jest.fn().mockResolvedValue(freshResult) };
+      (agent as any).stepSpecFidelity = mockStepSpecFidelity;
+
+      const result = await (agent as any).verifyStepsWithPrefetch(false, [], '/tmp/repo', undefined, undefined, 1);
+
+      expect(result).toBe(freshResult);
+      expect(mockPrefetch.take).not.toHaveBeenCalled();
+      expect(mockStepSpecFidelity.verifyAll).toHaveBeenCalled();
+    });
+  });
+
   describe('commit policy enforcement', () => {
     beforeEach(() => {
       jest.spyOn(console, 'log').mockImplementation(() => {});

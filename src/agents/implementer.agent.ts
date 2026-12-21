@@ -4,6 +4,7 @@ import { DEFAULT_FIDELITY_CONCURRENCY } from '../common/constant';
 import { colors } from '../common/presentation/theme';
 import { DEFAULT_STALL_WINDOW, createStallTracker } from '../common/stall/stall-tracker';
 import { createVerificationSkipCache, type VerificationSkipCache } from '../integrations/ai/adapters/verification-skip/verification-skip';
+import { createFidelityPrefetch, type FidelityPrefetch } from './fidelity-prefetch/fidelity-prefetch';
 import { violatesUppercaseDescription } from '../common/utils/commit-subject-case';
 import { GitService } from '../integrations/git/git.service';
 import { safeBranchNamePattern, sanitizeBranchNameInput, validateBranchNameInput } from '../integrations/git/branch-name';
@@ -61,7 +62,7 @@ import {
   type StepVerificationModeDirective,
 } from './plan-step-verification.service';
 import { StepSpecFidelityService, type AssessableStep } from './step-spec-fidelity.service';
-import type { StepFidelityFailure, StepFidelityFinding } from '../common/types/step-spec-fidelity.schema';
+import type { StepFidelityFailure, StepFidelityFinding, StepFidelityVerificationResult } from '../common/types/step-spec-fidelity.schema';
 import { FigmaStageService, UiDesignScreenshotsStageService, type FigmaResolveResult } from '../review';
 import { buildFigmaContextSection } from '../integrations/ai/prompt-fragments';
 import * as fs from 'node:fs';
@@ -303,6 +304,14 @@ type FidelityRefresher = {
   getSuppressed: () => number;
 };
 
+type PhaseRunPrepResult = Awaited<ReturnType<ImplementerAgent['prepareImplementationPlan']>>;
+
+type FidelityVerifyParams = {
+  steps: AssessableStep[];
+  repoDir: string;
+  args: { baseRef?: string; assessorTarget: any; concurrency: number };
+};
+
 type EnrichStepsArgs = {
   steps: AssessableStep[];
   reports: Map<number, PlanProblem>;
@@ -313,6 +322,7 @@ type EnrichStepsArgs = {
   assessorTarget?: AssessorTarget;
   concurrency: number;
   onBlocking?: (stepIndex: number, findings: StepFidelityFinding[]) => void;
+  isFullRefresh?: boolean;
 };
 
 @Injectable()
@@ -333,6 +343,10 @@ export class ImplementerAgent {
   private verificationPassOffset = 0;
 
   private verificationSkipCache: VerificationSkipCache | undefined;
+
+  private fidelityPrefetch: FidelityPrefetch<StepFidelityVerificationResult> | undefined;
+
+  private fidelityVerifyParams: FidelityVerifyParams | undefined;
 
   private latestRunArtifactPath: string | undefined;
 
@@ -394,6 +408,7 @@ export class ImplementerAgent {
       getChangeSignature: () => this.gitService.getChangeSignature(options.repoDir),
     });
     const prep = await this.prepareImplementationPlan(ticket, planArtifact, options);
+    this.initializeFidelityPrefetch(options, prep);
     const run = await this.runScopedBackend(prep.phaseArgs);
     return this.verifyAndFinalize({
       ticket, scopedPlan: prep.phaseArgs.planArtifact, options, resolved: prep.resolved,
@@ -534,7 +549,7 @@ export class ImplementerAgent {
     const stallTracker = createStallTracker({ window: stallWindow });
     let sessionId = this.implementationSessionId(args.result);
     let previous: DesignConformanceFinding[] | undefined;
-    for (let round = 1; ; round++) {
+    for (let round = 1; ; round += 1) {
       const findings = await this.checkConformanceRound(args, { round, state });
       if (!findings) return previous ?? [];
       const pending = previous ? diffPendingFindings(previous, findings) : findings;
@@ -660,6 +675,32 @@ export class ImplementerAgent {
     }
   }
 
+  private initializeFidelityPrefetch(options: ImplementerOptions, prep: PhaseRunPrepResult): void {
+    const repoDir = options.repoDir ?? process.cwd();
+    this.setupFidelityPrefetchParams(prep.filteredSteps, repoDir, options);
+    const p = this.fidelityVerifyParams;
+    if (!p) return;
+    this.fidelityPrefetch = createFidelityPrefetch({
+      getChangeSignature: () => this.gitService.getChangeSignature(options.repoDir),
+      run: async () => this.stepSpecFidelity.verifyAll(p.steps, p.repoDir, p.args),
+    });
+  }
+
+  private setupFidelityPrefetchParams(
+    filteredSteps: PlannedStep[], repoDir: string, options: ImplementerOptions,
+  ): void {
+    const cfg = this.configService.get<WfPlanStepVerificationConfig>('stages.implement.planStepVerification');
+    const assessorTarget = this.resolveAssessorTarget(cfg);
+    this.fidelityVerifyParams = {
+      steps: stripRepoNamePrefix(
+        filteredSteps.map((_, index) => toAssessableStep(index, filteredSteps[index])),
+        repoDir,
+      ),
+      repoDir,
+      args: { baseRef: undefined, assessorTarget, concurrency: this.resolveFidelityConcurrency(options, cfg) },
+    };
+  }
+
   private resetRunCounters(): void {
     this.verificationPassOffset = 0;
     this.planStepVerificationPassCount = 0;
@@ -739,11 +780,9 @@ export class ImplementerAgent {
       f.startsWith(`${repoName}/`) ? f.slice(repoName.length + 1) : f,
     );
 
-    const repoPathPattern = REPO_RELATIVE_PATH_PATTERN;
-
     return steps.filter(({ text }) => {
       const referencesThisRepo = strippedPaths.some(p => text.includes(p));
-      const referencesAnyRepo = repoPathPattern.test(text);
+      const referencesAnyRepo = REPO_RELATIVE_PATH_PATTERN.test(text);
       return referencesThisRepo || !referencesAnyRepo;
     });
   }
@@ -992,22 +1031,49 @@ export class ImplementerAgent {
   }
 
   private async enrichStepsWithFidelityAndPlanProblems(args: EnrichStepsArgs): Promise<Map<number, string>> {
-    const { steps, reports, repoDir, baseRef, raised, onSuppressed, assessorTarget, concurrency, onBlocking } = args;
+    const {
+      steps, reports, repoDir, baseRef, raised, onSuppressed, assessorTarget, concurrency, onBlocking,
+      isFullRefresh,
+    } = args;
     const strippedSteps = stripRepoNamePrefix(steps, repoDir);
-    const result = await this.stepSpecFidelity.verifyAll(
-      strippedSteps, repoDir, { baseRef, assessorTarget, concurrency },
+    const result = await this.verifyStepsWithPrefetch(
+      isFullRefresh, strippedSteps, repoDir, baseRef, assessorTarget, concurrency,
     );
     this.logFidelityFailures(result.failures);
-    return new Map(strippedSteps.map(step => {
-      const findings = result.findingsPerStep.get(step.index) ?? [];
-      const errors = findings.filter((f: StepFidelityFinding) => f.severity === 'error');
-      const blocking = this.filterBlockingFidelityErrors(step.index, errors, raised, onSuppressed);
-      const annotated = annotateWithPlanProblem(step.text, reports.get(step.index));
-      if (!blocking.length) return [step.index, annotated];
-      onBlocking?.(step.index, blocking);
-      const block = blocking.map(f => `- claim "${f.claim}" — ${f.deviation}`).join('\n');
-      return [step.index, `${annotated}\n\n[SPEC FIDELITY ERRORS — must fix before this step is considered done]\n${block}`];
-    }));
+    return new Map(strippedSteps.map(step =>
+      this.annotateStepWithFidelity(step, result, reports, raised, onSuppressed, onBlocking)));
+  }
+
+  private annotateStepWithFidelity(
+    step: AssessableStep, result: StepFidelityVerificationResult, reports: Map<number, PlanProblem>,
+    raised: Map<string, number>, onSuppressed: () => void,
+    onBlocking?: (stepIndex: number, findings: StepFidelityFinding[]) => void,
+  ): [number, string] {
+    const findings = result.findingsPerStep.get(step.index) ?? [];
+    const errors = findings.filter((f: StepFidelityFinding) => f.severity === 'error');
+    const blocking = this.filterBlockingFidelityErrors(step.index, errors, raised, onSuppressed);
+    const annotated = annotateWithPlanProblem(step.text, reports.get(step.index));
+    if (!blocking.length) return [step.index, annotated];
+    onBlocking?.(step.index, blocking);
+    const block = blocking.map(f => `- claim "${f.claim}" — ${f.deviation}`).join('\n');
+    return [step.index, `${annotated}\n\n[SPEC FIDELITY ERRORS — must fix before this step is considered done]\n${block}`];
+  }
+
+  private async verifyStepsWithPrefetch(
+    isFullRefresh: boolean | undefined,
+    strippedSteps: AssessableStep[],
+    repoDir: string,
+    baseRef: string | undefined,
+    assessorTarget: AssessorTarget | undefined,
+    concurrency: number,
+  ): Promise<StepFidelityVerificationResult> {
+    if (isFullRefresh) {
+      const result = await this.fidelityPrefetch?.take();
+      if (result) return result;
+    }
+    return this.stepSpecFidelity.verifyAll(
+      strippedSteps, repoDir, { baseRef, assessorTarget, concurrency },
+    );
   }
 
   private logFidelityFailures(failures: StepFidelityFailure[]): void {
@@ -1052,18 +1118,54 @@ export class ImplementerAgent {
     const { originalSteps, planStepNumbers, planProblemLedger, onRecords, ...verifyArgs } = args;
     const raised = new Map<string, number>();
     let suppressed = 0;
+    this.setupFidelityVerifyParams(originalSteps, verifyArgs);
     return {
-      refresh: (indices = originalSteps.map((_, index) => index)) => {
-        const reports = collectPlanProblemReports(indices, planStepNumbers, planProblemLedger);
-        const steps = indices.map(index => toAssessableStep(index, originalSteps[index], reports.get(index)));
-        return this.enrichStepsWithFidelityAndPlanProblems({
-          steps, reports, raised, onSuppressed: () => { suppressed += 1; }, ...verifyArgs,
-          onBlocking: (stepIndex, findings) =>
-            onRecords?.(toDeviationRecords(planStepNumbers[stepIndex] ?? stepIndex + 1, findings)),
-        }).catch((error: unknown) => this.handleFidelityRefreshError(error, steps, reports));
-      },
+      refresh: (indices = originalSteps.map((_, index) => index)) => this.executeRefresh(indices, {
+        originalSteps, planStepNumbers, planProblemLedger, raised, verifyArgs, onRecords,
+        onSuppressed: () => { suppressed += 1; },
+      }),
       getSuppressed: () => suppressed,
     };
+  }
+
+  private setupFidelityVerifyParams(
+    originalSteps: PlannedStep[],
+    verifyArgs: Omit<FidelityRefresherArgs, 'originalSteps' | 'planStepNumbers' | 'planProblemLedger' | 'onRecords'>,
+  ): void {
+    const fullSteps = originalSteps.map(
+      (_, index) => toAssessableStep(index, originalSteps[index]),
+    );
+    const strippedFullSteps = stripRepoNamePrefix(fullSteps, verifyArgs.repoDir);
+    this.fidelityVerifyParams = {
+      steps: strippedFullSteps,
+      repoDir: verifyArgs.repoDir,
+      args: {
+        baseRef: verifyArgs.baseRef,
+        assessorTarget: verifyArgs.assessorTarget,
+        concurrency: verifyArgs.concurrency,
+      },
+    };
+  }
+
+  private async executeRefresh(
+    indices: number[],
+    args: {
+      originalSteps: PlannedStep[];
+      planStepNumbers: (number | undefined)[];
+      planProblemLedger: PlanProblemLedger;
+      raised: Map<string, number>;
+      verifyArgs: Omit<FidelityRefresherArgs, 'originalSteps' | 'planStepNumbers' | 'planProblemLedger' | 'onRecords'>;
+      onRecords: ((records: StageRecordEntry[]) => void) | undefined;
+      onSuppressed: () => void;
+    },
+  ): Promise<Map<number, string>> {
+    const { originalSteps, planStepNumbers, planProblemLedger, raised, verifyArgs, onRecords, onSuppressed } = args;
+    const reports = collectPlanProblemReports(indices, planStepNumbers as number[], planProblemLedger);
+    const steps = indices.map(i => toAssessableStep(i, originalSteps[i], reports.get(i)));
+    return this.enrichStepsWithFidelityAndPlanProblems({
+      steps, reports, raised, onSuppressed, ...verifyArgs, isFullRefresh: indices.length === originalSteps.length,
+      onBlocking: (si, findings) => onRecords?.(toDeviationRecords(planStepNumbers[si] ?? si + 1, findings)),
+    } as EnrichStepsArgs).catch(e => this.handleFidelityRefreshError(e as unknown, steps, reports));
   }
 
   private buildFixRoundOptions(options: ImplementerOptions, sessionId: string, prompt: string): ImplementerOptions {
@@ -1313,6 +1415,7 @@ export class ImplementerAgent {
       ...params,
       getChangeSignature: () => this.gitService.getChangeSignature(params.options.repoDir),
       verificationSkipCache: this.verificationSkipCache,
+      onVerificationStart: () => { this.fidelityPrefetch?.start(); },
     });
   }
 
@@ -1586,7 +1689,7 @@ export class ImplementerAgent {
     const keptIndices: number[] = [];
     const ignored: string[] = [];
 
-    for (let i = 0; i < trackedPaths.length; i++) {
+    for (let i = 0; i < trackedPaths.length; i += 1) {
       if (ignoredSet.has(trackedPaths[i])) {
         ignored.push(trackedPaths[i]);
         continue;
@@ -1855,9 +1958,9 @@ export class ImplementerAgent {
     this.presenter.progress('  Generating findings and recommendations...');
 
     const backend = this.configService.get<string>('stages.implement.backend', resolveDefaultStageBackend('implement'));
-    const findings = backend !== 'standard'
-      ? await this.generateFindingsViaStageAgent(planArtifact, ticket)
-      : await this.aiService.generateFindings(planArtifact.plan, ticket.content);
+    const findings = backend === 'standard'
+      ? await this.aiService.generateFindings(planArtifact.plan, ticket.content)
+      : await this.generateFindingsViaStageAgent(planArtifact, ticket);
     const findingsPath = planArtifact.path.replace('.json', '-findings-and-recommendations.json');
     fs.mkdirSync(path.dirname(findingsPath), { recursive: true });
     fs.writeFileSync(findingsPath, JSON.stringify(findings, null, 2), 'utf-8');

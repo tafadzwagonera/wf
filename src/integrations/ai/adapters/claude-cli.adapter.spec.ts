@@ -2287,5 +2287,53 @@ describe('ClaudeCliAdapter', () => {
       expect(mockRunProgrammaticVerification.mock.calls).toHaveLength(1);
       expect(getChangeSignature.mock.calls).toHaveLength(0);
     });
+
+    it('calls onVerificationStart on each pass even when the skip cache reuses', async () => {
+      const getChangeSignature = jest.fn().mockResolvedValue('sig-a');
+      const cache = createVerificationSkipCache({ getChangeSignature });
+      const onVerificationStart = jest.fn();
+      mockRunProgrammaticVerification.mockResolvedValue([passedOutcome]);
+      const adapter = new ClaudeCliAdapter(
+        createMockConfigService() as unknown as ConfigService,
+        mockPresenter as unknown as CliPresenter,
+      );
+
+      const p = {
+        verificationScripts: [lintScript],
+        repoDir: os.tmpdir(),
+        verificationSkipCache: cache,
+        onVerificationStart,
+      };
+      const state = await (adapter as any).initVerificationFixState(p, 's1');
+      const callsAfterInit = onVerificationStart.mock.calls.length;
+
+      await (adapter as any).applySuccessfulFix(
+        [lintScript], os.tmpdir(), state, undefined, cache, onVerificationStart,
+      );
+
+      expect(callsAfterInit).toBe(1);
+      expect(onVerificationStart.mock.calls).toHaveLength(2);
+    });
+
+    it('behaves as today without onVerificationStart', async () => {
+      const getChangeSignature = jest.fn().mockResolvedValue('sig-a');
+      mockRunProgrammaticVerification.mockResolvedValue([passedOutcome]);
+      const adapter = new ClaudeCliAdapter(
+        createMockConfigService() as unknown as ConfigService,
+        mockPresenter as unknown as CliPresenter,
+      );
+
+      const p = {
+        verificationScripts: [lintScript],
+        repoDir: os.tmpdir(),
+      };
+      const state = await (adapter as any).initVerificationFixState(p, 's1');
+      await (adapter as any).applySuccessfulFix([lintScript], os.tmpdir(), state, undefined, undefined);
+      mockRunProgrammaticVerification.mockClear();
+
+      await (adapter as any).applySuccessfulFix([lintScript], os.tmpdir(), state, undefined, undefined);
+
+      expect(mockRunProgrammaticVerification.mock.calls).toHaveLength(1);
+    });
   });
 });

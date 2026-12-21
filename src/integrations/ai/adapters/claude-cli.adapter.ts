@@ -113,6 +113,7 @@ type GenerateAndVerifyParams = {
   verificationPassOffset?: number;
   getChangeSignature?: () => Promise<string>;
   verificationSkipCache?: VerificationSkipCache;
+  onVerificationStart?: () => void;
 };
 
 type CliSessionParams = {
@@ -130,6 +131,7 @@ type CliSessionParams = {
   verificationPassOffset?: number;
   getChangeSignature?: () => Promise<string>;
   verificationSkipCache?: VerificationSkipCache;
+  onVerificationStart?: () => void;
 };
 
 type ContinuationLoopParams = {
@@ -151,6 +153,7 @@ type ContinuationLoopParams = {
   verificationPassOffset?: number;
   getChangeSignature?: () => Promise<string>;
   verificationSkipCache?: VerificationSkipCache;
+  onVerificationStart?: () => void;
 };
 
 type SinglePassParams = {
@@ -585,6 +588,7 @@ const createCliSessionParams = async (
     uiDesignScreenshotPaths: params.uiDesignScreenshotPaths,
     getChangeSignature: params.getChangeSignature,
     verificationSkipCache: params.verificationSkipCache,
+    onVerificationStart: params.onVerificationStart,
   };
 };
 
@@ -794,8 +798,10 @@ export class ClaudeCliAdapter implements ImplementerBackend {
 
   private async evaluateVerificationPass(
     scripts: VerificationScript[], repoDir: string, passNumber: number, verificationSkipCache?: VerificationSkipCache,
+    onVerificationStart?: () => void,
   ): Promise<{ outcomes: VerificationOutcome[]; codeFailures: VerificationOutcome[] }> {
     this.presenter.section(`\n  Running verification (pass ${passNumber})...`);
+    onVerificationStart?.();
     const scriptIds = scripts.map(s => s.id) as readonly string[];
     const reused = await this.tryReuseVerification(repoDir, scriptIds, passNumber, verificationSkipCache);
     if (reused) return reused;
@@ -830,7 +836,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
   ): Promise<VerificationFixState> {
     const passNumber = (p.verificationPassOffset ?? 0) + 1;
     const { outcomes, codeFailures } = await this.evaluateVerificationPass(
-      p.verificationScripts, p.repoDir, passNumber, p.verificationSkipCache,
+      p.verificationScripts, p.repoDir, passNumber, p.verificationSkipCache, p.onVerificationStart,
     );
     return {
       outcomes, codeFailures, sessionId, failureHistory: {}, stalled: 0, readOnly: 0,
@@ -869,9 +875,12 @@ export class ClaudeCliAdapter implements ImplementerBackend {
   private async applySuccessfulFix(
     scripts: VerificationScript[], repoDir: string, state: VerificationFixState,
     getChangeSignature?: () => Promise<string>, verificationSkipCache?: VerificationSkipCache,
+    onVerificationStart?: () => void,
   ): Promise<void> {
     state.readOnly = 0;
-    const next = await this.evaluateVerificationPass(scripts, repoDir, ++state.passNumber, verificationSkipCache);
+    const next = await this.evaluateVerificationPass(
+      scripts, repoDir, ++state.passNumber, verificationSkipCache, onVerificationStart,
+    );
     state.outcomes = next.outcomes;
     state.codeFailures = next.codeFailures;
     const progress = advanceVerificationStall({
@@ -909,7 +918,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     if (fix.resultText.trim()) state.lastText = fix.resultText;
     if (!state.sessionId || !fix.wrote) return;
     await this.applySuccessfulFix(
-      p.verificationScripts, p.repoDir, state, p.getChangeSignature, p.verificationSkipCache
+      p.verificationScripts, p.repoDir, state, p.getChangeSignature, p.verificationSkipCache, p.onVerificationStart
     );
   }
 

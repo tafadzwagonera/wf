@@ -231,6 +231,7 @@ export type ImplementerBackend = {
     verificationPassOffset?: number;
     getChangeSignature?: () => Promise<string>;
     verificationSkipCache?: VerificationSkipCache;
+    onVerificationStart?: () => void;
   }): Promise<{
     sessionId?: string;
     verificationOutcomes: VerificationOutcome[];
