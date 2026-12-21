@@ -27,6 +27,7 @@ Goal: pick the construct that states the intent.
 - Write a string whose value spans several lines as one template literal, not `+` concatenation, so the source reads as the text prints. Indentation inside the literal becomes part of the string, so keep continuation lines flush left.
 - Use `Number.parseInt`, `Number.parseFloat`, `Number.isNaN`, `Number.isFinite` over the globals: the intent is numeric and nothing coerces silently. Always pass the radix to `Number.parseInt`.
 - `x ??= y`, not `x = x ?? y`.
+- `x += 1` and `x -= 1`, not `x++` or `x--`, so every change to a value reads as one assignment. Apply this to new or changed lines and leave untouched code alone.
 
 ## Control flow
 Goal: a reader follows the happy path top to bottom without tracking nested branches.
@@ -75,6 +76,7 @@ Goal: a reader sees every change to data at the line that makes it, because inpu
 - Import Node built-ins with the `node:` prefix (`node:fs`, `node:path`), not bare `fs`, `path` because it shows that the module is built in, not an `npm` package.
 - Keep lines at or under 120 characters, wrapping long chains, argument lists, and concatenations.
 - Re-export with `export { X } from 'module'`, not import-then-export.
+- Use an imported binding where you need it, not through a `const` or `let` copy, so the reader sees where the value comes from: `A.test(x)`, not `const b = A; b.test(x)`. Add a local only when it computes, narrows, or names something the import does not say.
 - Sort strings with `.localeCompare()`, never a bare `<`/`>` or an omitted comparator.
 
 ## Naming
