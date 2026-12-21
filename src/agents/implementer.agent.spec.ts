@@ -1151,17 +1151,18 @@ describe('ImplementerAgent', () => {
 
     it('does not launch the prefetch when the tree is unchanged at verification start', async () => {
       gitService.getChangeSignature.mockResolvedValue('sig-1');
-      mockAdapterStartingVerification();
+      const adapterSpy = mockAdapterStartingVerification();
 
       const plan = buildPlan({ affectedFiles: ['repo-a/src/example.ts'] });
       await agent.execute(ticketArtifact, plan, { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true });
 
+      expect(adapterSpy.mock.calls).not.toHaveLength(0);
       expect(verifyAllMock().mock.calls).toHaveLength(0);
     });
 
     it('logs generic-steps-excluded once per backend run', async () => {
       mockStableSignatureAfterStart();
-      mockAdapterStartingVerification();
+      const adapterSpy = mockAdapterStartingVerification();
 
       const plan = buildPlan({
         steps: [
@@ -1175,6 +1176,7 @@ describe('ImplementerAgent', () => {
         trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true, additionalRepoDirs: ['/tmp/repo-b'],
       });
 
+      expect(adapterSpy.mock.calls).not.toHaveLength(0);
       const genericStepsExcludedCalls = (appendToLogFile as jest.Mock).mock.calls.filter(
         call => call[0] === 'INFO' && (call[1] as string).includes('step-verify.generic-steps-excluded'),
       );
@@ -1183,19 +1185,19 @@ describe('ImplementerAgent', () => {
 
     it('logs the assessor backend once per backend run', async () => {
       mockStableSignatureAfterStart();
-      mockAdapterStartingVerification();
-      const originalGet = (agent as any).configService.get.getMockImplementation();
-      const mockConfigService = jest.spyOn((agent as any).configService, 'get').mockImplementation((key: string, fallback?: unknown) => {
-        if (key === 'stages.implement.planStepVerification') {
-          return { model: 'claude-haiku-4-5-20251001' };
-        }
-        return originalGet(key, fallback);
-      });
+      const adapterSpy = mockAdapterStartingVerification();
+      const mockConfig = (values: Record<string, unknown>): void => {
+        ((agent as any).configService.get as jest.Mock).mockImplementation((key: string, fallback?: unknown) => {
+          if (key === 'git.branchPrefixMapping') return { feature: 'feature', fix: 'bugfix', investigate: 'chore' };
+          return key in values ? values[key] : fallback;
+        });
+      };
+      mockConfig({ 'stages.implement.planStepVerification': { model: 'claude-haiku-4-5-20251001' } });
 
       const plan = buildPlan({ affectedFiles: ['repo-a/src/example.ts'] });
       await agent.execute(ticketArtifact, plan, { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true });
 
-      mockConfigService.mockRestore();
+      expect(adapterSpy.mock.calls).not.toHaveLength(0);
       const assessorBackendCalls = (appendToLogFile as jest.Mock).mock.calls.filter(
         call => call[0] === 'INFO' && (call[1] as string).includes('plan-step-verification.assessor-backend'),
       );
