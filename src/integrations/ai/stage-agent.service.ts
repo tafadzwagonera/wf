@@ -124,6 +124,7 @@ import { resolveProviderModel } from './adapters/shared-routing';
 import { buildSkillPromptFragment, buildSkillReminder } from '../../skills';
 import { estimateLlmCostUsd } from './llm-cost';
 import { buildSanitisedJsonSchema, normalizeOpenAiJsonSchema, serializeOpenAiJsonSchema } from './schema/openai-json-schema';
+import { truncateLogText, LOG_TEXT_MAX, LOG_AGENT_TEXT_MAX } from './log-text';
 
 export { buildSanitisedJsonSchema } from './schema/openai-json-schema';
 
@@ -252,26 +253,23 @@ const generateSystemPrompt = `You are a Jira ticket author. Return a valid JSON 
 ${headlessPipelineInstruction}
 Do not inspect local repository files in this run.`;
 
-const truncateCodexText = (text: string, maxLength: number): string =>
-  text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
-
 const resolveExitStatus = (exitCode?: number): string => {
   if (exitCode == null) return 'status unknown';
   return exitCode === 0 ? 'completed' : `exit ${exitCode}`;
 };
 
 const formatCodexCommandCompletion = (item: { exit_code?: number | null; command?: string }): string =>
-  `  [${CODEX_STAGE_LABEL}] Command ${resolveExitStatus(item.exit_code ?? undefined)}: ${truncateCodexText(item.command ?? 'unknown', 60)}`;
+  `  [${CODEX_STAGE_LABEL}] Command ${resolveExitStatus(item.exit_code ?? undefined)}: ${truncateLogText(item.command ?? 'unknown', LOG_TEXT_MAX)}`;
 
 const formatCodexCompletedItem = (message: CodexCliMessage): string | null => {
-  if (message.item?.type === 'agent_message' && message.item.text) return `  [${CODEX_STAGE_LABEL}] Agent: ${truncateCodexText(message.item.text, 120)}`;
+  if (message.item?.type === 'agent_message' && message.item.text) return `  [${CODEX_STAGE_LABEL}] Agent: ${truncateLogText(message.item.text, LOG_AGENT_TEXT_MAX)}`;
   if (message.item?.type === 'command_execution') return formatCodexCommandCompletion(message.item);
   return null;
 };
 
 const formatCodexProgressMessage = (message: CodexCliMessage): string | null => {
   if (message.type === 'thread.started' && message.thread_id) return `  [${CODEX_STAGE_LABEL}] Session started: ${message.thread_id}`;
-  if (message.type === 'item.started' && message.item?.type === 'command_execution' && message.item.command) return `  [${CODEX_STAGE_LABEL}] Running: ${truncateCodexText(message.item.command, 80)}`;
+  if (message.type === 'item.started' && message.item?.type === 'command_execution' && message.item.command) return `  [${CODEX_STAGE_LABEL}] Running: ${truncateLogText(message.item.command, LOG_TEXT_MAX)}`;
   if (message.type === 'item.completed') return formatCodexCompletedItem(message);
   if (message.type === 'turn.completed' && message.usage) return `  [${CODEX_STAGE_LABEL}] Turn complete (${message.usage.input_tokens} in / ${message.usage.output_tokens} out)`;
   return null;
@@ -426,7 +424,7 @@ const formatAnthropicToolUseBlock = (block: Record<string, unknown>, context: To
   if (!isRecord(block.input)) return [];
   const summary = summarizeAnthropicToolInput(block.name, block.input);
   if (summary === null) return [];
-  return [`  ${formatStageTag(resolveProgressLabel(context))}Running: ${block.name}(${truncateCodexText(summary, 80)})`];
+  return [`  ${formatStageTag(resolveProgressLabel(context))}Running: ${block.name}(${truncateLogText(summary, LOG_TEXT_MAX)})`];
 };
 
 const formatAnthropicToolUseBlocks = (blocks: Record<string, unknown>[], context: ToolActivityContext): string[] =>
@@ -515,7 +513,7 @@ const formatAnthropicToolResultBlock = (block: Record<string, unknown>, context:
   if (block.is_error !== true) return [];
   const text = readToolResultText(block.content).trim();
   if (text === '') return [];
-  return [`  ${formatStageTag(resolveProgressLabel(context))}Tool failed: ${truncateCodexText(text, 60)}`];
+  return [`  ${formatStageTag(resolveProgressLabel(context))}Tool failed: ${truncateLogText(text, LOG_TEXT_MAX)}`];
 };
 
 const formatAnthropicToolResultBlocks = (blocks: Record<string, unknown>[], context: ToolActivityContext): string[] =>

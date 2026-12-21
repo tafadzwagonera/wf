@@ -3,7 +3,7 @@
  *
  * Run: nr test:manual claude-cli-tool-failure-log.smoke
  *
- * Scenario: the terminal `Tool failed:` line is cut to 60 characters, which hides the property named in a
+ * Scenario: the terminal `Tool failed:` line is cut to 80 characters, which hides the property named in a
  * schema rejection. The full text must reach the wf agent log so the missing property can be read.
  *
  * Config under test:

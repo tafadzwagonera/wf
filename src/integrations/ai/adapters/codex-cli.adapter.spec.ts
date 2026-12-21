@@ -403,6 +403,27 @@ describe('CodexCliAdapter', () => {
     expect(logged.some((line: string) => line.includes('Command completed: npm test'))).toBe(true);
   });
 
+  it('truncates long command and agent text to 80 characters in progress output', async () => {
+    mockSpawnCodex.mockReturnValue(
+      (async function* () {
+        yield { type: 'item.started', item: { type: 'command_execution', command: 'z'.repeat(100) } };
+        yield { type: 'item.completed', item: { type: 'command_execution', command: 'z'.repeat(100), exit_code: 0 } };
+        yield { type: 'item.completed', item: { type: 'agent_message', text: 'line one\nline two' } };
+        yield { type: 'result', result: 'done', session_id: 'codex-session', num_turns: 1 };
+      })()
+    );
+
+    const adapter = new CodexCliAdapter(
+      createMockConfigService() as ConfigService, mockPresenter as unknown as CliPresenter,
+    );
+    await adapter.generateAndVerify(createBaseParams());
+
+    const agentLineCalls = mockPresenter.agentLine.mock.calls;
+    expect(agentLineCalls).toContainEqual(['codex-cli', `Running: ${'z'.repeat(77)}...`, 'accent']);
+    expect(agentLineCalls).toContainEqual(['codex-cli', `Command completed: ${'z'.repeat(77)}...`, 'success']);
+    expect(agentLineCalls).toContainEqual(['codex-cli', 'Agent: line one\\nline two', 'accent']);
+  });
+
   it('tracks files from assistant tool_use blocks', async () => {
     jest.spyOn(console, 'log').mockImplementation();
     mockSpawnCodex.mockReturnValue(

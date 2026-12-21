@@ -1878,6 +1878,61 @@ describe('StageAgentService', () => {
       logSpy.mockRestore();
     });
 
+    it('truncates long Codex commands to 80 characters in Running lines', async () => {
+      const validTicket = JSON.stringify({
+        title: 'Fix login timeout',
+        type: 'bug',
+        priority: 'high',
+        description: 'The session expires prematurely.',
+      });
+      async function* fakeSpawn() {
+        yield { type: 'thread.started', thread_id: 'tid-123' };
+        yield { type: 'item.started', item: { type: 'command_execution', command: 'x'.repeat(100) } };
+        yield { type: 'item.completed', item: { type: 'command_execution', command: 'x'.repeat(100), exit_code: 0 } };
+        yield { type: 'item.completed', item: { type: 'agent_message', text: validTicket } };
+      }
+      spawnCodex.mockReturnValue(fakeSpawn());
+
+      const service = createStageAgentService(createCodexConfigService());
+      const onProgress = jest.fn();
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      const runner = (service as any).runCodexCliStagePrompt.bind(service);
+      await runner({ stage: 'generate', prompt: 'test', systemPrompt: 'sys', onProgress });
+
+      const calls = onProgress.mock.calls.map(call => call[0]);
+      expect(calls).toContain(`  [codex-cli] Running: ${'x'.repeat(77)}...`);
+      expect(calls).toContain(`  [codex-cli] Command completed: ${'x'.repeat(77)}...`);
+
+      jest.restoreAllMocks();
+    });
+
+    it('escapes newlines in Codex agent message text', async () => {
+      const validTicket = JSON.stringify({
+        title: 'Fix login timeout',
+        type: 'bug',
+        priority: 'high',
+        description: 'Line 1\nLine 2.',
+      });
+      async function* fakeSpawn() {
+        yield { type: 'thread.started', thread_id: 'tid-123' };
+        yield { type: 'item.completed', item: { type: 'agent_message', text: validTicket } };
+      }
+      spawnCodex.mockReturnValue(fakeSpawn());
+
+      const service = createStageAgentService(createCodexConfigService());
+      const onProgress = jest.fn();
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      const runner = (service as any).runCodexCliStagePrompt.bind(service);
+      await runner({ stage: 'generate', prompt: 'test', systemPrompt: 'sys', onProgress });
+
+      const calls = onProgress.mock.calls.map(call => call[0]);
+      expect(calls.some((call: string) => call.includes('\\n'))).toBe(true);
+
+      jest.restoreAllMocks();
+    });
+
     it('does not throw when stop_reason is absent', async () => {
       const validResult = JSON.stringify({ action: 'fix', summary: 'Test', steps: ['Step 1'], estimatedComplexity: 'low' });
       async function* fakeSpawn() {
@@ -3812,6 +3867,24 @@ describe('StageAgentService', () => {
       await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys' });
 
       expect(appendSpy).toHaveBeenCalledWith('WARN', expect.stringContaining(failureText), expect.any(String));
+    });
+
+    it('truncates long Claude tool failure text to 80 characters in progress output', async () => {
+      async function* failingStream() {
+        yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'y'.repeat(100) }] } };
+        yield { type: 'result', subtype: 'success', result: validPlanJson };
+      }
+      spawnCli.mockReturnValue(failingStream());
+      const service = createStageAgentService(createAnthropicPlanConfigService('cli'));
+      const onProgress = jest.fn();
+
+      const runner = (service as any).runCliStagePrompt.bind(service);
+      await runner({ stage: 'plan', prompt: 'test', systemPrompt: 'sys', onProgress });
+
+      const calls = onProgress.mock.calls.map(call => call[0]);
+      expect(calls).toContain(`  Tool failed: ${'y'.repeat(77)}...`);
+
+      jest.restoreAllMocks();
     });
 
     it('logs each StructuredOutput call with its author and the CLI answer, even on success', async () => {

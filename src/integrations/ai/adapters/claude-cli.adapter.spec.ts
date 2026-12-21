@@ -211,6 +211,60 @@ describe('ClaudeCliAdapter', () => {
     expect(mockSpawnCli.mock.calls[0][2]).toContain('[high] Shared module change');
   });
 
+  describe('progress output truncation', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('truncates long file paths in Read tool progress output', async () => {
+      const longPath = 'src/' + 'p'.repeat(100);
+      mockSpawnCli.mockReturnValue(
+        (async function* () {
+          yield {
+            type: 'assistant',
+            message: {
+              content: [
+                { type: 'tool_use', name: 'Read', input: { file_path: longPath } },
+              ],
+            },
+          };
+          yield { type: 'result', subtype: 'success', result: '{}' };
+        })()
+      );
+
+      const mockPresenterLocal = {
+        agentLine: jest.fn(),
+        accent: jest.fn(),
+        section: jest.fn(),
+        note: jest.fn(),
+        progress: jest.fn(),
+        printValue: jest.fn(),
+        blank: jest.fn(),
+        outcome: jest.fn(),
+      };
+      const adapter = new ClaudeCliAdapter(
+        createMockConfigService() as unknown as ConfigService,
+        mockPresenterLocal as unknown as CliPresenter,
+      );
+      await adapter.generateAndVerify({
+        ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
+        planArtifact: {
+          plan: { action: 'feature', summary: 'test', steps: [{ description: 'step 1' }], estimatedComplexity: 'low', affectedFiles: [], affectedRepositories: [], risks: [] },
+          action: 'feature',
+          path: '/tmp/p.json',
+        },
+        options: { trackerName: 'jira', repoDir: '/repo' },
+        verificationScripts: [],
+        repoFiles: [],
+        repoName: 'repo',
+        trackedFilePaths: [],
+      });
+
+      const expectedMessage = `Read: ${longPath.slice(0, 77)}...`;
+      expect(mockPresenterLocal.agentLine.mock.calls).toContainEqual(['claude-cli', expectedMessage, 'accent']);
+    });
+  });
+
   describe('errored result reporting', () => {
     const runWith = async (
       resultMessage: Record<string, unknown>,

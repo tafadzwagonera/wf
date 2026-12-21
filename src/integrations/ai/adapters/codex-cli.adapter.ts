@@ -32,6 +32,7 @@ import type { WfStyleCheckConfig } from '../../../common/types/config.schema';
 import { logFileSummary } from './file-summary';
 import { buildFinalMessageField } from './final-message';
 import { diffSnapshots, logFileChange, readHeadContent, trySnapshotChangedFiles, type FileSnapshot } from './bash-file-changes';
+import { truncateLogText, LOG_TEXT_MAX, LOG_AGENT_TEXT_MAX } from '../log-text';
 
 const CODEX_ADAPTER_LABEL = 'codex-cli';
 
@@ -137,8 +138,7 @@ const buildCodexImplementPrompt = async (params: GenerateAndVerifyParams, repoDi
 const logCommandStarted = (message: CodexCliMessage, presenter: CliPresenter): boolean => {
   if (message.type !== 'item.started') return false;
   if (message.item?.type !== 'command_execution' || !message.item.command) return false;
-  const raw = message.item.command.replaceAll('\r', '\\r').replaceAll('\n', '\\n');
-  const cmd = raw.length > 80 ? `${raw.slice(0, 77)}...` : raw;
+  const cmd = truncateLogText(message.item.command, LOG_TEXT_MAX);
   presenter.agentLine(CODEX_ADAPTER_LABEL, `Running: ${cmd}`, 'accent');
   return true;
 };
@@ -146,8 +146,7 @@ const logCommandStarted = (message: CodexCliMessage, presenter: CliPresenter): b
 const logCommandCompleted = (message: CodexCliMessage, presenter: CliPresenter): boolean => {
   if (message.type !== 'item.completed') return false;
   if (message.item?.type !== 'command_execution') return false;
-  const raw = (message.item.command ?? 'unknown').replaceAll('\r', '\\r').replaceAll('\n', '\\n');
-  const shortCmd = raw.length > 60 ? `${raw.slice(0, 57)}...` : raw;
+  const shortCmd = truncateLogText(message.item.command ?? 'unknown', LOG_TEXT_MAX);
   if (message.item.exit_code === 0) {
     presenter.agentLine(CODEX_ADAPTER_LABEL, `Command completed: ${shortCmd}`, 'success');
   } else if (message.item.exit_code == null) {
@@ -212,8 +211,7 @@ const trackMessageFiles = (message: CodexCliMessage, repoDir: string, touchedFil
 const logAgentMessageText = (message: CodexCliMessage, presenter: CliPresenter): boolean => {
   if (message.type !== 'item.completed' || message.item?.type !== 'agent_message') return false;
   if (!message.item.text) return false;
-  const raw = message.item.text;
-  const text = raw.length > 120 ? `${raw.slice(0, 117)}...` : raw;
+  const text = truncateLogText(message.item.text, LOG_AGENT_TEXT_MAX);
   presenter.agentLine(CODEX_ADAPTER_LABEL, `Agent: ${text}`, 'accent');
   return true;
 };

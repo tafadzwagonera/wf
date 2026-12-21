@@ -64,6 +64,7 @@ import {
 } from './claude-cli-runner';
 import { estimateAnthropicModelUsageCost, formatLlmCostLine } from '../llm-cost';
 import { buildSkillPromptFragment } from '../../../skills';
+import { truncateLogText, LOG_TEXT_MAX } from '../log-text';
 
 const printLines = (lines: readonly string[], presenter: CliPresenter): void => {
   for (const line of lines) presenter.printValue(line, { logToFile: false });
@@ -473,7 +474,7 @@ const resolveReadTarget = (input: Record<string, unknown>): string => {
 const logReadEvent = (toolName: string, input: Record<string, unknown>, presenter: CliPresenter): void => {
   const target = resolveReadTarget(input);
   if (!target) return;
-  const short = target.length > 60 ? `${target.slice(0, 57)}...` : target;
+  const short = truncateLogText(target, LOG_TEXT_MAX);
   presenter.agentLine(CLI_ADAPTER_LABEL, `${toolName}: ${short}`, 'accent');
 };
 
