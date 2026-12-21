@@ -2794,6 +2794,453 @@ describe('StageAgentService', () => {
     });
   });
 
+  describe('chatTurn turnTimeouts override', () => {
+    const createZeroTimeoutConfigService = (): ConfigService => {
+      const baseConfigService = createCodexConfigService();
+      const zeroedKeys = ['stages.implement.timeoutMs', 'stages.implement.inactivityTimeoutMs'];
+      return {
+        get: jest.fn((key: string, defaultValue?: unknown) =>
+          zeroedKeys.includes(key) ? 0 : baseConfigService.get(key, defaultValue)),
+      } as unknown as ConfigService;
+    };
+
+    const chatParams = {
+      stage: 'implement' as const, systemPrompt: 'sys', userMessage: 'hello', backendOverride: 'cli' as const,
+    };
+
+    beforeEach(() => {
+      spawnCodex.mockReset();
+      spawnCli.mockReset();
+      spawnCodex.mockImplementation(async function* () {
+        yield { type: 'thread.started', thread_id: 'tid-1' };
+        yield { type: 'item.completed', item: { type: 'agent_message', text: 'ok' } };
+      });
+      spawnCli.mockImplementation(async function* () {
+        yield { type: 'result', result: 'ok', session_id: 'sid-1' };
+      });
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('passes the override timeouts to the Codex CLI runner', async () => {
+      const service = createStageAgentService(createZeroTimeoutConfigService());
+
+      await service.chatTurn({
+        ...chatParams, providerOverride: 'openai',
+        turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+      });
+
+      expect(spawnCodex).toHaveBeenCalled();
+      expect(spawnCodex.mock.calls[0][4]).toBe(900000);
+      expect(spawnCodex.mock.calls[0][5]).toBe(120000);
+    });
+
+    it('surfaces a Codex inactivity timeout as a stall error', async () => {
+      const { buildInactivityTimeoutMessage } = jest.requireActual<typeof import('./adapters/codex-cli-runner')>(
+        './adapters/codex-cli-runner',
+      );
+      spawnCodex.mockImplementation(async function* () {
+        yield buildInactivityTimeoutMessage(120000);
+      });
+      const service = createStageAgentService(createZeroTimeoutConfigService());
+
+      await expect(service.chatTurn({
+        ...chatParams, providerOverride: 'openai',
+        turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+      })).rejects.toMatchObject({
+        name: 'AiProviderError',
+        category: 'stall',
+        details: expect.objectContaining({ subtype: 'inactivity_timeout' }),
+      });
+
+      expect(spawnCodex).toHaveBeenCalledTimes(1);
+      expect(spawnCodex.mock.calls[0][5]).toBe(120000);
+    });
+
+    it('keeps the stage timeouts for Codex when no override is given', async () => {
+      const service = createStageAgentService(createZeroTimeoutConfigService());
+
+      await service.chatTurn({ ...chatParams, providerOverride: 'openai' });
+
+      expect(spawnCodex).toHaveBeenCalled();
+      expect(spawnCodex.mock.calls[0][4]).toBe(0);
+      expect(spawnCodex.mock.calls[0][5]).toBe(0);
+    });
+
+    it('passes the override timeouts to the Claude CLI runner', async () => {
+      const service = createStageAgentService(createZeroTimeoutConfigService());
+
+      await service.chatTurn({
+        ...chatParams, providerOverride: 'anthropic',
+        turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+      });
+
+      expect(spawnCli).toHaveBeenCalled();
+      expect(spawnCli.mock.calls[0][4]).toBe(900000);
+      expect(spawnCli.mock.calls[0][5]).toBe(120000);
+    });
+
+    describe('when the Claude CLI reports a timeout', () => {
+      beforeEach(() => {
+        spawnCli.mockImplementation(async function* () {
+          yield {
+            type: 'error', subtype: 'timeout', is_error: true, result: 'Claude CLI exceeded the 900s wall-clock limit.',
+          };
+        });
+      });
+
+      it('fails on the first timed-out pass when turnTimeouts is supplied', async () => {
+        const service = createStageAgentService(createZeroTimeoutConfigService());
+
+        const outcome = service.chatTurn({
+          ...chatParams, providerOverride: 'anthropic',
+          turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+        });
+
+        await expect(outcome).rejects.toMatchObject({
+          name: 'AiProviderError', category: 'stall', details: expect.objectContaining({ subtype: 'timeout' }),
+        });
+        expect(spawnCli).toHaveBeenCalledTimes(1);
+        expect(spawnCli.mock.calls[0][4]).toBe(900000);
+        expect(spawnCli.mock.calls[0][5]).toBe(120000);
+      });
+
+      it('keeps the two-pass stall behaviour when no turnTimeouts is supplied', async () => {
+        const service = createStageAgentService(createZeroTimeoutConfigService());
+
+        const outcome = service.chatTurn({ ...chatParams, providerOverride: 'anthropic' });
+
+        await expect(outcome).rejects.toMatchObject({
+          message: expect.stringContaining('Claude CLI finished without returning a result'),
+          category: 'stall',
+        });
+        expect(spawnCli).toHaveBeenCalledTimes(2);
+        expect(spawnCli.mock.calls[0][4]).toBe(0);
+        expect(spawnCli.mock.calls[1][4]).toBe(0);
+        expect(spawnCli.mock.calls[0][5]).toBe(0);
+        expect(spawnCli.mock.calls[1][5]).toBe(0);
+      });
+    });
+
+    describe('when the Claude CLI reports an inactivity timeout', () => {
+      beforeEach(() => {
+        spawnCli.mockImplementation(async function* () {
+          yield {
+            type: 'error', subtype: 'inactivity_timeout', is_error: true, result: 'Claude CLI stalled — no output for 120s.',
+          };
+        });
+      });
+
+      it('fails on the first timed-out pass when turnTimeouts is supplied', async () => {
+        const service = createStageAgentService(createZeroTimeoutConfigService());
+
+        const outcome = service.chatTurn({
+          ...chatParams, providerOverride: 'anthropic',
+          turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+        });
+
+        await expect(outcome).rejects.toMatchObject({
+          name: 'AiProviderError', category: 'stall', details: expect.objectContaining({ subtype: 'inactivity_timeout' }),
+        });
+        expect(spawnCli).toHaveBeenCalledTimes(1);
+        expect(spawnCli.mock.calls[0][4]).toBe(900000);
+        expect(spawnCli.mock.calls[0][5]).toBe(120000);
+      });
+
+      it('keeps the two-pass stall behaviour when no turnTimeouts is supplied', async () => {
+        const service = createStageAgentService(createZeroTimeoutConfigService());
+
+        const outcome = service.chatTurn({ ...chatParams, providerOverride: 'anthropic' });
+
+        await expect(outcome).rejects.toMatchObject({
+          message: expect.stringContaining('Claude CLI finished without returning a result'),
+          category: 'stall',
+        });
+        expect(spawnCli).toHaveBeenCalledTimes(2);
+        expect(spawnCli.mock.calls[0][4]).toBe(0);
+        expect(spawnCli.mock.calls[1][4]).toBe(0);
+        expect(spawnCli.mock.calls[0][5]).toBe(0);
+        expect(spawnCli.mock.calls[1][5]).toBe(0);
+      });
+    });
+
+    describe('chatTurn agent backend deadline', () => {
+      const deadlineMs = 1000;
+      const agentChatParams = {
+        stage: 'implement' as const, systemPrompt: 'sys', userMessage: 'hello',
+        backendOverride: 'agent' as const, providerOverride: 'anthropic' as const,
+      };
+
+      const createAgentConfigService = (): ConfigService =>
+        ({
+          get: jest.fn((key: string, defaultValue?: unknown) =>
+            key === 'ai.anthropicApiKey' ? 'test-key' : defaultValue),
+        }) as unknown as ConfigService;
+
+      const createHangingQuery = (resultsBeforeEnd: Record<string, unknown>[] = []) =>
+        jest.fn().mockImplementation(({ options }: { options: { abortController?: AbortController } }) =>
+          Object.assign(
+            (async function* () {
+              yield* resultsBeforeEnd;
+              if (resultsBeforeEnd.length > 0) return;
+              await new Promise<void>(resolve => {
+                options.abortController?.signal.addEventListener('abort', () => resolve());
+              });
+            })(),
+            {
+              cleanup: jest.fn(),
+              close: jest.fn(function (this: { cleanup: () => void }) { this.cleanup(); }),
+            }
+          ));
+
+      const waitForQueryCall = async (mockQuery: jest.Mock): Promise<void> => {
+        for (let attempt = 0; attempt < 200 && mockQuery.mock.calls.length === 0; attempt += 1) {
+          await new Promise<void>(resolve => setImmediate(resolve));
+        }
+      };
+
+      const startTurn = (turnTimeouts?: { timeoutMs: number; inactivityTimeoutMs: number }) =>
+        createStageAgentService(createAgentConfigService()).chatTurn({ ...agentChatParams, turnTimeouts });
+
+      beforeEach(() => {
+        mockLoadAnthropicAgentSdk.mockReset();
+        jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+        jest.restoreAllMocks();
+      });
+
+      it('rejects with a stall timeout and aborts the run when the override deadline passes', async () => {
+        const mockQuery = createHangingQuery();
+        mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+
+        const outcome = startTurn({ timeoutMs: deadlineMs, inactivityTimeoutMs: 2000 });
+        const assertion = expect(outcome).rejects.toMatchObject({
+          name: 'AiProviderError', category: 'stall',
+          details: expect.objectContaining({ subtype: 'timeout' }),
+          message: expect.stringMatching(/timed out after 1s/),
+        });
+        await waitForQueryCall(mockQuery);
+        await jest.advanceTimersByTimeAsync(deadlineMs);
+
+        await assertion;
+        expect(mockQuery).toHaveBeenCalledTimes(1);
+        expect(mockQuery.mock.calls[0][0].options.abortController.signal.aborted).toBe(true);
+      });
+
+      it('leaves the run unbounded when no override is passed', async () => {
+        const mockQuery = createHangingQuery();
+        mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+        const settled = jest.fn();
+
+        startTurn().then(settled, settled);
+        await waitForQueryCall(mockQuery);
+        await jest.advanceTimersByTimeAsync(deadlineMs);
+
+        expect(mockQuery).toHaveBeenCalled();
+        const signal: AbortSignal | undefined = mockQuery.mock.calls[0][0].options.abortController?.signal;
+        expect(signal?.aborted ?? false).toBe(false);
+        expect(settled).not.toHaveBeenCalled();
+      });
+
+      it('resolves and never aborts when the run finishes before the deadline', async () => {
+        const mockQuery = createHangingQuery([{ type: 'result', subtype: 'success', result: 'done', session_id: 's1' }]);
+        mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+
+        const result = await startTurn({ timeoutMs: deadlineMs, inactivityTimeoutMs: 2000 });
+        await jest.advanceTimersByTimeAsync(deadlineMs + 1);
+
+        expect(result.content).toBe('done');
+        expect(mockQuery.mock.calls[0][0].options.abortController.signal.aborted).toBe(false);
+      });
+
+      it('closes the SDK query with its own this on a successful bounded anthropic turn', async () => {
+        const closeMock = jest.fn(function (this: { cleanup: () => void }) {
+          this.cleanup();
+        });
+        const fakeQuery = {
+          [Symbol.asyncIterator]: () => (async function* () {
+            yield { type: 'result', subtype: 'success', result: 'ok', session_id: 's1' };
+          })(),
+          cleanup: jest.fn(),
+          close: closeMock,
+        };
+        const mockQuery = jest.fn().mockReturnValue(fakeQuery);
+        mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+
+        const result = await startTurn({ timeoutMs: 900000, inactivityTimeoutMs: 120000 });
+
+        expect(result.content).toBe('ok');
+        expect(closeMock).toHaveBeenCalledTimes(1);
+        expect(closeMock.mock.contexts[0]).toBe(fakeQuery);
+        expect(fakeQuery.cleanup).toHaveBeenCalledTimes(1);
+        expect(mockQuery).toHaveBeenCalledTimes(1);
+        expect(mockQuery.mock.calls[0][0].options.abortController).toBeInstanceOf(AbortController);
+      });
+
+      describe('inactivity bound', () => {
+        const inactivityMs = 120000;
+        const wallclockMs = 900000;
+
+        it('case (a): rejects with stall timeout when no messages after inactivity threshold', async () => {
+          const mockQuery = createHangingQuery();
+          mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+
+          const outcome = startTurn({ timeoutMs: wallclockMs, inactivityTimeoutMs: inactivityMs });
+          const assertion = expect(outcome).rejects.toMatchObject({
+            name: 'AiProviderError',
+            category: 'stall',
+            details: expect.objectContaining({ subtype: 'inactivity_timeout' }),
+          });
+          await waitForQueryCall(mockQuery);
+          await jest.advanceTimersByTimeAsync(inactivityMs);
+
+          await assertion;
+          expect(mockQuery).toHaveBeenCalledTimes(1);
+          expect(mockQuery.mock.calls[0][0].options.abortController.signal.aborted).toBe(true);
+        });
+
+        it('case (b): resolves when query yields messages every 60s and then result', async () => {
+          const events = [
+            { type: 'message', content: 'msg1' },
+            { type: 'message', content: 'msg2' },
+            { type: 'message', content: 'msg3' },
+            { type: 'message', content: 'msg4' },
+            { type: 'result', subtype: 'success', result: 'ok', session_id: 's1' },
+          ];
+          const mockQuery = createHangingQuery(events);
+          mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+
+          const outcome = startTurn({ timeoutMs: wallclockMs, inactivityTimeoutMs: inactivityMs });
+          await waitForQueryCall(mockQuery);
+
+          await jest.advanceTimersByTimeAsync(60000);
+          await jest.advanceTimersByTimeAsync(60000);
+          await jest.advanceTimersByTimeAsync(60000);
+          await jest.advanceTimersByTimeAsync(60000);
+
+          const result = await outcome;
+          expect(result.content).toBe('ok');
+          expect(mockQuery.mock.calls[0][0].options.abortController.signal.aborted).toBe(false);
+        });
+      });
+
+      describe('chatTurn openai agent backend bounds', () => {
+        const createConfigService = (): ConfigService =>
+          ({
+            get: jest.fn((key: string, defaultValue?: unknown) =>
+              key === 'ai.openaiApiKey' ? 'test-key' : defaultValue),
+          }) as unknown as ConfigService;
+
+        const waitForRunCall = async (mockRunner: jest.Mock): Promise<void> => {
+          for (let attempt = 0; attempt < 200 && mockRunner.mock.calls.length === 0; attempt += 1) {
+            await new Promise<void>(resolve => setImmediate(resolve));
+          }
+        };
+
+        it('case (a): rejects with stall timeout when no events after inactivity threshold', async () => {
+          const mockRunner = {
+            run: jest.fn().mockImplementation((_agent: unknown, _input: unknown, options: { signal?: AbortSignal }) => {
+              async function* stream() {
+                const signal = options.signal;
+                if (signal) {
+                  yield* [];
+                  await new Promise<void>(resolve => {
+                    signal.addEventListener('abort', () => resolve());
+                  });
+                }
+              }
+              return Promise.resolve(Object.assign(stream(), { finalOutput: '', error: undefined }));
+            }),
+          };
+
+          const service = createStageAgentService(createConfigService());
+          const outcome = service.chatTurn({
+            stage: 'implement',
+            systemPrompt: 'sys',
+            userMessage: 'hello',
+            backendOverride: 'agent',
+            providerOverride: 'openai',
+            session: { agent: {}, runner: mockRunner, sessionId: 'test', provider: 'openai' },
+            turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+          });
+
+          const assertion = expect(outcome).rejects.toMatchObject({
+            name: 'AiProviderError',
+            category: 'stall',
+            details: expect.objectContaining({ subtype: 'inactivity_timeout' }),
+          });
+
+          await waitForRunCall(mockRunner.run);
+          await jest.advanceTimersByTimeAsync(120000);
+          await assertion;
+
+          expect(mockRunner.run).toHaveBeenCalledTimes(1);
+          expect(mockRunner.run.mock.calls[0][2].stream).toBe(true);
+          expect(mockRunner.run.mock.calls[0][2].signal?.aborted).toBe(true);
+        });
+
+        it('case (b): resolves when runner yields events and then ends with finalOutput', async () => {
+          const mockRunner = {
+            run: jest.fn().mockImplementation((_agent: unknown, _input: unknown, _options: unknown) => {
+              async function* events() {
+                for (let i = 0; i < 4; i += 1) {
+                  yield { type: 'message', content: `msg${i}` };
+                }
+              }
+              return Promise.resolve(Object.assign(events(), { finalOutput: 'ok', error: undefined }));
+            }),
+          };
+
+          const service = createStageAgentService(createConfigService());
+          const result = await service.chatTurn({
+            stage: 'implement',
+            systemPrompt: 'sys',
+            userMessage: 'hello',
+            backendOverride: 'agent',
+            providerOverride: 'openai',
+            session: { agent: {}, runner: mockRunner, sessionId: 'test', provider: 'openai' },
+            turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+          });
+
+          expect(result.content).toBe('ok');
+          expect(mockRunner.run).toHaveBeenCalledTimes(1);
+          expect(mockRunner.run.mock.calls[0][2].stream).toBe(true);
+          expect(mockRunner.run.mock.calls[0][2].signal?.aborted).toBe(false);
+        });
+
+        it('case (c): leaves the run unbounded when no turnTimeouts override', async () => {
+          const mockRunner = {
+            run: jest.fn().mockImplementation((_agent: unknown, _input: unknown, _options: unknown) => {
+              async function* events() {
+                yield { type: 'message', content: 'msg' };
+              }
+              return Promise.resolve(Object.assign(events(), { finalOutput: 'ok', error: undefined }));
+            }),
+          };
+
+          const service = createStageAgentService(createConfigService());
+          const result = await service.chatTurn({
+            stage: 'implement',
+            systemPrompt: 'sys',
+            userMessage: 'hello',
+            backendOverride: 'agent',
+            providerOverride: 'openai',
+            session: { agent: {}, runner: mockRunner, sessionId: 'test', provider: 'openai' },
+          });
+
+          expect(result.content).toBe('ok');
+          expect(mockRunner.run).toHaveBeenCalledTimes(1);
+          expect(mockRunner.run.mock.calls[0][2].signal).toBeUndefined();
+        });
+      });
+    });
+  });
+
   describe('Agent SDK review sub-agent grants', () => {
     const validReviewJson = JSON.stringify({
       summary: 'Looks good overall',

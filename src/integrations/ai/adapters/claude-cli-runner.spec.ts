@@ -668,7 +668,7 @@ describe('claude-cli-runner', () => {
         messages.push(msg);
       }
 
-      const timeoutMsg = messages.find(m => m.type === 'error' && m.subtype === 'timeout');
+      const timeoutMsg = messages.find(m => m.type === 'error' && m.subtype === 'inactivity_timeout');
       if (!timeoutMsg) throw new Error('expected timeoutMsg');
       expect(timeoutMsg.is_error).toBe(true);
       expect(timeoutMsg.result).toMatch(/stalled/i);
@@ -708,7 +708,7 @@ describe('claude-cli-runner', () => {
         messages.push(msg);
       }
 
-      const timeoutMsg = messages.find(m => m.type === 'error' && m.subtype === 'timeout');
+      const timeoutMsg = messages.find(m => m.type === 'error' && m.subtype === 'inactivity_timeout');
       if (!timeoutMsg) throw new Error('expected timeoutMsg');
       expect(timeoutMsg.result).toContain('Increase stages.review.inactivityTimeoutMs in wf.config.ts');
     });
@@ -737,7 +737,7 @@ describe('claude-cli-runner', () => {
 
       await collectPromise;
 
-      const timeoutMsg = messages.find(m => m.type === 'error' && m.subtype === 'timeout');
+      const timeoutMsg = messages.find(m => m.type === 'error' && m.subtype === 'inactivity_timeout');
       if (!timeoutMsg) throw new Error('expected timeoutMsg');
       expect(timeoutMsg.is_error).toBe(true);
       expect(timeoutMsg.result).toMatch(/stalled/i);
@@ -882,7 +882,7 @@ describe('claude-cli-runner', () => {
       const messages = await drain(gen);
 
       expect(linesFor('cli.kill ')[0]).toContain('reason=inactivity');
-      const timeoutMsg = messages.find(m => m.subtype === 'timeout');
+      const timeoutMsg = messages.find(m => m.subtype === 'inactivity_timeout');
       expect(timeoutMsg?.result).toMatch(/stalled/i);
       expect(timeoutMsg?.result).toMatch(/inactivityTimeoutMs/);
     });

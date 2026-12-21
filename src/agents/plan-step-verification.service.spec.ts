@@ -17,6 +17,8 @@ import { AiService } from '../integrations/ai/ai.service';
 import { GitService } from '../integrations/git/git.service';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { ConfigurationError } from '../common/errors/app.error';
+import { ASSESSOR_TURN_TIMEOUTS } from '../common/constant';
+import { AiProviderError } from '../common/utils/errors';
 import type { StepAssessment } from '../common/types/step-verification.schema';
 import { stepAssessmentResponseJsonSchema } from '../common/types/step-verification.schema';
 
@@ -910,6 +912,104 @@ describe('PlanStepVerificationService', () => {
     expect(request.structuredOutput).toEqual({ name: 'plan_step_assessment', schema: stepAssessmentResponseJsonSchema });
     expect(request.prompt).toContain('{"statuses":[{"index":0,"status":"done"}]}');
     expect(request.prompt).toContain('Produce exactly one entry per [Plan step N] tag above');
+  });
+
+  describe('assessor attempt bounds', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each(['inactivity_timeout', 'timeout'])(
+      'bounds the push assessor call and logs a %s stall before the retry',
+      async subtype => {
+        mockAiExecute
+          .mockRejectedValueOnce(new AiProviderError(
+            'Codex CLI returned an error: Codex CLI timed out after 120s of inactivity.',
+            { subtype }, true, 'stall',
+          ))
+          .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'done' }] }) });
+        const mockAppendToLogFile = getMockAppendToLogFile();
+        mockAppendToLogFile.mockClear();
+
+        await service.run(makeRunParams());
+
+        expect(mockAiExecute).toHaveBeenCalledTimes(2);
+        expect(mockAiExecute.mock.calls[0][0].turnTimeouts).toEqual(ASSESSOR_TURN_TIMEOUTS);
+        expect(mockAppendToLogFile).toHaveBeenCalled();
+        const timeoutLogs = mockAppendToLogFile.mock.calls.filter(
+          ([level, message, context]) => level === 'ERROR' && context === 'step-verification'
+            && new RegExp(`^step-verify\\.assess\\.attempt-timeout subtype=${subtype} elapsedMs=\\d+$`).test(message),
+        );
+        expect(timeoutLogs).toHaveLength(1);
+      },
+    );
+
+    it('fails on max_output_tokens without a timeout wait or timeout log', async () => {
+      const maxOutputTokensError = new AiProviderError(
+        'Codex CLI returned an error: Incomplete response returned, reason: max_output_tokens', {}, true,
+      );
+      mockPullAssess.mockRejectedValue(maxOutputTokensError);
+      const mockAppendToLogFile = getMockAppendToLogFile();
+      mockAppendToLogFile.mockClear();
+
+      await expect(service.run(makeRunParams({ modeDirective: pullDirective, stallWindow: 1 })))
+        .rejects.toThrow('max_output_tokens');
+
+      expect(mockPullAssess).toHaveBeenCalledTimes(2);
+      expect(mockPullAssess.mock.calls[0][0].turnTimeouts).toEqual(ASSESSOR_TURN_TIMEOUTS);
+      const messages: string[] = mockAppendToLogFile.mock.calls.map(call => call[1]);
+      expect(messages.filter(m => m.startsWith('step-verify.assess.attempt-failed cause='))).toHaveLength(2);
+      expect(messages.find(m => m.startsWith('step-verify.assess.attempt-failed cause='))).toContain('max_output_tokens');
+      expect(messages.some(m => m.includes('attempt-timeout'))).toBe(false);
+    });
+
+    it('logs a no_progress stall as a failed attempt, not a timeout', async () => {
+      mockAiExecute
+        .mockRejectedValueOnce(new AiProviderError(
+          'Codex CLI returned an error: no progress', { subtype: 'no_progress' }, true, 'stall',
+        ))
+        .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'done' }] }) });
+      const mockAppendToLogFile = getMockAppendToLogFile();
+      mockAppendToLogFile.mockClear();
+
+      await service.run(makeRunParams());
+
+      expect(mockAiExecute).toHaveBeenCalledTimes(2);
+      expect(mockAiExecute.mock.calls[1][0].turnTimeouts).toEqual(ASSESSOR_TURN_TIMEOUTS);
+      const messages: string[] = mockAppendToLogFile.mock.calls.map(call => call[1]);
+      expect(messages.find(m => m.startsWith('step-verify.assess.attempt-failed cause='))).toContain('no progress');
+      expect(messages.some(m => /attempt-timeout/.test(m))).toBe(false);
+    });
+
+    describe('with a controlled clock', () => {
+      afterEach(() => jest.useRealTimers());
+
+      it('measures the timeout elapsed time from after the evidence measurement', async () => {
+        jest.useFakeTimers({ now: 0, doNotFake: ['nextTick', 'setImmediate'] });
+        (jest.requireMock('node:child_process').execFile as jest.Mock).mockImplementation(
+          (_cmd: string, _args: string[], _opts: unknown, callback: ExecCallback) => {
+            jest.setSystemTime(Date.now() + 60000);
+            callback(null, { stdout: '' });
+          },
+        );
+        mockAiExecute
+          .mockImplementationOnce(() => {
+            jest.setSystemTime(Date.now() + 5000);
+            return Promise.reject(new AiProviderError(
+              'Codex CLI returned an error: Codex CLI timed out after 120s of inactivity.',
+              { subtype: 'inactivity_timeout' }, true, 'stall',
+            ));
+          })
+          .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'done' }] }) });
+        const mockAppendToLogFile = getMockAppendToLogFile();
+        mockAppendToLogFile.mockClear();
+
+        await service.run(makeRunParams());
+
+        const messages: string[] = mockAppendToLogFile.mock.calls.map(call => call[1]);
+        expect(messages.filter(m => m.includes('attempt-timeout'))).toEqual([
+          'step-verify.assess.attempt-timeout subtype=inactivity_timeout elapsedMs=5000',
+        ]);
+      });
+    });
   });
 
   describe('index scoping for non-contiguous subsets', () => {

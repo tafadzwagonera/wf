@@ -14,7 +14,10 @@ export interface CliRunIdentity {
   promptChars: number;
   timeoutMs: number;
   inactivityTimeoutMs: number;
+  context?: string;
 }
+
+const defaultContext = 'claude-cli';
 
 export interface CliExitRecord {
   exited: boolean;
@@ -79,12 +82,12 @@ export const logCliSpawn = (identity: CliRunIdentity): void => {
     promptChars: identity.promptChars,
     envKeys: `[${identity.envKeys.join(',')}]`,
   })} argv=${summarizeCliArgs(identity.args)}`;
-  appendToLogFile('DEBUG', line, 'claude-cli');
+  appendToLogFile('DEBUG', line, identity.context ?? defaultContext);
 };
 
-export const logCliSpawnError = (opts: { runId: string; error: Error }): void => {
+export const logCliSpawnError = (opts: { runId: string; error: Error; context?: string }): void => {
   const line = `cli.spawn_error ${buildRecord({ run: opts.runId })} message=${JSON.stringify(opts.error.message)}`;
-  appendToLogFile('ERROR', line, 'claude-cli');
+  appendToLogFile('ERROR', line, opts.context ?? defaultContext);
 };
 
 const buildExitLine = (opts: { runId: string; exitRecord: CliExitRecord; elapsedMs: number }): string =>
@@ -95,10 +98,12 @@ const buildExitLine = (opts: { runId: string; exitRecord: CliExitRecord; elapsed
     elapsedMs: opts.elapsedMs,
   })}`;
 
-export const logCliExit = (opts: { runId: string; exitRecord: CliExitRecord; elapsedMs: number }): void => {
+export const logCliExit = (
+  opts: { runId: string; exitRecord: CliExitRecord; elapsedMs: number; context?: string },
+): void => {
   const { code, signal } = opts.exitRecord;
   const level = code === 0 && signal === null ? 'DEBUG' : 'WARN';
-  appendToLogFile(level, buildExitLine(opts), 'claude-cli');
+  appendToLogFile(level, buildExitLine(opts), opts.context ?? defaultContext);
 };
 
 interface CliKillOpts {
@@ -120,12 +125,12 @@ const buildKillLine = (opts: CliKillOpts): string =>
 
 export const logCliKill = (opts: CliKillOpts): void => {
   if (opts.reason === 'cleanup') return;
-  appendToLogFile('WARN', buildKillLine(opts), 'claude-cli');
+  appendToLogFile('WARN', buildKillLine(opts), defaultContext);
 };
 
 export const logCliSigkillEscalation = (opts: { runId: string; reason: CliKillReason }): void => {
   const line = `cli.sigkill ${buildRecord({ run: opts.runId, reason: opts.reason })}`;
-  appendToLogFile('WARN', line, 'claude-cli');
+  appendToLogFile('WARN', line, defaultContext);
 };
 
 interface CliRunSummaryOpts {
@@ -148,5 +153,5 @@ const buildRunSummaryLine = (opts: CliRunSummaryOpts, stderrTail: string): strin
 export const logCliRunSummary = (opts: CliRunSummaryOpts): void => {
   const stderrTail = formatStderrTail(opts.stderr.text());
   const level = (opts.killReason && opts.killReason !== 'cleanup') || Boolean(stderrTail) ? 'WARN' : 'DEBUG';
-  appendToLogFile(level, buildRunSummaryLine(opts, stderrTail), 'claude-cli');
+  appendToLogFile(level, buildRunSummaryLine(opts, stderrTail), defaultContext);
 };

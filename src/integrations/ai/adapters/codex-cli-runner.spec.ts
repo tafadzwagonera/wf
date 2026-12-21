@@ -4,15 +4,22 @@ import {
   assertCodexCliAvailable, buildCodexCliArgs, buildCodexStdinPrompt, buildInactivityTimeoutMessage,
   buildTimeoutMessage, extractCodexErrorMessages, parseCodexCliVersion, spawnCodex, type CodexCliMessage,
 } from './codex-cli-runner';
-import { execSync, spawn } from 'child_process';
+import { execSync, spawn } from 'node:child_process';
 import { restoreEnv, withEnv } from '../../../common/testing/env';
 
-jest.mock('child_process', () => ({
-  ...jest.requireActual('child_process'),
+jest.mock('node:child_process', () => ({
+  ...jest.requireActual('node:child_process'),
   execSync: jest.fn(),
   spawn: jest.fn(),
 }));
 
+jest.mock('../../../common/logger/log-file-writer', () => ({
+  ...jest.requireActual('../../../common/logger/log-file-writer'),
+  appendToLogFile: jest.fn(),
+}));
+
+const { appendToLogFile: mockAppendToLogFile }: { appendToLogFile: jest.Mock }
+  = jest.requireMock('../../../common/logger/log-file-writer');
 const mockExecSync = execSync as jest.MockedFunction<typeof execSync>;
 const mockSpawn = spawn as jest.MockedFunction<typeof spawn>;
 
@@ -479,6 +486,114 @@ describe('codex-cli-runner', () => {
 
       expect(messages.at(-1)).toMatchObject({ type: 'error', subtype: 'inactivity_timeout' });
       expect(messages.length).toBeLessThan(6);
+    });
+
+    describe('cli run logging', () => {
+      const loggedMessages = (): string[] => mockAppendToLogFile.mock.calls.map(call => call[1]);
+
+      beforeEach(() => {
+        mockAppendToLogFile.mockClear();
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+        jest.restoreAllMocks();
+      });
+
+      it('logs cli.spawn with the timeouts and a cli.exit with the same run id', async () => {
+        const child = createMockCodexProcess();
+        mockSpawn.mockReturnValue(child as never);
+
+        const gen = spawnCodex(['exec'], '/repo', 'p', undefined, 900000, 120000);
+        child.stdout.push(`${JSON.stringify({ type: 'turn.completed' })}\n`);
+        child.stdout.push(null);
+        for await (const _msg of gen) {
+          // drain
+        }
+        child.emit('exit', 0, null);
+
+        expect(mockAppendToLogFile).toHaveBeenCalled();
+        const spawnLine = loggedMessages().find(m => m.startsWith('cli.spawn'));
+        const exitLine = loggedMessages().find(m => m.startsWith('cli.exit'));
+        expect(spawnLine).toMatch(/^cli\.spawn run=\w+ bin=codex .*timeoutMs=900000 inactivityTimeoutMs=120000/);
+        expect(exitLine).toMatch(/^cli\.exit run=\w+ code=0 signal=null elapsedMs=\d+$/);
+        expect(spawnLine?.match(/run=(\w+)/)?.[1]).toBe(exitLine?.match(/run=(\w+)/)?.[1]);
+        const cliCalls = mockAppendToLogFile.mock.calls.filter(call => /^cli\.(spawn|exit) /.test(call[1]));
+        expect(cliCalls).toHaveLength(2);
+        for (const call of cliCalls) expect(call[2]).toBe('codex-cli');
+      });
+
+      it('reports a codex spawn failure instead of throwing unhandled', async () => {
+        const child = createMockCodexProcess();
+        mockSpawn.mockReturnValue(child as never);
+
+        const gen = spawnCodex(['exec'], '/repo', 'p', undefined, 900000, 120000);
+        const drained = (async () => {
+          for await (const _msg of gen) {
+            // drain
+          }
+        })();
+        const assertion = expect(drained).rejects.toMatchObject({
+          name: 'AiProviderError',
+          category: 'stall',
+          message: expect.stringMatching(/Codex CLI finished without returning a result: failed to start: spawn codex ENOENT/),
+          details: expect.objectContaining({ subtype: 'spawn_error', code: 'ENOENT' }),
+        });
+        await new Promise(resolve => setImmediate(resolve));
+        child.emit('error', Object.assign(new Error('spawn codex ENOENT'), { code: 'ENOENT' }));
+        child.emit('exit', -2, null);
+        child.stdout.push(null);
+        await assertion;
+
+        expect(mockAppendToLogFile).toHaveBeenCalled();
+        const spawnLine = loggedMessages().find(m => m.startsWith('cli.spawn '));
+        const errorLines = loggedMessages().filter(m => m.startsWith('cli.spawn_error '));
+        expect(errorLines).toHaveLength(1);
+        expect(errorLines[0]).toContain('ENOENT');
+        expect(/run=(\w+)/.exec(errorLines[0])?.[1]).toBe(/run=(\w+)/.exec(spawnLine ?? '')?.[1]);
+        const cliCalls = mockAppendToLogFile.mock.calls.filter(call => /^cli\.(spawn|exit|spawn_error) /.test(call[1]));
+        expect(cliCalls).toHaveLength(3);
+        for (const call of cliCalls) expect(call[2]).toBe('codex-cli');
+      });
+
+      it('logs cli.exit only once the child emits exit, not when the stream drains', async () => {
+        const child = createMockCodexProcess();
+        mockSpawn.mockReturnValue(child as never);
+
+        const gen = spawnCodex(['exec'], '/repo', 'p', undefined, 900000, 120000);
+        child.stdout.push(`${JSON.stringify({ type: 'turn.completed' })}\n`);
+        child.stdout.push(null);
+        for await (const _msg of gen) {
+          // drain
+        }
+        const exitLinesBefore = loggedMessages().filter(m => m.startsWith('cli.exit'));
+        child.emit('exit', null, 'SIGTERM');
+        const exitLinesAfter = loggedMessages().filter(m => m.startsWith('cli.exit'));
+
+        expect(exitLinesBefore).toHaveLength(0);
+        expect(exitLinesAfter).toHaveLength(1);
+        expect(exitLinesAfter[0]).toMatch(/^cli\.exit run=\w+ code=null signal=SIGTERM/);
+      });
+
+      it('terminates a silent child after the inactivity limit and still logs cli.exit', async () => {
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+        const child = createMockCodexProcess();
+        mockSpawn.mockReturnValue(child as never);
+
+        const gen = spawnCodex(['exec'], '/repo', 'p', undefined, 900000, 120000);
+        const firstMessage = gen.next();
+        await jest.advanceTimersByTimeAsync(120000);
+        const terminationMessage = await firstMessage;
+        for await (const _msg of gen) {
+          // drain
+        }
+
+        child.emit('exit', null, 'SIGTERM');
+
+        expect(terminationMessage.value).toMatchObject({ type: 'error', subtype: 'inactivity_timeout' });
+        expect(mockProcessKill.mock.calls).toContainEqual([-child.pid, 'SIGTERM']);
+        expect(loggedMessages().some(m => /^cli\.exit run=\w+ code=null signal=SIGTERM/.test(m))).toBe(true);
+      });
     });
   });
 });

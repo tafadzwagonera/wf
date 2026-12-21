@@ -449,8 +449,8 @@ const createTimeoutManager = (
   return { timeoutHandle, resetInactivity, clearInactivity };
 };
 
-const buildTimeoutMessage = (reason: string): ClaudeCliMessage => ({
-  type: 'error', subtype: 'timeout', is_error: true, result: reason,
+const buildTimeoutMessage = (reason: string, subtype: 'timeout' | 'inactivity_timeout'): ClaudeCliMessage => ({
+  type: 'error', subtype, is_error: true, result: reason,
 });
 
 const cleanupCliStream = (
@@ -470,12 +470,12 @@ const resolveTimeoutMessage = (
   if (state.killReason === 'inactivity') {
     const key = timeoutConfigKeys?.inactivity ?? 'stages.<stage>.inactivityTimeoutMs';
     const msg = `Claude CLI stalled — no output for ${Math.ceil(inactivityMs / 1000)}s. Increase ${key} in wf.config.ts; models that think for long stretches can exceed the default.`;
-    return buildTimeoutMessage(msg);
+    return buildTimeoutMessage(msg, 'inactivity_timeout');
   }
   if (state.killReason === 'wall-clock') {
     const key = timeoutConfigKeys?.wallClock ?? 'stages.<stage>.timeoutMs';
     const msg = `Claude CLI exceeded the ${Math.round(wallMs / 1000)}s wall-clock limit. Increase ${key} in wf.config.ts.`;
-    return buildTimeoutMessage(msg);
+    return buildTimeoutMessage(msg, 'timeout');
   }
   return null;
 };

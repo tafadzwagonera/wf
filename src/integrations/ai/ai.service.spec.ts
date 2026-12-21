@@ -2269,6 +2269,15 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
       expect(mockStageAgent.chatTurn).toHaveBeenCalledWith(expect.objectContaining({ structuredOutput }));
     });
 
+    it('forwards turnTimeouts to chatTurn unchanged', async () => {
+      const turnTimeouts = { timeoutMs: 900000, inactivityTimeoutMs: 120000 };
+      await service.execute({
+        stage: 'implement', backend: 'cli', provider: 'openai', prompt: 'p', turnTimeouts,
+      });
+      expect(mockStageAgent.chatTurn).toHaveBeenCalledTimes(1);
+      expect(mockStageAgent.chatTurn.mock.calls[0][0].turnTimeouts).toEqual(turnTimeouts);
+    });
+
     it('retries an unavailable model once with the configured provider default', async () => {
       (service as unknown as { stageAgentService: undefined }).stageAgentService = undefined;
       adapter.execute
@@ -2332,6 +2341,126 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
       await service.execute({ prompt: 'hello', stage: 'implement' });
       expect(adapter.execute).toHaveBeenCalled();
       expect(mockStageAgent.chatTurn).not.toHaveBeenCalled();
+    });
+
+    describe('turnTimeouts on the adapter fallback', () => {
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it('logs WARN when turnTimeouts is set and stage backend is disabled', async () => {
+        const { appendToLogFile: mockAppendToLogFile } = jest.requireMock('../../common/logger/log-file-writer');
+        mockAppendToLogFile.mockClear();
+        mockStageAgent.isEnabledForStage.mockReturnValue(false);
+        adapter.execute.mockResolvedValue({ content: 'ok', provider: 'openai', model: 'gpt-5.4' });
+
+        const result = await service.execute({
+          stage: 'implement',
+          prompt: 'p',
+          turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+        });
+
+        expect(result.content).toBe('ok');
+        expect(mockStageAgent.chatTurn).not.toHaveBeenCalled();
+        expect(adapter.execute).toHaveBeenCalledTimes(1);
+        expect(mockAppendToLogFile).toHaveBeenCalledWith(
+          'WARN',
+          expect.stringMatching(/^ai\.execute\.turn-timeouts-deadline-only stage=implement provider=\S+ backend=\S+$/),
+          'llm-adapter',
+        );
+      });
+
+      it('logs WARN when turnTimeouts is set and provider override without backend is used', async () => {
+        const { appendToLogFile: mockAppendToLogFile } = jest.requireMock('../../common/logger/log-file-writer');
+        mockAppendToLogFile.mockClear();
+        mockStageAgent.isEnabledForStage.mockReturnValue(true);
+        adapter.execute.mockResolvedValue({ content: 'ok', provider: 'anthropic', model: 'claude-sonnet-4-6' });
+
+        const result = await service.execute({
+          stage: 'implement',
+          prompt: 'p',
+          provider: 'anthropic',
+          model: 'claude-sonnet-4-6',
+          turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+        });
+
+        expect(result.content).toBe('ok');
+        expect(adapter.execute).toHaveBeenCalledTimes(1);
+        expect(mockAppendToLogFile).toHaveBeenCalledWith(
+          'WARN',
+          expect.stringMatching(/^ai\.execute\.turn-timeouts-deadline-only stage=implement provider=\S+ backend=\S+$/),
+          'llm-adapter',
+        );
+      });
+
+      it('does not log WARN when turnTimeouts is absent', async () => {
+        const { appendToLogFile: mockAppendToLogFile } = jest.requireMock('../../common/logger/log-file-writer');
+        mockAppendToLogFile.mockClear();
+        mockStageAgent.isEnabledForStage.mockReturnValue(false);
+        adapter.execute.mockResolvedValue({ content: 'ok', provider: 'openai', model: 'gpt-5.4' });
+
+        await service.execute({
+          stage: 'implement',
+          prompt: 'p',
+        });
+
+        const warnCalls = mockAppendToLogFile.mock.calls.filter(
+          call => call[0] === 'WARN' && (call[1] as string).startsWith('ai.execute.turn-timeouts-deadline-only'),
+        );
+        expect(warnCalls).toHaveLength(0);
+      });
+
+      describe('adapter fallback deadline', () => {
+        afterEach(() => {
+          jest.useRealTimers();
+          jest.restoreAllMocks();
+        });
+
+        it('rejects with a stall timeout error when the adapter outlives the run limit', async () => {
+          const { appendToLogFile: mockAppendToLogFile } = jest.requireMock('../../common/logger/log-file-writer');
+          mockAppendToLogFile.mockClear();
+          jest.useFakeTimers();
+          mockStageAgent.isEnabledForStage.mockReturnValue(false);
+          adapter.execute.mockReturnValue(new Promise(() => {}));
+
+          const outcome = service
+            .execute({
+              stage: 'implement',
+              prompt: 'p',
+              turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+            })
+            .catch((error: unknown) => error);
+          await jest.advanceTimersByTimeAsync(900000);
+          const error = await outcome;
+
+          expect(error).toBeInstanceOf(AiProviderError);
+          expect(error).toMatchObject({ category: 'stall', details: { subtype: 'timeout' } });
+          expect(adapter.execute).toHaveBeenCalledTimes(1);
+          expect(adapter.execute.mock.calls[0][0].prompt).toBe('p');
+          expect(mockAppendToLogFile).toHaveBeenCalledWith(
+            'ERROR',
+            expect.stringMatching(/^ai\.execute\.adapter-deadline-exceeded stage=implement timeoutMs=900000$/),
+            'llm-adapter',
+          );
+        });
+
+        it('returns the adapter response and clears the deadline timer when the adapter finishes in time', async () => {
+          jest.useFakeTimers();
+          mockStageAgent.isEnabledForStage.mockReturnValue(false);
+          adapter.execute.mockResolvedValue({ content: 'ok', provider: 'openai', model: 'gpt-5.4' });
+
+          const result = await service.execute({
+            stage: 'implement',
+            prompt: 'p',
+            turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+          });
+
+          expect(result.content).toBe('ok');
+          expect(adapter.execute).toHaveBeenCalledTimes(1);
+          expect(adapter.execute.mock.calls[0][0].prompt).toBe('p');
+          expect(jest.getTimerCount()).toBe(0);
+        });
+      });
     });
 
     it('writes routed adapter target to the terminal and log file', async () => {

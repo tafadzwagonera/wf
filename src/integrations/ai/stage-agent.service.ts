@@ -184,6 +184,11 @@ type CliPassOutcome
 const cliChatRetryPrompt
   = 'Your previous response did not include a usable result. Please respond with the requested content directly.';
 
+type CliTimeoutSubtype = 'timeout' | 'inactivity_timeout';
+
+const isCliTimeoutSubtype = (subtype: string | undefined): subtype is CliTimeoutSubtype =>
+  subtype === 'timeout' || subtype === 'inactivity_timeout';
+
 type CliPassResult = {
   subAgentDispatches: number;
   outstandingSubAgents: number;
@@ -195,11 +200,13 @@ type CliPassResult = {
   sessionId: string | undefined;
   source: 'structured_output' | 'result' | 'assistant_text' | undefined;
   stopReason: string | undefined;
+  timeoutSubtype?: CliTimeoutSubtype;
 };
 
 type CliChatPassOpts = {
   allowEdits?: boolean;
   artifactDir?: string;
+  turnTimeouts?: AIRequest['turnTimeouts'];
   initialSessionId?: string;
   jsonSchema?: string;
   model: string;
@@ -672,6 +679,7 @@ type StageGeneratePlanResult = {
 type ChatTurnParams = {
   allowEdits?: boolean;
   artifactDir?: string;
+  turnTimeouts?: AIRequest['turnTimeouts'];
   structuredOutput?: AIRequest['structuredOutput'];
   jsonSchema?: string;
   modelOverride?: string;
@@ -920,6 +928,7 @@ type AnthropicStageOpts = {
   systemPrompt: string;
   jsonSchema?: string;
   structuredOutput?: AIRequest['structuredOutput'];
+  abortController?: AbortController;
 };
 
 const resolveAnthropicStageToolset = (opts: AnthropicStageOpts, canEdit: boolean): string[] => {
@@ -934,6 +943,7 @@ export const buildAnthropicBaseOptions = (opts: AnthropicStageOpts, systemAppend
   return {
     ...(canEdit ? {} : { canUseTool: anthropicReadOnlyToolGuard }),
     ...(opts.allowSubAgents ? { agents: renderClaudeSdkAgents() } : {}),
+    ...(opts.abortController ? { abortController: opts.abortController } : {}),
     cwd: opts.repoDir ?? process.cwd(), model: opts.model, tools, allowedTools: tools,
     env: { ...process.env, ANTHROPIC_API_KEY: opts.apiKey },
     permissionMode: 'acceptEdits' as const,
@@ -1207,6 +1217,7 @@ type CliPassAccumulator = {
   sessionId: string | undefined;
   source: CliPassResult['source'];
   stopReason: string | undefined;
+  timeoutSubtype?: CliTimeoutSubtype;
   subAgentBriefs: SubAgentBriefs;
   structuredOutputCalls: Set<string>;
   untaggedProgress: boolean;
@@ -1273,6 +1284,7 @@ const accumulateCliMessage = (
   applyCliResultToAcc(acc, message);
   const diagnostic = extractCliDiagnostic(message);
   if (diagnostic) acc.diagnostics.push(diagnostic);
+  if (message.is_error && isCliTimeoutSubtype(message.subtype)) acc.timeoutSubtype = message.subtype;
 };
 
 const finalizeCliPass = (acc: CliPassAccumulator): CliPassResult => {
@@ -1284,7 +1296,7 @@ const finalizeCliPass = (acc: CliPassAccumulator): CliPassResult => {
     result, source, stopReason: acc.stopReason,
     sessionId: acc.sessionId, hadContent, diagnostics: acc.diagnostics,
     costUsd: acc.costUsd, subAgentDispatches: acc.subAgentDispatches,
-    outstandingSubAgents: acc.subAgentBriefs.size,
+    outstandingSubAgents: acc.subAgentBriefs.size, timeoutSubtype: acc.timeoutSubtype,
   };
 };
 
@@ -1379,8 +1391,115 @@ const checkCliStallCondition = (stalledPasses: number, passNumber: number, lastD
   throw new AiProviderError(message, { passes: passNumber, diagnostics: lastDiagnostics }, true, rateLimited ? 'rate-limit' : 'stall');
 };
 
+const throwBoundedChatTimeout = (pass: CliPassResult, passNumber: number): never => {
+  const message = `Claude CLI timed out during a bounded chat turn: ${pass.diagnostics.at(-1) ?? ''}`;
+  appendToLogFile('ERROR', `cli.timeout pass=${passNumber} subtype=${pass.timeoutSubtype} ${message}`, CLI_STAGE_LABEL);
+  throw new AiProviderError(message, { subtype: pass.timeoutSubtype, diagnostics: pass.diagnostics }, true, 'stall');
+};
+
+const makeInactivityTimer = (
+  killFn: () => void,
+  inactivityMs: number
+): { reset: () => void; clear: () => void } => {
+  let handle: ReturnType<typeof setTimeout> | undefined;
+  const reset = () => {
+    if (handle) clearTimeout(handle);
+    handle = inactivityMs > 0 ? setTimeout(() => killFn(), inactivityMs) : undefined;
+  };
+  const clear = () => clearTimeout(handle);
+  return { reset, clear };
+};
+
+const makeTimeoutError = (boundType: 'timeoutMs' | 'inactivityTimeoutMs', timeoutMs: number, inactivityTimeoutMs: number): AiProviderError => {
+  const isWallclock = boundType === 'timeoutMs';
+  const logMsg = isWallclock ? `agent.timeout timeoutMs=${timeoutMs}` : `agent.inactivity_timeout inactivityTimeoutMs=${inactivityTimeoutMs}`;
+  const errorMsg = isWallclock ? `Agent chat turn timed out after ${timeoutMs / 1000}s.` : `Agent chat turn timed out after ${inactivityTimeoutMs / 1000}s of inactivity.`;
+  appendToLogFile('ERROR', logMsg, CLI_STAGE_LABEL);
+  return new AiProviderError(errorMsg, { subtype: isWallclock ? 'timeout' : 'inactivity_timeout' }, true, 'stall');
+};
+
+type ChatTurnTimeouts = { timeoutMs: number; inactivityTimeoutMs: number };
+
+type ChatTurnDeadlineTimers = { touch: () => void; clear: () => void };
+
+const startChatTurnDeadlineTimers = (
+  turnTimeouts: ChatTurnTimeouts, expire: (boundType: 'timeoutMs' | 'inactivityTimeoutMs') => void
+): ChatTurnDeadlineTimers => {
+  const inactivity = makeInactivityTimer(() => expire('inactivityTimeoutMs'), turnTimeouts.inactivityTimeoutMs);
+  inactivity.reset();
+  const wallclock = setTimeout(() => expire('timeoutMs'), turnTimeouts.timeoutMs);
+  return {
+    touch: inactivity.reset,
+    clear: () => {
+      clearTimeout(wallclock);
+      inactivity.clear();
+    },
+  };
+};
+
+const createChatTurnDeadline = (
+  turnTimeouts: ChatTurnTimeouts, onExpire: () => void
+): ChatTurnDeadlineTimers & { deadline: Promise<never> } => {
+  const { timeoutMs, inactivityTimeoutMs } = turnTimeouts;
+  let timers!: ChatTurnDeadlineTimers;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timers = startChatTurnDeadlineTimers(turnTimeouts, boundType => {
+      onExpire();
+      reject(makeTimeoutError(boundType, timeoutMs, inactivityTimeoutMs));
+    });
+  });
+  return { deadline, touch: timers.touch, clear: timers.clear };
+};
+
+const startChatTurnRun = <T>(run: () => Promise<T>): Promise<T> => {
+  try {
+    const runPromise = run();
+    runPromise.catch(() => undefined);
+    return runPromise;
+  } catch (err) {
+    return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+  }
+};
+
+const raceChatTurnBounds = async <T>(opts: {
+  run: (bounds: { abortController: AbortController; touch: () => void }) => Promise<T>;
+  turnTimeouts: ChatTurnTimeouts;
+}): Promise<T> => {
+  const abortController = new AbortController();
+  const { deadline, touch, clear } = createChatTurnDeadline(opts.turnTimeouts, () => abortController.abort());
+  try {
+    return await Promise.race([startChatTurnRun(() => opts.run({ abortController, touch })), deadline]);
+  } finally {
+    clear();
+  }
+};
+
+type OpenAiChatRunOptions = { signal?: AbortSignal; onEvent?: () => void };
+
+const runStageWithOptionalBounds = <T>(
+  turnTimeouts: ChatTurnTimeouts | undefined, runStage: (run?: OpenAiChatRunOptions) => Promise<T>
+): Promise<T> => {
+  if (!turnTimeouts) return runStage();
+  return raceChatTurnBounds({
+    turnTimeouts,
+    run: ({ abortController, touch }) => runStage({ signal: abortController.signal, onEvent: touch }),
+  });
+};
+
+const withSessionActivity = (session: AnthropicSession, touch: () => void): AnthropicSession =>
+  Object.assign(
+    (async function* () {
+      for await (const message of session) {
+        touch();
+        yield message;
+      }
+    })(),
+    { close: () => session.close() }
+  );
+
 type AnthropicChatOpts = {
   allowEdits?: boolean;
+  abortController?: AbortController;
   anthropicContext: string;
   artifactDir?: string;
   apiKey: string;
@@ -2424,15 +2543,26 @@ export class StageAgentService {
     counts.cachedInputTokens += usage.cachedInputTokens;
   }
 
+  private async drainOpenAiStream(
+    streamedRun: AsyncIterable<unknown>,
+    onProgress?: StageProgressCallback, onEvent?: () => void
+  ): Promise<OpenAiStreamProgress> {
+    const progress = createOpenAiStreamProgress();
+    for await (const event of streamedRun) {
+      onEvent?.();
+      this.accumulateOpenAiStreamEvent({ event, onProgress, progress });
+    }
+    return progress;
+  }
+
   private async processOpenAiStageResult(
     agent: Agent<OpenAiStageContext>, runner: Runner, context: OpenAiStageContext,
     input: string, maxTurns: number, onProgress?: StageProgressCallback,
-    run?: { model?: string } & SubAgentCallbacks
+    run?: { model?: string; signal?: AbortSignal; onEvent?: () => void } & SubAgentCallbacks
   ): Promise<{ content: string; costUsd?: number }> {
-    const { model, onSubAgentDispatches, onOutstandingSubAgents } = run ?? {};
-    const streamedRun = await runner.run(agent, input, { stream: true, context, maxTurns });
-    const progress = createOpenAiStreamProgress();
-    for await (const event of streamedRun) this.accumulateOpenAiStreamEvent({ event, onProgress, progress });
+    const { model, signal, onEvent, onSubAgentDispatches, onOutstandingSubAgents } = run ?? {};
+    const streamedRun = await runner.run(agent, input, { stream: true, context, maxTurns, ...(signal && { signal }) });
+    const progress = await this.drainOpenAiStream(streamedRun, onProgress, onEvent);
     onSubAgentDispatches?.(progress.subAgentDispatches);
     onOutstandingSubAgents?.(progress.toolActivity.subAgentBriefs.size);
     if (streamedRun.error) throw new AiProviderError(`OpenAI agent run failed: ${this.extractStreamError(streamedRun.error)}`);
@@ -2484,17 +2614,31 @@ export class StageAgentService {
     return result;
   }
 
-  private async anthropicChatTurn(params: ChatTurnParams): Promise<AgentChatTurnResult> {
+  private async startAnthropicChatSession(
+    params: ChatTurnParams, abortController?: AbortController
+  ): Promise<AnthropicSession> {
     const apiKey = this.requireAnthropicApiKey();
     const anthropicContext = await loadAiContextConfig(path.join(os.homedir(), '.claude', 'CLAUDE.md'), 'CLAUDE.md', 'anthropic', true);
     const options = buildAnthropicChatOptions({
       prompt: params.userMessage, model: this.resolveModelForStage(params.stage, params.modelOverride), apiKey,
       repoDir: params.repoDir, allowEdits: params.allowEdits, artifactDir: params.artifactDir,
       systemPrompt: params.systemPrompt, anthropicContext, resumeSessionId: params.session?.sessionId,
-      structuredOutput: params.structuredOutput,
+      structuredOutput: params.structuredOutput, abortController,
     });
-    const { query } = await loadAnthropicAgentSdk();
-    return this.processAnthropicChatResult(query(options), params.session?.sessionId);
+    return (await loadAnthropicAgentSdk()).query(options);
+  }
+
+  private async anthropicChatTurn(params: ChatTurnParams): Promise<AgentChatTurnResult> {
+    if (!params.turnTimeouts) {
+      return this.processAnthropicChatResult(await this.startAnthropicChatSession(params), params.session?.sessionId);
+    }
+    return raceChatTurnBounds({
+      turnTimeouts: params.turnTimeouts,
+      run: async ({ abortController, touch }) => this.processAnthropicChatResult(
+        withSessionActivity(await this.startAnthropicChatSession(params, abortController), touch),
+        params.session?.sessionId
+      ),
+    });
   }
 
   private async processAnthropicChatResult(
@@ -2518,10 +2662,11 @@ export class StageAgentService {
     setTracingExportApiKey(apiKey);
     const resolvedModel = this.resolveModelForStage(params.stage, params.modelOverride);
     const { agent, runner, context } = await this.resolveOpenAiChatAgent(params, apiKey, resolvedModel);
-    const runInput = (params.session?.runState ?? params.userMessage) as string;
-    const { content, costUsd } = await this.processOpenAiStageResult(
-      agent, runner, context, runInput, OPENAI_CHAT_MAX_TURNS, undefined, { model: resolvedModel }
+    const runStage = (run: OpenAiChatRunOptions = {}) => this.processOpenAiStageResult(
+      agent, runner, context, (params.session?.runState ?? params.userMessage) as string,
+      OPENAI_CHAT_MAX_TURNS, undefined, { model: resolvedModel, ...run }
     );
+    const { content, costUsd } = await runStageWithOptionalBounds(params.turnTimeouts, runStage);
     return this.buildOpenAiChatResult(content, costUsd, agent, runner);
   }
 
@@ -3001,16 +3146,22 @@ export class StageAgentService {
     params: ChatTurnParams
   ): Promise<{ content: string; costUsd?: number; session: AgentChatSession }> {
     assertClaudeCliAvailable();
-    const chatPassOpts: CliChatPassOpts = {
+    const result = await this.runCliChatRetryLoop(
+      this.buildCliChatPassOpts(params), params.stage, params.session?.sessionId,
+    );
+    return { content: result.content, costUsd: result.costUsd, session: { provider: 'anthropic' as const, backend: 'cli', sessionId: result.sessionId } };
+  }
+
+  private buildCliChatPassOpts(params: ChatTurnParams): CliChatPassOpts {
+    return {
       stage: params.stage, userMessage: params.userMessage, systemPrompt: params.systemPrompt,
       model: this.resolveModelForStage(params.stage, params.modelOverride), repoDir: params.repoDir,
       initialSessionId: params.session?.sessionId,
       allowEdits: params.allowEdits, artifactDir: params.artifactDir,
+      turnTimeouts: params.turnTimeouts,
       responseValidator: params.responseValidator,
       jsonSchema: params.structuredOutput ? JSON.stringify(params.structuredOutput.schema) : params.jsonSchema,
     };
-    const result = await this.runCliChatRetryLoop(chatPassOpts, params.stage, params.session?.sessionId);
-    return { content: result.content, costUsd: result.costUsd, session: { provider: 'anthropic' as const, backend: 'cli', sessionId: result.sessionId } };
   }
 
   private buildCodexChatPrompt(params: ChatTurnParams): string {
@@ -3033,8 +3184,9 @@ export class StageAgentService {
       repoDir: params.repoDir ?? process.cwd(),
       initialPrompt: this.buildCodexChatPrompt(params), initialSessionId: params.session?.sessionId,
       responseValidator: params.responseValidator,
-      timeoutMs: this.resolveStageTimeoutMs(params.stage),
-      inactivityTimeoutMs: this.resolveStageInactivityTimeoutMs(params.stage),
+      timeoutMs: params.turnTimeouts?.timeoutMs ?? this.resolveStageTimeoutMs(params.stage),
+      inactivityTimeoutMs: params.turnTimeouts?.inactivityTimeoutMs
+        ?? this.resolveStageInactivityTimeoutMs(params.stage),
       jsonSchema: params.structuredOutput
         ? serializeOpenAiJsonSchema(params.structuredOutput.schema)
         : params.jsonSchema,
@@ -3081,7 +3233,10 @@ export class StageAgentService {
     const prompt = isResume ? retryPrompt : opts.userMessage;
     const resolvedRepoDir = opts.repoDir ?? process.cwd();
     const args = this.buildCliChatPassArgs(opts, prompt, Boolean(isResume));
-    return processCliPassMessages(args, resolvedRepoDir, prompt,
-      this.resolveStageTimeoutMs(opts.stage), this.resolveStageInactivityTimeoutMs(opts.stage));
+    const pass = await processCliPassMessages(args, resolvedRepoDir, prompt,
+      opts.turnTimeouts?.timeoutMs ?? this.resolveStageTimeoutMs(opts.stage),
+      opts.turnTimeouts?.inactivityTimeoutMs ?? this.resolveStageInactivityTimeoutMs(opts.stage));
+    if (opts.turnTimeouts && pass.timeoutSubtype) throwBoundedChatTimeout(pass, opts.passNumber);
+    return pass;
   }
 }

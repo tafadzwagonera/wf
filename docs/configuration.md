@@ -163,6 +163,7 @@ Similarly, `review.approval: {}` is rejected; at least one of `provider`, `model
 - **`inactivityTimeoutMs`** (default: 2 minutes) is the quiet-time limit. It resets each time the subprocess produces output.
   - For the Claude CLI backend, background status messages (`rate_limit_event`, `system/status`, `system/api_retry`, `system/compact_boundary`) do not reset the timer. Only real progress does.
   - For the Codex CLI backend, only command runs, file changes, and tool calls reset the timer. Plain chat messages do not, so an agent that only talks is still stopped on time.
+- The plan-step assessor ignores these stage values and always uses a 15 minute run limit and a 2 minute inactivity limit, on CLI and agent backends alike; on the standard adapter fallback only the 15 minute run limit applies.
 
 A model that works for 8 minutes in total is fine: the wall-clock limit has not fired, and the quiet-time limit keeps resetting. A model that thinks silently for 2 minutes is stopped by the quiet-time limit, even if wall-clock time remains. For models with extended thinking, raise `inactivityTimeoutMs` (for example `600000` for 10 minutes). Set either value to `0` to remove that limit. `timeoutMs: 0` removes the wall-clock stop. `inactivityTimeoutMs: 0` removes the quiet-time stop.
 

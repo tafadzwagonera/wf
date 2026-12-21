@@ -21,6 +21,9 @@ export const aiRequestSchema = z.object({
   stage: aiStageName.optional(),
   structuredOutput: structuredOutputSchema.optional(),
   backend: z.enum(['agent', 'cli', 'standard']).optional(),
+  turnTimeouts: z
+    .object({ timeoutMs: z.number().int().positive(), inactivityTimeoutMs: z.number().int().positive() })
+    .optional(),
 });
 
 export const aiResponseSchema = z.object({

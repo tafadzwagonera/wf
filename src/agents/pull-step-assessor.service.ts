@@ -5,6 +5,7 @@ import {
   pullStepAssessmentResponseJsonSchema,
   pullStepAssessmentResponseSchema,
 } from '../common/types/step-verification.schema';
+import type { AIRequest } from '../common/types/ai.schema';
 import type { WfAiProviderName, WfBackendMode } from '../common/types/config.schema';
 import type { PullStepAssessmentResponse } from '../common/types/step-verification.schema';
 import { ConfigurationError } from '../common/utils/errors';
@@ -20,6 +21,7 @@ export type PullStepAssessmentParams = {
   untrackedPaths: string[];
   executionEvidenceSection?: string;
   implementerResponseSection?: string;
+  turnTimeouts?: AIRequest['turnTimeouts'];
   provider?: WfAiProviderName;
   model?: string;
   backend?: WfBackendMode;
@@ -94,22 +96,25 @@ const resolvePullProvider = (provider?: WfAiProviderName): 'anthropic' | 'openai
   throw new ConfigurationError(`Pull step verification is unsupported for provider "${provider}".`);
 };
 
+const buildPullChatTurnParams = (params: PullStepAssessmentParams): Parameters<StageAgentService['chatTurn']>[0] => ({
+  stage: 'implement',
+  systemPrompt: PULL_STEP_ASSESSOR_SYSTEM_PROMPT,
+  userMessage: buildPullStepAssessorPrompt(params),
+  repoDir: params.repoDir,
+  providerOverride: resolvePullProvider(params.provider),
+  modelOverride: params.model,
+  ...(params.backend && { backendOverride: params.backend }),
+  ...(params.turnTimeouts && { turnTimeouts: params.turnTimeouts }),
+  structuredOutput: { name: 'plan_step_assessment', schema: pullStepAssessmentResponseJsonSchema },
+  responseValidator: { label: 'plan_step_assessment', parse: value => pullStepAssessmentResponseSchema.parse(value) },
+});
+
 @Injectable()
 export class PullStepAssessorService {
   constructor(private readonly stageAgentService: StageAgentService) {}
 
   async assess(params: PullStepAssessmentParams): Promise<PullStepAssessmentResponse> {
-    const result = await this.stageAgentService.chatTurn({
-      stage: 'implement',
-      systemPrompt: PULL_STEP_ASSESSOR_SYSTEM_PROMPT,
-      userMessage: buildPullStepAssessorPrompt(params),
-      repoDir: params.repoDir,
-      providerOverride: resolvePullProvider(params.provider),
-      modelOverride: params.model,
-      ...(params.backend && { backendOverride: params.backend }),
-      structuredOutput: { name: 'plan_step_assessment', schema: pullStepAssessmentResponseJsonSchema },
-      responseValidator: { label: 'plan_step_assessment', parse: value => pullStepAssessmentResponseSchema.parse(value) },
-    });
+    const result = await this.stageAgentService.chatTurn(buildPullChatTurnParams(params));
     const { statuses, inspectedPaths } = parseJsonResponse<PullStepAssessmentResponse>(result.content);
     return { statuses, inspectedPaths };
   }

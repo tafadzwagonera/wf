@@ -213,6 +213,47 @@ describe('cli-run-logger', () => {
       });
       expect(spy).toHaveBeenCalledWith('WARN', expect.stringContaining('cli.done'), 'claude-cli');
     });
+
+    describe('context tag', () => {
+      afterEach(() => jest.restoreAllMocks());
+
+      it('tags cli.spawn with the supplied context', () => {
+        const spy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        logCliSpawn({
+          runId: 'abc12345',
+          binary: 'codex',
+          model: undefined,
+          cwd: '/repo',
+          args: ['exec'],
+          envKeys: [],
+          promptChars: 10,
+          timeoutMs: 1800000,
+          inactivityTimeoutMs: 120000,
+          context: 'codex-cli',
+        });
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(spy.mock.calls[0][2]).toBe('codex-cli');
+      });
+
+      it('tags cli.exit with the supplied context', () => {
+        const spy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        logCliExit({
+          runId: 'abc12345',
+          exitRecord: { exited: true, code: 0, signal: null },
+          elapsedMs: 100,
+          context: 'codex-cli',
+        });
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(spy.mock.calls[0][2]).toBe('codex-cli');
+      });
+
+      it('tags cli.spawn_error with the supplied context', () => {
+        const spy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        logCliSpawnError({ runId: 'abc12345', error: new Error('ENOENT'), context: 'codex-cli' });
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(spy.mock.calls[0][2]).toBe('codex-cli');
+      });
+    });
   });
 
   describe('redaction guard', () => {

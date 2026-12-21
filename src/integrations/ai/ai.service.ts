@@ -88,6 +88,15 @@ import { estimateLlmCostUsd } from './llm-cost';
 
 import type { StageAgentService } from './stage-agent.service';
 
+const buildStageChatTurnParams = (request: AIRequest): Parameters<StageAgentService['chatTurn']>[0] => ({
+  stage: request.stage as AgentStageName,
+  systemPrompt: request.systemPrompt ?? '', userMessage: request.prompt, structuredOutput: request.structuredOutput,
+  ...(request.backend && { backendOverride: request.backend }),
+  ...(request.turnTimeouts && { turnTimeouts: request.turnTimeouts }),
+  ...(request.provider && { providerOverride: request.provider as 'anthropic' | 'openai' }),
+  ...(request.model && { modelOverride: request.model }),
+});
+
 const estimateResponseCostUsd = (
   provider: string,
   model: string,
@@ -1075,9 +1084,29 @@ export class AiService {
       return this.applyStructuredOutputDenormalization(request, routed);
     }
     const target = this.resolveAiTarget(request.stage, request.provider, request.model);
-    const response = await this.adapter.execute({ ...request, ...target });
+    this.logDeadlineOnlyTurnTimeouts(request, target);
+    const response = await this.executeAdapterWithinDeadline({ ...request, ...target });
     this.logResolvedAdapterTarget(response);
     return this.applyStructuredOutputDenormalization(request, response);
+  }
+
+  private async executeAdapterWithinDeadline(request: AIRequest): Promise<AIResponse> {
+    if (!request.turnTimeouts) return this.adapter.execute(request);
+    const { timeoutMs } = request.turnTimeouts;
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(this.buildAdapterDeadlineError(request.stage, timeoutMs)), timeoutMs);
+    });
+    try {
+      return await Promise.race([this.adapter.execute(request), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private buildAdapterDeadlineError(stage: string | undefined, timeoutMs: number): AiProviderError {
+    appendToLogFile('ERROR', `ai.execute.adapter-deadline-exceeded stage=${stage ?? 'unknown'} timeoutMs=${timeoutMs}`, 'llm-adapter');
+    return new AiProviderError(`AI request exceeded the turn time limit of ${Math.round(timeoutMs / 1000)}s.`, { subtype: 'timeout' }, true, 'stall');
   }
 
   private applyStructuredOutputDenormalization(request: AIRequest, response: AIResponse): AIResponse {
@@ -1126,12 +1155,7 @@ export class AiService {
     if (!this.stageAgentService?.isEnabledForStage(request.stage as AgentStageName)) return null;
     const { provider, model } = this.stageAgentService.resolveTargetForStage(request.stage as AgentStageName);
     const { provider: p, model: m } = request;
-    const result = await this.stageAgentService.chatTurn({
-      stage: request.stage as AgentStageName,
-      systemPrompt: request.systemPrompt ?? '', userMessage: request.prompt, structuredOutput: request.structuredOutput,
-      ...(request.backend && { backendOverride: request.backend }),
-      ...(p && { providerOverride: p as 'anthropic' | 'openai' }), ...(m && { modelOverride: m }),
-    });
+    const result = await this.stageAgentService.chatTurn(buildStageChatTurnParams(request));
     return { content: result.content, costUsd: result.costUsd, provider: p ?? provider, model: m ?? model };
   }
 
@@ -1146,6 +1170,13 @@ export class AiService {
     } catch {
       return;
     }
+  }
+
+  private logDeadlineOnlyTurnTimeouts(request: AIRequest, target: { provider?: string; model?: string }): void {
+    if (!request.turnTimeouts) return;
+    const provider = target.provider ?? request.provider ?? 'unknown';
+    const backend = request.backend ?? 'standard';
+    appendToLogFile('WARN', `ai.execute.turn-timeouts-deadline-only stage=${request.stage ?? 'unknown'} provider=${provider} backend=${backend}`, 'llm-adapter');
   }
 
   async generatePlan(

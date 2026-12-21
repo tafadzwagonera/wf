@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { PullStepAssessorService, buildPullStepAssessorPrompt } from './pull-step-assessor.service';
 import { buildImplementerResponseSection } from './implementer-reply';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
+import { ASSESSOR_TURN_TIMEOUTS } from '../common/constant';
 import { pullStepAssessmentResponseJsonSchema } from '../common/types/step-verification.schema';
 
 const baseParams = {
@@ -184,6 +185,15 @@ describe('PullStepAssessorService', () => {
     mockChatTurn.mockClear();
     await service.assess({ ...baseParams, steps: [{ index: 0, text: 'A' }] });
     expect(mockChatTurn.mock.calls[0][0]).not.toHaveProperty('backendOverride');
+  });
+
+  it('forwards turnTimeouts to chatTurn unchanged', async () => {
+    mockChatTurn.mockResolvedValue({ content: donePayload(), session: {} });
+
+    await service.assess({ ...baseParams, steps: [{ index: 0, text: 'A' }], turnTimeouts: ASSESSOR_TURN_TIMEOUTS });
+
+    expect(mockChatTurn).toHaveBeenCalledTimes(1);
+    expect(mockChatTurn.mock.calls[0][0].turnTimeouts).toEqual(ASSESSOR_TURN_TIMEOUTS);
   });
 
   it('rejects invalid payloads and propagates chat failures', async () => {

@@ -7,6 +7,7 @@ import { signalProcessTree } from '../../../common/utils/signal-process-tree';
 import { registerSigintHandler } from '../../../common/utils/sigint-registry';
 import { type BoundedStderr, createBoundedStderr } from '../../../common/utils/bounded-stderr';
 import { parseNdjsonLine } from './claude-cli-runner';
+import { buildRunId, extractArgValue, logCliExit, logCliSpawn, logCliSpawnError } from './cli-run-logger';
 import { formatUiDesignScreenshotPathsPromptSection } from '../prompt-fragments';
 import type { UiDesignScreenshot } from '../../../common/types/ui-design-screenshot';
 
@@ -65,6 +66,7 @@ export const CLI_INACTIVITY_TIMEOUT_MS = 2 * 60 * 1000;
 const CODEX_ERROR_LINE_PATTERN = /^ERROR:\s*(.+)$/;
 
 const SIGKILL_GRACE_MS = 5000;
+const logContext = 'codex-cli';
 const REQUIRED_CODEX_CLI_MAJOR = 0;
 const REQUIRED_CODEX_CLI_MIN_MINOR = 147;
 const SKIP_VERSION_CHECK_ENV = 'WF_SKIP_CLI_VERSION_CHECK';
@@ -411,11 +413,53 @@ const resolveTerminationMessage = (
   return undefined;
 };
 
+const watchCodexChild = (opts: { child: ChildProcess; runId: string; startedAtMs: number }) => {
+  const spawnErrorRef: { error?: NodeJS.ErrnoException } = {};
+  opts.child.once('exit', (code, signal) =>
+    logCliExit({
+      runId: opts.runId, exitRecord: { exited: true, code, signal },
+      elapsedMs: Date.now() - opts.startedAtMs, context: logContext,
+    }));
+  opts.child.once('error', (error: NodeJS.ErrnoException) => {
+    spawnErrorRef.error = error;
+    logCliSpawnError({ runId: opts.runId, error, context: logContext });
+  });
+  return spawnErrorRef;
+};
+
+const throwCodexSpawnError = (error: NodeJS.ErrnoException): never => {
+  throw new AiProviderError(
+    `Codex CLI finished without returning a result: failed to start: ${error.message}`,
+    { subtype: 'spawn_error', code: error.code }, true, 'stall'
+  );
+};
+
 export async function* spawnCodex(
   args: string[], cwd: string, prompt?: string, env?: Record<string, string>,
   timeoutMs = CLI_TIMEOUT_MS, inactivityTimeoutMs = CLI_INACTIVITY_TIMEOUT_MS,
 ): AsyncGenerator<CodexCliMessage, void, undefined> {
+  const runId = buildRunId();
+  const startedAtMs = Date.now();
   const child = spawnCodexProcess(args, cwd, env, prompt);
+  const spawnErrorRef = watchCodexChild({ child, runId, startedAtMs });
+  logCodexSpawn({ runId, args, cwd, env, prompt, timeoutMs, inactivityTimeoutMs });
+  yield* streamCodexRun(child, timeoutMs, inactivityTimeoutMs, spawnErrorRef);
+}
+
+const logCodexSpawn = (opts: {
+  runId: string; args: string[]; cwd: string; env?: Record<string, string>; prompt?: string;
+  timeoutMs: number; inactivityTimeoutMs: number;
+}): void =>
+  logCliSpawn({
+    runId: opts.runId, binary: 'codex', model: extractArgValue(opts.args, '--model'), cwd: opts.cwd,
+    args: opts.args, envKeys: Object.keys(opts.env ?? {}), promptChars: opts.prompt?.length ?? 0,
+    timeoutMs: opts.timeoutMs, inactivityTimeoutMs: opts.inactivityTimeoutMs, context: logContext,
+  });
+
+async function* streamCodexRun(
+  child: ChildProcess, timeoutMs: number, inactivityTimeoutMs: number,
+  spawnErrorRef: { error?: NodeJS.ErrnoException },
+): AsyncGenerator<CodexCliMessage, void, undefined> {
   const session = buildCodexSession(child, timeoutMs, inactivityTimeoutMs);
   yield* runCodexStream(session, installCodexSigintHandler(child, session.rl));
   const terminationMsg = resolveTerminationMessage(session.ctrl, timeoutMs, inactivityTimeoutMs);
@@ -423,5 +467,6 @@ export async function* spawnCodex(
     yield terminationMsg;
     return;
   }
+  if (spawnErrorRef.error && !session.yieldedRef[0]) throwCodexSpawnError(spawnErrorRef.error);
   collectCodexResult(session.yieldedRef[0], session.stderrCollector);
 }

@@ -8,10 +8,11 @@ import { noPlanBeforeToolCallInstruction, planProblemInstruction } from '../inte
 import { GitService } from '../integrations/git/git.service';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { appendToLogFile } from '../common/logger/log-file-writer';
+import { ASSESSOR_TURN_TIMEOUTS } from '../common/constant';
 import { stepAssessmentResponseJsonSchema, stepAssessmentResponseSchema } from '../common/types/step-verification.schema';
-import type { PlanComplexity } from '../common/types/ai.schema';
+import type { AIRequest, PlanComplexity } from '../common/types/ai.schema';
 import type { StepAssessment, StepVerificationSummary } from '../common/types/step-verification.schema';
-import { ApiError, ConfigurationError, ExecutionError, ERROR_CODE } from '../common/errors/app.error';
+import { ApiError, ConfigurationError, ExecutionError, ERROR_CODE, type AiProviderError } from '../common/errors/app.error';
 import { isAiProviderErrorLike } from '../common/utils/errors';
 import { mentionsPath } from '../common/utils/mentions-path';
 import { createStallTracker, type StallTracker } from '../common/stall/stall-tracker';
@@ -43,6 +44,16 @@ const execFileAsync = promisify(execFile);
 const FETCH_CEILING_CHARS = 3 * EVIDENCE_CEILING_CHARS;
 const OVERSIZE_PROMPT_CHARS = 300_000;
 const GIT_MAX_BUFFER = 10 * 1024 * 1024;
+
+const timeoutSubtypes = new Set(['timeout', 'inactivity_timeout']);
+
+const logAssessmentTimeout = (subtype: string, elapsedMs: number): void =>
+  appendToLogFile(
+    'ERROR', `step-verify.assess.attempt-timeout subtype=${subtype} elapsedMs=${elapsedMs}`, 'step-verification',
+  );
+
+const isTimeoutStall = (error: unknown): error is AiProviderError =>
+  isAiProviderErrorLike(error) && error.category === 'stall' && timeoutSubtypes.has(error.details?.subtype);
 
 const countStatuses = (statuses: Iterable<StepAssessment>): Record<StepAssessment['status'], number> => {
   const counts = { done: 0, 'not-applicable': 0, 'partially-done': 0, 'not-done': 0, unverifiable: 0 };
@@ -550,6 +561,18 @@ export const applyPullCoverageDowngrades = (args: {
   return args.statuses.map(status => downgradeIfUncovered(status, textByIndex.get(status.index) ?? '', uncovered));
 };
 
+const buildPushAssessmentRequest = (params: ResolvedRunParams, prompt: string): AIRequest => ({
+  prompt,
+  systemPrompt: STEP_ASSESSOR_SYSTEM_PROMPT_WITH_SCHEMA,
+  temperature: 0, maxTokens: 4096,
+  stage: 'implement',
+  turnTimeouts: ASSESSOR_TURN_TIMEOUTS,
+  structuredOutput: { name: 'plan_step_assessment', schema: stepAssessmentResponseJsonSchema },
+  ...(params.assessorProvider && { provider: params.assessorProvider }),
+  ...(params.assessorModel && { model: params.assessorModel }),
+  ...(params.assessorBackend && { backend: params.assessorBackend }),
+});
+
 @Injectable()
 export class PlanStepVerificationService {
   constructor(
@@ -912,9 +935,14 @@ export class PlanStepVerificationService {
     };
   }
 
-  private handleAssessmentAttemptError(error: unknown, onFailureCause?: (cause: string) => void): undefined {
+  private handleAssessmentAttemptError(
+    error: unknown, attemptStartedAt: number, onFailureCause?: (cause: string) => void,
+  ): undefined {
     if (isAiProviderErrorLike(error) && error.category === 'auth') throw error;
     if (error instanceof ConfigurationError) throw error;
+    if (isTimeoutStall(error)) {
+      logAssessmentTimeout(error.details.subtype, Date.now() - attemptStartedAt);
+    }
     const cause = error instanceof Error ? error.message : String(error);
     onFailureCause?.(cause);
     appendToLogFile('ERROR', `step-verify.assess.attempt-failed cause=${cause}`, 'step-verification');
@@ -926,8 +954,12 @@ export class PlanStepVerificationService {
     measure: () => Promise<MeasuredEvidence>, onFailureCause?: (cause: string) => void,
   ): Promise<Map<number, StepAssessment> | undefined> {
     return measure()
-      .then(measured => this.runSingleAssessmentAttempt(params, { ...round, ...measured }))
-      .catch(error => this.handleAssessmentAttemptError(error, onFailureCause));
+      .then(measured => {
+        const attemptStartedAt = Date.now();
+        return this.runSingleAssessmentAttempt(params, { ...round, ...measured })
+          .catch(error => this.handleAssessmentAttemptError(error, attemptStartedAt, onFailureCause));
+      })
+      .catch(error => this.handleAssessmentAttemptError(error, Date.now(), onFailureCause));
   }
 
   private async runSingleAssessmentAttempt(
@@ -949,7 +981,10 @@ export class PlanStepVerificationService {
     const changedPaths = parseChangedPaths(evidence.nameStatus);
     const untrackedPaths = evidence.sections.filter(s => s.kind === 'untracked').map(s => s.path);
     const { statuses, inspectedPaths } = await this.pullStepAssessor.assess(
-      this.buildPullAssessmentParams(params, strippedSteps, { changedPaths, untrackedPaths, ...context }),
+      {
+        ...this.buildPullAssessmentParams(params, strippedSteps, { changedPaths, untrackedPaths, ...context }),
+        turnTimeouts: ASSESSOR_TURN_TIMEOUTS,
+      },
     );
     const uncoveredPaths = findUninspectedPaths([...changedPaths, ...untrackedPaths], inspectedPaths, params.repoDir);
     return this.enforcePullCoverage(params, strippedSteps, statuses, uncoveredPaths);
@@ -1063,16 +1098,7 @@ export class PlanStepVerificationService {
   private async requestPushAssessment(
     params: ResolvedRunParams, prompt: string,
   ): Promise<StepAssessment[]> {
-    const response = await this.aiService.execute({
-      prompt,
-      systemPrompt: STEP_ASSESSOR_SYSTEM_PROMPT_WITH_SCHEMA,
-      temperature: 0, maxTokens: 4096,
-      stage: 'implement',
-      structuredOutput: { name: 'plan_step_assessment', schema: stepAssessmentResponseJsonSchema },
-      ...(params.assessorProvider && { provider: params.assessorProvider }),
-      ...(params.assessorModel && { model: params.assessorModel }),
-      ...(params.assessorBackend && { backend: params.assessorBackend }),
-    });
+    const response = await this.aiService.execute(buildPushAssessmentRequest(params, prompt));
     return stepAssessmentResponseSchema.parse(parseJsonResponse<unknown>(response.content)).statuses;
   }
 
