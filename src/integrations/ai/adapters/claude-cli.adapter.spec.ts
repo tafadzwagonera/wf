@@ -2305,14 +2305,15 @@ describe('ClaudeCliAdapter', () => {
         onVerificationStart,
       };
       const state = await (adapter as any).initVerificationFixState(p, 's1');
-      const callsAfterInit = onVerificationStart.mock.calls.length;
 
       await (adapter as any).applySuccessfulFix(
         [lintScript], os.tmpdir(), state, undefined, cache, onVerificationStart,
       );
 
-      expect(callsAfterInit).toBe(1);
-      expect(onVerificationStart.mock.calls).toHaveLength(2);
+      expect(onVerificationStart.mock.calls.length).toBe(2);
+      expect(onVerificationStart.mock.invocationCallOrder[0])
+        .toBeLessThan(mockRunProgrammaticVerification.mock.invocationCallOrder[0]);
+      expect(mockRunProgrammaticVerification.mock.calls).toHaveLength(1);
     });
 
     it('behaves as today without onVerificationStart', async () => {
@@ -2334,6 +2335,63 @@ describe('ClaudeCliAdapter', () => {
       await (adapter as any).applySuccessfulFix([lintScript], os.tmpdir(), state, undefined, undefined);
 
       expect(mockRunProgrammaticVerification.mock.calls).toHaveLength(1);
+    });
+
+    it('calls onVerificationStart from initVerificationFixState before verification', async () => {
+      const onVerificationStart = jest.fn();
+      mockRunProgrammaticVerification.mockResolvedValue([passedOutcome]);
+      const adapter = new ClaudeCliAdapter(
+        createMockConfigService() as unknown as ConfigService,
+        mockPresenter as unknown as CliPresenter,
+      );
+
+      const p = {
+        verificationScripts: [lintScript],
+        repoDir: os.tmpdir(),
+        onVerificationStart,
+      };
+      await (adapter as any).initVerificationFixState(p, 's1');
+
+      expect(onVerificationStart.mock.calls.length).toBeGreaterThan(0);
+      expect(onVerificationStart.mock.invocationCallOrder[0]).toBeLessThan(
+        mockRunProgrammaticVerification.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('buildCliSessionParams carries onVerificationStart into the session params', async () => {
+      const onVerificationStart = jest.fn();
+      const adapter = new ClaudeCliAdapter(
+        createMockConfigService() as unknown as ConfigService,
+        mockPresenter as unknown as CliPresenter,
+      );
+      const params = {
+        ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
+        planArtifact: {
+          plan: {
+            action: 'feature',
+            summary: 'test',
+            steps: [{ description: 'step 1' }],
+            estimatedComplexity: 'low',
+            affectedFiles: [],
+            affectedRepositories: [],
+            risks: [],
+          },
+          action: 'feature',
+          path: '/tmp/p.json',
+        },
+        options: { trackerName: 'jira', repoDir: os.tmpdir() },
+        verificationScripts: [],
+        repoFiles: [],
+        repoName: 'repo',
+        trackedFilePaths: [],
+        conventionsSection: 'Repository conventions (repo):\n- Formatter: prettier (semi: false)',
+        onVerificationStart,
+      };
+
+      const result = await (adapter as any).buildCliSessionParams(params);
+
+      expect(result.onVerificationStart).toBe(onVerificationStart);
+      expect(onVerificationStart.mock.calls).toHaveLength(0);
     });
   });
 });

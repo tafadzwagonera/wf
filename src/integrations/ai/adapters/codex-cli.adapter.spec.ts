@@ -1175,14 +1175,15 @@ describe('CodexCliAdapter', () => {
         sessionId: 's1',
       };
       const state = await (adapter as any).initVerificationFixState(p);
-      const callsAfterInit = onVerificationStart.mock.calls.length;
 
       await (adapter as any).applySuccessfulFix(
         [lintScript], os.tmpdir(), state, undefined, cache, onVerificationStart,
       );
 
-      expect(callsAfterInit).toBe(1);
-      expect(onVerificationStart.mock.calls).toHaveLength(2);
+      expect(onVerificationStart.mock.calls.length).toBe(2);
+      expect(onVerificationStart.mock.invocationCallOrder[0])
+        .toBeLessThan(mockRunProgrammaticVerification.mock.invocationCallOrder[0]);
+      expect(mockRunProgrammaticVerification.mock.calls).toHaveLength(1);
     });
 
     it('behaves as today without onVerificationStart', async () => {
@@ -1205,6 +1206,27 @@ describe('CodexCliAdapter', () => {
       await (adapter as any).applySuccessfulFix([lintScript], os.tmpdir(), state, undefined);
 
       expect(mockRunProgrammaticVerification.mock.calls).toHaveLength(1);
+    });
+
+    it('carries onVerificationStart through p.params to evaluation', async () => {
+      const onVerificationStart = jest.fn();
+      mockRunProgrammaticVerification.mockResolvedValue([passedOutcome]);
+      const adapter = new CodexCliAdapter(
+        createMockConfigService() as unknown as ConfigService,
+        mockPresenter as unknown as CliPresenter,
+      );
+
+      const p = {
+        params: { verificationScripts: [lintScript], onVerificationStart },
+        repoDir: os.tmpdir(),
+        sessionId: 's1',
+      };
+      await (adapter as any).initVerificationFixState(p);
+
+      expect(onVerificationStart.mock.calls.length).toBeGreaterThan(0);
+      expect(onVerificationStart.mock.invocationCallOrder[0]).toBeLessThan(
+        mockRunProgrammaticVerification.mock.invocationCallOrder[0],
+      );
     });
   });
 });

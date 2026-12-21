@@ -120,6 +120,25 @@ const REPO_RELATIVE_PATH_PATTERN = /\b(?:src|test|lib|app)\//i;
 
 type PlanStepVerificationSkipReason = 'disabled' | 'no-changes' | 'no-assessed-steps' | 'new-repo' | 'low-complexity';
 
+type ExecuteBackendAdapterArgs = {
+  ticket: TicketArtifact;
+  planArtifact: PlanArtifact;
+  options: ImplementerOptions;
+  resolved: FileResolution;
+  onVerificationStart?: () => void;
+};
+
+type AdapterCaptureResult = {
+  adapterResult?: {
+    sessionId?: string;
+    verificationOutcomes: VerificationOutcome[];
+    passCount?: number;
+    modelsUsed?: string[];
+    planProblems?: PlanProblem[];
+  };
+  error?: unknown;
+};
+
 interface AssessorTarget {
   assessorProvider?: WfAiProviderName;
   assessorModel?: string;
@@ -234,9 +253,19 @@ type PhaseRunArgs = {
   planArtifact: PlanArtifact;
   scopes: PhaseScope[];
   originalSteps: PlannedStep[];
+  filteredSteps: PlannedStep[];
   options: ImplementerOptions;
   branchName: string | null;
   resolved: FileResolution;
+};
+
+type BackendRunArgs = {
+  ticket: TicketArtifact;
+  planArtifact: PlanArtifact;
+  options: ImplementerOptions;
+  branchName: string | null;
+  resolved: FileResolution;
+  steps: PlannedStep[];
 };
 
 type FinalizeArgs = Omit<PlanStepVerificationArgs, 'ledger'> & { originalSteps: PlannedStep[] };
@@ -304,14 +333,6 @@ type FidelityRefresher = {
   getSuppressed: () => number;
 };
 
-type PhaseRunPrepResult = Awaited<ReturnType<ImplementerAgent['prepareImplementationPlan']>>;
-
-type FidelityVerifyParams = {
-  steps: AssessableStep[];
-  repoDir: string;
-  args: { baseRef?: string; assessorTarget: any; concurrency: number };
-};
-
 type EnrichStepsArgs = {
   steps: AssessableStep[];
   reports: Map<number, PlanProblem>;
@@ -322,7 +343,7 @@ type EnrichStepsArgs = {
   assessorTarget?: AssessorTarget;
   concurrency: number;
   onBlocking?: (stepIndex: number, findings: StepFidelityFinding[]) => void;
-  isFullRefresh?: boolean;
+  usePrefetch?: boolean;
 };
 
 @Injectable()
@@ -345,8 +366,6 @@ export class ImplementerAgent {
   private verificationSkipCache: VerificationSkipCache | undefined;
 
   private fidelityPrefetch: FidelityPrefetch<StepFidelityVerificationResult> | undefined;
-
-  private fidelityVerifyParams: FidelityVerifyParams | undefined;
 
   private latestRunArtifactPath: string | undefined;
 
@@ -392,7 +411,9 @@ export class ImplementerAgent {
     this.logPlanSteps(filteredSteps.map(step => step.text));
     const scopedPlan = scopePlanToSteps(planArtifact, filteredSteps);
     const scopes = resolvePhaseScopes(originalSteps, filteredSteps, planArtifact.plan.phases ?? []);
-    const phaseArgs = { ticket, planArtifact: scopedPlan, scopes, originalSteps, options, branchName, resolved };
+    const phaseArgs = {
+      ticket, planArtifact: scopedPlan, scopes, originalSteps, filteredSteps, options, branchName, resolved,
+    };
     return { branchName, resolved, phaseArgs, originalSteps, filteredSteps };
   }
 
@@ -408,7 +429,6 @@ export class ImplementerAgent {
       getChangeSignature: () => this.gitService.getChangeSignature(options.repoDir),
     });
     const prep = await this.prepareImplementationPlan(ticket, planArtifact, options);
-    this.initializeFidelityPrefetch(options, prep);
     const run = await this.runScopedBackend(prep.phaseArgs);
     return this.verifyAndFinalize({
       ticket, scopedPlan: prep.phaseArgs.planArtifact, options, resolved: prep.resolved,
@@ -417,10 +437,10 @@ export class ImplementerAgent {
   }
 
   private runScopedBackend(args: PhaseRunArgs): Promise<BackendRun> {
-    const { ticket, planArtifact, scopes, options, branchName, resolved } = args;
+    const { ticket, planArtifact, scopes, options, branchName, resolved, filteredSteps } = args;
     return scopes.length > 0
       ? this.runPhases(args)
-      : this.runBackend(ticket, planArtifact, options, branchName, resolved);
+      : this.runBackend({ ticket, planArtifact, options, branchName, resolved, steps: filteredSteps });
   }
 
   private async runPhases(args: PhaseRunArgs): Promise<BackendRun> {
@@ -450,6 +470,7 @@ export class ImplementerAgent {
     const cfg = this.configService.get<WfPlanStepVerificationConfig>('stages.implement.planStepVerification');
     if (cfg?.enabled === false) return Promise.resolve(false);
     const assessorTarget = this.resolveAssessorTarget(cfg);
+    this.logAssessorBackend(cfg, assessorTarget.assessorBackend);
     const concurrency = this.resolveFidelityConcurrency(args.options, cfg);
     return isPhaseSatisfied({
       scope, repoDir, repoName: args.resolved.repoName,
@@ -464,7 +485,9 @@ export class ImplementerAgent {
   private async runPhase(args: PhaseRunArgs, scope: PhaseScope, finished: string[]): Promise<PhaseRun> {
     const { ticket, planArtifact, options, branchName, resolved } = args;
     appendToLogFile('INFO', `implement.phase.start label=${scope.phase.label} steps=${scope.steps.length}`, 'implement-phase');
-    const run = await this.runBackend(ticket, narrowPlanToPhase(planArtifact, scope), options, branchName, resolved);
+    const run = await this.runBackend({
+      ticket, planArtifact: narrowPlanToPhase(planArtifact, scope), options, branchName, resolved, steps: scope.steps,
+    });
     const result = await this.verifyPhase(args, scope, run).catch((error: unknown) => {
       if (error instanceof ExecutionError && error.message.includes('returned no implementation')) {
         const message = this.formatPhaseFailureFor(args, scope, { cause: error.message, finished });
@@ -675,32 +698,6 @@ export class ImplementerAgent {
     }
   }
 
-  private initializeFidelityPrefetch(options: ImplementerOptions, prep: PhaseRunPrepResult): void {
-    const repoDir = options.repoDir ?? process.cwd();
-    this.setupFidelityPrefetchParams(prep.filteredSteps, repoDir, options);
-    const p = this.fidelityVerifyParams;
-    if (!p) return;
-    this.fidelityPrefetch = createFidelityPrefetch({
-      getChangeSignature: () => this.gitService.getChangeSignature(options.repoDir),
-      run: async () => this.stepSpecFidelity.verifyAll(p.steps, p.repoDir, p.args),
-    });
-  }
-
-  private setupFidelityPrefetchParams(
-    filteredSteps: PlannedStep[], repoDir: string, options: ImplementerOptions,
-  ): void {
-    const cfg = this.configService.get<WfPlanStepVerificationConfig>('stages.implement.planStepVerification');
-    const assessorTarget = this.resolveAssessorTarget(cfg);
-    this.fidelityVerifyParams = {
-      steps: stripRepoNamePrefix(
-        filteredSteps.map((_, index) => toAssessableStep(index, filteredSteps[index])),
-        repoDir,
-      ),
-      repoDir,
-      args: { baseRef: undefined, assessorTarget, concurrency: this.resolveFidelityConcurrency(options, cfg) },
-    };
-  }
-
   private resetRunCounters(): void {
     this.verificationPassOffset = 0;
     this.planStepVerificationPassCount = 0;
@@ -822,25 +819,62 @@ export class ImplementerAgent {
     return { baseline, changeSignature };
   }
 
-  private async runBackend(
-    ticket: TicketArtifact, planArtifact: PlanArtifact,
-    options: ImplementerOptions,
-    branchName: string | null,
-    resolved: FileResolution,
-  ): Promise<{ result: ImplementerResult; baseline: RunStart['baseline'] }> {
+  private armFidelityPrefetch(args: {
+    steps: PlannedStep[];
+    options: ImplementerOptions;
+    baseRef: string | undefined;
+    policy: CommitPolicy;
+    baselineSignature: string;
+  }): void {
+    const { steps, options, baseRef, policy, baselineSignature } = args;
+    const cfg = this.configService.get<WfPlanStepVerificationConfig>('stages.implement.planStepVerification');
+    const assessedSteps = this.selectAssessedSteps(steps, options);
+    const skipReason = this.resolvePlanStepVerificationSkipReason(
+      cfg, { hasChanges: true }, assessedSteps, options, policy,
+    );
+    this.fidelityPrefetch = skipReason
+      ? undefined
+      : this.buildFidelityPrefetch({ assessedSteps, options, baseRef, cfg, baselineSignature });
+  }
+
+  private buildFidelityPrefetch(args: {
+    assessedSteps: PlannedStep[];
+    options: ImplementerOptions;
+    baseRef: string | undefined;
+    cfg: WfPlanStepVerificationConfig | undefined;
+    baselineSignature: string;
+  }): FidelityPrefetch<StepFidelityVerificationResult> {
+    const { assessedSteps, options, baseRef, cfg, baselineSignature } = args;
+    const repoDir = options.repoDir ?? process.cwd();
+    const stripped = stripRepoNamePrefix(assessedSteps.map((step, index) => toAssessableStep(index, step)), repoDir);
+    return createFidelityPrefetch({
+      getChangeSignature: () => this.gitService.getChangeSignature(options.repoDir),
+      run: () => this.stepSpecFidelity.verifyAll(stripped, repoDir, {
+        baseRef,
+        assessorTarget: this.resolveAssessorTarget(cfg),
+        concurrency: this.resolveFidelityConcurrency(options, cfg),
+      }),
+      baselineSignature,
+    });
+  }
+
+  private async runBackend(args: BackendRunArgs): Promise<{ result: ImplementerResult; baseline: RunStart['baseline'] }> {
+    const { ticket, planArtifact, options, branchName, resolved, steps } = args;
     const start = await this.captureRunStart(options.repoDir);
     const policy = resolveCommitPolicy(planArtifact.plan.estimatedComplexity);
+    this.armFidelityPrefetch({
+      steps, options, baseRef: start.baseline?.sha, policy, baselineSignature: start.changeSignature,
+    });
     const { adapterResult, error } = await this.runAdapterCaptureError(ticket, planArtifact, options, resolved);
     await this.enforceCommitPolicy(policy, start.baseline, options.repoDir);
     if (error !== undefined) throw error instanceof Error ? error : new ExecutionError('adapter failed with non-Error value');
     if (adapterResult === undefined) throw new ExecutionError('adapter returned no result');
     const hasChanges = (await this.gitService.getChangeSignature(options.repoDir)) !== start.changeSignature;
     const { sessionId, verificationOutcomes, passCount, modelsUsed, planProblems = [] } = adapterResult;
-    const result: ImplementerResult = {
-      type: 'implementation', hasChanges, branchName, sessionId, verificationOutcomes, passCount, modelsUsed,
-      planProblems, resolvedSkills: this.latestResolvedSkills,
+    return {
+      result: { type: 'implementation', hasChanges, branchName, sessionId, verificationOutcomes, passCount, modelsUsed, planProblems, resolvedSkills: this.latestResolvedSkills },
+      baseline: start.baseline,
     };
-    return { result, baseline: start.baseline };
   }
 
   private async applyPlanStepVerification(args: PlanStepVerificationArgs): Promise<ImplementerResult> {
@@ -873,18 +907,17 @@ export class ImplementerAgent {
   ): PlanStepVerificationRunParams {
     const { ticket, scopedPlan, options, resolved, filteredSteps, result, baseline, ledger } = args;
     const assessorTarget = this.resolveAssessorTarget(plan.cfg);
-    const planStepNumbers = buildPlanStepNumbers(filteredSteps, plan.assessedSteps);
-    return this.buildVerificationRunParams({
-      ticket, scopedPlan, options, resolved, sessionId, baseline, assessedSteps: plan.assessedSteps,
-      planStepNumbers, planProblemLedger: ledger,
-      ...this.resolveVerificationLoopSettings(plan.cfg, scopedPlan),
-      verificationOutcomes: result.verificationOutcomes, commitPolicy: plan.policy, ...assessorTarget,
-      ...this.createFidelityRefresher({
-        originalSteps: plan.assessedSteps, repoDir: options.repoDir ?? process.cwd(), baseRef: baseline?.sha,
-        assessorTarget, concurrency: this.resolveFidelityConcurrency(options, plan.cfg), planStepNumbers,
-        planProblemLedger: ledger, onRecords: options.onRecords,
-      }),
+    this.logAssessorBackend(plan.cfg, assessorTarget.assessorBackend);
+    const stepNums = buildPlanStepNumbers(filteredSteps, plan.assessedSteps);
+    const refresher = this.createFidelityRefresher({
+      originalSteps: plan.assessedSteps, repoDir: options.repoDir ?? process.cwd(), baseRef: baseline?.sha,
+      assessorTarget, concurrency: this.resolveFidelityConcurrency(options, plan.cfg), planStepNumbers: stepNums,
+      planProblemLedger: ledger, onRecords: options.onRecords,
     });
+    return this.buildVerificationRunParams({ ticket, scopedPlan, options, resolved, sessionId, baseline,
+      assessedSteps: plan.assessedSteps, planStepNumbers: stepNums, planProblemLedger: ledger,
+      ...this.resolveVerificationLoopSettings(plan.cfg, scopedPlan),
+      verificationOutcomes: result.verificationOutcomes, commitPolicy: plan.policy, ...assessorTarget, ...refresher });
   }
 
   private logVerificationHeading(): void {
@@ -946,7 +979,7 @@ export class ImplementerAgent {
 
   private resolveAssessorBackend(cfg: WfPlanStepVerificationConfig | undefined): WfBackendMode | undefined {
     if (!cfg?.provider && !cfg?.model) return cfg?.backend;
-    const backend = resolveNestedBlockBackend({
+    return resolveNestedBlockBackend({
       stageName: 'implement',
       block: cfg,
       stage: {
@@ -955,12 +988,15 @@ export class ImplementerAgent {
       },
       providers: this.configService.get<WfAiProviderConfig[]>('ai.providers') ?? [],
     });
+  }
+
+  private logAssessorBackend(cfg: WfPlanStepVerificationConfig | undefined, backend: WfBackendMode | undefined): void {
+    if (!cfg?.provider && !cfg?.model) return;
     appendToLogFile(
       'INFO',
       `plan-step-verification.assessor-backend provider=${cfg.provider ?? 'implement'} model=${cfg.model ?? 'unset'} backend=${backend}`,
       'step-verification',
     );
-    return backend;
   }
 
   private mergeVerificationOutcome(
@@ -975,14 +1011,17 @@ export class ImplementerAgent {
     };
   }
 
-  private resolveAssessedSteps(filteredSteps: PlannedStep[], options: ImplementerOptions): PlannedStep[] {
+  private selectAssessedSteps(filteredSteps: PlannedStep[], options: ImplementerOptions): PlannedStep[] {
     if (!options.additionalRepoDirs?.length) return filteredSteps;
     const repoPathPattern = REPO_RELATIVE_PATH_PATTERN;
-    const assessedSteps = filteredSteps.filter(step => repoPathPattern.test(step.text));
+    return filteredSteps.filter(step => repoPathPattern.test(step.text));
+  }
+
+  private resolveAssessedSteps(filteredSteps: PlannedStep[], options: ImplementerOptions): PlannedStep[] {
+    const assessedSteps = this.selectAssessedSteps(filteredSteps, options);
+    if (filteredSteps.length === assessedSteps.length) return assessedSteps;
     const excluded = filteredSteps.length - assessedSteps.length;
-    if (excluded > 0) {
-      appendToLogFile('INFO', `step-verify.generic-steps-excluded excluded=${excluded}`, 'step-verification');
-    }
+    appendToLogFile('INFO', `step-verify.generic-steps-excluded excluded=${excluded}`, 'step-verification');
     return assessedSteps;
   }
 
@@ -1033,11 +1072,11 @@ export class ImplementerAgent {
   private async enrichStepsWithFidelityAndPlanProblems(args: EnrichStepsArgs): Promise<Map<number, string>> {
     const {
       steps, reports, repoDir, baseRef, raised, onSuppressed, assessorTarget, concurrency, onBlocking,
-      isFullRefresh,
+      usePrefetch,
     } = args;
     const strippedSteps = stripRepoNamePrefix(steps, repoDir);
     const result = await this.verifyStepsWithPrefetch(
-      isFullRefresh, strippedSteps, repoDir, baseRef, assessorTarget, concurrency,
+      usePrefetch, strippedSteps, repoDir, baseRef, assessorTarget, concurrency,
     );
     this.logFidelityFailures(result.failures);
     return new Map(strippedSteps.map(step =>
@@ -1060,14 +1099,14 @@ export class ImplementerAgent {
   }
 
   private async verifyStepsWithPrefetch(
-    isFullRefresh: boolean | undefined,
+    usePrefetch: boolean | undefined,
     strippedSteps: AssessableStep[],
     repoDir: string,
     baseRef: string | undefined,
     assessorTarget: AssessorTarget | undefined,
     concurrency: number,
   ): Promise<StepFidelityVerificationResult> {
-    if (isFullRefresh) {
+    if (usePrefetch) {
       const result = await this.fidelityPrefetch?.take();
       if (result) return result;
     }
@@ -1118,7 +1157,6 @@ export class ImplementerAgent {
     const { originalSteps, planStepNumbers, planProblemLedger, onRecords, ...verifyArgs } = args;
     const raised = new Map<string, number>();
     let suppressed = 0;
-    this.setupFidelityVerifyParams(originalSteps, verifyArgs);
     return {
       refresh: (indices = originalSteps.map((_, index) => index)) => this.executeRefresh(indices, {
         originalSteps, planStepNumbers, planProblemLedger, raised, verifyArgs, onRecords,
@@ -1128,42 +1166,28 @@ export class ImplementerAgent {
     };
   }
 
-  private setupFidelityVerifyParams(
-    originalSteps: PlannedStep[],
-    verifyArgs: Omit<FidelityRefresherArgs, 'originalSteps' | 'planStepNumbers' | 'planProblemLedger' | 'onRecords'>,
-  ): void {
-    const fullSteps = originalSteps.map(
-      (_, index) => toAssessableStep(index, originalSteps[index]),
-    );
-    const strippedFullSteps = stripRepoNamePrefix(fullSteps, verifyArgs.repoDir);
-    this.fidelityVerifyParams = {
-      steps: strippedFullSteps,
-      repoDir: verifyArgs.repoDir,
-      args: {
-        baseRef: verifyArgs.baseRef,
-        assessorTarget: verifyArgs.assessorTarget,
-        concurrency: verifyArgs.concurrency,
-      },
-    };
+  private isFullRefresh(indices: number[], originalStepsLength: number): boolean {
+    const indicesSet = new Set(indices);
+    return indicesSet.size === originalStepsLength
+      && Array.from({ length: originalStepsLength }, (_, i) => i).every(i => indicesSet.has(i));
   }
 
-  private async executeRefresh(
-    indices: number[],
-    args: {
-      originalSteps: PlannedStep[];
-      planStepNumbers: (number | undefined)[];
-      planProblemLedger: PlanProblemLedger;
-      raised: Map<string, number>;
-      verifyArgs: Omit<FidelityRefresherArgs, 'originalSteps' | 'planStepNumbers' | 'planProblemLedger' | 'onRecords'>;
-      onRecords: ((records: StageRecordEntry[]) => void) | undefined;
-      onSuppressed: () => void;
-    },
-  ): Promise<Map<number, string>> {
+  private async executeRefresh(indices: number[], args: {
+    originalSteps: PlannedStep[]; planStepNumbers: (number | undefined)[]; planProblemLedger: PlanProblemLedger;
+    raised: Map<string, number>;
+    verifyArgs: Omit<FidelityRefresherArgs, 'originalSteps' | 'planStepNumbers' | 'planProblemLedger' | 'onRecords'>;
+    onRecords: ((records: StageRecordEntry[]) => void) | undefined; onSuppressed: () => void;
+  }): Promise<Map<number, string>> {
     const { originalSteps, planStepNumbers, planProblemLedger, raised, verifyArgs, onRecords, onSuppressed } = args;
     const reports = collectPlanProblemReports(indices, planStepNumbers as number[], planProblemLedger);
     const steps = indices.map(i => toAssessableStep(i, originalSteps[i], reports.get(i)));
+    const isFull = this.isFullRefresh(indices, originalSteps.length);
+    const usePrefetch = isFull && reports.size === 0;
+    if (isFull && reports.size > 0) {
+      appendToLogFile('INFO', `step-fidelity.prefetch reason=skipped-plan-problems reports=${reports.size}`, 'step-verification');
+    }
     return this.enrichStepsWithFidelityAndPlanProblems({
-      steps, reports, raised, onSuppressed, ...verifyArgs, isFullRefresh: indices.length === originalSteps.length,
+      steps, reports, raised, onSuppressed, ...verifyArgs, usePrefetch,
       onBlocking: (si, findings) => onRecords?.(toDeviationRecords(planStepNumbers[si] ?? si + 1, findings)),
     } as EnrichStepsArgs).catch(e => this.handleFidelityRefreshError(e as unknown, steps, reports));
   }
@@ -1183,7 +1207,7 @@ export class ImplementerAgent {
       const policy = resolveCommitPolicy(scopedPlan.plan.estimatedComplexity);
       const baseline = await this.captureCommitBaseline(options.repoDir);
       const fixOptions = this.buildFixRoundOptions(options, sessionId, prompt);
-      const res = await this.executeBackendAdapter(ticket, scopedPlan, fixOptions, resolved);
+      const res = await this.executeBackendAdapter({ ticket, planArtifact: scopedPlan, options: fixOptions, resolved });
       await this.enforceCommitPolicy(policy, baseline, options.repoDir);
       return { sessionId: res.sessionId, passCount: res.passCount, finalMessage: res.finalMessage,
         planProblems: res.planProblems ?? [] };
@@ -1198,15 +1222,12 @@ export class ImplementerAgent {
   private async runAdapterCaptureError(
     ticket: TicketArtifact, planArtifact: PlanArtifact,
     options: ImplementerOptions, resolved: FileResolution
-  ): Promise<{
-    adapterResult?: {
-      sessionId?: string; verificationOutcomes: VerificationOutcome[]; passCount?: number; modelsUsed?: string[];
-      planProblems?: PlanProblem[];
-    };
-    error?: unknown;
-  }> {
+  ): Promise<AdapterCaptureResult> {
     try {
-      const adapterResult = await this.executeBackendAdapter(ticket, planArtifact, options, resolved);
+      const adapterResult = await this.executeBackendAdapter({
+        ticket, planArtifact, options, resolved,
+        onVerificationStart: () => { void this.fidelityPrefetch?.start(); },
+      });
       this.logCompletionStatus(planArtifact);
       return { adapterResult };
     } catch (error) {
@@ -1415,13 +1436,12 @@ export class ImplementerAgent {
       ...params,
       getChangeSignature: () => this.gitService.getChangeSignature(params.options.repoDir),
       verificationSkipCache: this.verificationSkipCache,
-      onVerificationStart: () => { this.fidelityPrefetch?.start(); },
+      onVerificationStart: params.onVerificationStart,
     });
   }
 
-  private async executeBackendAdapter(
-    ticket: TicketArtifact, planArtifact: PlanArtifact, options: ImplementerOptions, resolved: FileResolution,
-  ) {
+  private async executeBackendAdapter(args: ExecuteBackendAdapterArgs) {
+    const { ticket, planArtifact, options, resolved, onVerificationStart } = args;
     const { repoName, contextFiles } = resolved;
     const verificationScripts = this.buildVerificationScripts(options.repoDir, planArtifact, options.isNewRepo);
     const tracked = await this.alignTrackedFiles(resolved.repoFiles, repoName, options.repoDir);
@@ -1434,6 +1454,7 @@ export class ImplementerAgent {
     const res = await this.callGenerateAndVerify(backendSelection, {
       ticket, planArtifact, options, verificationScripts, contextFiles,
       repoName, ...tracked, conventionsSection, ...skillParams, verificationPassOffset: this.verificationPassOffset,
+      onVerificationStart,
     });
     this.recordPassOutcome(options, res);
     return res;

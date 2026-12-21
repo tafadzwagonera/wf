@@ -927,7 +927,25 @@ describe('ImplementerAgent', () => {
     });
   });
 
+  const phasedPlan = (): PlanArtifact => buildPlan({
+    steps: [{ description: 'Update src/a.ts' }, { description: 'Update src/b.ts' }],
+    affectedFiles: ['repo-a/src/a.ts', 'repo-a/src/b.ts'],
+    phases: [
+      { label: 'One', stepIndices: [0], filePaths: ['src/a.ts'], verifyAfter: ['yarn test a'] },
+      { label: 'Two', stepIndices: [1], filePaths: ['src/b.ts'], verifyAfter: ['yarn test b'] },
+    ],
+    verification: { targeted: [
+      { id: 'a', run: 'yarn test a', policy: 'enforced' },
+      { id: 'b', run: 'yarn test b', policy: 'enforced' },
+    ] },
+  });
+  const runOptions = { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true };
+
   describe('step fidelity prefetch', () => {
+    beforeEach(() => {
+      (appendToLogFile as jest.Mock).mockClear();
+    });
+
     it('passes onVerificationStart callback to the adapter', async () => {
       gitService.getChangeSignature.mockResolvedValue('sig-1');
       const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
@@ -970,49 +988,218 @@ describe('ImplementerAgent', () => {
       expect(firstRunParams).not.toBe(secondRunParams);
     });
 
-    it('reuses prefetch result when tree unchanged and refreshing all steps', async () => {
-      const prefetchResult = { findingsPerStep: new Map(), failures: [] };
-      const mockPrefetch = { take: jest.fn().mockResolvedValue(prefetchResult) };
-      (agent as any).fidelityPrefetch = mockPrefetch;
+    const verifyAllMock = () => (stepSpecFidelityService as any).verifyAll as jest.Mock;
+    const stepTextsOf = (call: unknown[]) => (call[0] as { text: string }[]).map(step => step.text);
+    const mockAdapterStartingVerification = (result: Record<string, unknown> = {}) =>
+      jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockImplementation(async (params: any) => {
+          await params.onVerificationStart?.();
+          return { sessionId: 'sess-1', verificationOutcomes: [], ...result };
+        });
+    const mockStableSignatureAfterStart = () =>
+      gitService.getChangeSignature.mockResolvedValueOnce('sig-start').mockResolvedValue('sig-after');
 
-      const mockStepSpecFidelity = { verifyAll: jest.fn() };
-      (agent as any).stepSpecFidelity = mockStepSpecFidelity;
+    it('reuses fidelity prefetch started during verification when the tree is unchanged', async () => {
+      mockStableSignatureAfterStart();
+      const adapterSpy = mockAdapterStartingVerification();
 
-      const result = await (agent as any).verifyStepsWithPrefetch(true, [], '/tmp/repo', undefined, undefined, 1);
+      const plan = buildPlan({ steps: [{ description: 'Step 1' }, { description: 'Step 2' }], affectedFiles: ['repo-a/src/example.ts'] });
+      await agent.execute(ticketArtifact, plan, { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true });
 
-      expect(result).toBe(prefetchResult);
-      expect(mockPrefetch.take).toHaveBeenCalled();
-      expect(mockStepSpecFidelity.verifyAll).not.toHaveBeenCalled();
+      expect(adapterSpy.mock.calls).not.toHaveLength(0);
+      expect(planStepVerificationService.run.mock.calls).toHaveLength(1);
+      expect(verifyAllMock().mock.calls).toHaveLength(1);
+      const verifyAllArgs = verifyAllMock().mock.calls[0];
+      expect(verifyAllArgs[0]).toHaveLength(2);
+      expect(verifyAllArgs[0][0].index).toBe(0);
+      expect(verifyAllArgs[0][1].index).toBe(1);
+      expect(verifyAllArgs[2].baseRef).toBe('baseline-sha');
     });
 
-    it('reruns verification when signature changed and prefetch returns undefined', async () => {
-      const freshResult = { findingsPerStep: new Map(), failures: [] };
-      const mockPrefetch = { take: jest.fn().mockResolvedValue(undefined) };
-      (agent as any).fidelityPrefetch = mockPrefetch;
+    it('runs verifyAll again when the change signature differs after the prefetch', async () => {
+      const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockImplementation(async (params: any) => {
+          await params.onVerificationStart?.();
+          return { sessionId: 'sess-1', verificationOutcomes: [] };
+        });
 
-      const mockStepSpecFidelity = { verifyAll: jest.fn().mockResolvedValue(freshResult) };
-      (agent as any).stepSpecFidelity = mockStepSpecFidelity;
+      (stepSpecFidelityService as any).verifyAll.mockResolvedValue(
+        { findingsPerStep: new Map(), failures: [], uncheckedStepIndices: [] },
+      );
 
-      const result = await (agent as any).verifyStepsWithPrefetch(true, [], '/tmp/repo', undefined, undefined, 1);
+      const plan = buildPlan({ steps: [{ description: 'Step 1' }], affectedFiles: ['repo-a/src/example.ts'] });
+      await agent.execute(ticketArtifact, plan, { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true });
 
-      expect(result).toBe(freshResult);
-      expect(mockPrefetch.take).toHaveBeenCalled();
-      expect(mockStepSpecFidelity.verifyAll).toHaveBeenCalled();
+      expect(adapterSpy.mock.calls).not.toHaveLength(0);
+      expect((stepSpecFidelityService as any).verifyAll.mock.calls).toHaveLength(2);
+      expect((stepSpecFidelityService as any).verifyAll.mock.calls[0][0]).toHaveLength(1);
+      expect((stepSpecFidelityService as any).verifyAll.mock.calls[1][0]).toHaveLength(1);
     });
 
-    it('ignores prefetch when refreshing a subset of steps', async () => {
-      const freshResult = { findingsPerStep: new Map(), failures: [] };
-      const mockPrefetch = { take: jest.fn().mockResolvedValue({ findingsPerStep: new Map(), failures: [] }) };
-      (agent as any).fidelityPrefetch = mockPrefetch;
+    it('a subset refresh ignores the prefetch', async () => {
+      mockStableSignatureAfterStart();
+      const adapterSpy = mockAdapterStartingVerification();
+      planStepVerificationService.run.mockImplementationOnce(async (params: any) => {
+        await params.refreshSteps([0]);
+        return { sessionId: undefined, summary: undefined, extraPassCount: 0 };
+      });
 
-      const mockStepSpecFidelity = { verifyAll: jest.fn().mockResolvedValue(freshResult) };
-      (agent as any).stepSpecFidelity = mockStepSpecFidelity;
+      const plan = buildPlan({ steps: [{ description: 'Step 1' }, { description: 'Step 2' }], affectedFiles: ['repo-a/src/example.ts'] });
+      await agent.execute(ticketArtifact, plan, { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true });
 
-      const result = await (agent as any).verifyStepsWithPrefetch(false, [], '/tmp/repo', undefined, undefined, 1);
+      expect(adapterSpy.mock.calls).not.toHaveLength(0);
+      expect(planStepVerificationService.run.mock.calls).toHaveLength(1);
+      expect(verifyAllMock().mock.calls).toHaveLength(2);
+      expect(verifyAllMock().mock.calls[0][0]).toHaveLength(2);
+      expect(verifyAllMock().mock.calls[1][0]).toHaveLength(1);
+      expect(verifyAllMock().mock.calls[1][0][0].index).toBe(0);
+    });
 
-      expect(result).toBe(freshResult);
-      expect(mockPrefetch.take).not.toHaveBeenCalled();
-      expect(mockStepSpecFidelity.verifyAll).toHaveBeenCalled();
+    it('indexes the prefetch on assessed steps with additionalRepoDirs', async () => {
+      mockStableSignatureAfterStart();
+      const adapterSpy = mockAdapterStartingVerification();
+
+      const plan = buildPlan({
+        steps: [
+          { description: 'Generic setup' },
+          { description: 'repo-a/src/example.ts: change A' },
+          { description: 'repo-a/src/example.ts: change B' },
+        ],
+        affectedFiles: ['repo-a/src/example.ts'],
+      });
+      await agent.execute(ticketArtifact, plan, {
+        trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true, additionalRepoDirs: ['/tmp/repo-b'],
+      });
+
+      expect(adapterSpy.mock.calls).not.toHaveLength(0);
+      expect(planStepVerificationService.run.mock.calls).toHaveLength(1);
+      expect(verifyAllMock().mock.calls).toHaveLength(1);
+      expect(verifyAllMock().mock.calls[0][0]).toHaveLength(2);
+    });
+
+    it('does not prefetch when verification will be skipped for low complexity', async () => {
+      mockStableSignatureAfterStart();
+      const adapterSpy = mockAdapterStartingVerification();
+
+      const plan = buildPlan({ affectedFiles: ['repo-a/src/example.ts'], estimatedComplexity: 'low' });
+      await agent.execute(ticketArtifact, plan, { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true });
+
+      expect(adapterSpy.mock.calls).not.toHaveLength(0);
+      expect(verifyAllMock().mock.calls).toHaveLength(0);
+    });
+
+    it('scopes each phase prefetch to that phase', async () => {
+      const adapterSpy = mockAdapterStartingVerification();
+
+      await agent.execute(ticketArtifact, phasedPlan(), runOptions);
+
+      expect(adapterSpy.mock.calls).toHaveLength(2);
+      expect(planStepVerificationService.run.mock.calls).toHaveLength(2);
+      const texts = verifyAllMock().mock.calls.map(stepTextsOf);
+      expect(texts).not.toHaveLength(0);
+      for (const stepTexts of texts) {
+        expect([['Update src/a.ts'], ['Update src/b.ts']]).toContainEqual(stepTexts);
+      }
+      expect(texts).toContainEqual(['Update src/b.ts']);
+    });
+
+    it('skips the prefetch when plan-problem reports exist', async () => {
+      mockStableSignatureAfterStart();
+      const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockImplementationOnce(async (params: any) => {
+          params.onVerificationStart?.();
+          return {
+            sessionId: 'sess-1', verificationOutcomes: [],
+            planProblems: [{ step: 2, reason: 'wrong helper', instead: 'used the shared helper' }],
+          };
+        });
+
+      const plan = buildPlan({ steps: [{ description: 'Step 1' }, { description: 'Step 2' }], affectedFiles: ['repo-a/src/example.ts'] });
+      await agent.execute(ticketArtifact, plan, { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true });
+
+      expect(adapterSpy.mock.calls).not.toHaveLength(0);
+      expect(verifyAllMock().mock.calls).toHaveLength(2);
+      expect(verifyAllMock().mock.calls[1][0][1].planProblem).toEqual({
+        reason: 'wrong helper', instead: 'used the shared helper',
+      });
+    });
+
+    it('does not start a prefetch from a plan-step fix round', async () => {
+      mockStableSignatureAfterStart();
+      const adapterSpy = mockAdapterStartingVerification();
+      planStepVerificationService.run.mockImplementationOnce(async (params: any) => {
+        await params.refreshSteps([0, 1]);
+        await params.runFixRound('fix prompt', 'sess-1');
+        await params.refreshSteps([1]);
+        return { sessionId: undefined, summary: undefined, extraPassCount: 0 };
+      });
+
+      const plan = buildPlan({
+        steps: [{ description: 'Step 1' }, { description: 'Step 2' }],
+        affectedFiles: ['repo-a/src/example.ts'],
+      });
+
+      await agent.execute(ticketArtifact, plan, { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true });
+
+      expect(adapterSpy.mock.calls).toHaveLength(2);
+      expect((adapterSpy.mock.calls[1][0] as any).onVerificationStart).toBeUndefined();
+      expect(verifyAllMock().mock.calls).toHaveLength(2);
+      expect(verifyAllMock().mock.calls[0][0]).toHaveLength(2);
+      expect(verifyAllMock().mock.calls[1][0]).toHaveLength(1);
+      expect(verifyAllMock().mock.calls[1][0][0].index).toBe(1);
+    });
+
+    it('does not launch the prefetch when the tree is unchanged at verification start', async () => {
+      gitService.getChangeSignature.mockResolvedValue('sig-1');
+      mockAdapterStartingVerification();
+
+      const plan = buildPlan({ affectedFiles: ['repo-a/src/example.ts'] });
+      await agent.execute(ticketArtifact, plan, { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true });
+
+      expect(verifyAllMock().mock.calls).toHaveLength(0);
+    });
+
+    it('logs generic-steps-excluded once per backend run', async () => {
+      mockStableSignatureAfterStart();
+      mockAdapterStartingVerification();
+
+      const plan = buildPlan({
+        steps: [
+          { description: 'Generic setup' },
+          { description: 'repo-a/src/example.ts: change A' },
+          { description: 'repo-a/src/example.ts: change B' },
+        ],
+        affectedFiles: ['repo-a/src/example.ts'],
+      });
+      await agent.execute(ticketArtifact, plan, {
+        trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true, additionalRepoDirs: ['/tmp/repo-b'],
+      });
+
+      const genericStepsExcludedCalls = (appendToLogFile as jest.Mock).mock.calls.filter(
+        call => call[0] === 'INFO' && (call[1] as string).includes('step-verify.generic-steps-excluded'),
+      );
+      expect(genericStepsExcludedCalls).toHaveLength(1);
+    });
+
+    it('logs the assessor backend once per backend run', async () => {
+      mockStableSignatureAfterStart();
+      mockAdapterStartingVerification();
+      const originalGet = (agent as any).configService.get.getMockImplementation();
+      const mockConfigService = jest.spyOn((agent as any).configService, 'get').mockImplementation((key: string, fallback?: unknown) => {
+        if (key === 'stages.implement.planStepVerification') {
+          return { model: 'claude-haiku-4-5-20251001' };
+        }
+        return originalGet(key, fallback);
+      });
+
+      const plan = buildPlan({ affectedFiles: ['repo-a/src/example.ts'] });
+      await agent.execute(ticketArtifact, plan, { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true });
+
+      mockConfigService.mockRestore();
+      const assessorBackendCalls = (appendToLogFile as jest.Mock).mock.calls.filter(
+        call => call[0] === 'INFO' && (call[1] as string).includes('plan-step-verification.assessor-backend'),
+      );
+      expect(assessorBackendCalls).toHaveLength(1);
     });
   });
 
@@ -2141,19 +2328,6 @@ describe('ImplementerAgent', () => {
   });
 
   describe('phased implementation', () => {
-    const phasedPlan = (): PlanArtifact => buildPlan({
-      steps: [{ description: 'Update src/a.ts' }, { description: 'Update src/b.ts' }],
-      affectedFiles: ['repo-a/src/a.ts', 'repo-a/src/b.ts'],
-      phases: [
-        { label: 'One', stepIndices: [0], filePaths: ['src/a.ts'], verifyAfter: ['yarn test a'] },
-        { label: 'Two', stepIndices: [1], filePaths: ['src/b.ts'], verifyAfter: ['yarn test b'] },
-      ],
-      verification: { targeted: [
-        { id: 'a', run: 'yarn test a', policy: 'enforced' },
-        { id: 'b', run: 'yarn test b', policy: 'enforced' },
-      ] },
-    });
-    const runOptions = { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true };
     const outcome = (id: string, status: 'passed' | 'failed') => ({
       id, command: `yarn test ${id}`, policy: 'enforced' as const, status,
     });
@@ -5230,7 +5404,7 @@ describe('ImplementerAgent', () => {
 
       const plan = singleRepoPlan();
       await agent.execute(ticketArtifact, plan, options);
-      await (agent as any).executeBackendAdapter(ticketArtifact, plan, options, resolved);
+      await (agent as any).executeBackendAdapter({ ticket: ticketArtifact, planArtifact: plan, options, resolved });
 
       expect(offsetOfCall(spy, 1)).toBe(2);
     });
@@ -5240,7 +5414,7 @@ describe('ImplementerAgent', () => {
 
       const plan = singleRepoPlan();
       await agent.execute(ticketArtifact, plan, options);
-      await (agent as any).executeBackendAdapter(ticketArtifact, plan, options, resolved);
+      await (agent as any).executeBackendAdapter({ ticket: ticketArtifact, planArtifact: plan, options, resolved });
 
       expect(offsetOfCall(spy, 1)).toBe(0);
     });
@@ -5253,10 +5427,10 @@ describe('ImplementerAgent', () => {
 
       spy.mockRejectedValueOnce(new Error('backend crashed'));
       await expect(
-        (agent as any).executeBackendAdapter(ticketArtifact, plan, options, resolved),
+        (agent as any).executeBackendAdapter({ ticket: ticketArtifact, planArtifact: plan, options, resolved }),
       ).rejects.toThrow('backend crashed');
 
-      await (agent as any).executeBackendAdapter(ticketArtifact, plan, options, resolved);
+      await (agent as any).executeBackendAdapter({ ticket: ticketArtifact, planArtifact: plan, options, resolved });
       expect(offsetOfCall(spy, 2)).toBe(2);
     });
 
@@ -5294,7 +5468,9 @@ describe('ImplementerAgent', () => {
       spy.mockClear();
       gitService.getChangeSignature.mockClear();
 
-      await (agent as any).executeBackendAdapter(ticketArtifact, plan, opts, resolved);
+      await (agent as any).executeBackendAdapter({
+        ticket: ticketArtifact, planArtifact: plan, options: opts, resolved,
+      });
 
       expect(spy).toHaveBeenCalledTimes(1);
       expect(gitService.getChangeSignature.mock.calls).toHaveLength(0);
@@ -5322,7 +5498,9 @@ describe('ImplementerAgent', () => {
       await agent.execute(ticketArtifact, plan, opts);
       spy.mockClear();
 
-      await (agent as any).executeBackendAdapter(ticketArtifact, plan, opts, resolved);
+      await (agent as any).executeBackendAdapter({
+        ticket: ticketArtifact, planArtifact: plan, options: opts, resolved,
+      });
 
       expect(spy).toHaveBeenCalledTimes(1);
       expect(gitService.getChangeSignature.mock.calls).toHaveLength(2);
