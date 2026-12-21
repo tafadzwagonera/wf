@@ -1,6 +1,9 @@
 import * as os from 'node:os';
+import { appendToLogFile } from '../../../../common/logger/log-file-writer';
 import { createVerificationSkipCache } from './verification-skip';
 import type { VerificationOutcome } from '../../../../common/types/agent.schema';
+
+jest.mock('../../../../common/logger/log-file-writer');
 
 describe('verification skip cache', () => {
   afterEach(() => jest.restoreAllMocks());
@@ -155,6 +158,48 @@ describe('verification skip cache', () => {
 
       expect(reused).toBeUndefined();
       expect(getChangeSignature.mock.calls).toHaveLength(0);
+    });
+  });
+
+  describe('miss logging', () => {
+    const outcome: VerificationOutcome = { id: 'lint', command: 'yarn eslint', policy: 'enforced', status: 'passed' };
+
+    it('logs signature-changed when the tree differs', async () => {
+      const getChangeSignature = jest.fn().mockResolvedValueOnce('sig-a').mockResolvedValueOnce('sig-b');
+      const cache = createVerificationSkipCache({ getChangeSignature });
+      await cache.remember({ repoDir: '/r', scriptIds: ['lint'], outcomes: [outcome] });
+
+      await cache.tryReuse({ repoDir: '/r', scriptIds: ['lint'] });
+
+      expect(appendToLogFile).toHaveBeenCalledWith(
+        'DEBUG',
+        'verification.skip-cache.miss reason=signature-changed',
+        'verification',
+      );
+    });
+
+    it('logs no-green-pass before anything is remembered', async () => {
+      const cache = createVerificationSkipCache({ getChangeSignature: jest.fn() });
+
+      await cache.tryReuse({ repoDir: '/r', scriptIds: ['lint'] });
+
+      expect(appendToLogFile).toHaveBeenCalledWith(
+        'DEBUG',
+        'verification.skip-cache.miss reason=no-green-pass',
+        'verification',
+      );
+    });
+
+    it('logs not-remembered after a failed pass', async () => {
+      const cache = createVerificationSkipCache({ getChangeSignature: jest.fn() });
+
+      await cache.remember({ repoDir: '/r', scriptIds: ['lint'], outcomes: [{ ...outcome, status: 'failed' }] });
+
+      expect(appendToLogFile).toHaveBeenCalledWith(
+        'DEBUG',
+        'verification.skip-cache.not-remembered reason=pass-not-green',
+        'verification',
+      );
     });
   });
 });

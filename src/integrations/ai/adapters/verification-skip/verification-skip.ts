@@ -37,6 +37,14 @@ const readSignature = async (getChangeSignature: () => Promise<string>): Promise
   }
 };
 
+const sameScriptIds = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((id, i) => id === b[i]);
+
+const logMiss = (reason: string): undefined => {
+  appendToLogFile('DEBUG', `verification.skip-cache.miss reason=${reason}`, 'verification');
+  return undefined;
+};
+
 const tryReuseImpl = async (
   greenPasses: Map<string, GreenPass>,
   repoDir: string,
@@ -44,12 +52,16 @@ const tryReuseImpl = async (
   getChangeSignature: () => Promise<string>,
 ): Promise<VerificationOutcome[] | undefined> => {
   const stored = greenPasses.get(repoDir);
-  if (!stored) return undefined;
-  if (stored.scriptIds.length !== scriptIds.length) return undefined;
-  if (!stored.scriptIds.every((id, i) => id === scriptIds[i])) return undefined;
+  if (!stored) return logMiss('no-green-pass');
+  if (!sameScriptIds(stored.scriptIds, scriptIds)) return logMiss('script-ids-differ');
   const currentSignature = await readSignature(getChangeSignature);
-  if (currentSignature === undefined) return undefined;
-  return currentSignature === stored.signature ? stored.outcomes : undefined;
+  if (currentSignature === undefined) return logMiss('signature-unavailable');
+  return currentSignature === stored.signature ? stored.outcomes : logMiss('signature-changed');
+};
+
+const forgetNonGreenPass = (greenPasses: Map<string, GreenPass>, repoDir: string): void => {
+  greenPasses.delete(repoDir);
+  appendToLogFile('DEBUG', 'verification.skip-cache.not-remembered reason=pass-not-green', 'verification');
 };
 
 const rememberImpl = async (
@@ -60,7 +72,7 @@ const rememberImpl = async (
   getChangeSignature: () => Promise<string>,
 ): Promise<void> => {
   if (!isGreen(outcomes)) {
-    greenPasses.delete(repoDir);
+    forgetNonGreenPass(greenPasses, repoDir);
     return;
   }
   const signature = await readSignature(getChangeSignature);
