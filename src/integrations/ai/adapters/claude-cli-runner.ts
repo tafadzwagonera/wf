@@ -112,8 +112,8 @@ interface KillContext {
   runId: string;
   state: TimeoutState;
   startedAtMs: number;
-  timeoutMs: number;
-  inactivityTimeoutMs: number;
+  wallclockMs: number;
+  inactivityMs: number;
 }
 
 interface SpawnChildParams {
@@ -468,12 +468,12 @@ const resolveTimeoutMessage = (
   state: TimeoutState, inactivityMs: number, wallMs: number, timeoutConfigKeys?: CliTimeoutConfigKeys
 ): ClaudeCliMessage | null => {
   if (state.killReason === 'inactivity') {
-    const key = timeoutConfigKeys?.inactivity ?? 'stages.<stage>.inactivityTimeoutMs';
+    const key = timeoutConfigKeys?.inactivity ?? 'stages.<stage>.inactivityMs';
     const msg = `Claude CLI stalled — no output for ${Math.ceil(inactivityMs / 1000)}s. Increase ${key} in wf.config.ts; models that think for long stretches can exceed the default.`;
     return buildTimeoutMessage(msg, 'inactivity_timeout');
   }
   if (state.killReason === 'wall-clock') {
-    const key = timeoutConfigKeys?.wallClock ?? 'stages.<stage>.timeoutMs';
+    const key = timeoutConfigKeys?.wallClock ?? 'stages.<stage>.wallclockMs';
     const msg = `Claude CLI exceeded the ${Math.round(wallMs / 1000)}s wall-clock limit. Increase ${key} in wf.config.ts.`;
     return buildTimeoutMessage(msg, 'timeout');
   }
@@ -489,8 +489,8 @@ interface CliSession {
   killChild: (reason: CliKillReason) => void;
   state: TimeoutState;
   tm: TimeoutManager;
-  timeoutMs: number;
-  inactivityTimeoutMs: number;
+  wallclockMs: number;
+  inactivityMs: number;
   messageCount: number;
 }
 
@@ -499,8 +499,8 @@ interface InitCliSessionParams {
   cwd: string;
   prompt: string | undefined;
   env: Record<string, string> | undefined;
-  timeoutMs: number;
-  inactivityTimeoutMs: number;
+  wallclockMs: number;
+  inactivityMs: number;
 }
 
 const buildRunIdentity = (runId: string, params: InitCliSessionParams): CliRunIdentity => ({
@@ -511,23 +511,23 @@ const buildRunIdentity = (runId: string, params: InitCliSessionParams): CliRunId
   args: params.args,
   envKeys: params.env ? Object.keys(params.env).sort((a, b) => a.localeCompare(b)) : [],
   promptChars: params.prompt?.length ?? 0,
-  timeoutMs: params.timeoutMs,
-  inactivityTimeoutMs: params.inactivityTimeoutMs,
+  wallclockMs: params.wallclockMs,
+  inactivityMs: params.inactivityMs,
 });
 
 const initCliSession = (params: InitCliSessionParams): CliSession => {
   const runId = buildRunId();
   const startedAtMs = Date.now();
-  const { timeoutMs, inactivityTimeoutMs } = params;
+  const { wallclockMs, inactivityMs } = params;
   const { child, rl, stderr, exitRecord } = spawnChildProcess({ ...params, runId, startedAtMs });
   logCliSpawn(buildRunIdentity(runId, params));
   const state: TimeoutState = {};
-  const killChild = makeKillChild(child, { runId, state, startedAtMs, timeoutMs, inactivityTimeoutMs }, exitRecord);
-  const tm = createTimeoutManager(killChild, timeoutMs, inactivityTimeoutMs);
+  const killChild = makeKillChild(child, { runId, state, startedAtMs, wallclockMs, inactivityMs }, exitRecord);
+  const tm = createTimeoutManager(killChild, wallclockMs, inactivityMs);
   tm.resetInactivity();
   return {
     runId, startedAtMs, rl, stderr, exitRecord, killChild,
-    state, tm, timeoutMs, inactivityTimeoutMs, messageCount: 0,
+    state, tm, wallclockMs, inactivityMs, messageCount: 0,
   };
 };
 
@@ -596,20 +596,20 @@ const finalizeCliRun = (session: CliSession): void => {
  * @param cwd - Working directory for the subprocess
  * @param prompt - Prompt text piped to the subprocess via stdin
  * @param env - Optional environment variable overrides
- * @param timeoutMs - Wall-clock timeout in milliseconds (default: 10 minutes)
- * @param inactivityTimeoutMs - Inactivity timeout in milliseconds; reset on each non-system-chatter
+ * @param wallclockMs - Wall-clock timeout in milliseconds (default: 10 minutes)
+ * @param inactivityMs - Inactivity timeout in milliseconds; reset on each non-system-chatter
  *   yielded message (default: 2 minutes)
  * @returns Async generator yielding `ClaudeCliMessage` objects
  */
 export async function* spawnCli(
   args: string[], cwd: string,
   prompt?: string, env?: Record<string, string>,
-  timeoutMs: number = CLI_TIMEOUT_MS, inactivityTimeoutMs: number = CLI_INACTIVITY_TIMEOUT_MS,
+  wallclockMs: number = CLI_TIMEOUT_MS, inactivityMs: number = CLI_INACTIVITY_TIMEOUT_MS,
   timeoutConfigKeys?: CliTimeoutConfigKeys
 ): AsyncGenerator<ClaudeCliMessage, void, undefined> {
-  const session = initCliSession({ args, cwd, prompt, env, timeoutMs, inactivityTimeoutMs });
+  const session = initCliSession({ args, cwd, prompt, env, wallclockMs, inactivityMs });
   const s = yield* runCliStream(session);
-  const timeoutMsg = resolveTimeoutMessage(s.state, s.inactivityTimeoutMs, s.timeoutMs, timeoutConfigKeys);
+  const timeoutMsg = resolveTimeoutMessage(s.state, s.inactivityMs, s.wallclockMs, timeoutConfigKeys);
   if (timeoutMsg) {
     yield timeoutMsg;
     return;

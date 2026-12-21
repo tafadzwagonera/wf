@@ -558,7 +558,7 @@ const detectMockFactoryViolations = (
 ): PlanQualityViolation[] => {
   const expectedFactoryPrefix = testPatterns.mockFactoryPrefix;
   if (!expectedFactoryPrefix) return [];
-  const factoryIdentifiers = stepText.match(/\bcreate\w*(?:Mock|Stub|Fake|Spy)\w*/g) ?? [];
+  const factoryIdentifiers: string[] = stepText.match(/\bcreate\w*(?:Mock|Stub|Fake|Spy)\w*/g) ?? [];
   const mismatchedFactory = factoryIdentifiers.find(id => !id.startsWith(expectedFactoryPrefix));
   if (!mismatchedFactory) return [];
   return [createViolation(
@@ -882,7 +882,7 @@ const validatePlanQuality = (params: ValidatePlanQualityParams): PlanQualityViol
 
 const literalSearchWords = (input: string): string[] | null => {
   if (/[\n\r]/.test(input)) return null;
-  const words = input.match(/(?:'[^']*'|"[^"]*"|[^\s'"]+)/g) ?? [];
+  const words: string[] = input.match(/(?:'[^']*'|"[^"]*"|[^\s'"]+)/g) ?? [];
   if (words.join(' ').replaceAll(/\s+/g, ' ') !== input.trim().replaceAll(/\s+/g, ' ')) return null;
   if (words.some(word => {
     if (word.startsWith("'")) return false;

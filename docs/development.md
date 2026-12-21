@@ -161,7 +161,7 @@ yarn test:e2e
 
 - The Codex CLI backend emitted ten consecutive agent-text messages with no intervening command execution, file change, or tool call, and wf aborted the run rather than let it loop indefinitely
 - This is expected when the agent is stuck rather than working; re-run the stage — a stalled run is never recorded as resumable, so the retry starts a fresh Codex session
-- See the `timeoutMs` / `inactivityTimeoutMs` config notes above for the related wall-clock and inactivity limits
+- See the `wallclockMs` / `inactivityMs` config notes above for the related wall-clock and inactivity limits
 
 **7. "My own Claude Code / Codex CLI Stop hook doesn't run during `wf issue:implement`"**
 

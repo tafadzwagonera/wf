@@ -638,8 +638,8 @@ const buildNormalizedStageTarget = (
   backend,
   maxTokens: stageTarget.maxTokens,
   outputFormat: stageTarget.outputFormat,
-  timeoutMs: stageTarget.timeoutMs,
-  inactivityTimeoutMs: stageTarget.inactivityTimeoutMs,
+  wallclockMs: stageTarget.wallclockMs,
+  inactivityMs: stageTarget.inactivityMs,
 });
 
 /**

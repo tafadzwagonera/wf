@@ -12,8 +12,8 @@ export interface CliRunIdentity {
   args: string[];
   envKeys: string[];
   promptChars: number;
-  timeoutMs: number;
-  inactivityTimeoutMs: number;
+  wallclockMs: number;
+  inactivityMs: number;
   context?: string;
 }
 
@@ -77,8 +77,8 @@ export const logCliSpawn = (identity: CliRunIdentity): void => {
     bin: identity.binary,
     model: identity.model ?? 'unknown',
     cwd: identity.cwd,
-    timeoutMs: identity.timeoutMs,
-    inactivityTimeoutMs: identity.inactivityTimeoutMs,
+    wallclockMs: identity.wallclockMs,
+    inactivityMs: identity.inactivityMs,
     promptChars: identity.promptChars,
     envKeys: `[${identity.envKeys.join(',')}]`,
   })} argv=${summarizeCliArgs(identity.args)}`;
@@ -110,8 +110,8 @@ interface CliKillOpts {
   runId: string;
   reason: CliKillReason;
   elapsedMs: number;
-  inactivityTimeoutMs: number;
-  timeoutMs: number;
+  inactivityMs: number;
+  wallclockMs: number;
 }
 
 const buildKillLine = (opts: CliKillOpts): string =>
@@ -119,8 +119,8 @@ const buildKillLine = (opts: CliKillOpts): string =>
     run: opts.runId,
     reason: opts.reason,
     elapsedMs: opts.elapsedMs,
-    inactivityTimeoutMs: opts.inactivityTimeoutMs,
-    timeoutMs: opts.timeoutMs,
+    inactivityMs: opts.inactivityMs,
+    wallclockMs: opts.wallclockMs,
   })}`;
 
 export const logCliKill = (opts: CliKillOpts): void => {

@@ -1124,8 +1124,8 @@ interface CodexStageResultOpts {
   sessionId?: string;
   model?: string;
   onProgress?: StageProgressCallback;
-  timeoutMs?: number;
-  inactivityTimeoutMs?: number;
+  wallclockMs?: number;
+  inactivityMs?: number;
   onSubAgentDispatches?: SubAgentDispatchCallback;
 }
 
@@ -1189,7 +1189,7 @@ const processCodexStageResult = async (
   const state: CodexStageResultState = {
     sessionId: opts?.sessionId, result: '', agentMessageCount: 0, inputTokens: 0, outputTokens: 0, spawnedAgentThreads: [],
   };
-  const stream = spawnCodex(args, repoDir, fullPrompt, undefined, opts?.timeoutMs, opts?.inactivityTimeoutMs);
+  const stream = spawnCodex(args, repoDir, fullPrompt, undefined, opts?.wallclockMs, opts?.inactivityMs);
   for await (const message of stream) {
     accumulateCodexStageResult(state, message, stage, opts?.onProgress);
   }
@@ -1320,11 +1320,11 @@ const processCliPassMessages = async (
   repoDir: string,
   prompt: string,
   wallClockTimeoutMs: number,
-  inactivityTimeoutMs?: number,
+  inactivityMs?: number,
   streaming: CliPassStreaming = {}
 ): Promise<CliPassResult> => {
   const acc = createCliPassAccumulator(streaming.untaggedProgress ?? false, streaming.subAgentBriefs);
-  for await (const message of spawnCli(args, repoDir, prompt, undefined, wallClockTimeoutMs, inactivityTimeoutMs)) {
+  for await (const message of spawnCli(args, repoDir, prompt, undefined, wallClockTimeoutMs, inactivityMs)) {
     accumulateCliMessage(acc, message, streaming.onProgress, streaming.onProviderSessionId);
   }
   return finalizeCliPass(acc);
@@ -1410,24 +1410,24 @@ const makeInactivityTimer = (
   return { reset, clear };
 };
 
-const makeTimeoutError = (boundType: 'timeoutMs' | 'inactivityTimeoutMs', timeoutMs: number, inactivityTimeoutMs: number): AiProviderError => {
-  const isWallclock = boundType === 'timeoutMs';
-  const logMsg = isWallclock ? `agent.timeout timeoutMs=${timeoutMs}` : `agent.inactivity_timeout inactivityTimeoutMs=${inactivityTimeoutMs}`;
-  const errorMsg = isWallclock ? `Agent chat turn timed out after ${timeoutMs / 1000}s.` : `Agent chat turn timed out after ${inactivityTimeoutMs / 1000}s of inactivity.`;
+const makeTimeoutError = (boundType: 'wallclockMs' | 'inactivityMs', wallclockMs: number, inactivityMs: number): AiProviderError => {
+  const isWallclock = boundType === 'wallclockMs';
+  const logMsg = isWallclock ? `agent.timeout wallclockMs=${wallclockMs}` : `agent.inactivity_timeout inactivityMs=${inactivityMs}`;
+  const errorMsg = isWallclock ? `Agent chat turn timed out after ${wallclockMs / 1000}s.` : `Agent chat turn timed out after ${inactivityMs / 1000}s of inactivity.`;
   appendToLogFile('ERROR', logMsg, CLI_STAGE_LABEL);
   return new AiProviderError(errorMsg, { subtype: isWallclock ? 'timeout' : 'inactivity_timeout' }, true, 'stall');
 };
 
-type ChatTurnTimeouts = { timeoutMs: number; inactivityTimeoutMs: number };
+type ChatTurnTimeouts = { wallclockMs: number; inactivityMs: number };
 
 type ChatTurnDeadlineTimers = { touch: () => void; clear: () => void };
 
 const startChatTurnDeadlineTimers = (
-  turnTimeouts: ChatTurnTimeouts, expire: (boundType: 'timeoutMs' | 'inactivityTimeoutMs') => void
+  turnTimeouts: ChatTurnTimeouts, expire: (boundType: 'wallclockMs' | 'inactivityMs') => void
 ): ChatTurnDeadlineTimers => {
-  const inactivity = makeInactivityTimer(() => expire('inactivityTimeoutMs'), turnTimeouts.inactivityTimeoutMs);
+  const inactivity = makeInactivityTimer(() => expire('inactivityMs'), turnTimeouts.inactivityMs);
   inactivity.reset();
-  const wallclock = setTimeout(() => expire('timeoutMs'), turnTimeouts.timeoutMs);
+  const wallclock = setTimeout(() => expire('wallclockMs'), turnTimeouts.wallclockMs);
   return {
     touch: inactivity.reset,
     clear: () => {
@@ -1440,12 +1440,12 @@ const startChatTurnDeadlineTimers = (
 const createChatTurnDeadline = (
   turnTimeouts: ChatTurnTimeouts, onExpire: () => void
 ): ChatTurnDeadlineTimers & { deadline: Promise<never> } => {
-  const { timeoutMs, inactivityTimeoutMs } = turnTimeouts;
+  const { wallclockMs, inactivityMs } = turnTimeouts;
   let timers!: ChatTurnDeadlineTimers;
   const deadline = new Promise<never>((_resolve, reject) => {
     timers = startChatTurnDeadlineTimers(turnTimeouts, boundType => {
       onExpire();
-      reject(makeTimeoutError(boundType, timeoutMs, inactivityTimeoutMs));
+      reject(makeTimeoutError(boundType, wallclockMs, inactivityMs));
     });
   });
   return { deadline, touch: timers.touch, clear: timers.clear };
@@ -1921,7 +1921,7 @@ const buildCodexRetryPrompt = (issues: string): string =>
 
 type CodexPassBase = {
   stage: AgentStageName; model: string; repoDir: string;
-  onProgress?: StageProgressCallback; timeoutMs?: number; inactivityTimeoutMs?: number;
+  onProgress?: StageProgressCallback; wallclockMs?: number; inactivityMs?: number;
   responseValidator?: ResponseValidator;
   jsonSchema?: string;
   onSubAgentDispatches?: SubAgentDispatchCallback;
@@ -1929,7 +1929,7 @@ type CodexPassBase = {
 
 type CodexPassOpts = {
   stage: AgentStageName; model: string; repoDir: string; prompt: string; sessionId?: string;
-  onProgress?: StageProgressCallback; timeoutMs?: number; inactivityTimeoutMs?: number;
+  onProgress?: StageProgressCallback; wallclockMs?: number; inactivityMs?: number;
   jsonSchema?: string; onSubAgentDispatches?: SubAgentDispatchCallback;
 };
 
@@ -2285,11 +2285,11 @@ export class StageAgentService {
   }
 
   private resolveStageTimeoutMs(stage: AgentStageName): number {
-    return this.configService.get<number>(`stages.${stage}.timeoutMs`, DEFAULT_CLI_WALL_CLOCK_TIMEOUT_MS);
+    return this.configService.get<number>(`stages.${stage}.wallclockMs`, DEFAULT_CLI_WALL_CLOCK_TIMEOUT_MS);
   }
 
   private resolveStageInactivityTimeoutMs(stage: AgentStageName): number {
-    return this.configService.get<number>(`stages.${stage}.inactivityTimeoutMs`, CLI_INACTIVITY_TIMEOUT_MS);
+    return this.configService.get<number>(`stages.${stage}.inactivityMs`, CLI_INACTIVITY_TIMEOUT_MS);
   }
 
   private resolvePostResultBudgetMs(stage: AgentStageName): number | undefined {
@@ -2936,8 +2936,8 @@ export class StageAgentService {
     return this.runCodexRetryLoop({
       stage: params.stage, model, repoDir, initialPrompt: this.buildCodexPrompt(params),
       initialSessionId: params.resumeProviderSessionId, onProgress: params.onProgress,
-      timeoutMs: this.resolveStageTimeoutMs(params.stage),
-      inactivityTimeoutMs: this.resolveStageInactivityTimeoutMs(params.stage),
+      wallclockMs: this.resolveStageTimeoutMs(params.stage),
+      inactivityMs: this.resolveStageInactivityTimeoutMs(params.stage),
       jsonSchema: this.resolveCodexStageJsonSchema(params),
       responseValidator: params.responseValidator,
       onSubAgentDispatches: params.onSubAgentDispatches,
@@ -2972,7 +2972,7 @@ export class StageAgentService {
   ): Promise<{ content: string; sessionId?: string; costUsd?: number }> {
     return processCodexStageResult(args, opts.repoDir, opts.prompt, opts.stage, this.presenter, {
       sessionId: opts.sessionId, model: opts.model, onProgress: opts.onProgress,
-      timeoutMs: opts.timeoutMs, inactivityTimeoutMs: opts.inactivityTimeoutMs,
+      wallclockMs: opts.wallclockMs, inactivityMs: opts.inactivityMs,
       onSubAgentDispatches: opts.onSubAgentDispatches,
     });
   }
@@ -3013,13 +3013,13 @@ export class StageAgentService {
 
   private buildCodexPassBase(opts: {
     stage: AgentStageName; model: string; repoDir: string; onProgress?: StageProgressCallback;
-    responseValidator?: ResponseValidator; timeoutMs?: number; inactivityTimeoutMs?: number; jsonSchema?: string;
+    responseValidator?: ResponseValidator; wallclockMs?: number; inactivityMs?: number; jsonSchema?: string;
     onSubAgentDispatches?: SubAgentDispatchCallback;
   }): CodexPassBase {
     return {
       stage: opts.stage, model: opts.model, repoDir: opts.repoDir, onProgress: opts.onProgress,
-      responseValidator: opts.responseValidator, timeoutMs: opts.timeoutMs,
-      inactivityTimeoutMs: opts.inactivityTimeoutMs, jsonSchema: opts.jsonSchema,
+      responseValidator: opts.responseValidator, wallclockMs: opts.wallclockMs,
+      inactivityMs: opts.inactivityMs, jsonSchema: opts.jsonSchema,
       onSubAgentDispatches: opts.onSubAgentDispatches,
     };
   }
@@ -3184,8 +3184,8 @@ export class StageAgentService {
       repoDir: params.repoDir ?? process.cwd(),
       initialPrompt: this.buildCodexChatPrompt(params), initialSessionId: params.session?.sessionId,
       responseValidator: params.responseValidator,
-      timeoutMs: params.turnTimeouts?.timeoutMs ?? this.resolveStageTimeoutMs(params.stage),
-      inactivityTimeoutMs: params.turnTimeouts?.inactivityTimeoutMs
+      wallclockMs: params.turnTimeouts?.wallclockMs ?? this.resolveStageTimeoutMs(params.stage),
+      inactivityMs: params.turnTimeouts?.inactivityMs
         ?? this.resolveStageInactivityTimeoutMs(params.stage),
       jsonSchema: params.structuredOutput
         ? serializeOpenAiJsonSchema(params.structuredOutput.schema)
@@ -3234,8 +3234,8 @@ export class StageAgentService {
     const resolvedRepoDir = opts.repoDir ?? process.cwd();
     const args = this.buildCliChatPassArgs(opts, prompt, Boolean(isResume));
     const pass = await processCliPassMessages(args, resolvedRepoDir, prompt,
-      opts.turnTimeouts?.timeoutMs ?? this.resolveStageTimeoutMs(opts.stage),
-      opts.turnTimeouts?.inactivityTimeoutMs ?? this.resolveStageInactivityTimeoutMs(opts.stage));
+      opts.turnTimeouts?.wallclockMs ?? this.resolveStageTimeoutMs(opts.stage),
+      opts.turnTimeouts?.inactivityMs ?? this.resolveStageInactivityTimeoutMs(opts.stage));
     if (opts.turnTimeouts && pass.timeoutSubtype) throwBoundedChatTimeout(pass, opts.passNumber);
     return pass;
   }

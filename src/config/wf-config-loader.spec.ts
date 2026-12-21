@@ -532,64 +532,64 @@ describe('wf-config-loader', () => {
       });
     });
 
-    it('accepts timeoutMs on implement stage config', () => {
+    it('accepts wallclockMs on implement stage config', () => {
       const config = normalizeWfConfig({
         ai: [{ provider: 'openai', apiKey: 'openai-key', model: 'gpt-5.4' }],
         stages: {
           implement: {
             provider: 'openai',
             model: 'gpt-5.4',
-            timeoutMs: 1200000,
+            wallclockMs: 1200000,
           },
         },
       });
 
-      expect(config.stages.implement?.timeoutMs).toBe(1200000);
+      expect(config.stages.implement?.wallclockMs).toBe(1200000);
     });
 
-    it('accepts inactivityTimeoutMs on implement stage config', () => {
+    it('accepts inactivityMs on implement stage config', () => {
       const config = normalizeWfConfig({
         ai: [{ provider: 'openai', apiKey: 'openai-key', model: 'gpt-5.4' }],
         stages: {
           implement: {
             provider: 'openai',
             model: 'gpt-5.4',
-            inactivityTimeoutMs: 300000,
+            inactivityMs: 300000,
           },
         },
       });
 
-      expect(config.stages.implement?.inactivityTimeoutMs).toBe(300000);
+      expect(config.stages.implement?.inactivityMs).toBe(300000);
     });
 
-    it('accepts timeoutMs: 0 on implement stage config to disable wall-clock limit', () => {
+    it('accepts wallclockMs: 0 on implement stage config to disable wall-clock limit', () => {
       const config = normalizeWfConfig({
         ai: [{ provider: 'openai', apiKey: 'openai-key', model: 'gpt-5.4' }],
         stages: {
           implement: {
             provider: 'openai',
             model: 'gpt-5.4',
-            timeoutMs: 0,
+            wallclockMs: 0,
           },
         },
       });
 
-      expect(config.stages.implement?.timeoutMs).toBe(0);
+      expect(config.stages.implement?.wallclockMs).toBe(0);
     });
 
-    it('accepts inactivityTimeoutMs: 0 on implement stage config to disable inactivity limit', () => {
+    it('accepts inactivityMs: 0 on implement stage config to disable inactivity limit', () => {
       const config = normalizeWfConfig({
         ai: [{ provider: 'openai', apiKey: 'openai-key', model: 'gpt-5.4' }],
         stages: {
           implement: {
             provider: 'openai',
             model: 'gpt-5.4',
-            inactivityTimeoutMs: 0,
+            inactivityMs: 0,
           },
         },
       });
 
-      expect(config.stages.implement?.inactivityTimeoutMs).toBe(0);
+      expect(config.stages.implement?.inactivityMs).toBe(0);
     });
 
     it('preserves skills on plan stage config through normalization', () => {
@@ -677,8 +677,8 @@ describe('wf-config-loader', () => {
           implement: {
             provider: 'openai',
             model: 'gpt-5.4',
-            timeoutMs: 1800000,
-            inactivityTimeoutMs: 600000,
+            wallclockMs: 1800000,
+            inactivityMs: 600000,
             verificationConditions: {
               scripts: { lint: 'yarn lint' },
             },
@@ -686,8 +686,8 @@ describe('wf-config-loader', () => {
         },
       });
 
-      expect(config.stages.implement?.timeoutMs).toBe(1800000);
-      expect(config.stages.implement?.inactivityTimeoutMs).toBe(600000);
+      expect(config.stages.implement?.wallclockMs).toBe(1800000);
+      expect(config.stages.implement?.inactivityMs).toBe(600000);
       expect(config.stages.implement?.verificationConditions?.scripts).toEqual({ lint: 'yarn lint' });
     });
 

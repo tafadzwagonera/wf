@@ -90,8 +90,8 @@ describe('cli-run-logger', () => {
         args: ['-p'],
         envKeys: [],
         promptChars: 10,
-        timeoutMs: 1800000,
-        inactivityTimeoutMs: 120000,
+        wallclockMs: 1800000,
+        inactivityMs: 120000,
       });
       expect(spy).toHaveBeenCalledTimes(1);
       expect(spy).toHaveBeenCalledWith('DEBUG', expect.stringContaining('cli.spawn'), 'claude-cli');
@@ -125,8 +125,8 @@ describe('cli-run-logger', () => {
         runId: 'abc12345',
         reason: 'inactivity',
         elapsedMs: 120041,
-        inactivityTimeoutMs: 120000,
-        timeoutMs: 1800000,
+        inactivityMs: 120000,
+        wallclockMs: 1800000,
       });
       expect(spy).toHaveBeenCalledWith('WARN', expect.stringContaining('cli.kill'), 'claude-cli');
       expect(spy).toHaveBeenCalledWith('WARN', expect.stringContaining('reason=inactivity'), 'claude-cli');
@@ -138,8 +138,8 @@ describe('cli-run-logger', () => {
         runId: 'abc12345',
         reason: 'cleanup',
         elapsedMs: 100,
-        inactivityTimeoutMs: 120000,
-        timeoutMs: 1800000,
+        inactivityMs: 120000,
+        wallclockMs: 1800000,
       });
       expect(spy).not.toHaveBeenCalled();
     });
@@ -227,8 +227,8 @@ describe('cli-run-logger', () => {
           args: ['exec'],
           envKeys: [],
           promptChars: 10,
-          timeoutMs: 1800000,
-          inactivityTimeoutMs: 120000,
+          wallclockMs: 1800000,
+          inactivityMs: 120000,
           context: 'codex-cli',
         });
         expect(spy).toHaveBeenCalledTimes(1);
@@ -267,8 +267,8 @@ describe('cli-run-logger', () => {
         args: ['-p'],
         envKeys: Object.keys({ ANTHROPIC_API_KEY: 'sk-live-xyz' }).sort(),
         promptChars: 10,
-        timeoutMs: 1800000,
-        inactivityTimeoutMs: 120000,
+        wallclockMs: 1800000,
+        inactivityMs: 120000,
       });
       expect(spy).toHaveBeenCalledTimes(1);
       const [, line] = spy.mock.calls[0];

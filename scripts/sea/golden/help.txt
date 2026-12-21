@@ -112,10 +112,10 @@ Commands:
                          with provider anthropic or openai for the Agent SDK
                          path, or backend: cli with provider anthropic or openai
                          for the CLI headless mode (Claude CLI or Codex CLI
-                         respectively). Set stages.implement.timeoutMs to
+                         respectively). Set stages.implement.wallclockMs to
                          override the wall-clock subprocess timeout (default: 15
-                         minutes) and stages.implement.inactivityTimeoutMs to
-                         override the per-message inactivity timeout (default: 2
+                         minutes) and stages.implement.inactivityMs to override
+                         the per-message inactivity timeout (default: 2
                          minutes). For the Codex CLI backend, only command
                          execution, file changes, and tool calls reset the
                          inactivity timer — plain agent-text messages do not,

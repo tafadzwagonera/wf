@@ -1092,10 +1092,10 @@ export class AiService {
 
   private async executeAdapterWithinDeadline(request: AIRequest): Promise<AIResponse> {
     if (!request.turnTimeouts) return this.adapter.execute(request);
-    const { timeoutMs } = request.turnTimeouts;
+    const { wallclockMs } = request.turnTimeouts;
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(this.buildAdapterDeadlineError(request.stage, timeoutMs)), timeoutMs);
+      timer = setTimeout(() => reject(this.buildAdapterDeadlineError(request.stage, wallclockMs)), wallclockMs);
     });
     try {
       return await Promise.race([this.adapter.execute(request), deadline]);
@@ -1104,9 +1104,9 @@ export class AiService {
     }
   }
 
-  private buildAdapterDeadlineError(stage: string | undefined, timeoutMs: number): AiProviderError {
-    appendToLogFile('ERROR', `ai.execute.adapter-deadline-exceeded stage=${stage ?? 'unknown'} timeoutMs=${timeoutMs}`, 'llm-adapter');
-    return new AiProviderError(`AI request exceeded the turn time limit of ${Math.round(timeoutMs / 1000)}s.`, { subtype: 'timeout' }, true, 'stall');
+  private buildAdapterDeadlineError(stage: string | undefined, wallclockMs: number): AiProviderError {
+    appendToLogFile('ERROR', `ai.execute.adapter-deadline-exceeded stage=${stage ?? 'unknown'} wallclockMs=${wallclockMs}`, 'llm-adapter');
+    return new AiProviderError(`AI request exceeded the turn time limit of ${Math.round(wallclockMs / 1000)}s.`, { subtype: 'timeout' }, true, 'stall');
   }
 
   private applyStructuredOutputDenormalization(request: AIRequest, response: AIResponse): AIResponse {

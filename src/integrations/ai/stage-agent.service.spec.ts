@@ -2797,7 +2797,7 @@ describe('StageAgentService', () => {
   describe('chatTurn turnTimeouts override', () => {
     const createZeroTimeoutConfigService = (): ConfigService => {
       const baseConfigService = createCodexConfigService();
-      const zeroedKeys = ['stages.implement.timeoutMs', 'stages.implement.inactivityTimeoutMs'];
+      const zeroedKeys = ['stages.implement.wallclockMs', 'stages.implement.inactivityMs'];
       return {
         get: jest.fn((key: string, defaultValue?: unknown) =>
           zeroedKeys.includes(key) ? 0 : baseConfigService.get(key, defaultValue)),
@@ -2829,7 +2829,7 @@ describe('StageAgentService', () => {
 
       await service.chatTurn({
         ...chatParams, providerOverride: 'openai',
-        turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+        turnTimeouts: { wallclockMs: 900000, inactivityMs: 120000 },
       });
 
       expect(spawnCodex).toHaveBeenCalled();
@@ -2848,7 +2848,7 @@ describe('StageAgentService', () => {
 
       await expect(service.chatTurn({
         ...chatParams, providerOverride: 'openai',
-        turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+        turnTimeouts: { wallclockMs: 900000, inactivityMs: 120000 },
       })).rejects.toMatchObject({
         name: 'AiProviderError',
         category: 'stall',
@@ -2874,7 +2874,7 @@ describe('StageAgentService', () => {
 
       await service.chatTurn({
         ...chatParams, providerOverride: 'anthropic',
-        turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+        turnTimeouts: { wallclockMs: 900000, inactivityMs: 120000 },
       });
 
       expect(spawnCli).toHaveBeenCalled();
@@ -2896,7 +2896,7 @@ describe('StageAgentService', () => {
 
         const outcome = service.chatTurn({
           ...chatParams, providerOverride: 'anthropic',
-          turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+          turnTimeouts: { wallclockMs: 900000, inactivityMs: 120000 },
         });
 
         await expect(outcome).rejects.toMatchObject({
@@ -2938,7 +2938,7 @@ describe('StageAgentService', () => {
 
         const outcome = service.chatTurn({
           ...chatParams, providerOverride: 'anthropic',
-          turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+          turnTimeouts: { wallclockMs: 900000, inactivityMs: 120000 },
         });
 
         await expect(outcome).rejects.toMatchObject({
@@ -3001,7 +3001,7 @@ describe('StageAgentService', () => {
         }
       };
 
-      const startTurn = (turnTimeouts?: { timeoutMs: number; inactivityTimeoutMs: number }) =>
+      const startTurn = (turnTimeouts?: { wallclockMs: number; inactivityMs: number }) =>
         createStageAgentService(createAgentConfigService()).chatTurn({ ...agentChatParams, turnTimeouts });
 
       beforeEach(() => {
@@ -3018,7 +3018,7 @@ describe('StageAgentService', () => {
         const mockQuery = createHangingQuery();
         mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
 
-        const outcome = startTurn({ timeoutMs: deadlineMs, inactivityTimeoutMs: 2000 });
+        const outcome = startTurn({ wallclockMs: deadlineMs, inactivityMs: 2000 });
         const assertion = expect(outcome).rejects.toMatchObject({
           name: 'AiProviderError', category: 'stall',
           details: expect.objectContaining({ subtype: 'timeout' }),
@@ -3051,7 +3051,7 @@ describe('StageAgentService', () => {
         const mockQuery = createHangingQuery([{ type: 'result', subtype: 'success', result: 'done', session_id: 's1' }]);
         mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
 
-        const result = await startTurn({ timeoutMs: deadlineMs, inactivityTimeoutMs: 2000 });
+        const result = await startTurn({ wallclockMs: deadlineMs, inactivityMs: 2000 });
         await jest.advanceTimersByTimeAsync(deadlineMs + 1);
 
         expect(result.content).toBe('done');
@@ -3072,7 +3072,7 @@ describe('StageAgentService', () => {
         const mockQuery = jest.fn().mockReturnValue(fakeQuery);
         mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
 
-        const result = await startTurn({ timeoutMs: 900000, inactivityTimeoutMs: 120000 });
+        const result = await startTurn({ wallclockMs: 900000, inactivityMs: 120000 });
 
         expect(result.content).toBe('ok');
         expect(closeMock).toHaveBeenCalledTimes(1);
@@ -3090,7 +3090,7 @@ describe('StageAgentService', () => {
           const mockQuery = createHangingQuery();
           mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
 
-          const outcome = startTurn({ timeoutMs: wallclockMs, inactivityTimeoutMs: inactivityMs });
+          const outcome = startTurn({ wallclockMs: wallclockMs, inactivityMs: inactivityMs });
           const assertion = expect(outcome).rejects.toMatchObject({
             name: 'AiProviderError',
             category: 'stall',
@@ -3115,7 +3115,7 @@ describe('StageAgentService', () => {
           const mockQuery = createHangingQuery(events);
           mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
 
-          const outcome = startTurn({ timeoutMs: wallclockMs, inactivityTimeoutMs: inactivityMs });
+          const outcome = startTurn({ wallclockMs: wallclockMs, inactivityMs: inactivityMs });
           await waitForQueryCall(mockQuery);
 
           await jest.advanceTimersByTimeAsync(60000);
@@ -3166,7 +3166,7 @@ describe('StageAgentService', () => {
             backendOverride: 'agent',
             providerOverride: 'openai',
             session: { agent: {}, runner: mockRunner, sessionId: 'test', provider: 'openai' },
-            turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+            turnTimeouts: { wallclockMs: 900000, inactivityMs: 120000 },
           });
 
           const assertion = expect(outcome).rejects.toMatchObject({
@@ -3204,7 +3204,7 @@ describe('StageAgentService', () => {
             backendOverride: 'agent',
             providerOverride: 'openai',
             session: { agent: {}, runner: mockRunner, sessionId: 'test', provider: 'openai' },
-            turnTimeouts: { timeoutMs: 900000, inactivityTimeoutMs: 120000 },
+            turnTimeouts: { wallclockMs: 900000, inactivityMs: 120000 },
           });
 
           expect(result.content).toBe('ok');
@@ -3592,7 +3592,7 @@ describe('StageAgentService', () => {
         })();
 
         const result = await runPlanWithStream(stalledStream, 'Stalled stream', {
-          'stages.plan.inactivityTimeoutMs': 20,
+          'stages.plan.inactivityMs': 20,
         });
 
         expect(result.plan.summary).toBe('Fix it');
@@ -3638,7 +3638,7 @@ describe('StageAgentService', () => {
           }
         })();
 
-        const run = runPlanWithStream(chattyStream, 'Chatty stream', { 'stages.plan.inactivityTimeoutMs': 0 });
+        const run = runPlanWithStream(chattyStream, 'Chatty stream', { 'stages.plan.inactivityMs': 0 });
         await resumedAfterResult;
         await jest.advanceTimersByTimeAsync(30000);
         const result = await run;
@@ -3649,7 +3649,7 @@ describe('StageAgentService', () => {
         expect(warnMessages).toContain('stage.sdk.post-result-deadline budgetMs=30000');
       });
 
-      it('caps the post-result drain when stages.plan.inactivityTimeoutMs is 0', async () => {
+      it('caps the post-result drain when stages.plan.inactivityMs is 0', async () => {
         jest.useFakeTimers();
         const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => {});
         let resolveResumed: () => void = () => {};
@@ -3664,7 +3664,7 @@ describe('StageAgentService', () => {
           await new Promise(() => {});
         })();
 
-        const run = runPlanWithStream(stalledStream, 'Unbounded setting', { 'stages.plan.inactivityTimeoutMs': 0 });
+        const run = runPlanWithStream(stalledStream, 'Unbounded setting', { 'stages.plan.inactivityMs': 0 });
         await resumedAfterResult;
         await jest.advanceTimersByTimeAsync(30000);
         const result = await run;

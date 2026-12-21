@@ -14,7 +14,7 @@
  * Config under test:
  *   ai: [{ provider: 'openai', model: 'gpt-5.4', default: true }]
  *   stages: {
- *     implement: { provider: 'openai', backend: 'cli', inactivityTimeoutMs: 500 }
+ *     implement: { provider: 'openai', backend: 'cli', inactivityMs: 500 }
  *   }
  *
  * Verify:
@@ -74,7 +74,7 @@ const buildWfConfig = (): string => [
   "    { provider: 'openai', model: 'gpt-5.4', default: true, apiKey: 'test-key' },",
   '  ],',
   '  stages: {',
-  "    implement: { provider: 'openai', backend: 'cli', inactivityTimeoutMs: 500 },",
+  "    implement: { provider: 'openai', backend: 'cli', inactivityMs: 500 },",
   '  },',
   '};',
   '',

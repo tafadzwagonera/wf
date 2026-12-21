@@ -670,16 +670,16 @@ export class ClaudeCliAdapter implements ImplementerBackend {
 
   /**
    * Resolves the implement stage's wall-clock and inactivity timeouts from config.
-   * Without this the hardcoded defaults apply, and `stages.implement.timeoutMs` /
-   * `inactivityTimeoutMs` are silently ignored even though the schema accepts them.
+   * Without this the hardcoded defaults apply, and `stages.implement.wallclockMs` /
+   * `inactivityMs` are silently ignored even though the schema accepts them.
    *
    * @returns Wall-clock and inactivity timeouts in milliseconds
    */
-  private resolveImplementTimeouts(): { timeoutMs: number; inactivityTimeoutMs: number } {
+  private resolveImplementTimeouts(): { wallclockMs: number; inactivityMs: number } {
     return {
-      timeoutMs: this.configService.get<number>('stages.implement.timeoutMs', CLI_TIMEOUT_MS),
-      inactivityTimeoutMs: this.configService.get<number>(
-        'stages.implement.inactivityTimeoutMs',
+      wallclockMs: this.configService.get<number>('stages.implement.wallclockMs', CLI_TIMEOUT_MS),
+      inactivityMs: this.configService.get<number>(
+        'stages.implement.inactivityMs',
         CLI_INACTIVITY_TIMEOUT_MS
       ),
     };
@@ -701,12 +701,12 @@ export class ClaudeCliAdapter implements ImplementerBackend {
   }
 
   private openImplementStream(p: CliSessionParams): AsyncGenerator<ClaudeCliMessage, void, undefined> {
-    const { timeoutMs, inactivityTimeoutMs } = this.resolveImplementTimeouts();
+    const { wallclockMs, inactivityMs } = this.resolveImplementTimeouts();
     const prompt = buildClaudeStdinPrompt({
       prompt: resolveInitialUserPrompt(p.options.initialPromptOverride, p.taskBriefParams),
       screenshots: p.uiDesignScreenshotPaths?.map(toScreenshot),
     });
-    return spawnCli(buildImplementCliArgs(p), p.repoDir, prompt, undefined, timeoutMs, inactivityTimeoutMs);
+    return spawnCli(buildImplementCliArgs(p), p.repoDir, prompt, undefined, wallclockMs, inactivityMs);
   }
 
   private async readImplementStream(
@@ -970,8 +970,8 @@ export class ClaudeCliAdapter implements ImplementerBackend {
   private async runSinglePass(p: SinglePassParams): Promise<SinglePassResult> {
     const continuationPrompt = p.promptOverride ?? this.buildPassPrompt(p);
     const continueArgs = buildPassCliArgs(p, continuationPrompt);
-    const { timeoutMs, inactivityTimeoutMs } = this.resolveImplementTimeouts();
-    const stream = spawnCli(continueArgs, p.repoDir, continuationPrompt, undefined, timeoutMs, inactivityTimeoutMs);
+    const { wallclockMs, inactivityMs } = this.resolveImplementTimeouts();
+    const stream = spawnCli(continueArgs, p.repoDir, continuationPrompt, undefined, wallclockMs, inactivityMs);
     const result: SinglePassResult = { sessionId: p.sessionId, wrote: false, resultText: '' };
     for await (const message of stream) this.applyPassMessage(p, message, result);
     return result;
