@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { autopilotConfigSchema } from '../../autopilot/autopilot.types';
 
 /**
  * Predicate for Zod refines on regex-valued config fields: true when `pattern`
@@ -294,6 +295,7 @@ export const wfConfigSchema = z.object({
       commit: wfAiStageTargetConfigSchema.optional(),
     })
     .optional(),
+  autopilot: autopilotConfigSchema.optional(),
 }).strict();
 
 export const normalizedAiProviderConfigSchema = wfAiProviderConfigSchema.extend({
@@ -362,6 +364,7 @@ export type WfAiProviderName = z.infer<typeof wfAiProviderNameSchema>;
 export type WfAiStageTargetConfig = z.infer<typeof wfAiStageTargetConfigSchema>;
 export type WfBackendMode = z.infer<typeof wfBackendModeSchema>;
 export type WfConfig = z.infer<typeof wfConfigSchema>;
+export type WfConfigInput = z.input<typeof wfConfigSchema>;
 export type WfCreateStageConfig = z.infer<typeof wfCreateStageConfigSchema>;
 export type WfImplementSkillName = z.infer<typeof wfImplementSkillNameSchema>;
 export type WfImplementStageConfig = z.infer<typeof wfImplementStageConfigSchema>;

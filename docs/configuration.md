@@ -62,6 +62,13 @@ When multiple files exist, `wf` uses this precedence order from top to bottom. W
 - Explicit model values must start with their provider's usual prefix: `claude-` for anthropic, `gpt-`, `o1-`, `o3-`, or `o4-` for openai, `gemini-` for google, and `deepseek-` for deepseek. The check covers `ai[]` entries, stage targets, `stages.implement.models.default` and `.mechanical`, and `stages.implement.planStepVerification.model` and `stages.review.approval.model` (each checked against its own `provider`, or the stage provider when none is set). A mismatch fails config load with a `ValidationError`. Unknown prefixes pass. Overrides passed in code are checked the same way and raise an `AiProviderError`.
 - `git.branchNamePattern` sets a regex that `issue:implement` enforces when it creates a branch, and that is used to check names typed at the branch prompt. An invalid regex fails config validation at startup. `--branch-name-pattern` overrides it for one run. `git.branchPrefixMapping` overrides the prefix for each action type (`feature`, `fix`, `investigate`).
 - `git.protectedBranches` lists branches that `push()` refuses to target directly. It defaults to `['main', 'master', 'develop']`. Set it to `[]` to turn the guard off.
+- `autopilot.planChat` accepts `'exit'` and defaults to `'exit'`.
+- `autopilot.pullBranch` accepts `true` or `false` and defaults to `false`.
+- `autopilot.implementSession` accepts `'new'` or `'latest'` and defaults to `'new'`.
+- `autopilot.reviewSession` accepts `'new'` or `'latest'` and defaults to `'new'`.
+- `autopilot.reviewResolution` accepts `'model'` or `'exit'` and defaults to `'model'`.
+- `autopilot.maxResolutionRounds` accepts a positive integer and defaults to `3`.
+- The `autopilot` block is validated and loaded, but nothing reads it yet. A later release adds the `wf issue --auto-pilot` flag to turn auto-pilot on, and the block will then override the built-in defaults for that run.
 - `slack.botToken` and `slack.userToken` are used by `issue:generate` to fetch Slack thread content from permalinks.
 - `fetch` cannot be overridden.
 - `wf config get` and `wf config list` read the normalized runtime config.
@@ -362,6 +369,7 @@ export default defineConfig({
     token: process.env.GITHUB_TOKEN,
     defaultRepo: 'owner/repo',
   },
+  autopilot: { reviewSession: 'latest' },
   git: {
     commitFormat: 'auto',
     branchNamePattern:
@@ -470,12 +478,14 @@ The bot token is tried first and must be a member of any channel it reads (`/inv
 
 If you'd rather author `wf.config.js` directly (no `ts-node`/build step) but still want editor type-checking and autocomplete, pair it with a `.d.ts` file of the same base name. TypeScript's language server resolves a `<name>.js` + `<name>.d.ts` pair automatically — `wf` only ever loads the `.js` file; the `.d.ts` is for tooling only.
 
+`defineConfig` accepts `WfConfigInput` (also exported from `wf/config`), which lets a partial `autopilot` block type-check. `WfConfig` is the validated shape with defaults applied, so annotate user configs with `WfConfigInput`.
+
 ```ts
 // wf.config.base.d.ts
-import type { WfConfig, WfImplementStageConfig, WfReviewStageConfig } from 'wf/config';
+import type { WfConfigInput, WfImplementStageConfig, WfReviewStageConfig } from 'wf/config';
 
-type BaseConfig = WfConfig & {
-  stages: NonNullable<WfConfig['stages']> & {
+type BaseConfig = WfConfigInput & {
+  stages: NonNullable<WfConfigInput['stages']> & {
     implement: WfImplementStageConfig & Required<Pick<WfImplementStageConfig, 'skills'>>;
     review: WfReviewStageConfig;
   };
@@ -587,7 +597,7 @@ declare const config: typeof base;
 export = config;
 ```
 
-Setting `wallclockMs` and `inactivityMs` to `0` removes the matching time limit (see [Timeouts](#timeouts)). Intersect in only the stage types you want strictly typed (`implement` and `review` above, imported from the public `wf/config` export; `implement` also marks `skills` as required so the spread in the override type-checks) — everything else still type-checks against the looser `WfConfig` shape.
+Setting `wallclockMs` and `inactivityMs` to `0` removes the matching time limit (see [Timeouts](#timeouts)). Intersect in only the stage types you want strictly typed (`implement` and `review` above, imported from the public `wf/config` export; `implement` also marks `skills` as required so the spread in the override type-checks) — everything else still type-checks against the looser `WfConfigInput` shape.
 
 ## TypeScript Config Support
 

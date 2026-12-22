@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { collectDroppedStageFields, discoverWfConfigPath, getLoadedWfConfig, initializeWfConfig, loadTypeScriptConfig, loadWfConfig, normalizeWfConfig } from './wf-config-loader';
+import { defineConfig } from './public-config';
 import { ValidationError } from '../common/utils/errors';
 import { DEFAULT_OPENAI_MODEL } from '../common/constant';
 import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
@@ -225,6 +226,51 @@ describe('wf-config-loader', () => {
     it('retains scoped Jira settings', () => {
       const config = normalizeWfConfig({ atlassian: { jira: { legacyApiMode: false, cloudId: 'cloud-1' } } });
       expect(config.atlassian.jira).toMatchObject({ legacyApiMode: false, cloudId: 'cloud-1' });
+    });
+
+    describe('normalizeWfConfig autopilot', () => {
+      it('keeps a fully specified autopilot block', () => {
+        const autopilot = {
+          planChat: 'exit',
+          pullBranch: true,
+          implementSession: 'latest',
+          reviewSession: 'latest',
+          reviewResolution: 'exit',
+          maxResolutionRounds: 7,
+        } as const;
+
+        expect(normalizeWfConfig({ autopilot }).autopilot).toEqual(autopilot);
+      });
+
+      it('omits autopilot when the block is absent', () => {
+        expect(normalizeWfConfig({}).autopilot).toBeUndefined();
+      });
+
+      it('fills autopilot defaults around a partial block passed through defineConfig', () => {
+        const config = normalizeWfConfig(defineConfig({ autopilot: { reviewSession: 'latest' } }));
+
+        expect(config.autopilot).toEqual({
+          planChat: 'exit',
+          pullBranch: false,
+          implementSession: 'new',
+          reviewSession: 'latest',
+          reviewResolution: 'model',
+          maxResolutionRounds: 3,
+        });
+      });
+
+      it('rejects an unknown autopilot key', () => {
+        const run = () => normalizeWfConfig(JSON.parse('{"autopilot":{"unknownKey":1}}'));
+
+        expect(run).toThrow(ValidationError);
+        expect(run).toThrow(/autopilot\.unknownKey/);
+      });
+
+      it('rejects a non-positive autopilot round count', () => {
+        const run = () => normalizeWfConfig({ autopilot: { maxResolutionRounds: 0 } });
+        expect(run).toThrow(ValidationError);
+        expect(run).toThrow(/^Invalid wf config: validation failed for: autopilot\.maxResolutionRounds$/);
+      });
     });
 
     it('rejects an invalid git.branchNamePattern regex at config load', () => {

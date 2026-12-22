@@ -13,6 +13,7 @@ import { setWfPathOverrides } from '../common/utils/wf-paths';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { lazyModuleKey, requireLazyModule } from '../bootstrap/lazy-module';
 import { isSeaRuntime } from '../common/utils/runtime-assets';
+import type { AutopilotConfig } from '../autopilot/autopilot.types';
 import type {
   WfVerificationConditionsConfig,
   NormalizedAiProviderConfig,
@@ -21,6 +22,7 @@ import type {
   WfAiProviderName,
   WfBackendMode,
   WfConfig,
+  WfConfigInput,
   WfImplementStageConfig,
   WfCreateStageConfig,
   LogLevel,
@@ -141,6 +143,7 @@ export interface NormalizedWfConfig {
   figma: {
     token?: string;
   };
+  autopilot?: AutopilotConfig;
 }
 
 interface TypeScriptConfigLoadOptions {
@@ -1020,12 +1023,26 @@ const buildOutputConfigSection = (validatedConfig: WfConfig, jiraApiToken: strin
   atlassian: buildAtlassianConfig(validatedConfig, jiraApiToken),
   github: buildGitHubConfig(validatedConfig),
   git: buildGitConfig(validatedConfig),
+  autopilot: buildAutopilotConfig(validatedConfig),
   state: buildStateConfig(validatedConfig),
   logging: buildLoggingConfig(loggingSource),
   log: buildLoggingConfig(loggingSource),
   slack: buildSlackConfig(validatedConfig),
   figma: buildFigmaConfig(validatedConfig),
 });
+
+const buildAutopilotConfig = (validatedConfig: WfConfig): AutopilotConfig | undefined => {
+  const autopilot = validatedConfig.autopilot;
+  if (!autopilot) return undefined;
+  return {
+    planChat: autopilot.planChat,
+    pullBranch: autopilot.pullBranch,
+    implementSession: autopilot.implementSession,
+    reviewSession: autopilot.reviewSession,
+    reviewResolution: autopilot.reviewResolution,
+    maxResolutionRounds: autopilot.maxResolutionRounds,
+  };
+};
 
 const buildGitHubConfig = (validatedConfig: WfConfig) => ({
   token: validatedConfig.github?.token,
@@ -1098,7 +1115,7 @@ const getValidationFieldNames = (issues: z.core.$ZodIssue[]): string[] => issues
  * @param rawConfig - Consumer-authored config object
  * @returns Normalized config with defaults applied
  */
-export const normalizeWfConfig = (rawConfig: WfConfig = {}): NormalizedWfConfig => {
+export const normalizeWfConfig = (rawConfig: WfConfigInput = {}): NormalizedWfConfig => {
   const result = wfConfigSchema.safeParse(rawConfig);
   if (!result.success) {
     const fieldNames = getValidationFieldNames(result.error.issues);

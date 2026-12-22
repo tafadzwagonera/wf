@@ -1,6 +1,7 @@
-import type { WfConfig } from '../common/types/config.schema';
+import type { WfConfigInput } from '../common/types/config.schema';
 
 export type {
+  WfConfigInput,
   WfAiProviderName,
   WfBackendMode,
   WfAiProviderConfig,
@@ -39,4 +40,4 @@ export interface WfAtlassianConfig {
  * @param config - Consumer-facing wf configuration object
  * @returns The provided config unchanged
  */
-export const defineConfig = (config: WfConfig): WfConfig => config;
+export const defineConfig = (config: WfConfigInput): WfConfigInput => config;
