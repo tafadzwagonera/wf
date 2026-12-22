@@ -154,6 +154,8 @@ git add -A && wf issue:commit
 sh ~/.claude/skills/worktree/worktree.sh finish wf $NAME
 ```
 
+To run the script as a plain `worktree` command instead of through `sh ~/.claude/skills/worktree/worktree.sh`, run `sh ~/.claude/skills/worktree/worktree.sh link` once. It makes the script executable, creates `/usr/local/bin` when missing, and symlinks the script to `/usr/local/bin/worktree` with `sudo`, so you may be asked for your password. The manual equivalent is `chmod +x ~/Projects/wf/src/skills/content/worktree/worktree.sh`, then `sudo mkdir -p /usr/local/bin`, then `sudo ln -sf ~/Projects/wf/src/skills/content/worktree/worktree.sh /usr/local/bin/worktree`. Remove it with `sudo rm /usr/local/bin/worktree`. After linking, `worktree implement`, `worktree finish` and `worktree review` work from any directory.
+
 `implement` prints the `wf issue` command to run next, using `-c` when `~/.wf/<repo>/<name>.md` exists and `-k` otherwise, and `-a` from its own `-a` flag (`feature`, `fix` or `investigate`; anything else is rejected before the worktree is created). `finish` refuses to run while the worktree or the main checkout has uncommitted changes, and refuses to overwrite an artifact that already exists in `~/.wf/<repo>/`. Run `wf issue:commit` inside the worktree before `finish`, because it reads the review artifact from the worktree's own artifact folder. In Claude Code, `/worktree implement <name> -a fix [-r repo] [--run]` runs `implement` (and, with `--run`, the printed `wf issue` command), and `/worktree finish <name> [-r repo]` folds the worktree back; the repository defaults to the one containing the current directory. Codex loads the same skill from `~/.codex/skills/` when asked for it by name.
 
 ### Reviewing a Branch in a Throwaway Worktree

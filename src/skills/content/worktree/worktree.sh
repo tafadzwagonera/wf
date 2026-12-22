@@ -7,6 +7,7 @@ usage:
   worktree.sh implement [-a <action>] [-b <base-branch>] <repo> <name>
   worktree.sh finish <repo> <name>
   worktree.sh review [-b <base-branch>] [-c <plan-stem> | -k <ticket-key>] [-o <output>] <repo> [issue:review options...]
+  worktree.sh link
 
 <repo> is a path, or a folder name looked up under $WF_REPOS_DIR, then
 $HOME/Apps, $HOME/Projects, $HOME/apps and $HOME/projects.
@@ -42,6 +43,8 @@ review reviews the commits on the branch checked out in <repo> against its
        and `wf issue:commit` expect; with neither, -o names the output file
        (default: review-<branch>-review.<format>). Anything after <repo> is
        passed to `wf issue:review` unchanged.
+link   makes this script runnable as `worktree` by symlinking it to
+       /usr/local/bin/worktree with sudo, creating the folder when missing.
 EOF
   exit 2
 }
@@ -438,10 +441,23 @@ review() {
   echo "review artifact: $review_path"
 }
 
-[ $# -ge 2 ] || usage
+link_command() {
+  link_dir="/usr/local/bin"
+  link="$link_dir/worktree"
+  source="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
+  [ "$source" != "$link" ] || fail "already running from $link; run link from the original script"
+  [ -x "$source" ] || chmod +x "$source"
+  echo "linking $link -> $source (sudo may ask for your password)"
+  sudo mkdir -p "$link_dir"
+  sudo ln -sf "$source" "$link"
+  echo "linked: $link"
+}
+
+[ $# -ge 1 ] || usage
 command="$1"
 shift
 case "$command" in
+  link) [ $# -eq 0 ] || usage; link_command ;;
   implement) implement "$@" ;;
   finish) [ $# -eq 2 ] || usage; finish "$@" ;;
   review) review "$@" ;;
