@@ -35,18 +35,18 @@ Goal: a reader follows the happy path top to bottom without tracking nested bran
 - Handle promises and expression results explicitly rather than discarding them with `void`. Give a method a `void` return type when no caller uses its result.
 - Keep template literals un-nested: a `${}` placeholder never contains another template literal. Nested backticks make it hard to see where each string starts and ends. Name the inner string first, or build the parts with `map`/`join`.
   ```ts
-  // bad                                                       // good
-  `a:\n${xs.map((x, i) => `${i + 1}. ${x}`).join('\n')}`       const b = xs.map((x, i) => `${i + 1}. ${x}`).join('\n');
-                                                               `a:\n${b}`
+  // good                                                      // bad
+  const b = xs.map((x, i) => `${i + 1}. ${x}`).join('\n');     `a:\n${xs.map((x, i) => `${i + 1}. ${x}`).join('\n')}`
+  `a:\n${b}`
   ```
 - Keep ternaries un-nested.
 - Mark a function `async` only when its body contains an `await`. A function that answers at once returns its plain value, so its signature does not promise a wait that never happens, and its callers drop their `await`.
 - Prefer arrow functions over `function` declarations.
-- Put the positive case first. Leave assertions as they are.
+- Put the positive case first, so the condition reads without a negation. Keep a negated guard clause or assertion as written.
   ```ts
-  // before                      // after
-  if (!x) { a } else { b }       if (x) { b } else { a }
-  !x ? a : b                     x ? b : a
+  // good                        // bad
+  if (x) { b } else { a }        if (!x) { a } else { b }
+  x ? b : a                      !x ? a : b
   ```
 - Split a method that takes a boolean flag into two clearly named methods, so each call site says what it does.
 - Treat `if`/`else` as a signal to flatten. Reach for guard clauses and early returns first, so the rest reads at top level: when the `if` branch returns, throws, or continues, drop the `else`. Keep an `else` only where the two-way split genuinely reads better. Then use ternaries for expressions and `switch` (always with a `default`) for three or more branches. This holds for code snippets in plans too.
