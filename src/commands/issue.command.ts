@@ -2085,9 +2085,22 @@ export class IssueCommand extends CommandRunner {
       await this.resolveNextRound(
         { repo, reviewArtifact, severityFilter: toSeverityFilter(choice), reviewContext: context }, loop
       );
-      context = { ...context, regenerate: true };
+      context = this.prepareReReviewContext(context);
       reviewArtifact = await this.runReviewForRepo(repo, context, state.onProviderSessionId, priorRecordsSource);
     }
+  }
+
+  private prepareReReviewContext(context: ReviewRepoContext): ReviewRepoContext {
+    return {
+      ...context,
+      regenerate: true,
+      sessionContext: {
+        ...context.sessionContext,
+        ...this.startFreshResolutionSession('review'),
+        resumeProviderSessionId: undefined,
+        forkSession: false,
+      },
+    };
   }
 
   private async resolveNextRound(args: ResolveReviewIssuesArgs, loop: ResolutionLoop): Promise<void> {
@@ -2169,7 +2182,7 @@ export class IssueCommand extends CommandRunner {
     });
   }
 
-  private startFreshResolutionSession(stage: 'plan' | 'implement'): { loadedSkills: string[] } {
+  private startFreshResolutionSession(stage: 'plan' | 'implement' | 'review'): { loadedSkills: string[] } {
     appendToLogFile('INFO', `issue.session.resolution-fresh stage=${stage}`, 'session');
     return { loadedSkills: [] };
   }

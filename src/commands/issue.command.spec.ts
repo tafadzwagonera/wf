@@ -5267,7 +5267,33 @@ describe('IssueCommand', () => {
         expect(messages.filter(message => message.startsWith('issue.session.resolution-fresh'))).toEqual([
           'issue.session.resolution-fresh stage=plan',
           'issue.session.resolution-fresh stage=implement',
+          'issue.session.resolution-fresh stage=review',
         ]);
+      });
+
+      it('keeps the first review session and starts a new one for each re-review', async () => {
+        const first = { ...createMockReviewArtifact([errorIssue]), sessionId: 'review-session' };
+        const second = { ...createMockReviewArtifact([errorIssue], 'second'), sessionId: 'review-session-2' };
+        const { command, reviewer } = await buildResolutionCommand([first, second, createMockReviewArtifact([], 'third')]);
+        useStageBackend(command, { provider: 'anthropic', backend: 'cli' });
+        answer('resolve-all', 'resolve-all');
+
+        await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext({
+          primaryRepo: 'repo-a',
+          sessionContext: {
+            resumeProviderSessionId: 'review-session', loadedSkills: ['test-driven-development'], forkSession: true,
+          },
+        }), undefined);
+
+        expect(reviewer.execute).toHaveBeenCalledTimes(3);
+        expect(reviewer.execute.mock.calls[0][1]).toMatchObject({
+          resumeProviderSessionId: 'review-session', loadedSkills: ['test-driven-development'], forkSession: true,
+        });
+        for (const [, options] of reviewer.execute.mock.calls.slice(1)) {
+          expect(options.resumeProviderSessionId).toBeUndefined();
+          expect(options.forkSession).toBe(false);
+          expect(options.loadedSkills).toEqual([]);
+        }
       });
 
       it.each([
