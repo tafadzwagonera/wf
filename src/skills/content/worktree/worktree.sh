@@ -58,6 +58,16 @@ fail() {
   exit 1
 }
 
+repos_dirs() {
+  case "${WF_REPOS_DIR:-}" in
+    /*) echo "$WF_REPOS_DIR" ;;
+    *)
+      [ -z "${WF_REPOS_DIR:-}" ] || echo "warning: WF_REPOS_DIR is set to a relative path ('$WF_REPOS_DIR') and will be ignored; falling back to default repo directories. Set an absolute path." >&2
+      echo "$HOME/Apps $HOME/Projects $HOME/apps $HOME/projects"
+      ;;
+  esac
+}
+
 resolve_repo() {
   token="$1"
   [ -n "$token" ] || token="$(git rev-parse --show-toplevel 2>/dev/null)" || fail "not inside a repository; pass it with -r"
@@ -65,11 +75,7 @@ resolve_repo() {
     (cd "$token" && pwd -P)
     return
   fi
-  if [ -n "${WF_REPOS_DIR:-}" ]; then
-    bases="$WF_REPOS_DIR"
-  else
-    bases="$HOME/Apps $HOME/Projects $HOME/apps $HOME/projects"
-  fi
+  bases="$(repos_dirs)"
   for base in $bases; do
     if [ -d "$base/$token" ]; then
       (cd "$base/$token" && pwd -P)
