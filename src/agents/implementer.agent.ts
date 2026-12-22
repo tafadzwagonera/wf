@@ -5,6 +5,7 @@ import { colors } from '../common/presentation/theme';
 import { DEFAULT_STALL_WINDOW, createStallTracker } from '../common/stall/stall-tracker';
 import { createVerificationSkipCache, type VerificationSkipCache } from '../integrations/ai/adapters/verification-skip/verification-skip';
 import { createFidelityPrefetch, type FidelityPrefetch } from './fidelity-prefetch/fidelity-prefetch';
+import { mergeFidelityRerun } from './fidelity-prefetch/merge-fidelity-results';
 import { violatesUppercaseDescription } from '../common/utils/commit-subject-case';
 import { GitService } from '../integrations/git/git.service';
 import { safeBranchNamePattern, sanitizeBranchNameInput, validateBranchNameInput } from '../integrations/git/branch-name';
@@ -832,9 +833,15 @@ export class ImplementerAgent {
     const skipReason = this.resolvePlanStepVerificationSkipReason(
       cfg, { hasChanges: true }, assessedSteps, options, policy,
     );
+    this.logFidelityPrefetchArming(skipReason, assessedSteps.length);
     this.fidelityPrefetch = skipReason
       ? undefined
       : this.buildFidelityPrefetch({ assessedSteps, options, baseRef, cfg, baselineSignature });
+  }
+
+  private logFidelityPrefetchArming(skipReason: PlanStepVerificationSkipReason | null, stepCount: number): void {
+    const detail = skipReason ? `reason=not-armed skip=${skipReason}` : `reason=armed steps=${stepCount}`;
+    appendToLogFile('INFO', `step-fidelity.prefetch ${detail}`, 'step-verification');
   }
 
   private buildFidelityPrefetch(args: {
@@ -847,14 +854,29 @@ export class ImplementerAgent {
     const { assessedSteps, options, baseRef, cfg, baselineSignature } = args;
     const repoDir = options.repoDir ?? process.cwd();
     const stripped = stripRepoNamePrefix(assessedSteps.map((step, index) => toAssessableStep(index, step)), repoDir);
+    const builtAtInMs = Date.now();
     return createFidelityPrefetch({
       getChangeSignature: () => this.gitService.getChangeSignature(options.repoDir),
-      run: () => this.stepSpecFidelity.verifyAll(stripped, repoDir, {
-        baseRef,
-        assessorTarget: this.resolveAssessorTarget(cfg),
-        concurrency: this.resolveFidelityConcurrency(options, cfg),
-      }),
+      run: () => this.runPrefetchVerification({ stripped, repoDir, baseRef, cfg, options, builtAtInMs }),
       baselineSignature,
+    });
+  }
+
+  private runPrefetchVerification(args: {
+    stripped: AssessableStep[];
+    repoDir: string;
+    baseRef: string | undefined;
+    cfg: WfPlanStepVerificationConfig | undefined;
+    options: ImplementerOptions;
+    builtAtInMs: number;
+  }): Promise<StepFidelityVerificationResult> {
+    const { stripped, repoDir, baseRef, cfg, options, builtAtInMs } = args;
+    const elapsedInMs = Date.now() - builtAtInMs;
+    appendToLogFile('INFO', `step-fidelity.prefetch reason=verify-begin elapsedMs=${elapsedInMs}`, 'step-verification');
+    return this.stepSpecFidelity.verifyAll(stripped, repoDir, {
+      baseRef,
+      assessorTarget: this.resolveAssessorTarget(cfg),
+      concurrency: this.resolveFidelityConcurrency(options, cfg),
     });
   }
 
@@ -1106,12 +1128,41 @@ export class ImplementerAgent {
     assessorTarget: AssessorTarget | undefined,
     concurrency: number,
   ): Promise<StepFidelityVerificationResult> {
-    if (usePrefetch) {
-      const result = await this.fidelityPrefetch?.take();
-      if (result) return result;
+    const verify = (steps: AssessableStep[]) => this.stepSpecFidelity.verifyAll(
+      steps, repoDir, { baseRef, assessorTarget, concurrency },
+    );
+    const prefetched = usePrefetch ? await this.fidelityPrefetch?.take() : undefined;
+    if (!prefetched) return verify(strippedSteps);
+    if (this.hasGlobalFidelityFailure(prefetched)) {
+      this.logFidelityPrefetchDiscarded();
+      return verify(strippedSteps);
     }
-    return this.stepSpecFidelity.verifyAll(
-      strippedSteps, repoDir, { baseRef, assessorTarget, concurrency },
+    return this.reusePrefetchedFidelity(prefetched, strippedSteps, verify);
+  }
+
+  private async reusePrefetchedFidelity(
+    prefetched: StepFidelityVerificationResult,
+    strippedSteps: AssessableStep[],
+    verify: (steps: AssessableStep[]) => Promise<StepFidelityVerificationResult>,
+  ): Promise<StepFidelityVerificationResult> {
+    const reported = strippedSteps.filter(step => step.planProblem);
+    if (reported.length === 0) return prefetched;
+    this.logFidelityPartialReuse(strippedSteps.length - reported.length, reported.length);
+    const rerun = await verify(reported);
+    return mergeFidelityRerun(prefetched, rerun, new Set(reported.map(step => step.index)));
+  }
+
+  private hasGlobalFidelityFailure(result: StepFidelityVerificationResult): boolean {
+    return result.failures.some(failure => failure.stepIndex === undefined);
+  }
+
+  private logFidelityPrefetchDiscarded(): void {
+    appendToLogFile('INFO', 'step-fidelity.prefetch reason=discarded-global-failure', 'step-verification');
+  }
+
+  private logFidelityPartialReuse(reused: number, rerun: number): void {
+    appendToLogFile(
+      'INFO', `step-fidelity.prefetch reason=partial-reuse reused=${reused} rerun=${rerun}`, 'step-verification',
     );
   }
 
@@ -1182,12 +1233,8 @@ export class ImplementerAgent {
     const reports = collectPlanProblemReports(indices, planStepNumbers as number[], planProblemLedger);
     const steps = indices.map(i => toAssessableStep(i, originalSteps[i], reports.get(i)));
     const isFull = this.isFullRefresh(indices, originalSteps.length);
-    const usePrefetch = isFull && reports.size === 0;
-    if (isFull && reports.size > 0) {
-      appendToLogFile('INFO', `step-fidelity.prefetch reason=skipped-plan-problems reports=${reports.size}`, 'step-verification');
-    }
     return this.enrichStepsWithFidelityAndPlanProblems({
-      steps, reports, raised, onSuppressed, ...verifyArgs, usePrefetch,
+      steps, reports, raised, onSuppressed, ...verifyArgs, usePrefetch: isFull,
       onBlocking: (si, findings) => onRecords?.(toDeviationRecords(planStepNumbers[si] ?? si + 1, findings)),
     } as EnrichStepsArgs).catch(e => this.handleFidelityRefreshError(e as unknown, steps, reports));
   }
@@ -1219,6 +1266,13 @@ export class ImplementerAgent {
     }
   }
 
+  private startFidelityPrefetchLogged(): Promise<void> | undefined {
+    return this.fidelityPrefetch?.start().catch((e: unknown) => {
+      const message = e instanceof Error ? e.message : String(e);
+      appendToLogFile('INFO', `step-fidelity.prefetch reason=failed error=${message}`, 'step-verification');
+    });
+  }
+
   private async runAdapterCaptureError(
     ticket: TicketArtifact, planArtifact: PlanArtifact,
     options: ImplementerOptions, resolved: FileResolution
@@ -1226,7 +1280,7 @@ export class ImplementerAgent {
     try {
       const adapterResult = await this.executeBackendAdapter({
         ticket, planArtifact, options, resolved,
-        onVerificationStart: () => { void this.fidelityPrefetch?.start(); },
+        onVerificationStart: () => { this.startFidelityPrefetchLogged(); },
       });
       this.logCompletionStatus(planArtifact);
       return { adapterResult };

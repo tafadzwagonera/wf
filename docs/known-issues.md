@@ -100,7 +100,11 @@ Verification fix rounds (programmatic checks, plan-step fidelity and design conf
 
 **Status**: Open — cause not yet confirmed; extra logging and partial reuse proposed
 
-After the implement stage edits code, `wf` runs the verification scripts (tests, typecheck, build) and then asks a second model to compare each plan step with the diff (the step fidelity check). The two jobs do not depend on each other, so the implement stage starts the fidelity check in the background when the first verification pass begins (the prefetch), and reuses its result after verification when the change signature still matches. In observed runs the check starts only after the scripts finish, so the jobs run one after the other. In a medium-complexity plan run on `claude-cli` (2026-12-21 23:14 UTC) verification took about 41 s and the fidelity check about 94 s; the first fidelity model call was logged 2 ms after the last script finished and none earlier, so the run took about 135 s instead of about 94 s. The result is the same either way; only the run is slower.
+After the implement stage edits code, `wf` runs the verification scripts (tests, typecheck, build) and then asks a second model to compare each plan step with the diff (the step fidelity check).
+The two jobs do not depend on each other, so the implement stage starts the fidelity check in the background when the first verification pass begins (the prefetch), and reuses its result after verification when the change signature still matches.
+In observed runs the check starts only after the scripts finish, so the jobs run one after the other.
+In a medium-complexity plan run on `claude-cli` (2026-12-21 23:14 UTC) verification took about 41 s and the fidelity check about 94 s; the first fidelity model call was logged 2 ms after the last script finished and none earlier, so the run took about 135 s instead of about 94 s.
+The result is the same either way; only the run is slower.
 
 ```
 Intended
@@ -114,7 +118,7 @@ Observed
 
 ```
 ImplementerAgent.runBackend()
- ├─ armFidelityPrefetch()                       ◄── builds the prefetch (skipped for low complexity)
+ ├─ armFidelityPrefetch()                       ◄── builds the prefetch (skipped for the same reasons as plan-step verification, except no-changes)
  └─ runAdapterCaptureError()
      └─ ClaudeCliAdapter.evaluateVerificationPass()
          ├─ onVerificationStart()               ◄── fidelityPrefetch.start() → verifyAll() in the background
@@ -124,7 +128,8 @@ ImplementerAgent.executeRefresh()
      └─ fidelityPrefetch.take()                 ◄── reuses the result when the change signature matches
 ```
 
-Every prefetch decision logs `step-fidelity.prefetch reason=<reason>` in the daily `~/.wf/logs/agent-YYYY-MM-DD.log`. The observed reasons:
+Every prefetch decision logs `step-fidelity.prefetch reason=<reason>` in the daily `~/.wf/logs/agent-YYYY-MM-DD.log`.
+The observed reasons:
 
 | `reason` | Meaning |
 |----------|---------|
@@ -132,20 +137,46 @@ Every prefetch decision logs `step-fidelity.prefetch reason=<reason>` in the dai
 | `skipped-unchanged` | The tree still matched the run-start baseline when verification began, so nothing was started |
 | `superseded` | A later start with a changed tree replaced the pending run |
 | `discarded-signature-changed` | The tree changed before the result was taken, so the check runs again |
-| `failed` | Reading the change signature or the run itself failed |
-| `skipped-plan-problems` | The implementer reported a plan problem, so the whole prefetch is dropped and every step is checked again (a second `step-fidelity.batch` with the same step count follows) |
+| `failed` | Reading the change signature or the run itself failed; a failed signature read in start() leaves any pending or taken prefetch unchanged |
+| `partial-reuse` | The implementer reported plan problems, so only the reported steps are checked again after the prefetch finishes, and at most the configured concurrency is in flight (`reused=N rerun=M` gives the step counts) |
+| `discarded-global-failure` | The prefetch failed to read the diff, so its empty verdicts were never checked; every step is verified again in one fresh run after the prefetch finished (logged right after `used`). This applies even when no step was reported, replacing the earlier as-is return, and costs one extra fidelity batch. |
+| `armed` | The prefetch was built for `steps=N` assessed steps; arming runs before the implementer, so it assumes changes exist, and a run that ends with no changes still logs `armed` before verification is skipped with `no-changes` (logged as `step-verify.skipped reason=no-changes`) |
+| `not-armed` | No prefetch was built, and `skip=<reason>` names why |
+| `start-requested` | The adapter called `start()` when verification began |
+| `started` | `start()` saw a changed tree and launched the run |
+| `verify-begin` | The run began, and `elapsedMs` is the time since the prefetch was built |
+| `unavailable` | `take()` found no prefetch, because no start stored a run, so a full run follows |
+| `already-taken` | `take()` ran again after the prefetch was consumed, so a full run follows. This happens during a second full refresh, after a round-1 assessor failure or a fix round that settled no step, and it is not the late-start symptom |
 
-**Plan problems**: when the implementer reports that it could not do a step as written, that note is added to the step's fidelity prompt so the checker accepts the alternative. The prefetch is built before any note exists, so a prefetched verdict for a reported step would judge the literal text and flag the deliberate change. `executeRefresh` therefore sets `usePrefetch = isFull && reports.size === 0` and drops the prefetch for every step. This ran three times on 2026-12-21 (17:58, 20:58 and 22:00 UTC). It explains the double run in those cases, not the late start, which also occurs when the prefetch is used.
+take() now waits for a pending start() before it checks for a stored run, so a start that has not yet stored its run no longer causes `unavailable` and a second full batch.
+The agent backends (`anthropic-agent` and `openai-agent`) never call `onVerificationStart`, so they log `reason=unavailable` on every run, and that line alone is not the late-start symptom.
 
-**Root cause**: unconfirmed. The code calls `start()` before the scripts run, and a spike that ran the real prefetch next to real verification in a throwaway repo launched the batch 70 ms after `start()`. Git calls stayed near 30 ms and the event loop stayed free while `yarn test` and `yarn build` ran. Three candidates remain, and today's logs cannot tell them apart:
+**Plan problems**: when the implementer reports that it could not do a step as written, that note is added to the step's fidelity prompt so the checker accepts the alternative.
+A prefetched verdict for a reported step would judge the literal text and flag the deliberate change.
+Each step's prompt depends only on its own text, intent and report, so `executeRefresh` keeps the prefetched verdicts for unreported steps and `verifyStepsWithPrefetch` checks only the reported steps again, after `take()` has awaited the prefetch.
+The two batches never overlap, and `mergeFidelityRerun` combines them.
+This ran as a full double run three times on 2026-12-21 (17:58, 20:58 and 22:00 UTC).
+It explains the double run in those cases, not the late start, which also occurs when the prefetch is used.
+
+A prefetch discarded on a signature change still overlaps a full run (4 calls in flight against a limit of 2) and cannot be cancelled.
+
+**Root cause**: unconfirmed.
+The code calls `start()` before the scripts run, and a spike that ran the real prefetch next to real verification in a throwaway repo launched the batch 70 ms after `start()`.
+Git calls stayed near 30 ms and the event loop stayed free while `yarn test` and `yarn build` ran.
+Three candidates remain, and today's logs cannot tell them apart:
 
 - `onVerificationStart` is not called at the start of the pass, or `fidelityPrefetch` is undefined at that moment.
-- `start()` fails without a log, because the caller is `void this.fidelityPrefetch?.start()` and drops the rejection.
+- `start()` fails without a log.
+  Rejections are now caught and logged as `reason=failed`.
 - Something specific to a target repo slows `start()`, such as a large untracked tree.
 
-Nothing logs when the prefetch is built, requested or launched. The `agent` implement backend (`anthropic-agent`, `openai-agent`) never calls `onVerificationStart`, so the prefetch never starts there; the backend inherits the provider's `backend` setting and falls back to `agent`.
+The new `armed`, `start-requested`, `started` and `verify-begin` lines locate the late start.
+The `agent` implement backend (`anthropic-agent`, `openai-agent`) never calls `onVerificationStart`, so the prefetch never starts there.
+The backend inherits the provider's `backend` setting and falls back to `agent`.
 
-**Workaround**: None needed for correctness. To measure it, compare the `Running verification (pass N)` line with the first `step-fidelity.batch` line in the daily log. A gap close to the verification time means no overlap.
+**Workaround**: None needed for correctness.
+To measure it, compare the `Running verification (pass N)` line with the first `step-fidelity.batch` line in the daily log.
+A gap close to the verification time means no overlap.
 
 ## `.wf/` directory artifacts in target repos
 

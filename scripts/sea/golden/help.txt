@@ -267,7 +267,7 @@ Commands:
                          stages.implement.planStepVerification.enabled to false
                          to turn it off, and it skips itself with a log line
                          when there are no changes, no assessed steps, a new
-                         repo, or a commit policy that allows direct commits.
+                         repo, or a low-complexity plan.
                          When it runs, a post-implementation AI auditor re-reads
                          the diff and scores each plan step as done,
                          partially-done, not-done, not-applicable, or

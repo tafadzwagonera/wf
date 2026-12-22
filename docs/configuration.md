@@ -175,7 +175,7 @@ On the Anthropic agent (SDK) backend, the plan stage keeps reading for late sub-
 
 `stages.implement` accepts `planStepVerification?: { enabled?: boolean; stallWindow?: number; fidelityConcurrency?: number; mode?: 'push' | 'pull'; provider?: WfAiProviderName; model?: string; backend?: 'agent' | 'cli' | 'standard' }`.
 
-**Turning it on or off.** It runs by default. Set `enabled` to `false` to turn it off. Unset and `true` both run it. It skips itself with a log line when there are no changes, no assessed steps, a new repo, or a commit policy that allows direct commits.
+**Turning it on or off.** It runs by default. Set `enabled` to `false` to turn it off. Unset and `true` both run it. It skips itself with a log line when there are no changes, no assessed steps, a new repo, or a low-complexity plan.
 
 **Verdicts.** After implementation, an AI auditor rates each plan step as `done`, `partially-done`, `not-done`, `not-applicable`, or `unverifiable`.
 - `done`, `not-applicable`, and `unverifiable` are final and are kept.

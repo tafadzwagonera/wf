@@ -11,8 +11,13 @@ function extractErrorMessage(error: unknown): string {
 
 type PrefetchOutcome<T> = { status: 'ok'; value: T } | { status: 'failed' };
 
+type PrefetchSlot<T> = { status: 'empty' }
+  | { status: 'pending'; signature: string; promise: Promise<PrefetchOutcome<T>> }
+  | { status: 'taken' };
+
 class FidelityPrefetchImpl<T> implements FidelityPrefetch<T> {
-  private stored: { signature: string; promise: Promise<PrefetchOutcome<T>> } | undefined;
+  private slot: PrefetchSlot<T> = { status: 'empty' };
+  private pendingStart: Promise<void> | undefined;
 
   constructor(private deps: {
     getChangeSignature: () => Promise<string>;
@@ -21,17 +26,26 @@ class FidelityPrefetchImpl<T> implements FidelityPrefetch<T> {
   }) {}
 
   async start(): Promise<void> {
+    this.pendingStart = this.pendingStart
+      ? this.pendingStart.catch(() => undefined).then(() => this.launch())
+      : this.launch();
+    return this.pendingStart;
+  }
+
+  private async launch(): Promise<void> {
+    appendToLogFile('INFO', 'step-fidelity.prefetch reason=start-requested', 'step-verification');
     const signature = await this.getSignatureOrLogFailure();
     if (!signature) return;
     if (signature === this.deps.baselineSignature) {
       appendToLogFile('INFO', 'step-fidelity.prefetch reason=skipped-unchanged', 'step-verification');
       return;
     }
-    if (this.stored?.signature === signature) return;
-    if (this.stored) {
+    if (this.slot.status === 'pending' && this.slot.signature === signature) return;
+    if (this.slot.status === 'pending') {
       appendToLogFile('INFO', 'step-fidelity.prefetch reason=superseded', 'step-verification');
     }
-    this.stored = { signature, promise: this.createRunPromise() };
+    this.slot = { status: 'pending', signature, promise: this.createRunPromise() };
+    appendToLogFile('INFO', 'step-fidelity.prefetch reason=started', 'step-verification');
   }
 
   private async getSignatureOrLogFailure(): Promise<string | null> {
@@ -39,7 +53,6 @@ class FidelityPrefetchImpl<T> implements FidelityPrefetch<T> {
       return await this.deps.getChangeSignature();
     } catch (error) {
       appendToLogFile('INFO', `step-fidelity.prefetch reason=failed error=${extractErrorMessage(error)}`, 'step-verification');
-      this.stored = undefined;
       return null;
     }
   }
@@ -55,14 +68,24 @@ class FidelityPrefetchImpl<T> implements FidelityPrefetch<T> {
   }
 
   async take(): Promise<T | undefined> {
-    if (!this.stored) return undefined;
-    const { signature, promise } = this.stored;
-    this.stored = undefined;
+    await this.pendingStart?.catch(() => undefined);
+    this.pendingStart = undefined;
+    if (this.slot.status !== 'pending') return this.logNothingToTake(this.slot.status);
+    const { signature, promise } = this.slot;
+    this.slot = { status: 'taken' };
     if (!(await this.isSignatureCurrent(signature))) return undefined;
     const outcome = await promise;
     if (outcome.status === 'failed') return undefined;
     appendToLogFile('INFO', 'step-fidelity.prefetch reason=used', 'step-verification');
     return outcome.value;
+  }
+
+  private logNothingToTake(status: 'empty' | 'taken'): undefined {
+    const message = status === 'taken'
+      ? 'step-fidelity.prefetch reason=already-taken'
+      : 'step-fidelity.prefetch reason=unavailable';
+    appendToLogFile('INFO', message, 'step-verification');
+    return undefined;
   }
 
   private async isSignatureCurrent(sig: string): Promise<boolean> {
