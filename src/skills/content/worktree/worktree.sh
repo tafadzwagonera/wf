@@ -11,7 +11,8 @@ usage:
 
 <repo> is a path, or a folder name looked up under $WF_REPOS_DIR, then
 $HOME/Apps, $HOME/Projects, $HOME/apps and $HOME/projects. When -r (or
---repos) is left out, it is the repository containing the current directory.
+--repos) is left out, it is the repository containing the current directory;
+finish uses the main checkout instead, so it also works from inside a worktree.
 <name> is the plan stem or ticket key the worktree is for. It becomes the
 branch name and the worktree folder suffix.
 
@@ -28,7 +29,8 @@ finish moves the worktree's wf artifacts into the repo's artifact folder,
        the worktree first. It also deletes the criteria copies in
        ~/.wf/<repo-name>-<name>-review/, folds the rest of that folder into the
        repo's artifact folder, and removes a leftover review worktree. When the
-       worktree was already removed, only the artifacts are moved.
+       worktree was already removed, only the artifacts are moved. A name that
+       matches no worktree, branch or artifacts is an error.
 review reviews the commits on the branch checked out in <repo> against its
        source branch (-b, default: whichever of origin/HEAD's branch,
        develop, main and master has the fewest commits between its tip and
@@ -83,6 +85,10 @@ resolve_repo() {
     fi
   done
   fail "repository '$token' not found as a path or under: $bases"
+}
+
+main_checkout() {
+  git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p'
 }
 
 wf_home() {
@@ -239,10 +245,24 @@ assert_no_fold_collisions() {
   fi
 }
 
+assert_finish_target_exists() {
+  repo="$1"
+  name="$2"
+  worktree="$3"
+  review_artifacts="$(wf_home)/$(basename "$repo")-$name-review"
+  review_worktree="$(dirname "$repo")/$(basename "$repo")-$name-review"
+  [ -d "$(wf_home)/$(basename "$worktree")" ] && return 0
+  [ -d "$review_artifacts" ] && return 0
+  [ -d "$review_worktree" ] && return 0
+  [ -n "$(git -C "$repo" branch --list "$name")" ] && return 0
+  fail "nothing to finish for '$name' in $repo: no worktree $worktree, branch, or artifacts. <name> is the plan stem or ticket key, without the repo prefix"
+}
+
 finish_removed_worktree() {
   repo="$1"
   name="$2"
   worktree="$3"
+  assert_finish_target_exists "$repo" "$name" "$worktree"
   assert_no_fold_collisions "$repo" "$name" "$(wf_home)/$(basename "$worktree")"
   echo "worktree already removed: $worktree; moving artifacts only"
   move_artifacts "$(wf_home)/$(basename "$worktree")" "$(wf_home)/$(basename "$repo")"
@@ -263,6 +283,7 @@ finish() {
     esac
   done
   [ -n "$name" ] || usage
+  [ -n "$repo_token" ] || repo_token="$(main_checkout)"
   repo="$(resolve_repo "$repo_token")"
   worktree="$(dirname "$repo")/$(basename "$repo")-$name"
 
