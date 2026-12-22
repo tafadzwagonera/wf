@@ -712,6 +712,10 @@
         "description": "Resolution action type (feature|fix|investigate) - required for PLAN stage, optional when resuming from a hashed plan artifact; also scopes the diff-grounded commit description generated during the REVIEW stage"
       },
       {
+        "flags": "--auto-pilot",
+        "description": "Answer plan chat, stay-on-branch pull and provider-session prompts automatically (defaults overridable by autopilot in wf.config)"
+      },
+      {
         "flags": "--branch-name-pattern <pattern>",
         "description": "Override the enforced branch name validation regex from git.branchNamePattern config; must compile as a valid regex"
       },

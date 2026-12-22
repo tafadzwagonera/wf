@@ -8,7 +8,8 @@
  *   2. `implement` copies wf.config.* and verification.policy.json into the worktree
  *   3. `implement` creates the worktree's wf artifact folder under WF_HOME
  *   4. `implement` resolves a bare repo name through WF_REPOS_DIR
- *   5. `implement` prints a `-c` hint when `~/.wf/<repo>/<name>.md` exists, else a `-k` hint, with `-a` filled in
+ *   5. `implement` prints a `wf issue --auto-pilot --no-branch --to commit` command with a `-c` hint when
+ *      `~/.wf/<repo>/<name>.md` exists, else a `-k` hint, with `-a` filled in
  *      from `implement -a <action>` and rejected when it is not feature, fix or investigate
  *   6. `finish` refuses while the worktree has uncommitted changes
  *   7. `finish` moves flat and tracker-nested artifacts into the repo's artifact folder
@@ -37,6 +38,7 @@ const projectRoot = path.resolve(__dirname, '../..');
 const scriptPath = path.join(projectRoot, 'src', 'skills', 'content', 'worktree', 'worktree.sh');
 const PLAN_STEM = '2026-11-26-sample-plan';
 const TICKET_KEY = 'PROJ-1';
+const autoPilotPrefix = 'wf issue --auto-pilot --no-branch --to commit';
 
 interface Sandbox {
   readonly root: string;
@@ -142,6 +144,7 @@ const checkStart = (sandbox: Sandbox, expectedHint: string, ...startFlags: strin
   );
   checkStartProvisionsWorktree(sandbox);
   check(output.includes(expectedHint), `implement prints the next command with ${expectedHint}`, output);
+  check(!output.includes('--to review'), 'implement no longer prints --to review', output);
 };
 
 const checkFinishRefusesDirtyWorktree = (sandbox: Sandbox): void => {
@@ -204,7 +207,7 @@ const runCustomPlanScenario = (): void => {
   try {
     fs.writeFileSync(path.join(sandbox.repoArtifacts, `${PLAN_STEM}.md`), '# plan\n');
     checkStartRejectsUnknownAction(sandbox);
-    checkStart(sandbox, `-c ${sandbox.repoArtifacts}/${PLAN_STEM}.md -a fix`, '-a', 'fix', '-b', 'master');
+    checkStart(sandbox, `${autoPilotPrefix} -c ${sandbox.repoArtifacts}/${PLAN_STEM}.md -a fix`, '-a', 'fix', '-b', 'master');
     checkFinishRefusesDirtyWorktree(sandbox);
     checkFinishRefusesArtifactCollision(sandbox);
     checkFinish(sandbox);
@@ -217,7 +220,7 @@ const runTicketScenario = (): void => {
   console.log('\nticket key\n');
   const sandbox = createSandbox(TICKET_KEY);
   try {
-    checkStart(sandbox, `-k ${TICKET_KEY} -a <action>`);
+    checkStart(sandbox, `${autoPilotPrefix} -k ${TICKET_KEY} -a <action>`);
     checkFinishRefusesDirtyWorktree(sandbox);
     checkFinishMergesTrackerFolder(sandbox);
   } finally {

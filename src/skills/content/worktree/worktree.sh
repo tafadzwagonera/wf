@@ -143,7 +143,7 @@ print_next_steps() {
 worktree ready: $worktree
 next:
   cd $worktree
-  wf issue $source_flag -a $action --no-branch --to review
+  wf issue --auto-pilot --no-branch --to commit $source_flag -a $action
 EOF
 }
 

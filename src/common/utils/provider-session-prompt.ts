@@ -11,6 +11,7 @@ type ProviderSessionPromptOptions = {
   fingerprint: StageConfigFingerprint;
   interactive: boolean;
   promptService: PromptService;
+  forcedChoice?: 'new' | 'latest';
 };
 
 type ProviderSessionChoice = 'latest' | 'provided' | 'new';
@@ -24,6 +25,8 @@ type ProviderSessionChoice = 'latest' | 'provided' | 'new';
 export const selectProviderSession = async (
   options: ProviderSessionPromptOptions
 ): Promise<ProviderSessionSelection> => {
+  if (options.forcedChoice === 'new') return { kind: 'new' };
+  if (options.forcedChoice === 'latest') return selectNonInteractiveProviderSession(options.candidate);
   if (!options.interactive) return selectNonInteractiveProviderSession(options.candidate);
 
   const selected = await promptForProviderSessionChoice(options);

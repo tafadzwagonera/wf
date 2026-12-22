@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { autopilotConfigSchema } from '../../autopilot/autopilot.types';
 import { isValidRegexPattern, verificationPolicySchema } from './verification.schema';
 import { planPhaseSchema, resolutionPlanSchema } from './ai.schema';
 import { codeReviewSchema } from './review.schema';
@@ -129,6 +130,11 @@ export const findingsArtifactSchema = z.object({
   path: z.string(),
 });
 
+const autopilotSchema = z.discriminatedUnion('enabled', [
+  z.object({ enabled: z.literal(false) }),
+  z.object({ enabled: z.literal(true), config: autopilotConfigSchema }),
+]);
+
 export const implementerOptionsSchema = z.object({
   trackerName: z.string(),
   repoDir: z.string().optional(),
@@ -154,6 +160,7 @@ export const implementerOptionsSchema = z.object({
   designConformanceRequested: z.boolean().optional(),
   fidelityConcurrency: z.number().int().min(1).optional(),
   onRecords: z.custom<RecordsCallback>().optional(),
+  autopilot: autopilotSchema.optional(),
 });
 
 export const agentStageNameSchema = z.enum(['plan', 'review', 'generate', 'implement']);

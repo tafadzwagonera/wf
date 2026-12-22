@@ -81,6 +81,8 @@ import { createPackageManagerPrompts, ensurePackageManagerAvailable } from '../c
 import { resolveUiDesignScreenshots } from '../common/utils/resolve-ui-design-screenshots';
 import { selectProviderSession, type ProviderSessionSelection } from '../common/utils/provider-session-prompt';
 import { PromptService } from '../common/presentation/prompt.service';
+import type { Autopilot } from '../autopilot/autopilot.types';
+import { resolveAutopilot } from '../autopilot/resolve-autopilot';
 
 const wfConfigExtensions = ['.ts', '.mts', '.js', '.mjs', '.json', '.yaml', '.yml'];
 
@@ -142,6 +144,7 @@ const designConformanceOption = (options: UiDesignScreenshotsOption): { designCo
 interface IssueOptions {
   jiraApiMode?: JiraApiMode;
   action?: string;
+  autoPilot?: boolean;
   branch?: boolean;
   branchNamePattern?: string;
   fidelityConcurrency?: number;
@@ -164,6 +167,12 @@ interface IssueOptions {
   to?: string;
   tracker?: string;
 }
+
+type PrepareStageSessionParams = {
+  sessionState: SessionState | undefined;
+  stage: string;
+  options: IssueOptions | undefined;
+};
 
 type ClosingCommitContext = {
   implementerResult: ImplementerResult | undefined;
@@ -369,6 +378,14 @@ export class IssueCommand extends CommandRunner {
   })
   parseAction(val: string): string {
     return val;
+  }
+
+  @Option({
+    flags: '--auto-pilot',
+    description: 'Answer plan chat, stay-on-branch pull and provider-session prompts automatically (defaults overridable by autopilot in wf.config)',
+  })
+  parseAutoPilot(): boolean {
+    return true;
   }
 
   @Option({
@@ -1571,6 +1588,11 @@ export class IssueCommand extends CommandRunner {
     ticketArtifact: TicketArtifact, planArtifact: PlanArtifact, ctx: ResolvedWorkflowContext
   ): Promise<void> {
     if (ctx.options?.silent || !this.isInteractiveSession() || planArtifact.fromCache) return;
+    const autopilot = this.resolveIssueAutopilot(ctx.options);
+    if (autopilot.enabled) {
+      appendToLogFile('INFO', `autopilot.answer prompt=planChat answer=${autopilot.config.planChat}`, 'autopilot');
+      return;
+    }
     let planAction = await this.promptPlanChatAction();
     while (planAction === 'discuss') {
       await this.startInteractiveChat({
@@ -1604,7 +1626,7 @@ export class IssueCommand extends CommandRunner {
     sessionState: SessionState | undefined,
     primaryRepo: string | undefined
   ): Promise<ImplementStageResult> {
-    const { sessionContext, sessionState: started } = await this.prepareStageSession(sessionState, 'implement');
+    const { sessionContext, sessionState: started } = await this.prepareImplementSession(sessionState, options);
     return this.runImplementStage(ticketArtifact, planArtifact, repos, options, sessionContext, primaryRepo, started);
   }
 
@@ -1645,15 +1667,15 @@ export class IssueCommand extends CommandRunner {
   }
 
   private async prepareStageSession(
-    sessionState: SessionState | undefined, stage: string
+    { sessionState, stage, options }: PrepareStageSessionParams
   ): Promise<StageSessionResult> {
     if (!sessionState) return { sessionContext: {}, sessionState };
 
     const fingerprint = this.resolveStageFingerprint(stage);
     const validation = this.validateStageSession(sessionState, stage, fingerprint);
-    const providerSessionSelection = await this.selectStageProviderSession(
-      fingerprint, validation.providerSessionCandidate
-    );
+    const candidate = validation.providerSessionCandidate;
+    const forcedChoice = this.resolveForcedSessionChoice(stage, options);
+    const providerSessionSelection = await this.selectStageProviderSession({ fingerprint, candidate, forcedChoice });
     const started = await this.recordStageStart(sessionState, stage);
     return {
       providerSessionSelection,
@@ -1663,6 +1685,19 @@ export class IssueCommand extends CommandRunner {
       ),
       sessionState: started,
     };
+  }
+
+  private logAutopilotSessionAnswer(
+    { stage, options, prepared }: { stage: string; options: IssueOptions | undefined; prepared: StageSessionResult }
+  ): void {
+    const forcedChoice = this.resolveForcedSessionChoice(stage, options);
+    if (!forcedChoice || !prepared.providerSessionSelection) return;
+    const answer = prepared.sessionContext.resumeProviderSessionId ? 'latest' : 'new';
+    const message = [
+      `autopilot.answer prompt=${stage}Session`,
+      `answer=${answer} configured=${forcedChoice}`,
+    ].join(' ');
+    appendToLogFile('INFO', message, 'autopilot');
   }
 
   private validateStageSession(
@@ -1690,13 +1725,28 @@ export class IssueCommand extends CommandRunner {
     return this.sessionService.getResumedLoadedSkills(sessionState, stage, fingerprint);
   }
 
-  private async selectStageProviderSession(
-    fingerprint: StageConfigFingerprint, candidate: ProviderSessionCandidate | null
-  ): Promise<ProviderSessionSelection> {
+  private async selectStageProviderSession({ fingerprint, candidate, forcedChoice }: {
+    fingerprint: StageConfigFingerprint;
+    candidate: ProviderSessionCandidate | null;
+    forcedChoice: 'new' | 'latest' | undefined;
+  }): Promise<ProviderSessionSelection> {
     if (!isResumableBackend(fingerprint)) return { kind: 'new' };
     return selectProviderSession({
       candidate, fingerprint, interactive: this.isInteractiveSession(), promptService: this.promptService,
+      forcedChoice,
     });
+  }
+
+  private resolveForcedSessionChoice(stage: string, options: IssueOptions | undefined): 'new' | 'latest' | undefined {
+    const autopilot = this.resolveIssueAutopilot(options);
+    if (!autopilot.enabled) return undefined;
+    if (stage === 'implement') return autopilot.config.implementSession;
+    if (stage === 'review') return autopilot.config.reviewSession;
+    return undefined;
+  }
+
+  private resolveIssueAutopilot(options: IssueOptions | undefined): Autopilot {
+    return resolveAutopilot({ flag: options?.autoPilot === true, config: getLoadedWfConfig().autopilot });
   }
 
   private printStageHeader(isMultiRepo: boolean, silent: boolean | undefined, title: string): void {
@@ -1798,12 +1848,12 @@ export class IssueCommand extends CommandRunner {
       additionalRepoDirs: repos
         .filter((r): r is string => r !== undefined && r !== repo)
         .map(r => resolveRepoBasePath(r)),
-      suppressHeader: isMultiRepo, allowMultiRepoScope: isMultiRepo,
-      modelRouting: options.modelRouting as ModelRouting,
+      suppressHeader: isMultiRepo, allowMultiRepoScope: isMultiRepo, modelRouting: options.modelRouting as ModelRouting,
       silent: options.silent, noBranch: options.noBranch, stayOnCurrentBranch: options.stayOnCurrentBranch,
       branchNamePattern: options.branchNamePattern, skipInstall: options.skipInstall,
       isNewRepo: planArtifact?.plan.newRepositories?.includes(repo ?? '') ?? false,
       figma: options?.figma, fidelityConcurrency: options.fidelityConcurrency, ...designConformanceOption(options),
+      autopilot: this.resolveIssueAutopilot(options),
       ...sessionContext,
     };
   }
@@ -1953,18 +2003,18 @@ export class IssueCommand extends CommandRunner {
   private async executeReviewStage(
     ticketArtifact: TicketArtifact, planArtifact: PlanArtifact | undefined,
     repos: (string | undefined)[], options: IssueOptions, sessionState: SessionState | undefined,
-    implementerResult: ImplementerResult | undefined,
-    reviewRun: ReviewRunIdentity
+    implementerResult: ImplementerResult | undefined, reviewRun: ReviewRunIdentity
   ): Promise<{ reviewArtifact: ReviewArtifact | null; sessionState: SessionState | undefined }> {
     const passCount = implementerResult?.type === 'implementation' ? implementerResult.passCount : undefined;
     const estimatedComplexity = planArtifact?.plan.estimatedComplexity;
-    const { prepared, forkSession } = await this.resolveReviewFork(sessionState, implementerResult, planArtifact);
+    const { prepared, forkSession } = await this.resolveReviewFork({
+      sessionState, implementerResult, planArtifact, options,
+    });
     this.printStageHeader(repos.length > 1, options?.silent, '🔍 STAGE 4: Code Review');
     const { reviewArtifact, sessionState: loopState } = await this.runReviewLoop(
       ticketArtifact, planArtifact, repos, options,
       { ...prepared.sessionContext, forkSession, estimatedComplexity, passCount },
-      reviewRun,
-      prepared.sessionState
+      reviewRun, prepared.sessionState
     );
     sessionState = loopState;
     sessionState &&= await this.sessionService.recordStageComplete(sessionState, 'review', null);
@@ -1977,12 +2027,13 @@ export class IssueCommand extends CommandRunner {
    * @param planArtifact - plan artifact carrying estimatedComplexity
    * @returns prepared session context and whether the review CLI session should be forked
    */
-  private async resolveReviewFork(
-    sessionState: SessionState | undefined,
-    implementerResult: ImplementerResult | undefined,
-    planArtifact: PlanArtifact | undefined,
-  ): Promise<{ prepared: StageSessionResult; forkSession: boolean }> {
-    const prepared = await this.prepareReviewSession(sessionState);
+  private async resolveReviewFork({ sessionState, implementerResult, planArtifact, options }: {
+    sessionState: SessionState | undefined;
+    implementerResult: ImplementerResult | undefined;
+    planArtifact: PlanArtifact | undefined;
+    options: IssueOptions | undefined;
+  }): Promise<{ prepared: StageSessionResult; forkSession: boolean }> {
+    const prepared = await this.prepareReviewSession(sessionState, options);
     const passCount = implementerResult?.type === 'implementation' ? implementerResult.passCount : undefined;
     const forkSession = shouldForkReviewSession(
       planArtifact?.plan.estimatedComplexity, passCount, prepared.sessionContext.resumeProviderSessionId
@@ -1996,16 +2047,28 @@ export class IssueCommand extends CommandRunner {
     await sessionRef.update(session => this.sessionService.recordProviderSessionId(session, 'review', sessionId));
   }
 
-  private async prepareReviewSession(sessionState: SessionState | undefined): Promise<StageSessionResult> {
-    const prepared = await this.prepareStageSession(sessionState, 'review');
+  private async prepareReviewSession(
+    sessionState: SessionState | undefined, options: IssueOptions | undefined
+  ): Promise<StageSessionResult> {
+    const prepared = await this.prepareStageSession({ sessionState, stage: 'review', options });
     const resumeId = resolveReviewResumeId(
       prepared.providerSessionSelection, prepared.sessionContext.resumeProviderSessionId
     );
-    return {
+    const result: StageSessionResult = {
       providerSessionSelection: prepared.providerSessionSelection,
       sessionContext: { ...prepared.sessionContext, resumeProviderSessionId: resumeId },
       sessionState: prepared.sessionState,
     };
+    this.logAutopilotSessionAnswer({ stage: 'review', options, prepared: result });
+    return result;
+  }
+
+  private async prepareImplementSession(
+    sessionState: SessionState | undefined, options: IssueOptions | undefined
+  ): Promise<StageSessionResult> {
+    const prepared = await this.prepareStageSession({ sessionState, stage: 'implement', options });
+    this.logAutopilotSessionAnswer({ stage: 'implement', options, prepared });
+    return prepared;
   }
 
   private async runReviewLoop(

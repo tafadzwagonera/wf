@@ -104,4 +104,56 @@ describe('selectProviderSession', () => {
     expect(mockPromptService.select).not.toHaveBeenCalled();
     expect(mockPromptService.input).not.toHaveBeenCalled();
   });
+
+  describe('forcedChoice', () => {
+    it('returns a new session without prompting when forced to new', async () => {
+      await expect(selectProviderSession({
+        candidate: mockCandidate,
+        fingerprint: mockFingerprint,
+        interactive: true,
+        promptService,
+        forcedChoice: 'new',
+      })).resolves.toEqual({ kind: 'new' });
+
+      expect(mockPromptService.select).not.toHaveBeenCalled();
+    });
+
+    it('returns the latest candidate without prompting when forced to latest', async () => {
+      await expect(selectProviderSession({
+        candidate: mockCandidate,
+        fingerprint: mockFingerprint,
+        interactive: true,
+        promptService,
+        forcedChoice: 'latest',
+      })).resolves.toEqual({ kind: 'latest', stage: 'plan', providerSessionId: 'session-123' });
+
+      expect(mockPromptService.select).not.toHaveBeenCalled();
+    });
+
+    it('returns a new session when forced to latest and no candidate exists', async () => {
+      await expect(selectProviderSession({
+        candidate: null,
+        fingerprint: mockFingerprint,
+        interactive: true,
+        promptService,
+        forcedChoice: 'latest',
+      })).resolves.toEqual({ kind: 'new' });
+
+      expect(mockPromptService.select).not.toHaveBeenCalled();
+    });
+
+    it('prompts in interactive mode without forcedChoice', async () => {
+      mockPromptService.select.mockResolvedValue('new');
+
+      await selectProviderSession({
+        candidate: mockCandidate,
+        fingerprint: mockFingerprint,
+        interactive: true,
+        promptService,
+      });
+
+      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select.mock.calls[0][0].message).toBe('Select provider session:');
+    });
+  });
 });

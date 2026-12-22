@@ -108,7 +108,8 @@ function checkStashAndPullPassthroughs(source: string): void {
   });
   test('handleStayPath resolves pull with branchInteractive', () => {
     assert.ok(
-      source.includes('this.resolveShouldPull(branch, branchInteractive)'),
+      source.includes('const pullContext = { interactive: branchInteractive')
+      && source.includes('this.resolveShouldPull(branch, pullContext)'),
       'resolveShouldPull should receive branchInteractive'
     );
   });

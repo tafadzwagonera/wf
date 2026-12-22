@@ -78,6 +78,7 @@ import { ErrorHandler } from '../common/utils/error-handler';
 import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 import { PromptService } from '../common/presentation/prompt.service';
 import { createMockPromptService, resetMockPromptService } from '../common/testing/prompt-service';
+import { autopilotConfigSchema } from '../autopilot/autopilot.types';
 
 const mockPromptService = createMockPromptService();
 
@@ -318,7 +319,9 @@ describe('IssueCommand', () => {
 
     mockSessionService.getResumedLoadedSkills.mockReturnValue(['test-driven-development']);
 
-    const result = await (command as any).prepareStageSession(createMockSessionState(), 'implement');
+    const result = await (command as any).prepareStageSession({
+      sessionState: createMockSessionState(), stage: 'implement', options: undefined,
+    });
 
     expect(mockSessionService.getResumedLoadedSkills).toHaveBeenCalledTimes(1);
     expect(selectProviderSession).toHaveBeenCalledWith({
@@ -353,7 +356,7 @@ describe('IssueCommand', () => {
     });
     (selectProviderSession as jest.Mock).mockResolvedValue({ kind: 'new' });
 
-    const result = await (command as any).prepareReviewSession(createMockSessionState());
+    const result = await (command as any).prepareReviewSession(createMockSessionState(), undefined);
 
     expect(mockSessionService.validateForStage).toHaveBeenCalledTimes(1);
     const promptCalls = (selectProviderSession as jest.Mock).mock.calls;
@@ -386,7 +389,7 @@ describe('IssueCommand', () => {
     });
     (selectProviderSession as jest.Mock).mockResolvedValue(selection);
 
-    const result = await (command as any).prepareReviewSession(createMockSessionState());
+    const result = await (command as any).prepareReviewSession(createMockSessionState(), undefined);
 
     expect(mockSessionService.validateForStage).toHaveBeenCalledTimes(1);
     const promptCalls = (selectProviderSession as jest.Mock).mock.calls;
@@ -406,7 +409,7 @@ describe('IssueCommand', () => {
       warnings: [],
     });
 
-    const result = await (command as any).prepareReviewSession(undefined);
+    const result = await (command as any).prepareReviewSession(undefined, undefined);
 
     expect(mockSessionService.validateForStage).not.toHaveBeenCalled();
     expect(result.sessionContext.resumeProviderSessionId).toBeUndefined();
@@ -422,7 +425,9 @@ describe('IssueCommand', () => {
       warnings: [],
     });
 
-    const result = await (command as any).prepareStageSession(createMockSessionState(), 'implement');
+    const result = await (command as any).prepareStageSession({
+      sessionState: createMockSessionState(), stage: 'implement', options: undefined,
+    });
 
     expect(selectProviderSession).not.toHaveBeenCalled();
     expect(result.sessionContext).toEqual({ loadedSkills: [], priorStageSummary: 'Plan summary' });
@@ -2935,6 +2940,216 @@ describe('IssueCommand', () => {
       expect(result).not.toBeNull();
       expect(result.planArtifact.action).toBe('fix');
       expectNoPrompt();
+    });
+  });
+
+  describe('--auto-pilot', () => {
+    const planArtifact = { plan: { summary: 'p' }, fromCache: false, path: '/x/plan.json' };
+    const ticketArtifact = { ticketKey: 'PROJ-1', content: 'c', path: '/wf-home/shop/jira/PROJ-1.json' };
+    const mockResumableSession = {
+      stage: 'plan', provider: 'anthropic', backend: 'cli',
+      providerSessionId: 'plan-session', recordedAt: '2026-09-28T10:00:00.000Z',
+    };
+
+    afterEach(() => {
+      (getLoadedWfConfig as jest.Mock).mockReturnValue({ tracker: 'jira' });
+    });
+
+    const sessionAnswerLog = (prompt: string, answer: string, configured: string): string[] => [
+      'INFO',
+      [`autopilot.answer prompt=${prompt}`, `answer=${answer} configured=${configured}`].join(' '),
+      'autopilot',
+    ];
+
+    const stubResumableStage = (command: IssueCommand, stage: 'implement' | 'review'): void => {
+      (command as any).configService.get = jest.fn((key: string, defaultValue?: string) => {
+        if (key === `stages.${stage}.provider`) return 'anthropic';
+        if (key === `stages.${stage}.backend`) return 'cli';
+        return defaultValue;
+      });
+      mockSessionService.validateForStage.mockReturnValue({
+        canResume: true,
+        providerSessionCandidate: mockResumableSession,
+        resumableProviderSessionId: 'plan-session',
+        priorSummary: null,
+        warnings: [],
+      });
+      (selectProviderSession as jest.Mock).mockResolvedValue({ kind: 'new' });
+    };
+
+    it('skips plan chat without prompting in an interactive session', async () => {
+      const command = await buildCommand();
+      setInteractiveSession();
+      const startChat = jest.spyOn(command as any, 'startInteractiveChat').mockResolvedValue(undefined);
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+      await (command as any).offerPlanChat(
+        ticketArtifact, planArtifact, { repos: [undefined], trackerName: 'jira', options: { autoPilot: true } }
+      );
+
+      expectNoPrompt();
+      expect(startChat).not.toHaveBeenCalled();
+      expect(appendSpy.mock.calls).toContainEqual(['INFO', 'autopilot.answer prompt=planChat answer=exit', 'autopilot']);
+    });
+
+    it.each([
+      { context: 'the plan is cached', interactive: true, options: { autoPilot: true }, fromCache: true },
+      { context: 'the run is silent', interactive: true, options: { autoPilot: true, silent: true }, fromCache: false },
+      { context: 'the session is not a TTY', interactive: false, options: { autoPilot: true }, fromCache: false },
+    ])('does not log a plan chat answer when the prompt would not show ($context)', async (
+      { interactive, options, fromCache }
+    ) => {
+      const command = await buildCommand();
+      if (interactive) setInteractiveSession();
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+      await (command as any).offerPlanChat(
+        ticketArtifact, { ...planArtifact, fromCache }, { repos: [undefined], trackerName: 'jira', options }
+      );
+
+      expectNoPrompt();
+      expect(appendSpy.mock.calls.some(
+        (call: unknown[]) => typeof call[1] === 'string' && call[1].startsWith('autopilot.answer')
+      )).toBe(false);
+    });
+
+    it('still offers plan chat in an interactive session without the flag', async () => {
+      const command = await buildCommand();
+      setInteractiveSession();
+      mockPromptService.select.mockResolvedValue('exit');
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+      await (command as any).offerPlanChat(
+        ticketArtifact, planArtifact, { repos: [undefined], trackerName: 'jira', options: {} }
+      );
+
+      expect(mockPromptService.select).toHaveBeenCalledTimes(1);
+      expect(mockPromptService.select.mock.calls[0][0].message).toBe('What would you like to do with the plan?');
+      expect(appendSpy.mock.calls.some((call: unknown[]) => typeof call[1] === 'string' && call[1].startsWith('autopilot.answer'))).toBe(false);
+    });
+
+    it.each(['implement', 'review'] as const)('forces a new %s session when the flag is set', async stage => {
+      const command = await buildCommand();
+      stubResumableStage(command, stage);
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const prepareSession = stage === 'implement' ? 'prepareImplementSession' : 'prepareReviewSession';
+
+      await (command as any)[prepareSession](createMockSessionState(), { autoPilot: true });
+
+      expect(selectProviderSession).toHaveBeenCalledTimes(1);
+      expect((selectProviderSession as jest.Mock).mock.calls[0][0].forcedChoice).toBe('new');
+      expect(appendSpy.mock.calls).toContainEqual(sessionAnswerLog(`${stage}Session`, 'new', 'new'));
+    });
+
+    it('logs the actual new session when autopilot asks for latest but none is selected', async () => {
+      const command = await buildCommand();
+      stubResumableStage(command, 'implement');
+      (getLoadedWfConfig as jest.Mock).mockReturnValue({ tracker: 'jira', autopilot: { implementSession: 'latest' } });
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+      await (command as any).prepareImplementSession(createMockSessionState(), { autoPilot: true });
+
+      expect(selectProviderSession).toHaveBeenCalledTimes(1);
+      expect((selectProviderSession as jest.Mock).mock.calls[0][0].forcedChoice).toBe('latest');
+      expect(appendSpy.mock.calls).toContainEqual(sessionAnswerLog('implementSession', 'new', 'latest'));
+    });
+
+    describe('review session answer', () => {
+      const stubReviewSelection = async (
+        selection: { kind: 'latest'; providerSessionId: string; stage: string }
+      ): Promise<IssueCommand> => {
+        const command = await buildCommand();
+        stubResumableStage(command, 'review');
+        (selectProviderSession as jest.Mock).mockResolvedValue(selection);
+        (getLoadedWfConfig as jest.Mock).mockReturnValue({ tracker: 'jira', autopilot: { reviewSession: 'latest' } });
+        return command;
+      };
+
+      it('logs a new review session when latest only matches a prior stage', async () => {
+        const command = await stubReviewSelection({ kind: 'latest', providerSessionId: 'plan-session', stage: 'plan' });
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+        const result = await (command as any).prepareReviewSession(createMockSessionState(), { autoPilot: true });
+
+        expect(selectProviderSession).toHaveBeenCalledTimes(1);
+        expect((selectProviderSession as jest.Mock).mock.calls[0][0].forcedChoice).toBe('latest');
+        expect(result.sessionContext.resumeProviderSessionId).toBeUndefined();
+        expect(appendSpy.mock.calls).toContainEqual(sessionAnswerLog('reviewSession', 'new', 'latest'));
+        expect(appendSpy.mock.calls).not.toContainEqual(sessionAnswerLog('reviewSession', 'latest', 'latest'));
+      });
+
+      it('logs a resumed review session when latest matches the review stage', async () => {
+        const command = await stubReviewSelection({
+          kind: 'latest', providerSessionId: 'review-session', stage: 'review',
+        });
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+        const result = await (command as any).prepareReviewSession(createMockSessionState(), { autoPilot: true });
+
+        expect(selectProviderSession).toHaveBeenCalledTimes(1);
+        expect((selectProviderSession as jest.Mock).mock.calls[0][0].forcedChoice).toBe('latest');
+        expect(result.sessionContext.resumeProviderSessionId).toBe('review-session');
+        expect(appendSpy.mock.calls).toContainEqual(sessionAnswerLog('reviewSession', 'latest', 'latest'));
+      });
+    });
+
+    it('does not log a session answer without session state', async () => {
+      const command = await buildCommand();
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+      await (command as any).prepareImplementSession(undefined, { autoPilot: true });
+
+      expect(selectProviderSession).not.toHaveBeenCalled();
+      expect(appendSpy.mock.calls.some(
+        (call: unknown[]) => typeof call[1] === 'string' && call[1].startsWith('autopilot.answer')
+      )).toBe(false);
+    });
+
+    it('logs a new session when the backend cannot resume', async () => {
+      const command = await buildCommand();
+      stubResumableStage(command, 'implement');
+      (command as any).configService.get = jest.fn((key: string, defaultValue?: string) => {
+        if (key === 'stages.implement.provider') return 'openai';
+        if (key === 'stages.implement.backend') return 'agent';
+        return defaultValue;
+      });
+      (getLoadedWfConfig as jest.Mock).mockReturnValue({ tracker: 'jira', autopilot: { implementSession: 'latest' } });
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+      await (command as any).prepareImplementSession(createMockSessionState(), { autoPilot: true });
+
+      expect(selectProviderSession).not.toHaveBeenCalled();
+      expect(appendSpy.mock.calls).toContainEqual(sessionAnswerLog('implementSession', 'new', 'latest'));
+    });
+
+    it('leaves the session choice to the prompt without the flag', async () => {
+      const command = await buildCommand();
+      stubResumableStage(command, 'implement');
+
+      await (command as any).prepareStageSession({
+        sessionState: createMockSessionState(), stage: 'implement', options: {},
+      });
+
+      expect(selectProviderSession).toHaveBeenCalledTimes(1);
+      expect((selectProviderSession as jest.Mock).mock.calls[0][0].forcedChoice).toBeUndefined();
+    });
+
+    it('forwards autopilot defaults to the implementer when the flag is set', async () => {
+      const command = await buildCommand();
+
+      const opts = (command as any).buildImplementerOptions(
+        'repo', ['repo'], { tracker: 'jira', autoPilot: true }, false, {}
+      );
+
+      expect(opts.autopilot).toEqual({ enabled: true, config: autopilotConfigSchema.parse({}) });
+    });
+
+    it('forwards a disabled autopilot to the implementer without the flag', async () => {
+      const command = await buildCommand();
+
+      const opts = (command as any).buildImplementerOptions('repo', ['repo'], { tracker: 'jira' }, false, {});
+
+      expect(opts.autopilot).toEqual({ enabled: false });
     });
   });
 

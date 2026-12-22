@@ -2378,8 +2378,15 @@ export class ImplementerAgent {
     });
   }
 
-  private async resolveShouldPull(branch: string, interactive: boolean): Promise<boolean> {
+  private async resolveShouldPull(
+    branch: string,
+    { interactive, autopilot }: { interactive: boolean; autopilot: ImplementerOptions['autopilot'] }
+  ): Promise<boolean> {
     if (!branch) return false;
+    if (autopilot?.enabled) {
+      appendToLogFile('INFO', `autopilot.answer prompt=pullBranch branch=${branch} answer=${autopilot.config.pullBranch}`, 'implementer');
+      return autopilot.config.pullBranch;
+    }
     if (!interactive) return true;
 
     return this.promptService.confirm({ message: `Pull latest changes on ${branch}?`, default: true });
@@ -2393,8 +2400,8 @@ export class ImplementerAgent {
     stashInteractive: boolean,
     cwd: string | undefined
   ): Promise<string> {
-    const shouldPull = await this.resolveShouldPull(branch, branchInteractive);
-    if (shouldPull) {
+    const pullContext = { interactive: branchInteractive, autopilot: options.autopilot };
+    if (await this.resolveShouldPull(branch, pullContext)) {
       const { didStash } = await this.ensureCleanWorkingTree(planArtifact, stashInteractive, cwd);
       await this.pullSafe(branch, cwd);
       await runPostPullDependencyInstall(cwd ?? process.cwd(), options.skipInstall);

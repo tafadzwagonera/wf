@@ -1,6 +1,6 @@
 ---
 name: worktree
-description: Run a wf plan or ticket in its own git worktree so several `wf issue` runs can proceed in parallel — create the worktree beside the repo with `worktree.sh implement`, run `wf issue --no-branch` inside it, commit there, then fold it back with `worktree.sh finish`. `worktree.sh review` reviews the current branch against its source branch in a throwaway worktree and prints the review artifact's absolute path. Use when asked to work on a plan or ticket in a worktree, run wf issues in parallel, clean up a finished wf worktree, or review a branch against its source branch.
+description: Run a wf plan or ticket in its own git worktree so several `wf issue` runs can proceed in parallel — create the worktree beside the repo with `worktree.sh implement`, run `wf issue --auto-pilot --no-branch --to commit` inside it, then fold it back with `worktree.sh finish`. `worktree.sh review` reviews the current branch against its source branch in a throwaway worktree and prints the review artifact's absolute path. Use when asked to work on a plan or ticket in a worktree, run wf issues in parallel, clean up a finished wf worktree, or review a branch against its source branch.
 argument-hint: '<implement|finish> <plan-stem|ticket-key> [-a feature|fix|investigate] [-r repo] [-b base-branch] [--run] | review [plan-stem|ticket-key] [-r context-repos...] [-b base-branch] [-o output] [issue:review options]'
 ---
 
@@ -48,11 +48,10 @@ If it warns that `core.hooksPath` is set, clear it once in the main checkout wit
 
 ```bash
 cd ~/Projects/<repo>-<name>
-wf issue -c ~/.wf/<repo>/<name>.md -a <action> --no-branch --to review   # or -k <name>
-git add -A && wf issue:commit
+wf issue --auto-pilot --no-branch --to commit -c ~/.wf/<repo>/<name>.md -a <action>   # or -k <name>
 ```
 
-Run the `wf issue` line yourself only when the invocation carried `--run`; otherwise report it and stop after Step 1. Answer no when wf asks whether to pull; the branch was just cut from the base. Commit from inside the worktree so `issue:commit` finds the review artifact in `~/.wf/<repo>-<name>/`. Follow the `conclude-feature` or `conclude-feature-wf` skill for the commit message.
+Run the `wf issue` line yourself only when the invocation carried `--run`; otherwise report it and stop after Step 1. `--auto-pilot` runs every stage through `commit` without prompts, so no separate `git add` or `wf issue:commit` is needed. The commit happens inside the worktree, so the review artifact stays in `~/.wf/<repo>-<name>/`.
 
 ## Step 3 — Finish
 

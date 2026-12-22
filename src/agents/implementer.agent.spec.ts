@@ -5,6 +5,7 @@ import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { GitService } from '../integrations/git/git.service';
 import { AiProviderError, ExecutionError, GitError, InvalidBranchNameError } from '../common/errors/app.error';
 import type { StepVerificationSummary } from '../common/types/step-verification.schema';
+import { autopilotConfigSchema } from '../autopilot/autopilot.types';
 import { warnIfImplementationIncomplete } from './implementation-completion/completion-guard';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { AiService } from '../integrations/ai/ai.service';
@@ -2116,6 +2117,71 @@ describe('ImplementerAgent', () => {
       expect(mockPromptService.confirm.mock.calls[0][0].message).toMatch(/^Pull latest changes on /);
       expect(gitService.pull).not.toHaveBeenCalled();
       expect(gitService.stashChanges).not.toHaveBeenCalled();
+    });
+
+    describe('autopilot', () => {
+      const autopilotConfig = autopilotConfigSchema.parse({});
+
+      it('skips the pull prompt and the pull when autopilot answers no', async () => {
+        jest.spyOn(agent as any, 'isInteractiveSession').mockReturnValue(true);
+
+        await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
+          trackerName: 'jira',
+          repoDir: '/tmp/repo-a',
+          silent: true,
+          noBranch: true,
+          autopilot: { enabled: true, config: { ...autopilotConfig, pullBranch: false } },
+        });
+
+        expect(mockPromptService.confirm).not.toHaveBeenCalled();
+        expect(gitService.pull).not.toHaveBeenCalled();
+      });
+
+      it('skips the pull without prompting when autopilot answers no in a non-interactive session', async () => {
+        const interactiveSpy = jest.spyOn(agent as any, 'isInteractiveSession').mockReturnValue(false);
+
+        await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
+          trackerName: 'jira',
+          repoDir: '/tmp/repo-a',
+          silent: true,
+          noBranch: true,
+          autopilot: { enabled: true, config: { ...autopilotConfig, pullBranch: false } },
+        });
+
+        expect(interactiveSpy.mock.calls.length).toBeGreaterThan(0);
+        expect(gitService.pull).not.toHaveBeenCalled();
+        expect(mockPromptService.confirm).not.toHaveBeenCalled();
+      });
+
+      it('pulls without prompting when autopilot answers yes in an interactive session', async () => {
+        jest.spyOn(agent as any, 'isInteractiveSession').mockReturnValue(true);
+
+        await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
+          trackerName: 'jira',
+          repoDir: '/tmp/repo-a',
+          silent: true,
+          noBranch: true,
+          autopilot: { enabled: true, config: { ...autopilotConfig, pullBranch: true } },
+        });
+
+        expect(mockPromptService.confirm).not.toHaveBeenCalled();
+        expect(gitService.pull).toHaveBeenCalledWith('origin', 'main', '/tmp/repo-a');
+      });
+
+      it('still prompts for the pull without autopilot in an interactive session', async () => {
+        jest.spyOn(agent as any, 'isInteractiveSession').mockReturnValue(true);
+        mockPromptService.confirm.mockResolvedValueOnce(false);
+
+        await agent.execute(ticketArtifact, buildPlan({ affectedFiles: ['repo-a/src/example.ts'] }), {
+          trackerName: 'jira',
+          repoDir: '/tmp/repo-a',
+          silent: true,
+          noBranch: true,
+        });
+
+        expect(mockPromptService.confirm).toHaveBeenCalledTimes(1);
+        expect(mockPromptService.confirm.mock.calls[0][0].message).toMatch(/^Pull latest changes on /);
+      });
     });
 
     it('warns and continues when current-branch pull fails in --no-branch mode', async () => {
