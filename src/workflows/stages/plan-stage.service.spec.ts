@@ -2454,10 +2454,11 @@ describe('PlanStageService', () => {
         description: expect.stringContaining('[plan-quality] [plan-outstanding-subagents]'),
         severity: 'medium',
       });
+      expect(loggedLines(appendSpy, 'WARN')).toContain('plan.subagents.outstanding count=1');
       expect(loggedLines(appendSpy, 'WARN')).toContain('plan.subagents.outstanding-persisted count=1');
     });
 
-    it('does not log the persisted outstanding count when a critical violation throws', async () => {
+    it('logs the per-attempt plan.subagents.outstanding count before a critical violation throws', async () => {
       const { service, stageAgentService } = await buildService(true);
       const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
       const oversizedPlan = {
@@ -2476,7 +2477,7 @@ describe('PlanStageService', () => {
       );
       expect(appendSpy).toHaveBeenCalled();
       const warnings = loggedLines(appendSpy, 'WARN');
-      expect(warnings).toContain('plan.subagents.outstanding count=1');
+      expect(warnings.filter(line => line === 'plan.subagents.outstanding count=1')).toHaveLength(2);
       expect(warnings).not.toContain('plan.subagents.outstanding-persisted count=1');
     });
 
@@ -2536,6 +2537,256 @@ describe('PlanStageService', () => {
       service.enrichPlanWithDirectoryConfigs(plan, '/repos/wf');
 
       expect(stageAgentService.enrichPlanWithDirectoryConfigs).toHaveBeenCalledWith(plan, '/repos/wf');
+    });
+  });
+
+  describe('auto-repairing mechanical plan-quality violations', () => {
+    const bareExistenceRun = 'test -f src/auth/callback.ts';
+    const wrappedExistenceRun = "bash -c 'test -f src/auth/callback.ts'";
+    const createMockBareExistencePlan = (steps = mockPlan.steps) => ({
+      ...mockPlan,
+      steps,
+      affectedRepositories: ['repo-a'],
+      verification: { targeted: [{ id: 'exists', run: bareExistenceRun, policy: 'enforced' }] },
+    });
+    const renameViolationSteps = [{ description: 'Rename AuthService in repo-a/src/auth.ts.' }];
+    const renameFixedSteps = [{ description: 'Rename AuthService to AuthSessionService in repo-a/src/auth.ts.' }];
+    const appendedLines = (appendSpy: jest.SpyInstance): string[] =>
+      appendSpy.mock.calls.map(call => String(call[1]));
+
+    const spyOnLog = () => {
+      jest.spyOn(console, 'log').mockImplementation();
+      const logFileWriter = require('../../common/logger/log-file-writer');
+      return jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+    };
+
+    it('repairs the first plan without retrying when only a mechanical rule fired', async () => {
+      const appendSpy = spyOnLog();
+      const { service, aiService } = await buildService();
+      (aiService.generatePlan as jest.Mock).mockResolvedValueOnce(createMockBareExistencePlan());
+
+      const result = await service.generatePlan('Ticket body', { action: 'fix', affectedRepositories: ['repo-a'] });
+
+      expect(aiService.generatePlan).toHaveBeenCalledTimes(1);
+      const [action, ticketBody, firstOptions] = (aiService.generatePlan as jest.Mock).mock.calls[0];
+      expect([action, ticketBody]).toEqual(['fix', 'Ticket body']);
+      expect(firstOptions.planQualityFeedback).toBeUndefined();
+      expect(appendSpy).toHaveBeenCalled();
+      expect(result.plan.verification?.targeted?.[0].run).toBe(wrappedExistenceRun);
+      const lines = appendedLines(appendSpy);
+      expect(lines).toContain('plan-stage.auto_repaired rules=verification-allowlist count=1');
+      expect(lines.some(line => line.includes('plan-stage.quality_first_attempt'))).toBe(false);
+    });
+
+    it('sends only the remaining judgment violations as retry feedback', async () => {
+      const appendSpy = spyOnLog();
+      const { service, aiService } = await buildService();
+      (aiService.generatePlan as jest.Mock)
+        .mockResolvedValueOnce(createMockBareExistencePlan(renameViolationSteps))
+        .mockResolvedValueOnce({
+          ...createMockBareExistencePlan(renameFixedSteps), verification: mockPlan.verification,
+        });
+
+      await service.generatePlan('Ticket body', { action: 'fix', affectedRepositories: ['repo-a'] });
+
+      expect(aiService.generatePlan).toHaveBeenCalledTimes(2);
+      expect(appendSpy).toHaveBeenCalled();
+      expect(appendedLines(appendSpy)).toContain('plan-stage.auto_repaired rules=verification-allowlist count=1');
+      const feedback = (aiService.generatePlan as jest.Mock).mock.calls[1][2].planQualityFeedback as string[];
+      expect(feedback.some(line => line.includes('[rename-target-required]'))).toBe(true);
+      expect(feedback.some(line => line.includes('verification-allowlist'))).toBe(false);
+    });
+
+    it('repairs a mechanical rule the retry brings back', async () => {
+      const appendSpy = spyOnLog();
+      const { service, aiService } = await buildService();
+      (aiService.generatePlan as jest.Mock)
+        .mockResolvedValueOnce(createMockBareExistencePlan(renameViolationSteps))
+        .mockResolvedValueOnce(createMockBareExistencePlan(renameFixedSteps));
+
+      const result = await service.generatePlan('Ticket body', { action: 'fix', affectedRepositories: ['repo-a'] });
+
+      expect(aiService.generatePlan).toHaveBeenCalledTimes(2);
+      const retryOptions = (aiService.generatePlan as jest.Mock).mock.calls[1][2];
+      expect(retryOptions.planQualityFeedback).toEqual([expect.stringContaining('[rename-target-required]')]);
+      expect(appendSpy).toHaveBeenCalled();
+      expect(result.plan.verification?.targeted?.[0].run).toBe(wrappedExistenceRun);
+      expect(result.plan.risks?.some(risk => risk.description.includes('verification-allowlist'))).toBe(false);
+      const repairLines = appendedLines(appendSpy).filter(line => line.includes('plan-stage.auto_repaired'));
+      expect(repairLines).toEqual([
+        'plan-stage.auto_repaired rules=verification-allowlist count=1',
+        'plan-stage.auto_repaired rules=verification-allowlist count=1',
+      ]);
+    });
+
+    it('writes no auto_repaired line when nothing is repairable', async () => {
+      const appendSpy = spyOnLog();
+      const { service, aiService } = await buildService();
+      (aiService.generatePlan as jest.Mock)
+        .mockResolvedValueOnce({ ...mockPlan, steps: renameViolationSteps, affectedRepositories: ['repo-a'] })
+        .mockResolvedValueOnce({ ...mockPlan, steps: renameFixedSteps, affectedRepositories: ['repo-a'] });
+
+      await service.generatePlan('Ticket body', { action: 'fix', affectedRepositories: ['repo-a'] });
+
+      expect(aiService.generatePlan).toHaveBeenCalledTimes(2);
+      const retryOptions = (aiService.generatePlan as jest.Mock).mock.calls[1][2];
+      expect(retryOptions.planQualityFeedback).toEqual([expect.stringContaining('[rename-target-required]')]);
+      expect(appendSpy).toHaveBeenCalled();
+      expect(appendedLines(appendSpy).some(line => line.includes('plan-stage.auto_repaired'))).toBe(false);
+    });
+
+    describe('needle-search repair', () => {
+      const needleStep = { description: 'Remove `OLD_FLAG` from src/auth/callback.ts' };
+      const needleRun = "bash -c '! git grep -I -i -q -F OLD_FLAG'";
+      const createMockNeedlePlan = () => ({
+        ...mockPlan,
+        steps: [needleStep],
+        affectedRepositories: ['repo-a'],
+        affectedFiles: ['src/auth/callback.ts'],
+      });
+      const spyOnGit = (output: string) => jest.spyOn(require('node:child_process'), 'execFileSync')
+        .mockReturnValue(output);
+      const planOptions = { action: 'fix' as const, repoDir: '/repo', affectedRepositories: ['repo-a'] };
+      const expectGitGrepCalled = (mockGit: jest.SpyInstance) => {
+        expect(mockGit).toHaveBeenCalled();
+        const [command, args] = mockGit.mock.calls[0];
+        expect(command).toBe('git');
+        expect(args).toEqual(expect.arrayContaining(['grep', 'OLD_FLAG']));
+      };
+
+      it('reverts a needle repair that introduces a critical search-scope violation', async () => {
+        const appendSpy = spyOnLog();
+        const mockGit = spyOnGit('docs/outside.md\0');
+        const { service, aiService } = await buildService();
+        (aiService.generatePlan as jest.Mock).mockResolvedValue(createMockNeedlePlan());
+
+        const result = await service.generatePlan('Ticket body', planOptions);
+
+        expect(aiService.generatePlan).toHaveBeenCalledTimes(2);
+        const [, , retryOptions] = (aiService.generatePlan as jest.Mock).mock.calls[1];
+        expect(retryOptions.planQualityFeedback).toEqual([expect.stringContaining('needle-search-required')]);
+        expect(appendSpy).toHaveBeenCalled();
+        expectGitGrepCalled(mockGit);
+        const lines = appendedLines(appendSpy);
+        const revertedCalls = appendSpy.mock.calls.filter(call => String(call[1]).includes('plan-stage.auto_repair_reverted'));
+        expect(revertedCalls.map(call => call[0])).toEqual(['WARN', 'WARN']);
+        const reverted = revertedCalls.map(call => String(call[1]));
+        expect(reverted).toHaveLength(2);
+        for (const line of reverted) {
+          expect(line).toContain('introduced=search-scope');
+          expect(line).toContain('dropped=needle-search-required');
+        }
+        expect(result.plan.verification?.targeted).toEqual(mockPlan.verification.targeted);
+        expect(lines.some(line => line.includes('plan-stage.auto_repaired'))).toBe(false);
+      });
+
+      it('validates once per pass without a rule-by-rule pass when one rule is reverted', async () => {
+        const appendSpy = spyOnLog();
+        const mockGit = spyOnGit('docs/outside.md\0');
+        const { service, aiService } = await buildService();
+        (aiService.generatePlan as jest.Mock).mockResolvedValue(createMockNeedlePlan());
+
+        await service.generatePlan('Ticket body', planOptions);
+
+        expect(aiService.generatePlan).toHaveBeenCalledTimes(2);
+        expect(appendSpy).toHaveBeenCalled();
+        expect(mockGit).toHaveBeenCalledTimes(2);
+        const [gitCommand, gitArgs] = mockGit.mock.calls[0];
+        expect(gitCommand).toBe('git');
+        expect(gitArgs).toEqual(expect.arrayContaining(['grep', 'OLD_FLAG']));
+        expect((aiService.generatePlan as jest.Mock).mock.calls[0][0]).toBe('fix');
+        const reverted = appendedLines(appendSpy).filter(line => line.includes('plan-stage.auto_repair_reverted'));
+        expect(reverted).toHaveLength(2);
+        expect(reverted[0]).toContain('dropped=needle-search-required');
+      });
+
+      it('keeps the allowlist repair when the needle repair is reverted', async () => {
+        const appendSpy = spyOnLog();
+        const mockGit = spyOnGit('docs/outside.md\0');
+        const { service, aiService } = await buildService();
+        const first = createMockBareExistencePlan([...mockPlan.steps, needleStep]);
+        (aiService.generatePlan as jest.Mock)
+          .mockResolvedValueOnce({ ...first, affectedFiles: ['src/auth/callback.ts'] })
+          .mockResolvedValueOnce(mockPlan);
+
+        await service.generatePlan('Ticket body', planOptions);
+
+        expect(aiService.generatePlan).toHaveBeenCalledTimes(2);
+        expect(appendSpy).toHaveBeenCalled();
+        expectGitGrepCalled(mockGit);
+        const lines = appendedLines(appendSpy);
+        expect(lines).toContain('plan-stage.auto_repaired rules=verification-allowlist count=1');
+        expect(lines.some(line => line.includes('plan-stage.auto_repair_reverted')
+          && line.includes('dropped=needle-search-required'))).toBe(true);
+        const feedback = (aiService.generatePlan as jest.Mock).mock.calls[1][2].planQualityFeedback as string[];
+        expect(feedback.some(line => line.includes('needle-search-required'))).toBe(true);
+        expect(feedback.some(line => line.includes('verification-allowlist'))).toBe(false);
+      });
+
+      it('appends a needle check when the term has no match outside scope', async () => {
+        const appendSpy = spyOnLog();
+        const mockGit = spyOnGit('');
+        const { service, aiService } = await buildService();
+        (aiService.generatePlan as jest.Mock).mockResolvedValueOnce(createMockNeedlePlan());
+
+        const result = await service.generatePlan('Ticket body', planOptions);
+
+        expect(aiService.generatePlan).toHaveBeenCalledTimes(1);
+        const [action, , firstOptions] = (aiService.generatePlan as jest.Mock).mock.calls[0];
+        expect(action).toBe('fix');
+        expect(firstOptions.planQualityFeedback).toBeUndefined();
+        expect(appendSpy).toHaveBeenCalled();
+        expectGitGrepCalled(mockGit);
+        expect(result.plan.verification?.targeted?.map(entry => entry.run)).toContain(needleRun);
+        expect(appendedLines(appendSpy)).toContain('plan-stage.auto_repaired rules=needle-search-required count=1');
+      });
+    });
+
+    it('logs sub-agent counts once per repaired attempt', async () => {
+      const appendSpy = spyOnLog();
+      const { service, aiService } = await buildService();
+      (aiService.generatePlan as jest.Mock).mockResolvedValueOnce(createMockBareExistencePlan());
+
+      await service.generatePlan('Ticket body', { action: 'fix', affectedRepositories: ['repo-a'] });
+
+      expect(aiService.generatePlan).toHaveBeenCalledTimes(1);
+      const [action, , firstOptions] = (aiService.generatePlan as jest.Mock).mock.calls[0];
+      expect(action).toBe('fix');
+      expect(firstOptions.planQualityFeedback).toBeUndefined();
+      expect(appendSpy).toHaveBeenCalled();
+      expect(appendedLines(appendSpy).filter(line => line.includes('plan.subagents.outstanding'))).toHaveLength(1);
+    });
+
+    it('wraps the bare test -f run and keeps reporting verification-allowlist for the run it cannot wrap', async () => {
+      const appendSpy = spyOnLog();
+      const { service, aiService } = await buildService();
+      const unrepairable = { id: 'fetch', run: 'curl https://example.com', policy: 'enforced' };
+      const first = createMockBareExistencePlan();
+      const unrepairablePlan = {
+        ...first, verification: { targeted: [...first.verification.targeted, unrepairable] },
+      };
+      (aiService.generatePlan as jest.Mock)
+        .mockResolvedValueOnce(unrepairablePlan)
+        .mockResolvedValueOnce(unrepairablePlan);
+
+      const result = await service.generatePlan('Ticket body', { action: 'fix', affectedRepositories: ['repo-a'] });
+
+      expect(aiService.generatePlan).toHaveBeenCalledTimes(2);
+      expect(appendSpy).toHaveBeenCalled();
+      const lines = appendedLines(appendSpy);
+      const runs = result.plan.verification?.targeted?.map(entry => entry.run);
+      expect(runs).toContain(wrappedExistenceRun);
+      expect(runs).not.toContain(bareExistenceRun);
+      expect(runs).toContain('curl https://example.com');
+      expect(
+        result.plan.risks?.some(risk => risk.description.includes('[plan-quality]')
+          && risk.description.includes('verification-allowlist'))
+      ).toBe(true);
+      expect(lines.find(line => line.includes('plan-stage.quality_first_attempt'))).toContain('rules=verification-allowlist');
+      expect(lines.filter(line => line === 'plan-stage.auto_repaired rules=verification-allowlist count=1'))
+        .toHaveLength(2);
+      const feedback = (aiService.generatePlan as jest.Mock).mock.calls[1][2].planQualityFeedback as string[];
+      expect(feedback.some(line => line.includes('verification-allowlist'))).toBe(true);
     });
   });
 });

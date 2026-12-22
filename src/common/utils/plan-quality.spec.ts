@@ -1,4 +1,5 @@
 import {
+  buildNeedleSearchCommand,
   createPlanQualityError,
   formatPlanQualityViolations,
   reportPlanQualityViolations,
@@ -1279,6 +1280,22 @@ describe('formatPlanQualityViolations', () => {
 describe('validatePlanQuality — needle-search-required', () => {
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  describe('buildNeedleSearchCommand', () => {
+    it('returns the bare form for a shell-safe term', () => {
+      expect(buildNeedleSearchCommand('OLD_FLAG')).toBe("bash -c '! git grep -I -i -q -F OLD_FLAG'");
+    });
+
+    it('double-quotes an unsafe term and backslash-escapes its specials', () => {
+      expect(buildNeedleSearchCommand('a "b" $c \\d `e`')).toBe(
+        String.raw`bash -c '! git grep -I -i -q -F -e "a \"b\" \$c \\d \`e\`"'`,
+      );
+    });
+
+    it('returns the quoted placeholder command for <term>', () => {
+      expect(buildNeedleSearchCommand('<term>')).toBe('bash -c \'! git grep -I -i -q -F -e "<term>"\'');
+    });
   });
 
   const removalStep = 'Delete the `NUXT_POWERREVIEWS` env vars from wf/src/config/env.ts.';

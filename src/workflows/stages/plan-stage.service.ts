@@ -18,6 +18,7 @@ import {
 } from '../../common/utils/plan-artifact';
 import { buildMultiRepoFileReader } from '../../common/utils/build-repo-file-reader';
 import { verifyPlanRiskEvidence } from '../../plan/verify-plan-risk-evidence';
+import { autoRepairPlan } from '../../plan/auto-repair';
 import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
 import type { PlanRisk } from '../../common/types/ai.schema';
 import { extractFigmaLinks, resolvePostParseFigmaLinks } from '../../common/utils/extract-figma-links';
@@ -97,6 +98,11 @@ interface PlanQualityViolations {
   advisory: PlanQualityViolation[];
 }
 
+interface ValidatedAttempt {
+  attempt: PlanResult;
+  violations: PlanQualityViolations;
+}
+
 const formatViolations = (violations: { ruleId: string; message: string }[]): string[] =>
   violations.map(v => `[${v.ruleId}] ${v.message}`);
 
@@ -108,11 +114,21 @@ const splitViolations = (violations: PlanQualityViolation[]): PlanQualityViolati
   advisory: violations.filter(v => advisoryRules.includes(v.ruleId)),
 });
 
+const criticalRules = [
+  'search-scope', 'impossible-early-exit', 'pre-implementation-observation', 'phase-ownership',
+  'existence-check-required', 'plan-size-ceiling',
+];
+
+const uniqueRuleIds = (violations: PlanQualityViolation[]): string[] => [
+  ...new Set(violations.map(violation => violation.ruleId)),
+];
+
+const introducedCriticalRuleIds = (before: PlanQualityViolation[], after: PlanQualityViolation[]): string[] => {
+  const existing = new Set(before.map(violation => violation.ruleId));
+  return uniqueRuleIds(after).filter(ruleId => criticalRules.includes(ruleId) && !existing.has(ruleId));
+};
+
 const assertNoCriticalViolations = (violations: PlanQualityViolation[]): void => {
-  const criticalRules = [
-    'search-scope', 'impossible-early-exit', 'pre-implementation-observation', 'phase-ownership',
-    'existence-check-required', 'plan-size-ceiling',
-  ];
   const critical = violations.filter(violation => criticalRules.includes(violation.ruleId));
   if (critical.length) throw createPlanQualityError(critical);
 };
@@ -156,18 +172,104 @@ export class PlanStageService {
 
   private async generateValidatedPlan(ctx: PlanGenerationContext): Promise<PlanResult> {
     const firstAttempt = await this.generatePlanAttempt(ctx);
-    const first = await this.validateAttemptViolations(firstAttempt, ctx);
-    if (first.blocking.length === 0) return this.withAdvisoryRisks(firstAttempt, formatViolations(first.advisory));
+    const { attempt: repaired, violations: first } = await this.validateAndRepair(firstAttempt, ctx);
+    if (first.blocking.length === 0) return this.withAdvisoryRisks(repaired, formatViolations(first.advisory));
     const firstBlocking = formatViolations(first.blocking);
     reportPlanQualityViolations(firstBlocking, 'Plan quality violations (retrying with feedback)');
-    const ruleIds = [...new Set(first.blocking.map(violation => violation.ruleId))].join(',');
-    appendToLogFile('INFO', `plan-stage.quality_first_attempt count=${first.blocking.length} rules=${ruleIds}`, 'plan-stage');
+    const ruleIds = uniqueRuleIds(first.blocking).join(',');
+    appendToLogFile(
+      'INFO', `plan-stage.quality_first_attempt count=${first.blocking.length} rules=${ruleIds}`, 'plan-stage',
+    );
+    return this.retryWithFeedback(ctx, firstAttempt, firstBlocking);
+  }
+
+  private async retryWithFeedback(
+    ctx: PlanGenerationContext, firstAttempt: PlanResult, feedback: string[]
+  ): Promise<PlanResult> {
     const retryCtx = this.continueFirstAttemptSession(ctx, firstAttempt);
-    const retryAttempt = await this.generatePlanAttempt(retryCtx, firstBlocking);
-    const retry = await this.validateAttemptViolations(retryAttempt, ctx);
+    const generatedRetry = await this.generatePlanAttempt(retryCtx, feedback);
+    const { attempt: retryAttempt, violations: retry } = await this.validateAndRepair(generatedRetry, ctx);
     assertNoCriticalViolations(retry.blocking);
     this.logPersistedOutstandingSubAgents(retryAttempt);
     return this.withAdvisoryRisks(retryAttempt, formatViolations([...retry.blocking, ...retry.advisory]));
+  }
+
+  private async validateAndRepair(
+    attempt: PlanResult, ctx: PlanGenerationContext
+  ): Promise<ValidatedAttempt> {
+    const violations = await this.validateAttemptViolations(attempt, ctx);
+    this.logDelegationCount(attempt);
+    this.logOutstandingSubAgents(attempt);
+    return this.repairAttempt(attempt, violations, ctx);
+  }
+
+  private async repairWith(
+    attempt: PlanResult, targets: PlanQualityViolation[], ctx: PlanGenerationContext
+  ): Promise<{ attempt: PlanResult; violations: PlanQualityViolations; repairedRuleIds: string[] } | undefined> {
+    const { plan, repairedRuleIds } = autoRepairPlan({
+      plan: attempt.plan, violations: targets, testInfra: ctx.testInfra,
+    });
+    if (repairedRuleIds.length === 0) return undefined;
+    const repairedAttempt = { ...attempt, plan };
+    const repairedViolations = await this.validateAttemptViolations(repairedAttempt, ctx);
+    return { attempt: repairedAttempt, violations: repairedViolations, repairedRuleIds };
+  }
+
+  private async repairAttempt(
+    attempt: PlanResult, violations: PlanQualityViolations, ctx: PlanGenerationContext
+  ): Promise<ValidatedAttempt> {
+    const combined = await this.repairWith(attempt, violations.blocking, ctx);
+    if (!combined) return { attempt, violations };
+    const introduced = introducedCriticalRuleIds(violations.blocking, combined.violations.blocking);
+    if (introduced.length === 0) return this.logRepaired(combined, combined.repairedRuleIds);
+    const { kept, keptRuleIds, skipped } = combined.repairedRuleIds.length === 1
+      ? { kept: { attempt, violations }, keptRuleIds: [], skipped: combined.repairedRuleIds }
+      : await this.repairRuleByRule({ attempt, violations }, combined.repairedRuleIds, ctx);
+    this.logReverted(introduced, skipped);
+    return this.logRepaired(kept, keptRuleIds);
+  }
+
+  private logReverted(introduced: string[], skipped: string[]): void {
+    const droppedLog = `introduced=${introduced.join(',')} dropped=${skipped.join(',')}`;
+    appendToLogFile('WARN', `plan-stage.auto_repair_reverted ${droppedLog}`, 'plan-stage');
+  }
+
+  private async repairRuleByRule(
+    original: ValidatedAttempt, ruleIds: string[], ctx: PlanGenerationContext
+  ): Promise<{ kept: ValidatedAttempt; keptRuleIds: string[]; skipped: string[] }> {
+    let kept = original;
+    const keptRuleIds: string[] = [];
+    const skipped: string[] = [];
+    for (const ruleId of ruleIds) {
+      const candidate = await this.repairSafely(kept.attempt, original.violations.blocking, ruleId, ctx);
+      if (candidate.outcome === 'rejected') skipped.push(ruleId);
+      if (candidate.outcome !== 'kept') continue;
+      keptRuleIds.push(ruleId);
+      kept = candidate.result;
+    }
+    return { kept, keptRuleIds, skipped };
+  }
+
+  private async repairSafely(
+    attempt: PlanResult, originalBlocking: PlanQualityViolation[], ruleId: string, ctx: PlanGenerationContext
+  ): Promise<
+    { outcome: 'kept'; result: ValidatedAttempt } | { outcome: 'unchanged' } | { outcome: 'rejected' }
+  > {
+    const targets = originalBlocking.filter(violation => violation.ruleId === ruleId);
+    const candidate = await this.repairWith(attempt, targets, ctx);
+    if (!candidate) return { outcome: 'unchanged' };
+    const introduced = introducedCriticalRuleIds(originalBlocking, candidate.violations.blocking);
+    return introduced.length === 0 ? { outcome: 'kept', result: candidate } : { outcome: 'rejected' };
+  }
+
+  private logRepaired(
+    result: ValidatedAttempt, keptRuleIds: string[]
+  ): ValidatedAttempt {
+    if (keptRuleIds.length > 0) {
+      const keptLog = `rules=${keptRuleIds.join(',')} count=${keptRuleIds.length}`;
+      appendToLogFile('INFO', `plan-stage.auto_repaired ${keptLog}`, 'plan-stage');
+    }
+    return { attempt: result.attempt, violations: result.violations };
   }
 
   private continueFirstAttemptSession(ctx: PlanGenerationContext, firstAttempt: PlanResult): PlanGenerationContext {
@@ -546,20 +648,11 @@ export class PlanStageService {
     attempt: PlanResult, ctx: PlanGenerationContext
   ): Promise<PlanQualityViolations> {
     const violations = await this.validatePlanViolations(attempt.plan, ctx);
-    this.logDelegationCount(attempt);
-    this.logOutstandingSubAgents(attempt);
     const delegation = findMissingRiskEvidenceDelegation(attempt.plan.risks, attempt.subAgentDispatches);
     if (delegation) violations.blocking.push(delegation);
     const outstanding = findOutstandingPlanSubAgents(attempt.outstandingSubAgents);
     if (outstanding) violations.blocking.push(outstanding);
     return violations;
-  }
-
-  private logPersistedOutstandingSubAgents(attempt: PlanResult): void {
-    if (!attempt.outstandingSubAgents) return;
-    appendToLogFile(
-      'WARN', `plan.subagents.outstanding-persisted count=${attempt.outstandingSubAgents}`, 'plan-stage',
-    );
   }
 
   private logOutstandingSubAgents(attempt: PlanResult): void {
@@ -569,6 +662,11 @@ export class PlanStageService {
       return;
     }
     appendToLogFile(count > 0 ? 'WARN' : 'INFO', `plan.subagents.outstanding count=${count}`, 'plan-stage');
+  }
+
+  private logPersistedOutstandingSubAgents(attempt: PlanResult): void {
+    if (!attempt.outstandingSubAgents) return;
+    appendToLogFile('WARN', `plan.subagents.outstanding-persisted count=${attempt.outstandingSubAgents}`, 'plan-stage');
   }
 
   private logDelegationCount(attempt: PlanResult): void {

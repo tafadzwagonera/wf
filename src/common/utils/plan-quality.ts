@@ -73,6 +73,12 @@ const RENAME_RULE_ID = 'rename-target-required';
 const NEEDLE_VERB_PATTERN
   = /(?<![\w`/.:-])(?:delet(?:e|es|ed|ing)|drop(?:s|ped|ping)?|remov(?:e|es|ed|ing)|replac(?:e|es|ed|ing)|renam(?:e|es|ed|ing))(?![\w`/.:(-])/gi;
 const shellSafeTermPattern = /^\w[\w.:/@+=,-]*$/;
+
+const buildNeedleSearchCommand = (term: string): string => {
+  if (shellSafeTermPattern.test(term)) return `bash -c '! git grep -I -i -q -F ${term}'`;
+  const escaped = term.replaceAll(/[\\"$`]/g, String.raw`\$&`);
+  return `bash -c '! git grep -I -i -q -F -e "${escaped}"'`;
+};
 const NEEDLE_TARGET_SEPARATOR_PATTERN = /\s(?:to|into|with)\s|→|->/i;
 const passiveSubjectPattern = /`([^`]+)`\s+(?:is|are|was|were|gets|got|has been|have been)\s+$/i;
 const BACKTICKED_TERM_PATTERN = /`([^`]+)`/;
@@ -100,8 +106,8 @@ const needleViolationMessage = (flaggedSteps: FlaggedStep[]): string => {
   const hasUnsafeTerm = distinctTerms.some(term => !shellSafeTermPattern.test(term));
   const safeSuggestions = distinctTerms
     .filter(term => shellSafeTermPattern.test(term))
-    .map(term => `\`bash -c '! git grep -I -i -q -F ${term}'\``);
-  const placeholderSuggestions = hasUnsafeTerm ? ['`bash -c \'! git grep -I -i -q -F -e "<term>"\'`'] : [];
+    .map(term => `\`${buildNeedleSearchCommand(term)}\``);
+  const placeholderSuggestions = hasUnsafeTerm ? [`\`${buildNeedleSearchCommand('<term>')}\``] : [];
   const quotingNote = hasUnsafeTerm ? 'quoting each term for the shell, ' : '';
   return `Removal in ${listFlaggedSteps(flaggedSteps)} but verification.targeted has no negated `
     + String.raw`case-insensitive zero-match command without \b patterns. `
@@ -1113,8 +1119,14 @@ const reportPlanQualityViolations = (violations: string[], header: string): void
 };
 
 export {
+  BACKTICKED_TERM_PATTERN,
+  NEEDLE_TARGET_SEPARATOR_PATTERN,
+  SENTENCE_END_PATTERN,
+  buildNeedleSearchCommand,
   createPlanQualityError,
   formatPlanQualityViolations,
+  isCaseInsensitiveZeroMatchCommand,
+  removedTermsIn,
   reportPlanQualityViolations,
   validatePlanQuality,
   validatePlanQualityWithLookups,
