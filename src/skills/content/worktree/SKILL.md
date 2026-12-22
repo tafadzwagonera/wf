@@ -59,7 +59,7 @@ Run the `wf issue` line yourself only when the invocation carried `--run`; other
 Invoked as `finish <name> [-r repo]`:
 
 ```bash
-sh <skill-dir>/worktree.sh finish <repo> <name>
+sh <skill-dir>/worktree.sh finish <name> -r <repo>
 ```
 
 This moves everything under `~/.wf/<repo>-<name>/` into `~/.wf/<repo>/` (tracker subfolders are merged file by file), rebases `<name>` onto the branch checked out in the main repo, fast-forwards that branch to it (no merge commit), removes the worktree and deletes the branch. It also deletes the criteria copies in `~/.wf/<repo>-<name>-review/`, folds the rest of that folder into `~/.wf/<repo>/`, and removes a leftover `~/Projects/<repo>-<name>-review` worktree. It refuses to run while the worktree or the main checkout has uncommitted changes, and refuses to overwrite an artifact that already exists in `~/.wf/<repo>/`; a review artifact with the same name in both `~/.wf/<repo>-<name>/` and `~/.wf/<repo>-<name>-review/` stops it before anything merges, so remove one copy by hand. On a rebase conflict it stops: resolve it inside the worktree with `git rebase --continue`, rerun the affected tests, then rerun `finish`. After a rebase the branch was tested against an older base, so rerun the tests on the result.
@@ -79,14 +79,16 @@ Invoked as `review [plan-stem|ticket-key] [flags]`. It reviews the commits on th
 Parse the invocation:
 
 - The optional positional `name` is a plan stem or a ticket key, decided the same way `implement` decides between `-c` and `-k`: when `~/.wf/<repo>/<name>.md` exists it is a custom plan and becomes `-c <name>` for the script; otherwise it is a ticket key and becomes `-k <name>`. A custom plan review writes `~/.wf/<repo>-<name>-review/<name>-review.<format>`, the flat path `wf issue -c` and `wf issue:commit` use. A ticket review lets `wf issue:review` review the ticket's open pull requests when it finds any (the branch diff otherwise) and writes wf's own `~/.wf/<repo>-<name>-review/<tracker>/<name>-review.<format>`. With no name, the branch diff is reviewed.
-- The repository to review is the one containing the current directory (`git rev-parse --show-toplevel`), exactly as `wf issue` treats cwd as the anchor. Every `-r` entry is a read-only context repository; pass them after `<repo>` as `-r <ctx1> <ctx2>`. Only when the current directory is not inside a git repository does the first `-r` entry become the repository to review and the rest context.
+- The repository to review is the one containing the current directory (`git rev-parse --show-toplevel`), exactly as `wf issue` treats cwd as the anchor. Every `-r` entry the user gives is a read-only context repository. The script treats the first `-r` value as the repository to review and the rest as context, so when the user gives any `-r` entry, pass the repository to review first: `-r <repo> <ctx1> <ctx2>`. Only when the current directory is not inside a git repository does the first user-given `-r` entry become the repository to review and the rest context.
 - `-b <base-branch>` is the source branch. Default: whichever of the branch `origin/HEAD` points at (when it still exists on the remote), `develop`, `main` and `master` has the fewest commits between its tip and the branch; `origin/<base>` is preferred over a stale local copy. Ask for it when the script reports that it cannot detect one, and pass it explicitly when the branch was cut from a release branch.
 - `-o <output>` names the artifact file, relative to `~/.wf/<repo>-<name>-review/`. Default: `<plan-stem>-review.<format>` for a plan, `review-<branch>-review.<format>` with no name, where `<format>` comes from `-f` (default `md`); with a ticket key there is no default and wf's tracker artifact is reported.
-- Every other flag (`-f/--format`, `--force`, `--criteria`, `--replace-criteria`, `-t/--tracker`, `--skip-verification`, `--sonar`, `--figma`, `--comment`, `--session-id`) is passed to `wf issue:review` unchanged, after `<repo>`.
+- Every other flag (`-f/--format`, `--force`, `--criteria`, `--replace-criteria`, `-t/--tracker`, `--skip-verification`, `--sonar`, `--figma`, `--comment`, `--session-id`) is passed to `wf issue:review` unchanged.
 
 ```bash
-sh <skill-dir>/worktree.sh review [-b <base-branch>] [-c <plan-stem> | -k <ticket-key>] [-o <output>] <repo> [issue:review options...]
+sh <skill-dir>/worktree.sh review [-b <base-branch>] [-c <plan-stem> | -k <ticket-key>] [-o <output>] [-r <repo> [<context-repo>...]] [issue:review options...]
 ```
+
+Flags may come before or after `-r`. A `-r` list ends at the next token that starts with `-`.
 
 The script cuts a detached worktree at `~/Projects/<repo>-<name>-review` (`<name>` is the ticket key, plan stem or branch), a direct child of the repos directory, at the merge-base of the two branches and stages the branch's changes in it. The shared `wf.config.*` beside the repository is already beside the worktree, so nothing is copied for it. It copies the repository's own config files, installs dependencies, runs `wf issue:review -s` with the worktree as the anchor `-r`, removes the worktree (even on failure), and prints `review artifact: <absolute path>` as its last line. The artifact folder `~/.wf/<repo>-<name>-review/` stays until `finish`.
 
@@ -94,6 +96,6 @@ Criteria files: every top-level `*review-criteria.md` in `~/.wf/<repo>/` is copi
 
 The script refuses to start when the repository is on a detached HEAD, on its source branch, has no changes against the source branch, or when the worktree folder already exists from an interrupted run (remove it with the command it prints). When `wf issue:review` fails, the worktree is still removed; report the error output.
 
-Example: `/worktree review WBP-4413 --force -r service-bookingv3` run from `~/Projects/service-leads-v1` becomes `sh <skill-dir>/worktree.sh review -k WBP-4413 service-leads-v1 --force -r service-bookingv3` and reports `~/.wf/service-leads-v1-WBP-4413-review/jira/WBP-4413-review.md`. `/worktree review 2026-11-26-foo` run from `~/Projects/wf`, where `~/.wf/wf/2026-11-26-foo.md` exists, becomes `sh <skill-dir>/worktree.sh review -c 2026-11-26-foo wf` and reports `~/.wf/wf-2026-11-26-foo-review/2026-11-26-foo-review.md`.
+Example: `/worktree review WBP-4413 --force -r service-bookingv3` run from `~/Projects/service-leads-v1` becomes `sh <skill-dir>/worktree.sh review -k WBP-4413 -r service-leads-v1 service-bookingv3 --force` and reports `~/.wf/service-leads-v1-WBP-4413-review/jira/WBP-4413-review.md`. `/worktree review 2026-11-26-foo` run from `~/Projects/wf`, where `~/.wf/wf/2026-11-26-foo.md` exists, becomes `sh <skill-dir>/worktree.sh review -c 2026-11-26-foo -r wf` and reports `~/.wf/wf-2026-11-26-foo-review/2026-11-26-foo-review.md`.
 
 Report the printed absolute path to the user as the file to open; do not paste the review itself. Before reporting done, confirm `git -C <repo> worktree list` shows only the main checkout, no `~/Projects/<repo>-<name>-review` folder remains, and the printed file exists.

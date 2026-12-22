@@ -151,12 +151,12 @@ git add -A && wf issue:commit
 
 # Move ~/.wf/wf-$NAME/ into ~/.wf/wf/ (tracker subfolders are merged), merge $NAME into the
 # repo's checked-out branch, then remove the worktree and the branch
-sh ~/.claude/skills/worktree/worktree.sh finish wf $NAME
+sh ~/.claude/skills/worktree/worktree.sh finish $NAME -r wf
 ```
 
 To run the script as a plain `worktree` command instead of through `sh ~/.claude/skills/worktree/worktree.sh`, run `sh ~/.claude/skills/worktree/worktree.sh link` once. It makes the script executable, creates `/usr/local/bin` when missing, and symlinks the script to `/usr/local/bin/worktree` with `sudo`, so you may be asked for your password. The manual equivalent is `chmod +x ~/Projects/wf/src/skills/content/worktree/worktree.sh`, then `sudo mkdir -p /usr/local/bin`, then `sudo ln -sf ~/Projects/wf/src/skills/content/worktree/worktree.sh /usr/local/bin/worktree`. Remove it with `sudo rm /usr/local/bin/worktree`. After linking, `worktree implement`, `worktree finish` and `worktree review` work from any directory.
 
-`implement` takes `<name>` as its one positional argument and accepts `-a`, `-b` and `-r`/`--repos` before or after it; `-r` defaults to the repository containing the current directory. It prints the `wf issue` command to run next, using `-c` when `~/.wf/<repo>/<name>.md` exists and `-k` otherwise, and `-a` from its own `-a` flag (`feature`, `fix` or `investigate`; anything else is rejected before the worktree is created). `finish` refuses to run while the worktree or the main checkout has uncommitted changes, and refuses to overwrite an artifact that already exists in `~/.wf/<repo>/`. Run `wf issue:commit` inside the worktree before `finish`, because it reads the review artifact from the worktree's own artifact folder. In Claude Code, `/worktree implement <name> -a fix [-r repo] [--run]` runs `implement` (and, with `--run`, the printed `wf issue` command), and `/worktree finish <name> [-r repo]` folds the worktree back; the repository defaults to the one containing the current directory. Codex loads the same skill from `~/.codex/skills/` when asked for it by name.
+`implement` takes `<name>` as its one positional argument and accepts `-a`, `-b` and `-r`/`--repos` before or after it; `-r` defaults to the repository containing the current directory. `finish` takes the same `<name>` and `-r`. `review` takes `-r <repo> [<context-repo>...]`, where the first value is the repository under review and the rest are read-only context repositories, and it passes every flag it does not know to `wf issue:review`. It prints the `wf issue` command to run next, using `-c` when `~/.wf/<repo>/<name>.md` exists and `-k` otherwise, and `-a` from its own `-a` flag (`feature`, `fix` or `investigate`; anything else is rejected before the worktree is created). `finish` refuses to run while the worktree or the main checkout has uncommitted changes, and refuses to overwrite an artifact that already exists in `~/.wf/<repo>/`. Run `wf issue:commit` inside the worktree before `finish`, because it reads the review artifact from the worktree's own artifact folder. In Claude Code, `/worktree implement <name> -a fix [-r repo] [--run]` runs `implement` (and, with `--run`, the printed `wf issue` command), and `/worktree finish <name> [-r repo]` folds the worktree back; the repository defaults to the one containing the current directory. Codex loads the same skill from `~/.codex/skills/` when asked for it by name.
 
 ### Reviewing a Branch in a Throwaway Worktree
 
@@ -201,12 +201,23 @@ Rules the skill applies:
 **Direct script calls**, without the skill:
 
 ```bash
-sh ~/.claude/skills/worktree/worktree.sh review [-b base] [-c plan-stem | -k ticket-key] [-o output] <repo> [issue:review options...]
+sh ~/.claude/skills/worktree/worktree.sh review [-b base] [-c plan-stem | -k ticket-key] [-o output] [-r repo [context-repo...]] [issue:review options...]
 
-sh ~/.claude/skills/worktree/worktree.sh review wf --skip-verification
-sh ~/.claude/skills/worktree/worktree.sh review -k WBP-4413 service-leads-v1 --force -r service-bookingv3
-sh ~/.claude/skills/worktree/worktree.sh review -c $NAME wf
-sh ~/.claude/skills/worktree/worktree.sh review -k PROJ-123 -b develop wf -f json --criteria ~/.wf/<repo>-<name>-review/extra-review-criteria.md
+sh ~/.claude/skills/worktree/worktree.sh review -r wf --skip-verification
+sh ~/.claude/skills/worktree/worktree.sh review -k WBP-4413 -r service-leads-v1 service-bookingv3 --force
+sh ~/.claude/skills/worktree/worktree.sh review -c $NAME -r wf
+sh ~/.claude/skills/worktree/worktree.sh review -k PROJ-123 -b develop -r wf -f json --criteria ~/.wf/<repo>-<name>-review/extra-review-criteria.md
+```
+
+**Branch review with no `-c` or `-k`.** The review is named after the checked-out branch, with each `/` replaced by `-`. Run from inside the repository, it reviews that branch against the `-b` source branch and writes the artifact to `~/.wf/<repo>-<name>-review/review-<name>-review.<format>`. `worktree finish <name> -r <repo>` with the same dashed name then folds that folder into `~/.wf/<repo>/`. It moves only the artifacts, leaves the branch alone, and is optional, because the printed review path is usable as is.
+
+```bash
+# On branch feature/login in ~/Projects/wf
+worktree review -b master
+# review artifact: ~/.wf/wf-feature-login-review/review-feature-login-review.md
+
+worktree finish feature-login -r wf
+# moves the review into ~/.wf/wf/review-feature-login-review.md
 ```
 
 **How it works.** The script cuts a detached worktree at `~/Projects/<repo>-<name>-review` from the merge-base of the two branches and stages the branch's commits in it, so `wf issue:review` sees exactly the branch diff. It copies the repository's `wf.config.*` and `verification.policy.json`, installs dependencies, and runs `wf issue:review -s` with the worktree as the anchor `-r`; a shared base config beside the repository is already beside the worktree. Every top-level `*review-criteria.md` from `~/.wf/<repo>/` is copied into `~/.wf/<repo>-<name>-review/` and listed as `criteria available: <path>`; pass one with an absolute `--criteria` path, because wf resolves a relative one inside the `-review` folder. The worktree is removed on exit, even when the review fails, while the artifact folder stays until `finish`, which deletes the criteria copies and folds the rest into `~/.wf/<repo>/`.

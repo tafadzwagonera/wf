@@ -5,12 +5,13 @@ usage() {
   cat >&2 <<'EOF'
 usage:
   worktree.sh implement <name> [-a <action>] [-b <base-branch>] [-r <repo>]
-  worktree.sh finish <repo> <name>
-  worktree.sh review [-b <base-branch>] [-c <plan-stem> | -k <ticket-key>] [-o <output>] <repo> [issue:review options...]
+  worktree.sh finish <name> [-r <repo>]
+  worktree.sh review [-b <base-branch>] [-c <plan-stem> | -k <ticket-key>] [-o <output>] [-r <repo> [<context-repo>...]] [issue:review options...]
   worktree.sh link
 
 <repo> is a path, or a folder name looked up under $WF_REPOS_DIR, then
-$HOME/Apps, $HOME/Projects, $HOME/apps and $HOME/projects.
+$HOME/Apps, $HOME/Projects, $HOME/apps and $HOME/projects. When -r (or
+--repos) is left out, it is the repository containing the current directory.
 <name> is the plan stem or ticket key the worktree is for. It becomes the
 branch name and the worktree folder suffix.
 
@@ -19,9 +20,8 @@ implement creates <repo-parent>/<repo-name>-<name> as a worktree on a new branch
        creates the wf artifact folder, and installs dependencies. -a is the
        wf action (feature, fix or investigate) filled into the printed
        `wf issue` command; -b is the branch to cut from (default: the branch
-       checked out in <repo>); -r or --repos names the repository (default:
-       the repository containing the current directory). Flags may come
-       before or after <name>.
+       checked out in <repo>); -r or --repos names the repository. Flags may
+       come before or after <name>.
 finish moves the worktree's wf artifacts into the repo's artifact folder,
        rebases the branch onto the branch checked out in <repo>, fast-forwards
        that branch to it, and removes the worktree and branch. Commit inside
@@ -43,8 +43,10 @@ review reviews the commits on the branch checked out in <repo> against its
        is <tracker>/<ticket-key>-review.<format>; -c names a custom plan
        stem, so the artifact is <plan-stem>-review.<format> as `wf issue -c`
        and `wf issue:commit` expect; with neither, -o names the output file
-       (default: review-<branch>-review.<format>). Anything after <repo> is
-       passed to `wf issue:review` unchanged.
+       (default: review-<branch>-review.<format>). The first value after -r
+       is the repository under review; any further values are read-only
+       context repositories passed to `wf issue:review -r`. Every other
+       flag, before or after those, is passed to `wf issue:review` unchanged.
 link   makes this script runnable as `worktree` by symlinking it to
        /usr/local/bin/worktree with sudo, creating the folder when missing.
 EOF
@@ -58,6 +60,7 @@ fail() {
 
 resolve_repo() {
   token="$1"
+  [ -n "$token" ] || token="$(git rev-parse --show-toplevel 2>/dev/null)" || fail "not inside a repository; pass it with -r"
   if [ -d "$token" ]; then
     (cd "$token" && pwd -P)
     return
@@ -156,7 +159,6 @@ implement() {
   done
   [ -n "$name" ] || usage
   assert_known_action "$action"
-  [ -n "$repo_token" ] || repo_token="$(git rev-parse --show-toplevel 2>/dev/null)" || fail "not inside a repository; pass it with -r"
   repo="$(resolve_repo "$repo_token")"
   [ -n "$base" ] || base="$(git -C "$repo" branch --show-current)"
   [ -n "$base" ] || fail "cannot detect the base branch; pass it with -b"
@@ -244,8 +246,18 @@ finish_removed_worktree() {
 }
 
 finish() {
-  repo="$(resolve_repo "$1")"
-  name="$2"
+  repo_token=""
+  name=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -r | --repos) [ $# -ge 2 ] || usage; repo_token="$2"; shift 2 ;;
+      --repos=*) repo_token="${1#--repos=}"; shift ;;
+      -*) usage ;;
+      *) [ -z "$name" ] || usage; name="$1"; shift ;;
+    esac
+  done
+  [ -n "$name" ] || usage
+  repo="$(resolve_repo "$repo_token")"
   worktree="$(dirname "$repo")/$(basename "$repo")-$name"
 
   if [ ! -d "$worktree" ]; then
@@ -397,21 +409,40 @@ review() {
   plan=""
   ticket=""
   output=""
-  while getopts "b:c:k:o:" option; do
-    case "$option" in
-      b) base="$OPTARG" ;;
-      c) plan="$OPTARG" ;;
-      k) ticket="$OPTARG" ;;
-      o) output="$OPTARG" ;;
-      *) usage ;;
+  repo_token=""
+  remaining=$#
+  while [ "$remaining" -gt 0 ]; do
+    token="$1"
+    shift
+    remaining=$((remaining - 1))
+    case "$token" in
+      -b) [ "$remaining" -ge 1 ] || usage; base="$1"; shift; remaining=$((remaining - 1)) ;;
+      -c) [ "$remaining" -ge 1 ] || usage; plan="$1"; shift; remaining=$((remaining - 1)) ;;
+      -k) [ "$remaining" -ge 1 ] || usage; ticket="$1"; shift; remaining=$((remaining - 1)) ;;
+      -o) [ "$remaining" -ge 1 ] || usage; output="$1"; shift; remaining=$((remaining - 1)) ;;
+      -r | --repos | --repos=*)
+        case "$token" in
+          --repos=*) set -- "${token#--repos=}" "$@"; remaining=$((remaining + 1)) ;;
+        esac
+        [ "$remaining" -gt 0 ] || usage
+        case "$1" in -*) usage ;; esac
+        while [ "$remaining" -gt 0 ]; do
+          case "$1" in -*) break ;; esac
+          if [ -z "$repo_token" ]; then
+            repo_token="$1"
+          else
+            set -- "$@" -r "$1"
+          fi
+          shift
+          remaining=$((remaining - 1))
+        done
+        ;;
+      *) set -- "$@" "$token" ;;
     esac
   done
-  shift $((OPTIND - 1))
-  [ $# -ge 1 ] || usage
   [ -z "$plan" ] || [ -z "$ticket" ] || fail "pass either -c <plan-stem> or -k <ticket-key>, not both"
   command -v wf >/dev/null || fail "wf is not on PATH"
-  repo="$(resolve_repo "$1")"
-  shift
+  repo="$(resolve_repo "$repo_token")"
   branch="$(git -C "$repo" branch --show-current)"
   [ -n "$branch" ] || fail "$repo is on a detached HEAD; check out the branch to review"
   [ -n "$base" ] || base="$(detect_source_branch "$repo" "$branch")"
@@ -465,7 +496,7 @@ shift
 case "$command" in
   link) [ $# -eq 0 ] || usage; link_command ;;
   implement) implement "$@" ;;
-  finish) [ $# -eq 2 ] || usage; finish "$@" ;;
+  finish) finish "$@" ;;
   review) review "$@" ;;
   *) usage ;;
 esac
