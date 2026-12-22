@@ -14,7 +14,7 @@ $HOME/Apps, $HOME/Projects, $HOME/apps and $HOME/projects. When -r (or
 --repos) is left out, it is the repository containing the current directory;
 finish uses the main checkout instead, so it also works from inside a worktree.
 <name> is the plan stem or ticket key the worktree is for. It becomes the
-branch name and the worktree folder suffix.
+branch name and the worktree folder suffix, so it must not contain '/' or '..'.
 
 implement creates <repo-parent>/<repo-name>-<name> as a worktree on a new branch
        named <name>, copies wf.config.* and verification.policy.json into it,
@@ -147,6 +147,14 @@ next:
 EOF
 }
 
+assert_safe_name() {
+  label="$1"
+  value="$2"
+  case "$value" in
+    */* | -* | .. | *..*) fail "$label '$value' must not contain '/' or '..' or start with '-'; it becomes a folder and branch name" ;;
+  esac
+}
+
 assert_known_action() {
   case "$1" in
     "" | feature | fix | investigate) ;;
@@ -170,6 +178,7 @@ implement() {
     esac
   done
   [ -n "$name" ] || usage
+  assert_safe_name "name" "$name"
   assert_known_action "$action"
   repo="$(resolve_repo "$repo_token")"
   [ -n "$base" ] || base="$(git -C "$repo" branch --show-current)"
@@ -283,6 +292,7 @@ finish() {
     esac
   done
   [ -n "$name" ] || usage
+  assert_safe_name "name" "$name"
   [ -n "$repo_token" ] || repo_token="$(main_checkout)"
   repo="$(resolve_repo "$repo_token")"
   worktree="$(dirname "$repo")/$(basename "$repo")-$name"
@@ -468,6 +478,11 @@ review() {
     esac
   done
   [ -z "$plan" ] || [ -z "$ticket" ] || fail "pass either -c <plan-stem> or -k <ticket-key>, not both"
+  [ -z "$plan" ] || assert_safe_name "-c" "$plan"
+  [ -z "$ticket" ] || assert_safe_name "-k" "$ticket"
+  case "$output" in
+    */* | *..*) fail "-o must be a plain file name in the artifact folder, without '/' or '..'" ;;
+  esac
   command -v wf >/dev/null || fail "wf is not on PATH"
   repo="$(resolve_repo "$repo_token")"
   branch="$(git -C "$repo" branch --show-current)"
@@ -479,9 +494,6 @@ review() {
   name="${ticket:-${plan:-$(echo "$branch" | tr '/' '-')}}"
   worktree="$(review_worktree_path "$repo" "$name")"
   artifacts="$(wf_home)/$(basename "$worktree")"
-  case "$output" in
-    /*) fail "-o must be a file name relative to the artifact folder, not an absolute path" ;;
-  esac
   [ -n "$output" ] || [ -n "$ticket" ] || output="${plan:-review-$name}-review.$(review_output_extension "$@")"
   assert_worktree_absent "$worktree" "$repo"
   [ -z "$(git -C "$repo" status --porcelain)" ] || echo "note: uncommitted changes in $repo are not part of the review" >&2

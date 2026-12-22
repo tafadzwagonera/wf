@@ -342,6 +342,33 @@ const runUnknownNameScenario = (): void => {
   }
 };
 
+const unsafeNameAttempts: Array<[string, string[]]> = [
+  ['implement with a slash', ['implement', 'feat/x', '-r', 'sample']],
+  ['finish with a slash', ['finish', 'feat/x', '-r', 'sample']],
+  ['review -c with a slash', ['review', '-c', 'feat/x', '-r', 'sample']],
+  ['review -k with a slash', ['review', '-k', 'feat/x', '-r', 'sample']],
+  ['review -o with a parent path', ['review', '-o', '../x.md', '-r', 'sample']],
+  ['review -o with a subfolder', ['review', '-o', 'a/x.md', '-r', 'sample']],
+];
+
+const checkUnsafeNamesRejected = (sandbox: Sandbox): void => {
+  for (const [label, args] of unsafeNameAttempts) {
+    const { status, output } = runScript(sandbox, ...args);
+    check(status !== 0 && /must not contain|must be a plain file name/.test(output), `${label} is rejected`, output);
+  }
+  check(!fs.existsSync(path.join(sandbox.reposDir, 'sample-feat')), 'no stray parent folder is created');
+};
+
+const runUnsafeNameScenario = (): void => {
+  console.log('\nnames that would break folder or branch paths\n');
+  const sandbox = createSandbox(TICKET_KEY);
+  try {
+    checkUnsafeNamesRejected(sandbox);
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true });
+  }
+};
+
 const runReviewFoldScenario = (): void => {
   console.log('\nfinish folds a review folder back\n');
   const sandbox = createSandbox(TICKET_KEY);
@@ -423,6 +450,7 @@ const main = async (): Promise<void> => {
   runRemovedWorktreeScenario();
   runFinishFromWorktreeScenario();
   runUnknownNameScenario();
+  runUnsafeNameScenario();
   runReviewFoldScenario();
   runReviewFoldAfterRemovalScenario();
   runReviewCollisionScenario();

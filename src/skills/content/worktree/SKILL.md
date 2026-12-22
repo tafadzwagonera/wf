@@ -56,7 +56,7 @@ Run the `wf issue` line yourself only when the invocation carried `--run`; other
 
 ## Step 3 — Finish
 
-Invoked as `finish <name> [-r repo]`; <name> is the plan stem or ticket key without the repo prefix, and without `-r` the repo is the main checkout, even when run from inside the worktree:
+Invoked as `finish <name> [-r repo]`; <name> is the plan stem or ticket key without the repo prefix and without `/` or `..`, and without `-r` the repo is the main checkout, even when run from inside the worktree:
 
 ```bash
 sh <skill-dir>/worktree.sh finish <name> -r <repo>
