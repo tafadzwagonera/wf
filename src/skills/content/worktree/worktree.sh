@@ -4,7 +4,7 @@ set -eu
 usage() {
   cat >&2 <<'EOF'
 usage:
-  worktree.sh implement [-a <action>] [-b <base-branch>] <repo> <name>
+  worktree.sh implement <name> [-a <action>] [-b <base-branch>] [-r <repo>]
   worktree.sh finish <repo> <name>
   worktree.sh review [-b <base-branch>] [-c <plan-stem> | -k <ticket-key>] [-o <output>] <repo> [issue:review options...]
   worktree.sh link
@@ -19,7 +19,9 @@ implement creates <repo-parent>/<repo-name>-<name> as a worktree on a new branch
        creates the wf artifact folder, and installs dependencies. -a is the
        wf action (feature, fix or investigate) filled into the printed
        `wf issue` command; -b is the branch to cut from (default: the branch
-       checked out in <repo>).
+       checked out in <repo>); -r or --repos names the repository (default:
+       the repository containing the current directory). Flags may come
+       before or after <name>.
 finish moves the worktree's wf artifacts into the repo's artifact folder,
        rebases the branch onto the branch checked out in <repo>, fast-forwards
        that branch to it, and removes the worktree and branch. Commit inside
@@ -140,18 +142,22 @@ assert_known_action() {
 implement() {
   action=""
   base=""
-  while getopts "a:b:" option; do
-    case "$option" in
-      a) action="$OPTARG" ;;
-      b) base="$OPTARG" ;;
-      *) usage ;;
+  repo_token=""
+  name=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -a) [ $# -ge 2 ] || usage; action="$2"; shift 2 ;;
+      -b) [ $# -ge 2 ] || usage; base="$2"; shift 2 ;;
+      -r | --repos) [ $# -ge 2 ] || usage; repo_token="$2"; shift 2 ;;
+      --repos=*) repo_token="${1#--repos=}"; shift ;;
+      -*) usage ;;
+      *) [ -z "$name" ] || usage; name="$1"; shift ;;
     esac
   done
-  shift $((OPTIND - 1))
-  [ $# -eq 2 ] || usage
+  [ -n "$name" ] || usage
   assert_known_action "$action"
-  repo="$(resolve_repo "$1")"
-  name="$2"
+  [ -n "$repo_token" ] || repo_token="$(git rev-parse --show-toplevel 2>/dev/null)" || fail "not inside a repository; pass it with -r"
+  repo="$(resolve_repo "$repo_token")"
   [ -n "$base" ] || base="$(git -C "$repo" branch --show-current)"
   [ -n "$base" ] || fail "cannot detect the base branch; pass it with -b"
   worktree="$(dirname "$repo")/$(basename "$repo")-$name"

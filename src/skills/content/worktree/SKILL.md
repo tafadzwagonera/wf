@@ -37,10 +37,10 @@ The script needs four things that a bare `git worktree add` does not give you:
 With the parsed arguments and `<skill-dir>` being this skill's base directory:
 
 ```bash
-sh <skill-dir>/worktree.sh implement -a <action> [-b <base-branch>] <repo> <name>
+sh <skill-dir>/worktree.sh implement <name> -a <action> [-b <base-branch>] -r <repo>
 ```
 
-`<repo>` is a path or a folder name under `$WF_REPOS_DIR` or `~/Apps`, `~/Projects`, `~/apps`, `~/projects`. `-a` is the wf action (`feature`, `fix` or `investigate`); the script rejects anything else and leaves `-a <action>` as a placeholder when it is omitted. `-b` defaults to the branch checked out in the main repo. The script prints the exact `wf issue` command to run next; it uses `-c` when the plan file exists and `-k` otherwise.
+`-r` (or `--repos`) is a path or a folder name under `$WF_REPOS_DIR` or `~/Apps`, `~/Projects`, `~/apps`, `~/projects`; it defaults to the repository containing the current directory. `-a` is the wf action (`feature`, `fix` or `investigate`); the script rejects anything else and leaves `-a <action>` as a placeholder when it is omitted. `-b` defaults to the branch checked out in the main repo. The script prints the exact `wf issue` command to run next; it uses `-c` when the plan file exists and `-k` otherwise.
 
 If it warns that `core.hooksPath` is set, clear it once in the main checkout with the command it prints, then rerun `yarn install` (or the detected manager) in the worktree.
 
