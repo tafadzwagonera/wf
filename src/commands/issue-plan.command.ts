@@ -35,11 +35,10 @@ import {
 } from './issue-plan-detect';
 import type { ResolutionAction } from '../agents/interfaces';
 import { FetchStageService } from '../workflows/stages/fetch-stage.service';
-import { PlanStageService } from '../workflows/stages/plan-stage.service';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
 import { detectTestInfra } from '../common/utils/detect-test-infra';
 import type { TestInfraContext, NodeInfra, PlanCorrelationResult } from '../common/types/detection.schema';
-import { reportPlanQualityViolations, validatePlanQuality } from '../plan';
+import { PlanStageService, reportPlanQualityViolations, validatePlanQuality } from '../plan';
 import { detectRepoConventions, type PackageManager } from '../common/utils/detect-repo-conventions';
 import { parseRunnerInvocation } from '../common/utils/verification-commands';
 import { formatPlanCorrelationReport, gatherPlanCorrelation } from '../common/utils/detect-prior-plans';

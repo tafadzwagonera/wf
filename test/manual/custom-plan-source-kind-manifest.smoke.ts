@@ -12,7 +12,7 @@
 
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
-import { PlanStageService } from '../../src/workflows/stages/plan-stage.service';
+import { PlanStageService } from '../../src/plan';
 import {
   buildPlanArtifactManifestPath,
   readPlanArtifactManifest,

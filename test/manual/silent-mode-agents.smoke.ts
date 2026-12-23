@@ -22,7 +22,7 @@ import { PlannerAgent } from '../../src/plan';
 import { ReviewerAgent, ReviewStageService } from '../../src/review';
 import { CommitterAgent } from '../../src/agents/committer.agent';
 import { FetchStageService } from '../../src/workflows/stages/fetch-stage.service';
-import { PlanStageService } from '../../src/workflows/stages/plan-stage.service';
+import { PlanStageService } from '../../src/plan';
 import { CommitStageService } from '../../src/workflows/stages/commit-stage.service';
 import { GitService } from '../../src/integrations/git/git.service';
 import { createReporter, summarise } from './support/reporter';

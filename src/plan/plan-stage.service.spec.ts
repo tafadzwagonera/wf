@@ -1,58 +1,58 @@
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
-import { AiService } from '../../integrations/ai/ai.service';
+import { AiService } from '../integrations/ai/ai.service';
 import {
   InvestigationBlockedError,
   InvestigationService,
   renderReportsSection,
   type InvestigationRun,
-} from '../../investigation';
+} from '../investigation';
 import { PlanStageService } from './plan-stage.service';
-import { StageAgentService } from '../../integrations/ai/stage-agent.service';
-import { knownSkills, registerSkill } from '../../skills/skill-registry';
+import { StageAgentService } from '../integrations/ai/stage-agent.service';
+import { knownSkills, registerSkill } from '../skills/skill-registry';
 import {
   buildPlanArtifactManifest,
   buildPlanArtifactManifestPath,
   buildPlanArtifactFilename,
   hashPlanArtifactSources,
   writePlanArtifactManifest,
-} from '../../common/utils/plan-artifact';
-import { AiProviderError, PlanArtifactNotFoundError, ValidationError } from '../../common/utils/errors';
-import { detectTestInfra } from '../../common/utils/detect-test-infra';
-import { detectRepoConventions } from '../../common/utils/detect-repo-conventions';
-import { gatherPlanCorrelation } from '../../common/utils/detect-prior-plans';
-import { resolvePlanArtifactReference, readPlanArtifactManifest } from '../../common/utils/plan-artifact';
-import { findConfigReadClusters } from '../../common/utils/find-existing-resolvers';
+} from '../common/utils/plan-artifact';
+import { AiProviderError, PlanArtifactNotFoundError, ValidationError } from '../common/utils/errors';
+import { detectTestInfra } from '../common/utils/detect-test-infra';
+import { detectRepoConventions } from '../common/utils/detect-repo-conventions';
+import { gatherPlanCorrelation } from '../common/utils/detect-prior-plans';
+import { resolvePlanArtifactReference, readPlanArtifactManifest } from '../common/utils/plan-artifact';
+import { findConfigReadClusters } from '../common/utils/find-existing-resolvers';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
-import { createTempDir as createManagedTempDir } from '../../common/testing/temp-dir';
-import { CliPresenter } from '../../common/presentation/cli-presenter.service';
-import { PromptService } from '../../common/presentation/prompt.service';
-import { createMockPromptService, resetMockPromptService } from '../../common/testing/prompt-service';
+import { estimatePlanComplexity } from '../common/utils/estimate-plan-complexity';
+import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
+import { PromptService } from '../common/presentation/prompt.service';
+import { createMockPromptService, resetMockPromptService } from '../common/testing/prompt-service';
 
 const mockPromptService = createMockPromptService();
 
-jest.mock('../../common/utils/find-existing-resolvers', () => ({
+jest.mock('../common/utils/find-existing-resolvers', () => ({
   findConfigReadClusters: jest.fn().mockResolvedValue([]),
   findFunctionsByName: jest.fn().mockResolvedValue([]),
 }));
 
-jest.mock('../../common/utils/detect-prior-plans', () => ({
+jest.mock('../common/utils/detect-prior-plans', () => ({
   gatherPlanCorrelation: jest.fn(),
 }));
 
-jest.mock('../../common/utils/detect-test-infra', () => ({
+jest.mock('../common/utils/detect-test-infra', () => ({
   detectTestInfra: jest.fn(),
 }));
 
-jest.mock('../../common/utils/detect-repo-conventions', () => {
-  const actual = jest.requireActual('../../common/utils/detect-repo-conventions');
+jest.mock('../common/utils/detect-repo-conventions', () => {
+  const actual = jest.requireActual('../common/utils/detect-repo-conventions');
   return { ...actual, detectRepoConventions: jest.fn(), detectPackageManager: jest.fn() };
 });
 
-jest.mock('../../common/utils/extract-figma-links', () => ({
+jest.mock('../common/utils/extract-figma-links', () => ({
   searchFigmaLinksForTicket: jest.fn().mockResolvedValue([]),
   extractFigmaLinks: jest.fn().mockReturnValue([]),
   resolvePostParseFigmaLinks: jest.fn().mockResolvedValue([]),
@@ -350,7 +350,7 @@ describe('PlanStageService', () => {
   });
 
   it('demotes a high risk whose cited quote is absent and recomputes complexity', async () => {
-    const logFileWriter = require('../../common/logger/log-file-writer');
+    const logFileWriter = require('../common/logger/log-file-writer');
     const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
     const repoDir = createManagedTempDir('plan-risk-evidence');
     fs.writeFileSync(path.join(repoDir, 'a.ts'), 'const real = 1;\n');
@@ -377,7 +377,7 @@ describe('PlanStageService', () => {
   });
 
   it('verifies evidence cited from a context repository and under the anchor repository name', async () => {
-    jest.spyOn(require('../../common/logger/log-file-writer'), 'appendToLogFile').mockImplementation(() => undefined);
+    jest.spyOn(require('../common/logger/log-file-writer'), 'appendToLogFile').mockImplementation(() => undefined);
     const root = createManagedTempDir('plan-risk-repos');
     const repoDir = path.join(root, 'anchor');
     const contextDir = path.join(root, 'context');
@@ -554,7 +554,7 @@ describe('PlanStageService', () => {
   });
 
   it('records the discarded agent error before falling back', async () => {
-    const logFileWriter = require('../../common/logger/log-file-writer');
+    const logFileWriter = require('../common/logger/log-file-writer');
     const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
 
     const { service, aiService, stageAgentService } = await buildService(true);
@@ -890,7 +890,7 @@ describe('PlanStageService', () => {
     const risks = [{ description: 'First', severity: 'high' }, { description: 'Second', severity: 'low' }];
     const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
     mockGeneratePlan.mockResolvedValue({ plan: { ...mockPlan, risks }, subAgentDispatches: 2 });
-    const logFileWriter = require('../../common/logger/log-file-writer');
+    const logFileWriter = require('../common/logger/log-file-writer');
     const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
 
     await service.generatePlan('Ticket body', { action: 'fix' });
@@ -1091,7 +1091,7 @@ describe('PlanStageService', () => {
 
   it('logs how many violations the first attempt had as a baseline', async () => {
     jest.spyOn(console, 'log').mockImplementation();
-    const logFileWriter = require('../../common/logger/log-file-writer');
+    const logFileWriter = require('../common/logger/log-file-writer');
     const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
     const { service, aiService } = await buildService();
     (aiService.generatePlan as jest.Mock)
@@ -1327,7 +1327,7 @@ describe('PlanStageService', () => {
   });
 
   it('writes Figma links from post-parse prompt into manifest when conventions show a design system', async () => {
-    const { resolvePostParseFigmaLinks } = jest.requireMock('../../common/utils/extract-figma-links');
+    const { resolvePostParseFigmaLinks } = jest.requireMock('../common/utils/extract-figma-links');
     (resolvePostParseFigmaLinks as jest.Mock).mockResolvedValueOnce(['https://figma.com/design/abc123/Card']);
     const { service, aiService } = await buildService();
     const tempDir = createManagedTempDir('plan');
@@ -1388,7 +1388,7 @@ describe('PlanStageService', () => {
   });
 
   it('positions uiDesignScreenshots after figmaLinks in key order', async () => {
-    const { resolvePostParseFigmaLinks } = jest.requireMock('../../common/utils/extract-figma-links');
+    const { resolvePostParseFigmaLinks } = jest.requireMock('../common/utils/extract-figma-links');
     (resolvePostParseFigmaLinks as jest.Mock).mockResolvedValueOnce(['https://figma.com/x']);
     const { service } = await buildService();
     const tempDir = createManagedTempDir('plan-ui-key-order');
@@ -1407,7 +1407,7 @@ describe('PlanStageService', () => {
   });
 
   it('logs warnNoFigmaLinks with reason no-links-found when interactive session returns no links', async () => {
-    const logFileWriter = require('../../common/logger/log-file-writer');
+    const logFileWriter = require('../common/logger/log-file-writer');
     const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
     Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
     Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
@@ -1432,7 +1432,7 @@ describe('PlanStageService', () => {
   });
 
   it('logs warnNoFigmaLinks with reason non-interactive-session when session is non-TTY', async () => {
-    const logFileWriter = require('../../common/logger/log-file-writer');
+    const logFileWriter = require('../common/logger/log-file-writer');
     const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
 
     const { service } = await buildService();
@@ -2171,7 +2171,7 @@ describe('PlanStageService', () => {
   });
 
   describe('skill integration', () => {
-    let savedSkills: Map<string, import('../../skills/skill.types').SkillDefinition>;
+    let savedSkills: Map<string, import('../skills/skill.types').SkillDefinition>;
 
     beforeEach(() => {
       savedSkills = new Map(knownSkills);
@@ -2409,7 +2409,7 @@ describe('PlanStageService', () => {
     const loggedLines = (spy: jest.SpyInstance, level: string): string[] => spy.mock.calls
       .filter(call => call[0] === level)
       .map(call => String(call[1]));
-    const spyOnLog = () => jest.spyOn(require('../../common/logger/log-file-writer'), 'appendToLogFile')
+    const spyOnLog = () => jest.spyOn(require('../common/logger/log-file-writer'), 'appendToLogFile')
       .mockImplementation(() => undefined);
 
     it('does not retry when no sub-agent is outstanding', async () => {
@@ -2468,7 +2468,7 @@ describe('PlanStageService', () => {
       const highRiskPlan = { ...mockPlan, risks: [{ description: 'Risky change', severity: 'high' }] };
       mockGeneratePlan.mockResolvedValueOnce({ plan: highRiskPlan, subAgentDispatches: 0, outstandingSubAgents: 0 })
         .mockResolvedValueOnce({ plan: highRiskPlan, subAgentDispatches: 1, outstandingSubAgents: 0 });
-      jest.spyOn(require('../../common/logger/log-file-writer'), 'appendToLogFile').mockImplementation(() => undefined);
+      jest.spyOn(require('../common/logger/log-file-writer'), 'appendToLogFile').mockImplementation(() => undefined);
 
       await service.generatePlan('Ticket body', { action: 'fix' });
 
@@ -2483,7 +2483,7 @@ describe('PlanStageService', () => {
       const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
       mockGeneratePlan.mockResolvedValueOnce({ plan: mockPlan, ...enoughDispatches, outstandingSubAgents: 2 })
         .mockResolvedValueOnce({ plan: mockPlan, ...enoughDispatches, outstandingSubAgents: 0 });
-      jest.spyOn(require('../../common/logger/log-file-writer'), 'appendToLogFile').mockImplementation(() => undefined);
+      jest.spyOn(require('../common/logger/log-file-writer'), 'appendToLogFile').mockImplementation(() => undefined);
 
       await service.generatePlan('Ticket body', { action: 'fix' });
 
@@ -2614,7 +2614,7 @@ describe('PlanStageService', () => {
 
     const spyOnLog = () => {
       jest.spyOn(console, 'log').mockImplementation();
-      const logFileWriter = require('../../common/logger/log-file-writer');
+      const logFileWriter = require('../common/logger/log-file-writer');
       return jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
     };
 
@@ -2861,7 +2861,7 @@ describe('PlanStageService', () => {
     const loggedLines = (appendSpy: jest.SpyInstance): string[] => appendSpy.mock.calls.map(call => call[1] as string);
 
     const spyOnLog = () => {
-      const logFileWriter = require('../../common/logger/log-file-writer');
+      const logFileWriter = require('../common/logger/log-file-writer');
       return jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
     };
 

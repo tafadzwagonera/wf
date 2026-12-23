@@ -108,17 +108,6 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/workflows/stages/plan-stage.service.ts'],
-    rules: {
-      'no-restricted-imports': ['error', {
-        paths: [{
-          name: '../../plan',
-          message: 'Import plan leaf files here: the plan barrel loads planner.agent, which loads this file. Removed when 3a4 moves this file into src/plan.',
-        }],
-      }],
-    },
-  },
-  {
     files: ['src/review/review-stage.service.ts', 'src/agents/interfaces.ts'],
     rules: {
       'no-restricted-imports': ['error', {

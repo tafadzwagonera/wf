@@ -3,7 +3,7 @@ import { AIModule } from '../../integrations/ai/ai.module';
 import { IssueTrackerModule } from '../../integrations/issue-trackers/issue-tracker.module';
 import { InvestigationModule } from '../../investigation';
 import { FetchStageService } from './fetch-stage.service';
-import { PlanStageService } from './plan-stage.service';
+import { PlanStageService } from '../../plan';
 import { ModelApprovalService, ReviewStageService } from '../../review';
 import { ReviewResolutionDecisionService } from '../../autopilot/resolution-decision.service';
 import { CommitStageService } from './commit-stage.service';

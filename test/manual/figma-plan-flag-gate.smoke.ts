@@ -9,7 +9,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { AppModule } from '../../src/app.module';
-import { PlanStageService } from '../../src/workflows/stages/plan-stage.service';
+import { PlanStageService } from '../../src/plan';
 import {
   buildPlanArtifactManifestPath,
   readPlanArtifactManifest,

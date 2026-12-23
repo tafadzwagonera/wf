@@ -6,8 +6,8 @@ The plan and review stages ask the model to return a JSON object, but the raw re
 
 ```bash
 ## Call Stack: generatePlan(ticket) — Plan Stage
-generatePlan(ticketContent, options)                                                     // plan-stage.service.ts:91
-  └── generatePlanAttempt(ctx, feedback?)                                                // plan-stage.service.ts:546
+generatePlan(ticketContent, options)                                                     // plan-stage.service.ts:166
+  └── generatePlanAttempt(ctx, feedback?)                                                // plan-stage.service.ts:890
         └── aiService.generatePlan(action, issueContent, context)                        // ai.service.ts:1100
               └── retryOnUnusableResponse(executePlanPrompt, requirePlanJsonContent, limit)
                     └── parsePlanResponse(response)                                      // ai.service.ts:1361
@@ -24,7 +24,7 @@ generatePlan(ticketContent, options)                                            
                                       └── extractFirstJsonObject(trimmed)                // ai.service.ts:273 (fallback over untrimmed text)
 
 ## Parse-error recovery branch (plan)
-plan-stage.service.ts:127 recoverPlanFromParseError(error, sessionId)
+plan-stage.service.ts:353 recoverPlanFromParseError(error, sessionId)
   └── aiService.validatePlanJson(error.details.response)                                 // ai.service.ts:1425
         └── parsePlanValidationContent(content)                                          // ai.service.ts:1444
               └── parseJsonResponse(...) → buildJsonCandidates(...)                      // same chain as above

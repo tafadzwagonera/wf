@@ -24,7 +24,7 @@ import { ConfigService } from '@nestjs/config';
 import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
 import { initializeWfConfig } from '../../src/config/wf-config-loader';
-import { PlanStageService } from '../../src/workflows/stages/plan-stage.service';
+import { PlanStageService } from '../../src/plan';
 import { ClaudeCliAdapter } from '../../src/integrations/ai/adapters/claude-cli.adapter';
 import { STALL_THRESHOLD } from '../../src/integrations/ai/adapters/verification-report';
 import { createReporter, summarise } from './support/reporter';

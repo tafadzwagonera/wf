@@ -2,13 +2,13 @@ import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { colors } from '../../common/presentation/theme';
-import { CliPresenter } from '../../common/presentation/cli-presenter.service';
-import { AiService, ResolutionPlan } from '../../integrations/ai/ai.service';
-import { StageAgentService } from '../../integrations/ai/stage-agent.service';
-import { resolveSkills, collectQualityRules, splitSkillsByLoaded, logSkippedSkill } from '../../skills';
-import type { SkillQualityRule } from '../../skills/skill.types';
-import type { ProviderSessionIdCallback } from '../../common/types/agent.schema';
+import { colors } from '../common/presentation/theme';
+import { CliPresenter } from '../common/presentation/cli-presenter.service';
+import { AiService, ResolutionPlan } from '../integrations/ai/ai.service';
+import { StageAgentService } from '../integrations/ai/stage-agent.service';
+import { resolveSkills, collectQualityRules, splitSkillsByLoaded, logSkippedSkill } from '../skills';
+import type { SkillQualityRule } from '../skills/skill.types';
+import type { ProviderSessionIdCallback } from '../common/types/agent.schema';
 import {
   buildPlanArtifactFilename,
   buildPlanArtifactManifest,
@@ -16,37 +16,37 @@ import {
   hashPlanArtifactSources,
   resolvePlanArtifactReference,
   writePlanArtifactManifest,
-} from '../../common/utils/plan-artifact';
-import { buildMultiRepoFileReader } from '../../common/utils/build-repo-file-reader';
-import { autoRepairPlan } from '../../plan/auto-repair';
-import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
-import type { PlanRisk } from '../../common/types/ai.schema';
-import { extractFigmaLinks, resolvePostParseFigmaLinks } from '../../common/utils/extract-figma-links';
-import { PlanArtifact, PlannerOptions, ResolutionAction, ResolutionHistory, TicketArtifact } from '../../agents/interfaces';
-import { AiProviderError, AppError, isAiProviderErrorLike, PlanArtifactNotFoundError, ValidationError, WorkflowParseError } from '../../common/utils/errors';
-import { appendToLogFile } from '../../common/logger/log-file-writer';
-import { detectTestInfra, type TestInfraContext } from '../../common/utils/detect-test-infra';
-import { detectPackageManager, detectRepoConventions } from '../../common/utils/detect-repo-conventions';
+} from '../common/utils/plan-artifact';
+import { buildMultiRepoFileReader } from '../common/utils/build-repo-file-reader';
+import { autoRepairPlan } from './auto-repair';
+import { estimatePlanComplexity } from '../common/utils/estimate-plan-complexity';
+import type { PlanRisk } from '../common/types/ai.schema';
+import { extractFigmaLinks, resolvePostParseFigmaLinks } from '../common/utils/extract-figma-links';
+import { PlanArtifact, PlannerOptions, ResolutionAction, ResolutionHistory, TicketArtifact } from '../agents/interfaces';
+import { AiProviderError, AppError, isAiProviderErrorLike, PlanArtifactNotFoundError, ValidationError, WorkflowParseError } from '../common/utils/errors';
+import { appendToLogFile } from '../common/logger/log-file-writer';
+import { detectTestInfra, type TestInfraContext } from '../common/utils/detect-test-infra';
+import { detectPackageManager, detectRepoConventions } from '../common/utils/detect-repo-conventions';
 import {
   createPlanQualityError,
   reportPlanQualityViolations,
   validatePlanQualityWithLookups,
   type PlanQualityViolation,
-} from '../../plan/plan-quality';
-import { DUPLICATE_RESOLVER_RULE_ID } from '../../plan/plan-quality-duplicate-resolver';
-import { verifyPlanRiskEvidence } from '../../plan/verify-plan-risk-evidence';
+} from './plan-quality';
+import { DUPLICATE_RESOLVER_RULE_ID } from './plan-quality-duplicate-resolver';
+import { verifyPlanRiskEvidence } from './verify-plan-risk-evidence';
 import type { RepoConventionsContext,
   PriorPlanContext,
   PlanCorrelationResult,
   CrossRepoContext
-} from '../../common/types/detection.schema';
-import type { ReuseCandidateContext } from '../../common/utils/detect-reuse-candidates';
-import { gatherPlanCorrelation } from '../../common/utils/detect-prior-plans';
-import { executeAsyncWithCatch } from '../../common/utils/execute-with-catch';
-import { PromptService } from '../../common/presentation/prompt.service';
-import { resolveDelegationMode } from '../../common/types/investigation.types';
-import { resolveDefaultStageBackend } from '../../config/stage-backend-defaults';
-import { resolutionHistoryGuidance } from '../../integrations/ai/prompt-fragments';
+} from '../common/types/detection.schema';
+import type { ReuseCandidateContext } from '../common/utils/detect-reuse-candidates';
+import { gatherPlanCorrelation } from '../common/utils/detect-prior-plans';
+import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
+import { PromptService } from '../common/presentation/prompt.service';
+import { resolveDelegationMode } from '../common/types/investigation.types';
+import { resolveDefaultStageBackend } from '../config/stage-backend-defaults';
+import { resolutionHistoryGuidance } from '../integrations/ai/prompt-fragments';
 import {
   blockUnbackedFindings,
   buildPlanProfile,
@@ -54,10 +54,10 @@ import {
   InvestigationService,
   renderReportsSection,
   type InvestigationRun,
-} from '../../investigation';
+} from '../investigation';
 import {
   findMissingRiskEvidenceDelegation, findOutstandingPlanSubAgents, requiredPlanDispatches, withDelegationReminder,
-} from '../../plan/risk-evidence-delegation';
+} from './risk-evidence-delegation';
 
 type PlanResult = {
   plan: ResolutionPlan; sessionId?: string; modelUsed?: string; planCorrelation?: PlanCorrelationResult;

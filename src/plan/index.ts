@@ -28,4 +28,5 @@ export {
   requiredReviewDispatches,
   withDelegationReminder,
 } from './risk-evidence-delegation';
+export { PlanStageService } from './plan-stage.service';
 export { PlannerAgent } from './planner.agent';

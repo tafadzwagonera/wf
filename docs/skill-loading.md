@@ -59,17 +59,18 @@ The plan stage consumes skills twice — SKILL.md text goes into the prompt, and
 
 ```
 ## Call Stack: wf issue:plan
-PlanStageService.generatePlan()                                                  // plan-stage.service.ts:91
-  ├── buildPlanContext()                                                         // plan-stage.service.ts:407
-  │     ├── configService.get('stages.plan.skills') ?? []                        // plan-stage.service.ts:413
-  │     ├── resolveSkills(skillIds, { interactive, stage: 'plan' })              // plan-stage.service.ts:415
-  │     └── collectQualityRules(skills)                                          // plan-stage.service.ts:417
+PlanStageService.generatePlan()                                                  // plan-stage.service.ts:166
+  ├── buildPlanContext()                                                         // plan-stage.service.ts:664
+  │     └── resolveSkillRulesForPlan()                                           // plan-stage.service.ts:559
+  │           ├── configService.get('stages.plan.skills') ?? []                  // plan-stage.service.ts:560
+  │           ├── resolveSkills(skillIds, { interactive, stage: 'plan' })        // plan-stage.service.ts:562
+  │           └── collectQualityRules(skills)                                    // plan-stage.service.ts:565
   ├── AiService.generatePlan()                                                   // ai.service.ts:1106
   │     └── buildPlanPromptBody()                                                // ai.service.ts:692
   │           ├── buildSkillPromptFragment(skillNames, 'ai-service', ...)        // ai.service.ts:700
   │           └── assemblePlanPrompt(..., skillFragment)                         // ai.service.ts:661-669
-  └── validatePlanViolations(plan, ctx)                                          // plan-stage.service.ts:421
-        └── detectSkillViolations: skillRules.flatMap(rule => rule.validate(plan))  // plan-quality.ts:453
+  └── validatePlanViolations(plan, ctx)                                          // plan-stage.service.ts:739
+        └── detectSkillViolations: skillRules.flatMap(rule => rule.validate(plan))  // plan-quality.ts:604
 ```
 
 The implement stage resolves once, then fans out per backend:
