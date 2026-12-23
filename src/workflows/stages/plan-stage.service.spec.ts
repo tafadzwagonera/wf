@@ -1,6 +1,13 @@
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { AiService } from '../../integrations/ai/ai.service';
+import {
+  INVESTIGATION_CONCURRENCY,
+  InvestigationBlockedError,
+  InvestigationService,
+  renderReportsSection,
+  type InvestigationRun,
+} from '../../investigation';
 import { PlanStageService } from './plan-stage.service';
 import { StageAgentService } from '../../integrations/ai/stage-agent.service';
 import { knownSkills, registerSkill } from '../../skills/skill-registry';
@@ -79,11 +86,17 @@ describe('PlanStageService', () => {
     risks: [{ description: 'Regression in login flow', severity: 'low' }],
   };
 
-  const buildService = async (agentEnabled: boolean = false) => {
+  const investigationRun: InvestigationRun = {
+    claims: [{ id: 'C1', kind: 'risk', statement: 'login may regress', files: [], steps: [] }],
+    reports: [{ id: 'R1', claimId: 'C1', verdict: 'confirmed', summary: 'confirmed by caller', evidence: [] }],
+  };
+
+  const buildService = async (agentEnabled: boolean = false, planStageConfig?: Record<string, unknown>) => {
     const module = await Test.createTestingModule({
       providers: [
         { provide: PromptService, useValue: mockPromptService },
         PlanStageService,
+        { provide: InvestigationService, useValue: { run: jest.fn().mockResolvedValue(investigationRun) } },
         {
           provide: AiService,
           useValue: {
@@ -101,13 +114,20 @@ describe('PlanStageService', () => {
         },
         {
           provide: ConfigService,
-          useValue: { get: jest.fn().mockReturnValue(undefined) },
+          useValue: {
+            get: jest.fn((key: string) => {
+              if (key === 'stages.plan') return planStageConfig;
+              if (key === 'stages.plan.backend') return planStageConfig?.backend;
+              return undefined;
+            }),
+          },
         },
         { provide: CliPresenter, useValue: { note: jest.fn(), outcome: jest.fn() } },
       ],
     }).compile();
 
     return {
+      investigationService: module.get<jest.Mocked<InvestigationService>>(InvestigationService),
       presenter: module.get<jest.Mocked<CliPresenter>>(CliPresenter),
       service: module.get(PlanStageService),
       aiService: module.get(AiService),
@@ -2167,6 +2187,7 @@ describe('PlanStageService', () => {
         providers: [
           { provide: PromptService, useValue: mockPromptService },
           PlanStageService,
+          { provide: InvestigationService, useValue: { run: jest.fn() } },
           {
             provide: AiService,
             useValue: { generatePlan: jest.fn().mockResolvedValue(mockPlan) },
@@ -2210,6 +2231,7 @@ describe('PlanStageService', () => {
         providers: [
           { provide: PromptService, useValue: mockPromptService },
           PlanStageService,
+          { provide: InvestigationService, useValue: { run: jest.fn() } },
           {
             provide: AiService,
             useValue: { generatePlan: jest.fn() },
@@ -2820,6 +2842,191 @@ describe('PlanStageService', () => {
         .toHaveLength(2);
       const feedback = (aiService.generatePlan as jest.Mock).mock.calls[1][2].planQualityFeedback as string[];
       expect(feedback.some(line => line.includes('verification-allowlist'))).toBe(true);
+    });
+  });
+  describe('code delegation', () => {
+    const codeConfig = { delegation: 'code' };
+    const backedPlan = {
+      ...mockPlan,
+      risks: [{
+        description: 'Regression in login flow',
+        severity: 'low',
+        evidence: [{ file: 'src/auth/callback.ts', line: 1, quote: 'x', note: '[R1] confirmed by caller' }],
+      }],
+    };
+
+    const loggedLines = (appendSpy: jest.SpyInstance): string[] => appendSpy.mock.calls.map(call => call[1] as string);
+
+    const spyOnLog = () => {
+      const logFileWriter = require('../../common/logger/log-file-writer');
+      return jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+    };
+
+    it('investigates once and passes the profile, input and target even when the quality loop retries', async () => {
+      const appendSpy = spyOnLog();
+      const { service, investigationService, stageAgentService } = await buildService(true, codeConfig);
+      (stageAgentService.generatePlan as jest.Mock)
+        .mockResolvedValueOnce({ plan: mockPlan })
+        .mockResolvedValueOnce({ plan: backedPlan });
+
+      await service.generatePlan('Ticket body', { action: 'feature', repoDir: process.cwd() });
+
+      expect(investigationService.run).toHaveBeenCalledTimes(1);
+      expect(stageAgentService.generatePlan).toHaveBeenCalledTimes(2);
+      const [runOptions] = (investigationService.run as jest.Mock).mock.calls[0];
+      expect(runOptions.profile.stage).toBe('plan');
+      expect(runOptions.input).toContain('Ticket body');
+      expect(runOptions.target).toEqual({ backend: 'agent' });
+      expect(runOptions.repoDir).toBe(process.cwd());
+      expect(runOptions.concurrency).toBe(INVESTIGATION_CONCURRENCY);
+      expect(runOptions.logContext).toBe('plan-stage');
+      expect(loggedLines(appendSpy)).toContain('plan.delegation.gated mode=code');
+    });
+
+    it('uses the configured backend for the investigation target', async () => {
+      const { service, investigationService, stageAgentService } = await buildService(
+        true, { ...codeConfig, backend: 'cli' },
+      );
+      (stageAgentService.generatePlan as jest.Mock).mockResolvedValue({ plan: backedPlan });
+
+      await service.generatePlan('Ticket body', { action: 'feature' });
+
+      expect(investigationService.run).toHaveBeenCalledTimes(1);
+      expect((investigationService.run as jest.Mock).mock.calls[0][0].target).toEqual({ backend: 'cli' });
+    });
+
+    it('builds the profile from an empty history when none is given', async () => {
+      const { service, investigationService, stageAgentService } = await buildService(true, codeConfig);
+      (stageAgentService.generatePlan as jest.Mock).mockResolvedValue({ plan: backedPlan });
+
+      await service.generatePlan('Ticket body', { action: 'fix' });
+
+      expect(investigationService.run).toHaveBeenCalledTimes(1);
+      const [runOptions] = (investigationService.run as jest.Mock).mock.calls[0];
+      expect(runOptions.profile.fixed.map((fixed: { id: string }) => fixed.id)).toEqual(['callers', 'tests', 'reuse']);
+    });
+
+    it('hands the delegation mode and rendered reports to the agent plan call', async () => {
+      const { service, stageAgentService } = await buildService(true, codeConfig);
+      (stageAgentService.generatePlan as jest.Mock).mockResolvedValue({ plan: backedPlan });
+
+      await service.generatePlan('Ticket body', { action: 'feature' });
+
+      expect(stageAgentService.generatePlan).toHaveBeenCalledTimes(1);
+      const [params] = (stageAgentService.generatePlan as jest.Mock).mock.calls[0];
+      expect(params.delegation).toBe('code');
+      expect(params.investigationReports).toBe(renderReportsSection(investigationRun));
+    });
+
+    it('skips the dispatch-count checks when no sub-agent was dispatched', async () => {
+      const { service, stageAgentService } = await buildService(true, codeConfig);
+      const mediumPlan = {
+        ...backedPlan,
+        risks: [{ ...backedPlan.risks[0], severity: 'medium', risk: 0.4 }],
+      };
+      (stageAgentService.generatePlan as jest.Mock)
+        .mockResolvedValue({ plan: mediumPlan, subAgentDispatches: 0, outstandingSubAgents: 1 });
+
+      const result = await service.generatePlan('Ticket body', { action: 'feature' });
+
+      expect(stageAgentService.generatePlan).toHaveBeenCalledTimes(1);
+      const descriptions = (result.plan.risks ?? []).map(risk => risk.description).join('\n');
+      expect(descriptions).not.toContain('risk-evidence-delegation-required');
+      expect(descriptions).not.toContain('plan-outstanding-subagents');
+    });
+
+    it('accepts a risk that cites a report', async () => {
+      const { service, stageAgentService } = await buildService(true, codeConfig);
+      (stageAgentService.generatePlan as jest.Mock).mockResolvedValue({ plan: backedPlan });
+
+      await service.generatePlan('Ticket body', { action: 'feature' });
+
+      expect(stageAgentService.generatePlan).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries once with report-backing feedback when a risk is unbacked', async () => {
+      const { service, stageAgentService } = await buildService(true, codeConfig);
+      (stageAgentService.generatePlan as jest.Mock)
+        .mockResolvedValueOnce({ plan: mockPlan, sessionId: 'first' })
+        .mockResolvedValueOnce({ plan: backedPlan });
+
+      await service.generatePlan('Ticket body', { action: 'feature' });
+
+      expect(stageAgentService.generatePlan).toHaveBeenCalledTimes(2);
+      const [retryParams] = (stageAgentService.generatePlan as jest.Mock).mock.calls[1];
+      expect(retryParams.planQualityFeedback).toEqual([
+        expect.stringContaining('[report-backing] finding 1: Regression in login flow'),
+      ]);
+    });
+
+    it('throws InvestigationBlockedError when the retry is still unbacked', async () => {
+      const appendSpy = spyOnLog();
+      const { service, stageAgentService } = await buildService(true, codeConfig);
+      (stageAgentService.generatePlan as jest.Mock).mockResolvedValue({ plan: mockPlan });
+
+      const outcome = service.generatePlan('Ticket body', { action: 'feature' });
+
+      await expect(outcome).rejects.toBeInstanceOf(InvestigationBlockedError);
+      await expect(outcome).rejects.toThrow('Blocked: 1 finding(s) not backed by an investigation report');
+      expect(stageAgentService.generatePlan).toHaveBeenCalledTimes(2);
+      expect(loggedLines(appendSpy)).toContain('investigation.blocked stage=plan unbacked=finding 1');
+    });
+
+    it('passes the rendered reports to the fallback completion after an agent parse failure', async () => {
+      const { service, aiService, stageAgentService } = await buildService(true, codeConfig);
+      const error = new AiProviderError('Failed to parse resolution plan from agent response', {
+        response: 'prose', sessionId: 'fallback-session',
+      }, true, 'parse');
+      (stageAgentService.generatePlan as jest.Mock).mockRejectedValueOnce(error);
+      (aiService.validatePlanJson as jest.Mock).mockRejectedValueOnce(new Error('Repair failed'));
+      (aiService.generatePlan as jest.Mock).mockResolvedValueOnce(backedPlan);
+
+      await service.generatePlan('Ticket body', { action: 'feature' });
+
+      expect((aiService.generatePlan as jest.Mock).mock.calls[0][2]).toEqual(
+        expect.objectContaining({ investigationReports: renderReportsSection(investigationRun) }),
+      );
+    });
+
+    it('puts the fix context in the investigation input', async () => {
+      const { service, investigationService, stageAgentService } = await buildService(true, codeConfig);
+      (stageAgentService.generatePlan as jest.Mock).mockResolvedValue({ plan: backedPlan });
+      const resolutionHistory = {
+        repeatedIssues: [{ severity: 'warning' as const, message: 'Null check missing', file: 'src/a.ts', line: 7 }],
+      };
+
+      await service.generatePlan('Ticket body', { action: 'fix', resolutionHistory });
+
+      const [runOptions] = (investigationService.run as jest.Mock).mock.calls[0];
+      expect(runOptions.input).toContain('Ticket body');
+      expect(runOptions.input).toContain('src/a.ts:7 — Null check missing');
+    });
+
+    it('ignores code delegation when the plan stage is not agent-enabled', async () => {
+      const appendSpy = spyOnLog();
+      const { service, aiService, investigationService, stageAgentService } = await buildService(false, codeConfig);
+
+      await service.generatePlan('Ticket body', { action: 'feature' });
+
+      expect(aiService.generatePlan).toHaveBeenCalledTimes(1);
+      const [action, content, context] = (aiService.generatePlan as jest.Mock).mock.calls[0];
+      expect(action).toBe('feature');
+      expect(content).toBe('Ticket body');
+      expect(context).not.toHaveProperty('delegation');
+      expect(investigationService.run).not.toHaveBeenCalled();
+      expect(stageAgentService.generatePlan).not.toHaveBeenCalled();
+      expect(loggedLines(appendSpy)).toContain('plan.delegation.ignored reason=standard-backend');
+    });
+
+    it('does not investigate in model mode', async () => {
+      const { service, investigationService, stageAgentService } = await buildService(true, { delegation: 'model' });
+
+      await service.generatePlan('Ticket body', { action: 'feature' });
+
+      expect(investigationService.run).not.toHaveBeenCalled();
+      const [params] = (stageAgentService.generatePlan as jest.Mock).mock.calls[0];
+      expect(params.delegation).toBeUndefined();
+      expect(params.investigationReports).toBeUndefined();
     });
   });
 });

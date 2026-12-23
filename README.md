@@ -85,6 +85,7 @@ declare global {
 
 - [Release](docs/release.md) — release types, binary installation, and publishing a release
 - [Configuration](docs/configuration.md) — `wf.config.*` quick setup, stage options, timeouts, verification, tokens, and config examples
+- [Stage delegation](docs/configuration.md#delegation) — `delegation: code` for the plan and review stages, where wf runs the investigation and the model must cite its reports
 - [Commands](docs/commands.md) — every `wf issue:*` command, its flags, agent backends, and the Bitbucket repository commands
 
 **Design decisions**

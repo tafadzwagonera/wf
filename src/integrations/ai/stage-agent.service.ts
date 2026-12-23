@@ -27,6 +27,7 @@ import { loadAiContextConfig } from './adapters/load-ai-context-config';
 import { discoverDirAgentConfigs } from './adapters/discover-dir-agent-configs';
 import type { ResolutionHistory } from '../../common/types/agent.schema';
 import type { DelegationMode } from '../../common/types/investigation.types';
+import { buildCodeDelegatedReviewPrompt } from './code-delegation-prompt';
 import { JSON_OUTPUT_RULES } from './json-output-rules';
 import {
   buildPlanTestConventionsBlock,
@@ -644,6 +645,8 @@ type ReviewCodeOpts = {
   contextRepoDirs?: string[];
   onProviderSessionId?: ProviderSessionIdCallback;
   deferEpilogue?: boolean;
+  delegation?: DelegationMode;
+  investigationReports?: string;
 };
 
 type ReviewEpilogueRequest = {
@@ -674,6 +677,8 @@ type StagePromptParams = {
 };
 
 type StageGeneratePlanParams = GeneratePlanParams & {
+  delegation?: DelegationMode;
+  investigationReports?: string;
   onProgress?: StageProgressCallback;
   priorStageSummary?: string;
   resumeProviderSessionId?: string;
@@ -796,14 +801,29 @@ const resolvePlanBackendMeta = (key: string | undefined): { backend: string | nu
   return { backend: 'anthropic-agent', color: colors.cyan };
 };
 
+const buildStageReviewPrompt = ({ diff, guidelines, opts }: {
+  diff: string; guidelines: string[]; opts?: ReviewCodeOpts;
+}): string => opts?.delegation === 'code'
+  ? buildCodeDelegatedReviewPrompt({
+      diff, guidelines, figmaContextSection: opts.figmaContextSection,
+      investigationReports: opts.investigationReports ?? '',
+    })
+  : buildReviewPrompt({ diff, guidelines, figmaContextSection: opts?.figmaContextSection });
+
+const pickPlanDelegation = (
+  params: Pick<StageGeneratePlanParams, 'delegation' | 'investigationReports'>,
+): Pick<PlanPromptBodyOpts, 'delegation' | 'investigationReports'> => ({
+  delegation: params.delegation, investigationReports: params.investigationReports,
+});
+
 const resolvePlanPromptOpts = (
-  params: GeneratePlanParams, backend: string | null, color: (s: string) => string,
+  params: StageGeneratePlanParams, backend: string | null, color: (s: string) => string,
 ): PlanPromptBodyOpts => {
   const packageManager: PackageManager = params.conventions?.packageManager ?? 'npm';
   return {
     action: params.action, issueContent: params.issueContent, ticketKey: params.ticketKey,
     affectedRepositories: params.affectedRepositories, resolutionHistory: params.resolutionHistory,
-    repoExample: resolveStagePromptRepoExample(params.affectedRepositories),
+    repoExample: resolveStagePromptRepoExample(params.affectedRepositories), ...pickPlanDelegation(params),
     retryFeedbackBlock: buildRetryFeedbackBlock(params.planQualityFeedback),
     discoveryBlock: buildPlanDiscoveryBlock(params),
     testInfraSection: params.testInfra ? formatTestInfraPromptSection(params.testInfra, packageManager) : '',
@@ -813,13 +833,15 @@ const resolvePlanPromptOpts = (
 };
 
 const buildStagePlanPrompt = async (
-  params: GeneratePlanParams, configService: ConfigService,
+  params: StageGeneratePlanParams, configService: ConfigService,
 ): Promise<string> => {
   const { backend, color } = resolvePlanBackendMeta(configService.get<string>('stages.plan.backend'));
   return buildPlanPromptBody(resolvePlanPromptOpts(params, backend, color));
 };
 
 type PlanPromptBodyOpts = {
+  delegation?: DelegationMode;
+  investigationReports?: string;
   action: string;
   affectedRepositories?: string[];
   backend: string | null;
@@ -851,7 +873,7 @@ Create a detailed resolution plan with:
 ${planStepPrinciples}
 ${planFileListingInstructions}`;
 
-const buildPlanOutputSection = (opts: PlanPromptBodyOpts): string => `${planDelegationOutputCheck}
+const buildPlanOutputSection = (opts: PlanPromptBodyOpts): string => `${opts.delegation === 'code' ? '' : planDelegationOutputCheck}
 
 Return ONLY a valid JSON object. Reference:
 ${buildPlanReferenceExample(opts.action, opts.repoExample, opts.packageManager)}
@@ -864,6 +886,15 @@ const buildPlanSkillFragment = async (opts: PlanPromptBodyOpts): Promise<string>
   ? await buildSkillPromptFragment(opts.skillNames, opts.backend, opts.color)
   : '';
 
+const buildPlanDelegationBlocks = (opts: PlanPromptBodyOpts): string[] => {
+  const isCode = opts.delegation === 'code';
+  return [
+    ...(isCode ? [] : [planSubAgentGuidance]),
+    resolutionHistoryGuidance(opts.resolutionHistory, { hasSubAgentTool: !isCode }),
+    ...(isCode && opts.investigationReports ? [opts.investigationReports] : []),
+  ];
+};
+
 const buildPlanPromptBody = async (opts: PlanPromptBodyOpts): Promise<string> => {
   const skillFragment = await buildPlanSkillFragment(opts);
   return [
@@ -872,8 +903,7 @@ const buildPlanPromptBody = async (opts: PlanPromptBodyOpts): Promise<string> =>
     buildPlanTestConventionsBlock(!!opts.testInfraSection),
     planChangePrinciple,
     buildPlanVerificationBlock(opts.hasNodeInfra),
-    planSubAgentGuidance,
-    resolutionHistoryGuidance(opts.resolutionHistory, { hasSubAgentTool: true }),
+    ...buildPlanDelegationBlocks(opts),
     buildPlanOutputSection(opts),
     skillFragment,
     buildSkillReminder(opts.loadedSkillNames),
@@ -2072,6 +2102,7 @@ export class StageAgentService {
       repoDir: process.cwd(), readDirs: params.contextRepoDirs, onProgress: params.onProgress,
       priorStageSummary: params.priorStageSummary, resumeProviderSessionId: params.resumeProviderSessionId,
       onSubAgentDispatches: tally.record, onOutstandingSubAgents: tally.recordOutstanding,
+      delegation: params.delegation,
       ...(screenshots.length ? { screenshots } : {}),
     };
   }
@@ -2146,7 +2177,7 @@ export class StageAgentService {
     resumeProviderSessionId?: string, onProgress?: StageProgressCallback, opts?: ReviewCodeOpts,
   ): Promise<ReviewCodeResult> {
     const systemPrompt = this.buildReviewSystemPrompt(opts?.screenshots);
-    const prompt = buildReviewPrompt({ diff, guidelines, figmaContextSection: opts?.figmaContextSection });
+    const prompt = buildStageReviewPrompt({ diff, guidelines, opts });
     const base = { prompt, systemPrompt, repoDir, priorStageSummary, resumeProviderSessionId, onProgress };
     const tally = createSubAgentTally();
     const { content: response, sessionId, modelUsed } = await this.runReviewStagePrompt(base, opts, tally);
@@ -2169,7 +2200,8 @@ export class StageAgentService {
     opts?: ReviewCodeOpts, tally?: Pick<ReturnType<typeof createSubAgentTally>, 'record' | 'recordOutstanding'>,
   ) {
     return this.runStagePrompt({
-      stage: 'review', ...base, forkSession: opts?.forkSession, screenshots: opts?.screenshots,
+      stage: 'review', ...base, delegation: opts?.delegation, forkSession: opts?.forkSession,
+      screenshots: opts?.screenshots,
       readDirs: opts?.contextRepoDirs, onProviderSessionId: opts?.onProviderSessionId,
       onSubAgentDispatches: tally?.record, onOutstandingSubAgents: tally?.recordOutstanding,
     });

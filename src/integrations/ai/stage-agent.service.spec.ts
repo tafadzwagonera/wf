@@ -11,9 +11,14 @@ import { existsSync } from 'node:fs';
 import { buildAnthropicBaseOptions, buildRipgrepCommand, isSubAgentEligible, StageAgentService, buildSanitisedJsonSchema, extractCliResultContent } from './stage-agent.service';
 import { AiProviderError, ExecutionError } from '../../common/utils/errors';
 import { discoverDirAgentConfigs } from './adapters/discover-dir-agent-configs';
+import { buildCodeDelegatedReviewPrompt } from './code-delegation-prompt';
 import {
+  buildReviewPrompt,
   headlessPipelineInstruction,
+  planChangePrinciple,
   planDelegationOutputCheck,
+  planFileListingInstructions,
+  planStepPrinciples,
   planSubAgentGuidance,
   resolutionHistoryGuidance,
   resumedReviewDelegationReminder,
@@ -3568,6 +3573,44 @@ describe('StageAgentService', () => {
       expect(options.agents?.['wf-investigator']).toBeDefined();
     });
 
+    describe('reviewCode delegation', () => {
+      const investigationReports = '[R1] confirmed | claim: c';
+
+      const runReview = async (opts?: Parameters<StageAgentService['reviewCode']>[6]) => {
+        const mockQuery = jest.fn().mockReturnValue(Object.assign(
+          (async function* () {
+            yield { type: 'result', subtype: 'success', result: validReviewJson };
+          })(),
+          { close: jest.fn() }
+        ));
+        mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+        const service = createStageAgentService(createAnthropicAgentReviewConfigService());
+
+        await service.reviewCode('diff --git a/f b/f', ['G'], '/tmp/repo', undefined, undefined, undefined, opts);
+
+        expect(mockQuery).toHaveBeenCalledTimes(1);
+        const [{ prompt, options }] = mockQuery.mock.calls[0];
+        return { prompt: prompt as string, options };
+      };
+
+      it('sends the code-delegated prompt and registers no investigator under code delegation', async () => {
+        const { prompt, options } = await runReview({ delegation: 'code', investigationReports });
+
+        expect(prompt).toContain(buildCodeDelegatedReviewPrompt({
+          diff: 'diff --git a/f b/f', guidelines: ['G'], investigationReports,
+        }));
+        expect(options.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash']);
+        expect(options.agents).toBeUndefined();
+      });
+
+      it('sends the standard review prompt and registers the investigator without delegation', async () => {
+        const { prompt, options } = await runReview();
+
+        expect(prompt).toContain(buildReviewPrompt({ diff: 'diff --git a/f b/f', guidelines: ['G'] }));
+        expect(options.agents?.['wf-investigator']).toBeDefined();
+      });
+    });
+
     it('withholds sub-agent tools and agents from a review agent SDK pass under code delegation', async () => {
       const mockQuery = jest.fn().mockReturnValue(Object.assign(
         (async function* () {
@@ -3819,6 +3862,59 @@ describe('StageAgentService', () => {
       const options = mockQuery.mock.calls[0][0].options;
       expect(options.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'Task', 'Agent']);
       expect(options.allowedTools).toEqual(options.tools);
+    });
+
+    describe('code delegation', () => {
+      const investigationReports = '[R1] confirmed | claim: c';
+      const resolutionHistory = { repeatedIssues: [] };
+
+      const runPlan = async (extra: Record<string, unknown>) => {
+        const mockQuery = jest.fn().mockReturnValue(Object.assign(
+          (async function* () {
+            yield { type: 'result', subtype: 'success', result: validPlanJson };
+          })(),
+          { close: jest.fn() }
+        ));
+        mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+        const service = createStageAgentService(createAnthropicAgentPlanConfigService());
+
+        await service.generatePlan({ action: 'fix', issueContent: 'Fix callback handling', ...extra });
+
+        expect(mockQuery).toHaveBeenCalledTimes(1);
+        const [{ prompt, options }] = mockQuery.mock.calls[0];
+        return { prompt: prompt as string, options };
+      };
+
+      it('sends the reports and omits the delegation fragments and investigator registration', async () => {
+        const { prompt, options } = await runPlan({ delegation: 'code', investigationReports });
+
+        expect(prompt).toContain(investigationReports);
+        expect(prompt).toContain(planFileListingInstructions);
+        expect(prompt).toContain(planStepPrinciples);
+        expect(prompt).toContain(planChangePrinciple);
+        expect(prompt).not.toContain(planSubAgentGuidance);
+        expect(prompt).not.toContain(planDelegationOutputCheck);
+        expect(options.tools).not.toContain('Task');
+        expect(options.tools).not.toContain('Agent');
+        expect(options.agents).toBeUndefined();
+      });
+
+      it('renders the resolution history without the sub-agent steps', async () => {
+        const { prompt } = await runPlan({ delegation: 'code', investigationReports, resolutionHistory });
+
+        expect(prompt).toContain(resolutionHistoryGuidance(resolutionHistory, { hasSubAgentTool: false }));
+        expect(prompt).not.toContain(resolutionHistoryGuidance(resolutionHistory, { hasSubAgentTool: true }));
+      });
+
+      it('keeps the model-mode prompt and tools when delegation is unset', async () => {
+        const { prompt, options } = await runPlan({ resolutionHistory });
+
+        expect(prompt).toContain(planSubAgentGuidance);
+        expect(prompt).toContain(planDelegationOutputCheck);
+        expect(prompt).toContain(resolutionHistoryGuidance(resolutionHistory, { hasSubAgentTool: true }));
+        expect(options.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'Task', 'Agent']);
+        expect(options.agents?.['wf-investigator']).toBeDefined();
+      });
     });
 
     it('counts only top-level wf-investigator dispatches from the SDK stream', async () => {

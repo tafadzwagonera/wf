@@ -10,6 +10,14 @@ import * as path from 'node:path';
 import { AiProviderError } from '../common/utils/errors';
 import * as logFileWriter from '../common/logger/log-file-writer';
 import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
+import {
+  INVESTIGATION_CONCURRENCY,
+  InvestigationBlockedError,
+  InvestigationService,
+  renderReportsSection,
+  reviewProfile,
+  type InvestigationRun,
+} from '../investigation';
 
 describe('ReviewStageService', () => {
   const mockReview = {
@@ -151,27 +159,36 @@ describe('ReviewStageService', () => {
     decide: jest.fn().mockResolvedValue(decision),
   });
 
+  const investigationRun: InvestigationRun = {
+    claims: [{ id: 'C1', kind: 'issue', statement: 'null deref', files: ['a.ts'], steps: [] }],
+    reports: [{ id: 'R1', claimId: 'C1', verdict: 'confirmed', summary: 'confirmed by caller', evidence: [] }],
+  };
+
   const buildService = async ({
     modelApproval = createMockModelApprovalService(),
     agentEnabled = false,
     reviewBackend,
     reviewSkills,
     mockStageExecutionMode = 'agent',
+    reviewDelegation,
   }: {
     modelApproval?: ReturnType<typeof createMockModelApprovalService>;
     agentEnabled?: boolean;
     reviewBackend?: 'agent' | 'cli' | 'standard';
     reviewSkills?: string[];
     mockStageExecutionMode?: 'agent' | 'cli';
+    reviewDelegation?: 'model' | 'code';
   } = {}) => {
     const module = await Test.createTestingModule({
       providers: [
         ReviewStageService,
         { provide: ModelApprovalService, useValue: modelApproval },
+        { provide: InvestigationService, useValue: { run: jest.fn().mockResolvedValue(investigationRun) } },
         {
           provide: ConfigService,
           useValue: {
             get: jest.fn((key: string, fallback?: unknown) => {
+              if (key === 'stages.review') return reviewDelegation ? { delegation: reviewDelegation } : fallback;
               if (key === 'stages.review.backend') return reviewBackend ?? fallback;
               if (key === 'stages.review.skills') return reviewSkills;
               return fallback;
@@ -204,6 +221,7 @@ describe('ReviewStageService', () => {
     }).compile();
 
     return {
+      investigationService: module.get<jest.Mocked<InvestigationService>>(InvestigationService),
       service: module.get(ReviewStageService),
       aiService: module.get(AiService),
       stageAgentService: module.get(StageAgentService),
@@ -1012,6 +1030,7 @@ describe('ReviewStageService', () => {
     const module = await Test.createTestingModule({
       providers: [
         ReviewStageService,
+        { provide: InvestigationService, useValue: { run: jest.fn() } },
         { provide: ModelApprovalService, useValue: createMockModelApprovalService() },
         {
           provide: ConfigService,
@@ -1336,6 +1355,163 @@ describe('ReviewStageService', () => {
     const shortReview = () => ({
       review: { ...mockReview, executionMode: 'agent' as const, issues: [warning('a.ts'), warning('b.ts')] },
       sessionId: 'review-sess-3',
+    });
+
+    describe('code delegation', () => {
+      const backedIssue = {
+        severity: 'warning' as const, message: 'Null deref', file: 'a.ts', line: 1,
+        evidence: [{ file: 'a.ts', line: 1, quote: 'x', note: '[R1] confirmed by caller' }],
+      };
+      const unbackedIssue = { severity: 'warning' as const, message: 'Null deref' };
+      const reviewResult = (issues: unknown[], sessionId: string) => ({
+        review: { ...mockReview, executionMode: 'agent' as const, issues },
+        sessionId, subAgentDispatches: 0,
+      });
+      const loggedLines = (appendSpy: jest.SpyInstance): string[] =>
+        appendSpy.mock.calls.map(call => call[1] as string);
+
+      it('investigates once with the review profile and the diff', async () => {
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        const { service, investigationService, stageAgentService } = await buildService({
+          agentEnabled: true, reviewDelegation: 'code',
+        });
+        (stageAgentService.reviewCode as jest.Mock).mockResolvedValue(reviewResult([backedIssue], 'sess-1'));
+
+        await service.reviewDiff('the-diff', { context: 'ticket PROJ-CODE1: code', repoDir: '/repo' });
+
+        expect(investigationService.run).toHaveBeenCalledTimes(1);
+        const [runOptions] = (investigationService.run as jest.Mock).mock.calls[0];
+        expect(runOptions.profile).toBe(reviewProfile);
+        expect(runOptions.input).toContain('the-diff');
+        expect(runOptions.repoDir).toBe('/repo');
+        expect(runOptions.target).toEqual({ backend: 'agent' });
+        expect(runOptions.concurrency).toBe(INVESTIGATION_CONCURRENCY);
+        expect(runOptions.logContext).toBe('review-stage');
+        expect(loggedLines(appendSpy)).toContain('review.delegation.gated mode=code');
+      });
+
+      it('passes the delegation mode and rendered reports to the agent review', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true, reviewDelegation: 'code' });
+        (stageAgentService.reviewCode as jest.Mock).mockResolvedValue(reviewResult([backedIssue], 'sess-1'));
+
+        await service.reviewDiff('diff', { context: 'ticket PROJ-CODE2: code' });
+
+        expect(stageAgentService.reviewCode).toHaveBeenCalledTimes(1);
+        const opts = (stageAgentService.reviewCode as jest.Mock).mock.calls[0][6];
+        expect(opts).toEqual(expect.objectContaining({
+          delegation: 'code', investigationReports: renderReportsSection(investigationRun), deferEpilogue: true,
+        }));
+      });
+
+      it('accepts a report-backed issue without a delegation retry and sends the epilogue once', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true, reviewDelegation: 'code' });
+        (stageAgentService.reviewCode as jest.Mock).mockResolvedValue(reviewResult([backedIssue], 'sess-1'));
+
+        const result = await service.reviewDiff('diff', { context: 'ticket PROJ-CODE3: code' });
+
+        expect(stageAgentService.reviewCode).toHaveBeenCalledTimes(1);
+        expect(stageAgentService.sendReviewEpilogue).toHaveBeenCalledTimes(1);
+        expect((stageAgentService.sendReviewEpilogue as jest.Mock).mock.calls[0][0].sessionId).toBe('sess-1');
+        expect(result.sessionId).toBe('sess-1');
+      });
+
+      it('resumes the first session once when an issue is unbacked', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true, reviewDelegation: 'code' });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        reviewCode.mockResolvedValueOnce(reviewResult([unbackedIssue], 'sess-1'));
+        reviewCode.mockResolvedValueOnce(reviewResult([backedIssue], 'sess-2'));
+
+        const result = await service.reviewDiff('diff', { context: 'ticket PROJ-CODE4: code' });
+
+        expect(reviewCode).toHaveBeenCalledTimes(2);
+        const [, retryGuidelines, , , resumeId, , retryOpts] = reviewCode.mock.calls[1];
+        expect(resumeId).toBe('sess-1');
+        expect(retryOpts).toEqual(expect.objectContaining({ forkSession: false, delegation: 'code' }));
+        expect(retryGuidelines.at(-1)).toContain('[report-backing] finding 1: Null deref');
+        expect(stageAgentService.sendReviewEpilogue).toHaveBeenCalledTimes(1);
+        expect((stageAgentService.sendReviewEpilogue as jest.Mock).mock.calls[0][0].sessionId).toBe('sess-2');
+        expect(result.sessionId).toBe('sess-2');
+      });
+
+      it('rejects with InvestigationBlockedError when the retry is still unbacked', async () => {
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        const { service, stageAgentService } = await buildService({ agentEnabled: true, reviewDelegation: 'code' });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        reviewCode.mockResolvedValue(reviewResult([unbackedIssue], 'sess-1'));
+
+        const outcome = service.reviewDiff('diff', { context: 'ticket PROJ-CODE5: code' });
+
+        await expect(outcome).rejects.toBeInstanceOf(InvestigationBlockedError);
+        await expect(outcome).rejects.toThrow('Blocked: 1 finding(s) not backed by an investigation report');
+        expect(reviewCode).toHaveBeenCalledTimes(2);
+        expect(loggedLines(appendSpy)).toContain('investigation.blocked stage=review unbacked=finding 1');
+      });
+
+      it('checks a review recovered from a parse error for report backing', async () => {
+        const { service, stageAgentService, aiService } = await buildService({
+          agentEnabled: true, reviewDelegation: 'code',
+        });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        reviewCode.mockRejectedValue(new AiProviderError('bad json', {
+          response: '{}', sessionId: 'sess-1',
+        }, true, 'parse'));
+        (aiService as unknown as Record<string, jest.Mock>).validateReviewJson = jest.fn().mockResolvedValue({
+          ...mockReview, executionMode: 'standard' as const, issues: [unbackedIssue],
+        });
+
+        const outcome = service.reviewDiff('diff', { context: 'ticket PROJ-CODE6: code' });
+
+        await expect(outcome).rejects.toBeInstanceOf(InvestigationBlockedError);
+        expect(reviewCode).toHaveBeenCalledTimes(2);
+      });
+
+      it('sends the epilogue for a backed review recovered from a parse error', async () => {
+        const { service, stageAgentService, aiService } = await buildService({
+          agentEnabled: true, reviewDelegation: 'code',
+        });
+        (stageAgentService.reviewCode as jest.Mock).mockRejectedValue(new AiProviderError('bad json', {
+          response: '{}', sessionId: 'sess-1',
+        }, true, 'parse'));
+        (aiService as unknown as Record<string, jest.Mock>).validateReviewJson = jest.fn().mockResolvedValue({
+          ...mockReview, executionMode: 'standard' as const, issues: [backedIssue],
+        });
+
+        const result = await service.reviewDiff('diff', { context: 'ticket PROJ-CODE7: code' });
+
+        expect(result.sessionId).toBe('sess-1');
+        expect(stageAgentService.sendReviewEpilogue).toHaveBeenCalledTimes(1);
+      });
+
+      it('ignores code delegation when the review stage is not agent-enabled', async () => {
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        const { service, aiService, investigationService, stageAgentService } = await buildService({
+          agentEnabled: false, reviewDelegation: 'code',
+        });
+
+        await service.reviewDiff('the-diff', { context: 'ticket PROJ-CODE6: code' });
+
+        expect(aiService.reviewCode).toHaveBeenCalledTimes(1);
+        const [diffArg, guidelinesArg] = (aiService.reviewCode as jest.Mock).mock.calls[0];
+        expect(diffArg).toBe('the-diff');
+        expect(guidelinesArg.length).toBeGreaterThan(0);
+        expect(investigationService.run).not.toHaveBeenCalled();
+        expect(stageAgentService.reviewCode).not.toHaveBeenCalled();
+        expect(loggedLines(appendSpy)).toContain('review.delegation.ignored reason=standard-backend');
+      });
+
+      it('does not investigate in model mode', async () => {
+        const { service, investigationService, stageAgentService } = await buildService({
+          agentEnabled: true, reviewDelegation: 'model',
+        });
+        (stageAgentService.reviewCode as jest.Mock).mockResolvedValue({ ...shortReview(), subAgentDispatches: 2 });
+
+        await service.reviewDiff('diff', { context: 'ticket PROJ-CODE7: model' });
+
+        expect(investigationService.run).not.toHaveBeenCalled();
+        const opts = (stageAgentService.reviewCode as jest.Mock).mock.calls[0][6];
+        expect(opts.delegation).toBeUndefined();
+        expect(opts.investigationReports).toBeUndefined();
+      });
     });
 
     describe('delegation shortfall', () => {

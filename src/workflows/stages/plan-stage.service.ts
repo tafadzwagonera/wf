@@ -43,6 +43,18 @@ import type { ReuseCandidateContext } from '../../common/utils/detect-reuse-cand
 import { gatherPlanCorrelation } from '../../common/utils/detect-prior-plans';
 import { executeAsyncWithCatch } from '../../common/utils/execute-with-catch';
 import { PromptService } from '../../common/presentation/prompt.service';
+import { resolveDelegationMode } from '../../common/types/investigation.types';
+import { resolveDefaultStageBackend } from '../../config/stage-backend-defaults';
+import { resolutionHistoryGuidance } from '../../integrations/ai/prompt-fragments';
+import {
+  blockUnbackedFindings,
+  buildPlanProfile,
+  findUnbackedFindings,
+  INVESTIGATION_CONCURRENCY,
+  InvestigationService,
+  renderReportsSection,
+  type InvestigationRun,
+} from '../../investigation';
 import {
   findMissingRiskEvidenceDelegation, findOutstandingPlanSubAgents, requiredPlanDispatches, withDelegationReminder,
 } from './risk-evidence-delegation';
@@ -70,6 +82,7 @@ interface PlanGenerationContext {
   skillIds: string[];
   loadedSkillIds: string[];
   skillRules: SkillQualityRule[];
+  investigation?: InvestigationRun;
 }
 
 interface GeneratePlanOptions {
@@ -133,6 +146,8 @@ const assertNoCriticalViolations = (violations: PlanQualityViolation[]): void =>
   if (critical.length) throw createPlanQualityError(critical);
 };
 
+const REPORT_BACKING_RULE_ID = 'report-backing';
+
 const toQualityRisk = (violation: string): PlanRisk => ({
   description: `[plan-quality] ${violation}`,
   severity: 'medium',
@@ -145,6 +160,7 @@ export class PlanStageService {
     private readonly stageAgentService: StageAgentService,
     private readonly configService: ConfigService,
     private readonly promptService: PromptService,
+    private readonly investigationService: InvestigationService,
     @Optional() private readonly presenter: CliPresenter = new CliPresenter()
   ) {}
 
@@ -152,9 +168,33 @@ export class PlanStageService {
     ticketContent: string,
     options: GeneratePlanOptions
   ): Promise<PlanResult> {
-    const ctx = await this.buildPlanContext(ticketContent, options);
+    const ctx = await this.withInvestigation(await this.buildPlanContext(ticketContent, options));
     const result = this.verifyRiskEvidence(await this.generateValidatedPlan(ctx), ctx.options);
     return { ...result, planCorrelation: ctx.options.planCorrelation };
+  }
+
+  private async withInvestigation(ctx: PlanGenerationContext): Promise<PlanGenerationContext> {
+    if (resolveDelegationMode(this.configService.get('stages.plan')) !== 'code') return ctx;
+    if (!this.stageAgentService.isEnabledForStage('plan')) {
+      appendToLogFile('INFO', 'plan.delegation.ignored reason=standard-backend', 'plan-stage');
+      return ctx;
+    }
+    appendToLogFile('INFO', 'plan.delegation.gated mode=code', 'plan-stage');
+    return { ...ctx, investigation: await this.investigatePlan(ctx) };
+  }
+
+  private investigatePlan(ctx: PlanGenerationContext): Promise<InvestigationRun> {
+    const { action, resolutionHistory, repoDir } = ctx.options;
+    const history = resolutionHistory ?? { repeatedIssues: [] };
+    const fixContext = action === 'fix' ? resolutionHistoryGuidance(resolutionHistory, { hasSubAgentTool: false }) : '';
+    return this.investigationService.run({
+      profile: buildPlanProfile({ action, history }),
+      input: [ctx.ticketContent, fixContext].filter(Boolean).join('\n'),
+      repoDir: repoDir ?? process.cwd(),
+      target: { backend: this.configService.get('stages.plan.backend') ?? resolveDefaultStageBackend('plan') },
+      concurrency: INVESTIGATION_CONCURRENCY,
+      logContext: 'plan-stage',
+    });
   }
 
   private verifyRiskEvidence(result: PlanResult, options: GeneratePlanOptions): PlanResult {
@@ -189,9 +229,19 @@ export class PlanStageService {
     const retryCtx = this.continueFirstAttemptSession(ctx, firstAttempt);
     const generatedRetry = await this.generatePlanAttempt(retryCtx, feedback);
     const { attempt: retryAttempt, violations: retry } = await this.validateAndRepair(generatedRetry, ctx);
+    this.assertFindingsBacked(ctx, retry.blocking);
     assertNoCriticalViolations(retry.blocking);
     this.logPersistedOutstandingSubAgents(retryAttempt);
     return this.withAdvisoryRisks(retryAttempt, formatViolations([...retry.blocking, ...retry.advisory]));
+  }
+
+  private assertFindingsBacked(ctx: PlanGenerationContext, blocking: PlanQualityViolation[]): void {
+    if (!ctx.investigation) return;
+    const unbacked = blocking.filter(violation => violation.ruleId === REPORT_BACKING_RULE_ID);
+    if (unbacked.length === 0) return;
+    blockUnbackedFindings({
+      messages: unbacked.map(violation => violation.message), stage: 'plan', logContext: 'plan-stage',
+    });
   }
 
   private async validateAndRepair(
@@ -648,11 +698,21 @@ export class PlanStageService {
     attempt: PlanResult, ctx: PlanGenerationContext
   ): Promise<PlanQualityViolations> {
     const violations = await this.validatePlanViolations(attempt.plan, ctx);
-    const delegation = findMissingRiskEvidenceDelegation(attempt.plan.risks, attempt.subAgentDispatches);
-    if (delegation) violations.blocking.push(delegation);
-    const outstanding = findOutstandingPlanSubAgents(attempt.outstandingSubAgents);
-    if (outstanding) violations.blocking.push(outstanding);
+    violations.blocking.push(...this.findDelegationViolations(attempt, ctx));
     return violations;
+  }
+
+  private findDelegationViolations(attempt: PlanResult, ctx: PlanGenerationContext): PlanQualityViolation[] {
+    if (ctx.investigation) {
+      return findUnbackedFindings({
+        findings: attempt.plan.risks ?? [], reports: ctx.investigation.reports,
+        repoDir: ctx.options.repoDir ?? process.cwd(),
+      });
+    }
+    return [
+      findMissingRiskEvidenceDelegation(attempt.plan.risks, attempt.subAgentDispatches),
+      findOutstandingPlanSubAgents(attempt.outstandingSubAgents),
+    ].flatMap(violation => (violation ? [violation] : []));
   }
 
   private logOutstandingSubAgents(attempt: PlanResult): void {
@@ -734,8 +794,14 @@ export class PlanStageService {
       loadedSkillNames: loadedSkillIds.length ? loadedSkillIds : undefined,
       onProgress: o.onProgress, priorStageSummary: o.priorStageSummary,
       resumeProviderSessionId: o.resumeProviderSessionId,
-      resolutionHistory: o.resolutionHistory,
+      resolutionHistory: o.resolutionHistory, ...this.codeDelegationParams(ctx),
     };
+  }
+
+  private codeDelegationParams(ctx: PlanGenerationContext) {
+    return ctx.investigation
+      ? { delegation: 'code' as const, investigationReports: renderReportsSection(ctx.investigation) }
+      : {};
   }
 
   private async generatePlanViaAgent(
@@ -743,7 +809,7 @@ export class PlanStageService {
   ): Promise<PlanResult> {
     try {
       return await this.stageAgentService.generatePlan(
-        this.buildAgentPlanParams(ctx, feedback && withDelegationReminder(feedback))
+        this.buildAgentPlanParams(ctx, ctx.investigation ? feedback : feedback && withDelegationReminder(feedback))
       );
     } catch (error) {
       return this.handleAgentPlanError(error, ctx, feedback);
@@ -792,17 +858,24 @@ export class PlanStageService {
     );
   }
 
+  private buildFallbackContext(ctx: PlanGenerationContext, agentProse: string | undefined, feedback?: string[]) {
+    return {
+      ...this.buildStandardContext(ctx),
+      planQualityFeedback: feedback,
+      ...(agentProse ? { agentAnalysis: agentProse } : {}),
+      ...(ctx.investigation ? { investigationReports: renderReportsSection(ctx.investigation) } : {}),
+    };
+  }
+
   private async executeFallbackCompletion(
     error: unknown, agentProse: string | undefined, sessionId: string | undefined,
     ctx: PlanGenerationContext, feedback?: string[]
   ): Promise<PlanResult> {
     const fallbackReason = agentProse ? 'prose' : 'no result';
     this.notifyFallback(error, fallbackReason, sessionId);
-    const result = await this.aiService.generatePlan(ctx.options.action, ctx.ticketContent, {
-      ...this.buildStandardContext(ctx),
-      planQualityFeedback: feedback,
-      ...(agentProse ? { agentAnalysis: agentProse } : {}),
-    });
+    const result = await this.aiService.generatePlan(
+      ctx.options.action, ctx.ticketContent, this.buildFallbackContext(ctx, agentProse, feedback),
+    );
     if (!this.isValidPlan(result)) this.throwInvalidFallbackPlan(agentProse, result);
     this.presenter.outcome('success', 'Fallback produced valid plan');
     return { plan: result, sessionId, ...this.readFallbackOutstandingSubAgents(error) };

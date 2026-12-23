@@ -1,6 +1,6 @@
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { findUnbackedFindings } from './find-unbacked-findings';
-import { InvestigationBlockedError, type SynthesizeWithBackingOptions } from './investigation.types';
+import { InvestigationBlockedError, type InvestigationStage, type SynthesizeWithBackingOptions } from './investigation.types';
 
 const violationIdPattern = /^finding \d+/;
 
@@ -20,14 +20,12 @@ const checkBacking = <T>(options: SynthesizeWithBackingOptions<T>, artifact: T, 
   return violations.map(violation => violation.message);
 };
 
-const block = (options: SynthesizeWithBackingOptions<unknown>, messages: string[]): never => {
+export const blockUnbackedFindings = (
+  { messages, stage, logContext }: { messages: string[]; stage: InvestigationStage; logContext: string },
+): never => {
   const unbackedIds = messages.map(message => toUnbackedId(message));
-  appendToLogFile(
-    'ERROR',
-    `investigation.blocked stage=${options.stage} unbacked=${unbackedIds.join(', ')}`,
-    options.logContext,
-  );
-  throw new InvestigationBlockedError({ unbackedIds, stage: options.stage });
+  appendToLogFile('ERROR', `investigation.blocked stage=${stage} unbacked=${unbackedIds.join(', ')}`, logContext);
+  throw new InvestigationBlockedError({ unbackedIds, stage });
 };
 
 export const synthesizeWithBacking = async <T>(options: SynthesizeWithBackingOptions<T>): Promise<T> => {
@@ -37,5 +35,5 @@ export const synthesizeWithBacking = async <T>(options: SynthesizeWithBackingOpt
     feedback = checkBacking(options, artifact, attemptNumber);
     if (feedback.length === 0) return artifact;
   }
-  return block(options, feedback);
+  return blockUnbackedFindings({ messages: feedback, stage: options.stage, logContext: options.logContext });
 };

@@ -152,6 +152,15 @@ Similarly, `review.approval: {}` is rejected; at least one of `provider`, `model
 - `stages.review` accepts `epilogueTimeoutMs?: number` (whole number, 0 or more, default 30 000). It is the time limit for the final CLI step that turns the structured review JSON into readable text. It applies only when `backend` is `cli`. Set it to `0` to remove the limit. Lower it when speed matters more than completeness.
 - `stages.review` accepts `approval?: { provider?: WfAiProviderName; model?: string; backend?: 'agent' | 'cli' | 'standard' }`. When set, a second small AI call runs after the review and decides the model approval, replacing `modelApproved` and `approvalReason` from the review call; blocking issues still veto. See [Provider, Model, and Backend Rules](#provider-model-and-backend-rules) for how each unset field falls back to the review stage. When `approval` is absent, no second call is made. It costs one extra AI call per review, and a failed call fails the review instead of using the review model's verdict. The second call receives the review issues and the processed review diff (the full diff, or its summary when longer than `maxDiffLength`), so a long diff costs input tokens on a small approval model.
 
+## Delegation
+
+- `stages.plan` and `stages.review` accept `delegation?: 'model' | 'code'` (default `model`). It sets who runs the evidence investigation behind plan risks and review issues.
+- `model`: the stage's own model dispatches the read-only `wf-investigator` sub-agents and wf checks how many ran.
+- `code`: wf runs the investigation itself. It makes one identify call that lists the claims, then runs one investigator per claim plus the fixed investigators, then makes one synthesis call that has no sub-agent instructions. Each plan risk or review issue must cite `[R<n>]` in an evidence note, naming a report that is not refuted, or give a file, line and exact quote that wf can verify.
+- Code mode applies only on the `agent` and `cli` backends. On the `standard` backend `wf` ignores it and logs `plan.delegation.ignored` or `review.delegation.ignored` with `reason=standard-backend`.
+- On the `cli` backend the investigators run one at a time. On the `agent` backend they run in parallel, up to 4 at once.
+- When findings are still unbacked after one retry of the synthesis call, the stage stops with a `Blocked:` error that lists the findings. Re-run the stage, or set `delegation: 'model'`.
+
 ## Stage Skills
 
 - `stages.plan` and `stages.implement` accept a `skills` array to opt in to registered skills.

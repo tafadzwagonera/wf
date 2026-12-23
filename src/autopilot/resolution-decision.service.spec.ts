@@ -1,3 +1,4 @@
+import { InvestigationService } from '../investigation';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { AiService } from '../integrations/ai/ai.service';
@@ -66,6 +67,7 @@ describe('ReviewResolutionDecisionService', () => {
         StageAgentService,
         ReviewResolutionDecisionService,
         { provide: AiService, useValue: { execute: mockExecute } },
+        { provide: InvestigationService, useValue: { run: jest.fn() } },
         { provide: CODE_REVIEW_POST_PROCESSOR, useValue: postProcessCodeReview },
       ],
     }).compile();

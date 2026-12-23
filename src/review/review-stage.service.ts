@@ -32,6 +32,17 @@ import {
   DiffSegment,
 } from './summarise-diff';
 import { resolveDefaultStageBackend } from '../config/stage-backend-defaults';
+import { resolveDelegationMode, type DelegationMode } from '../common/types/investigation.types';
+import type { WfBackendMode } from '../common/types/config.schema';
+import {
+  INVESTIGATION_CONCURRENCY,
+  InvestigationService,
+  MAX_SYNTHESIS_ATTEMPTS,
+  renderReportsSection,
+  reviewProfile,
+  synthesizeWithBacking,
+  type InvestigationRun,
+} from '../investigation';
 import { deriveReviewArtifactPath } from '../common/utils/plan-artifact';
 import { ProviderSessionIdCallback, StageProgressCallback } from '../common/types/agent.schema';
 import { isAiProviderErrorLike } from '../common/utils/errors';
@@ -100,6 +111,7 @@ const toAgentReviewOpts = (options: ReviewDiffOptions): AgentReviewOpts => ({
   forkSession: options.forkSession, figmaContextSection: options.figmaContextSection,
   screenshots: options.screenshots, onProviderSessionId: options.onProviderSessionId,
   contextRepoDirs: options.contextRepoDirs,
+  delegation: options.delegation, investigationReports: options.investigationReports,
 });
 
 interface ReviewDiffOptions {
@@ -117,7 +129,21 @@ interface ReviewDiffOptions {
   figmaContextSection?: string;
   screenshots?: UiDesignScreenshot[];
   commentPolicyEnabled?: boolean;
+  delegation?: DelegationMode;
+  investigationReports?: string;
 }
+
+const toBackableFindings = (result: AgentReviewResult) =>
+  result.review.issues.map(issue => ({ description: issue.message, evidence: issue.evidence }));
+
+type BackedReviewParams = {
+  diff: string; guidelines: string[]; options: ReviewDiffOptions; investigation: InvestigationRun; repoDir: string;
+};
+
+type BackedAttemptParams = {
+  diff: string; guidelines: string[]; codeOptions: ReviewDiffOptions; feedback: string[];
+  previous?: AgentReviewResult;
+};
 
 type DiffSummaryOptions = Pick<ReviewDiffOptions, 'repoDir' | 'onProgress'>;
 
@@ -127,7 +153,8 @@ export class ReviewStageService {
     private readonly aiService: AiService,
     private readonly configService: ConfigService,
     private readonly stageAgentService: StageAgentService,
-    private readonly modelApprovalService: ModelApprovalService
+    private readonly modelApprovalService: ModelApprovalService,
+    private readonly investigationService: InvestigationService,
   ) {}
 
   async reviewDiff(
@@ -408,14 +435,83 @@ export class ReviewStageService {
     options: ReviewDiffOptions
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
     if (!this.stageAgentService.isEnabledForStage('review')) {
+      if (this.isCodeDelegation()) {
+        appendToLogFile('INFO', 'review.delegation.ignored reason=standard-backend', 'review-stage');
+      }
       return { review: await this.aiService.reviewCode(diff, guidelines, options.onProgress) };
     }
     return this.reviewViaAgent(diff, guidelines, options);
   }
 
+  private isCodeDelegation(): boolean {
+    return resolveDelegationMode(this.configService.get('stages.review')) === 'code';
+  }
+
+  private async reviewViaCodeDelegation(
+    diff: string, guidelines: string[], options: ReviewDiffOptions,
+  ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
+    appendToLogFile('INFO', 'review.delegation.gated mode=code', 'review-stage');
+    const repoDir = options.repoDir ?? process.cwd();
+    const investigation = await this.investigateDiff(diff, repoDir);
+    const result = await this.synthesizeBackedReview({ diff, guidelines, options, investigation, repoDir });
+    await this.sendDeferredReviewEpilogue(result, options);
+    return { review: result.review, sessionId: result.sessionId, modelUsed: result.modelUsed };
+  }
+
+  private investigateDiff(diff: string, repoDir: string): Promise<InvestigationRun> {
+    return this.investigationService.run({
+      profile: reviewProfile,
+      input: diff,
+      repoDir,
+      target: {
+        backend: this.configService.get<WfBackendMode>('stages.review.backend', resolveDefaultStageBackend('review')),
+      },
+      concurrency: INVESTIGATION_CONCURRENCY,
+      logContext: 'review-stage',
+    });
+  }
+
+  private synthesizeBackedReview(
+    { diff, guidelines, options, investigation, repoDir }: BackedReviewParams,
+  ): Promise<AgentReviewResult> {
+    const investigationReports = renderReportsSection(investigation);
+    const codeOptions = { ...options, delegation: 'code' as const, investigationReports };
+    let previous: AgentReviewResult | undefined;
+    return synthesizeWithBacking<AgentReviewResult>({
+      attempt: async feedback => {
+        previous = await this.recoverBackedAttempt({ diff, guidelines, codeOptions, feedback, previous });
+        return previous;
+      },
+      findings: toBackableFindings, reports: investigation.reports, repoDir, logContext: 'review-stage',
+      maxAttempts: MAX_SYNTHESIS_ATTEMPTS, stage: 'review',
+    });
+  }
+
+  private async recoverBackedAttempt(params: BackedAttemptParams): Promise<AgentReviewResult> {
+    try {
+      return await this.runBackedAttempt(params);
+    } catch (error) {
+      const review = await this.recoverReviewFromValidation(error, params.diff);
+      appendToLogFile('WARN', 'review.delegation.parse-recovered checking report backing', 'review-stage');
+      return { review, sessionId: isAiProviderErrorLike(error) ? error.details?.sessionId : undefined };
+    }
+  }
+
+  private runBackedAttempt(
+    { diff, guidelines, codeOptions, feedback, previous }: BackedAttemptParams,
+  ): Promise<AgentReviewResult> {
+    if (feedback.length === 0) return this.runAgentReview(diff, guidelines, codeOptions, { deferEpilogue: true });
+    return this.runAgentReview(
+      diff, [...guidelines, ...feedback.map(message => `[report-backing] ${message}`)],
+      { ...codeOptions, resumeProviderSessionId: previous?.sessionId, forkSession: false },
+      { deferEpilogue: true },
+    );
+  }
+
   private async reviewViaAgent(diff: string, guidelines: string[], options: ReviewDiffOptions
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
     try {
+      if (this.isCodeDelegation()) return await this.reviewViaCodeDelegation(diff, guidelines, options);
       const first = await this.runAgentReview(diff, guidelines, options, { deferEpilogue: true });
       const delegated = await this.retryShortReviewDelegation(first, diff, guidelines, options);
       const result = await this.retryOutstandingSubAgents(delegated, diff, guidelines, options);

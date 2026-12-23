@@ -23,7 +23,7 @@ export type {
 } from './investigation.types';
 export { renderReportsSection } from './render-reports-section';
 export { findUnbackedFindings } from './find-unbacked-findings';
-export { synthesizeWithBacking } from './synthesize-with-backing';
+export { blockUnbackedFindings, synthesizeWithBacking } from './synthesize-with-backing';
 export { verifyReportEvidence } from './verify-report-evidence';
 export { buildPlanProfile } from './profiles/plan.profile';
 export { reviewProfile } from './profiles/review.profile';
