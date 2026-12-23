@@ -148,6 +148,20 @@ describe('reviewResolutionDecisionSystemPrompt', () => {
     expect(reviewResolutionDecisionSystemPrompt).toContain('found. You receive the issues and the review diff.');
   });
 
+  it.each([
+    'operability (performance, maintainability, reliability), security or user experience',
+    'choose resolve-all',
+    'resolve-errors-warnings is offered',
+    'choose exit',
+    'bug-free software is impossible',
+    'add up the risk of the issues you would leave unresolved',
+    'issues that share one trigger once, at their highest risk',
+    'more than 0.2',
+    'independent small risks add up',
+  ])('frames the choice with %s', fragment => {
+    expect(reviewResolutionDecisionSystemPrompt.toLowerCase()).toContain(fragment);
+  });
+
   it('builds a user prompt that lists the issues, every allowed choice and the diff', () => {
     const prompt = buildReviewResolutionDecisionPrompt({
       issues: [{ severity: 'error' as const, message: 'bad', file: 'a.ts' }],

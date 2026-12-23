@@ -451,8 +451,17 @@ export const buildReviewApprovalPrompt = (params: { issues: ReviewApprovalIssue[
     + `Return only {"approved": boolean, "approvalReason": string}.`;
 };
 
-export const reviewResolutionDecisionSystemPrompt = 'You decide how to resolve the issues a code review found. '
-  + 'You receive the issues and the review diff. Reply only with the requested JSON.';
+export const reviewResolutionDecisionSystemPrompt = `You decide how to resolve the issues a code review found. \
+You receive the issues and the review diff. \
+Choose resolve-all when an issue weakens operability (performance, maintainability, reliability), security \
+or user experience on a common path, so such defects are fixed while they are cheap to fix. \
+When resolve-errors-warnings is offered, choose it instead if only errors and warnings meet that bar. \
+Choose exit when every remaining issue is info-level or reaches only a rare path, because bug-free software \
+is impossible and chasing every edge case costs more than it returns. \
+Before you choose exit, add up the risk of the issues you would leave unresolved, counting issues that share one trigger once, \
+at their highest risk, because they fail together (risk none counts as 0); \
+when the total is more than 0.2, do not exit, because independent small risks add up to one real one. \
+Reply only with the requested JSON.`;
 
 export const buildReviewResolutionDecisionPrompt = (
   params: { issues: ReviewApprovalIssue[]; diff: string; allowedChoices: string[] },
