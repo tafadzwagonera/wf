@@ -15,7 +15,7 @@ import type { RecordsCallback } from '../common/types/agent.schema';
 import { AiService, buildFindingsPrompt, findingsSystemPrompt, normalizeFileEntries, parseJsonResponse } from '../integrations/ai/ai.service';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import type { FindingsDocument } from '../common/types/ai.schema';
-import type { StepVerificationSummary } from '../common/types/step-verification.schema';
+import type { StepVerificationSummary } from '../plan';
 import {
   ImplementBackendSelection,
   ImplementerBackend,

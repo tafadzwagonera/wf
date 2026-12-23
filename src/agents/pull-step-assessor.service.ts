@@ -4,10 +4,10 @@ import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import {
   pullStepAssessmentResponseJsonSchema,
   pullStepAssessmentResponseSchema,
-} from '../common/types/step-verification.schema';
+  type PullStepAssessmentResponse,
+} from '../plan';
 import type { AIRequest } from '../common/types/ai.schema';
 import type { WfAiProviderName, WfBackendMode } from '../common/types/config.schema';
-import type { PullStepAssessmentResponse } from '../common/types/step-verification.schema';
 import { ConfigurationError } from '../common/utils/errors';
 import { buildStepResponseShapeLines, indexByStepTagRule, unverifiableRule } from './plan-step-evidence-budget';
 import { redGreenStepRules } from './red-green-step-rules';

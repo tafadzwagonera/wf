@@ -9,3 +9,14 @@ export type { PlanQualityViolation } from './plan-quality';
 export { DUPLICATE_RESOLVER_RULE_ID, detectDuplicateResolverViolations } from './plan-quality-duplicate-resolver';
 export { checkGraduatedPlanRiskEvidence, verifyPlanRiskEvidence } from './verify-plan-risk-evidence';
 export type { VerifiedPlanRiskEvidence } from './verify-plan-risk-evidence';
+export {
+  pullStepAssessmentResponseJsonSchema,
+  pullStepAssessmentResponseSchema,
+  stepAssessmentResponseJsonSchema,
+  stepAssessmentResponseSchema,
+} from './step-verification.schema';
+export type {
+  PullStepAssessmentResponse,
+  StepAssessment,
+  StepVerificationSummary,
+} from './step-verification.schema';

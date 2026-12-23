@@ -1,7 +1,7 @@
 import { denormalizeOpenAiStructuredOutput, normalizeOpenAiJsonSchema, serializeOpenAiJsonSchema } from './openai-json-schema';
 import { z } from 'zod';
 import { planRiskSchema } from '../../../common/types/ai.schema';
-import { stepAssessmentResponseJsonSchema, stepAssessmentResponseSchema } from '../../../common/types/step-verification.schema';
+import { stepAssessmentResponseJsonSchema, stepAssessmentResponseSchema } from '../../../plan';
 import { stepFidelityResponseJsonSchema } from '../../../common/types/step-spec-fidelity.schema';
 
 describe('OpenAI JSON schema normalization', () => {

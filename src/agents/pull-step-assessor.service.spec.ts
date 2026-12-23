@@ -3,7 +3,7 @@ import { PullStepAssessorService, buildPullStepAssessorPrompt } from './pull-ste
 import { buildImplementerResponseSection } from './implementer-reply';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import { ASSESSOR_TURN_TIMEOUTS } from '../common/constant';
-import { pullStepAssessmentResponseJsonSchema } from '../common/types/step-verification.schema';
+import { pullStepAssessmentResponseJsonSchema } from '../plan';
 
 const baseParams = {
   repoDir: '/repo',

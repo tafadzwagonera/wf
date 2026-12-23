@@ -1,4 +1,4 @@
-import { aiRequestSchema } from './ai.schema';
+import { aiRequestSchema } from '../common/types/ai.schema';
 import {
   pullStepAssessmentResponseJsonSchema,
   pullStepAssessmentResponseSchema,

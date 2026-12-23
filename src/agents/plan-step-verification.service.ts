@@ -9,9 +9,13 @@ import { GitService } from '../integrations/git/git.service';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { ASSESSOR_TURN_TIMEOUTS } from '../common/constant';
-import { stepAssessmentResponseJsonSchema, stepAssessmentResponseSchema } from '../common/types/step-verification.schema';
+import {
+  stepAssessmentResponseJsonSchema,
+  stepAssessmentResponseSchema,
+  type StepAssessment,
+  type StepVerificationSummary,
+} from '../plan';
 import type { AIRequest, PlanComplexity } from '../common/types/ai.schema';
-import type { StepAssessment, StepVerificationSummary } from '../common/types/step-verification.schema';
 import { ApiError, ConfigurationError, ExecutionError, ERROR_CODE, type AiProviderError } from '../common/errors/app.error';
 import { isAiProviderErrorLike } from '../common/utils/errors';
 import { mentionsPath } from '../common/utils/mentions-path';

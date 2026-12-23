@@ -4,7 +4,7 @@ import { ImplementerAgent } from './implementer.agent';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { GitService } from '../integrations/git/git.service';
 import { AiProviderError, ExecutionError, GitError, InvalidBranchNameError } from '../common/errors/app.error';
-import type { StepVerificationSummary } from '../common/types/step-verification.schema';
+import type { StepVerificationSummary } from '../plan';
 import { autopilotConfigSchema } from '../autopilot/autopilot.types';
 import { warnIfImplementationIncomplete } from './implementation-completion/completion-guard';
 import { appendToLogFile } from '../common/logger/log-file-writer';

@@ -19,8 +19,7 @@ import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { ConfigurationError } from '../common/errors/app.error';
 import { ASSESSOR_TURN_TIMEOUTS } from '../common/constant';
 import { AiProviderError } from '../common/utils/errors';
-import type { StepAssessment } from '../common/types/step-verification.schema';
-import { stepAssessmentResponseJsonSchema } from '../common/types/step-verification.schema';
+import { stepAssessmentResponseJsonSchema, type StepAssessment } from '../plan';
 
 type ExecCallback = (error: Error | null, result?: { stdout: string }) => void;
 

@@ -20,7 +20,7 @@ import {
 import { LoggerService } from '../../common/logger/logger.service';
 import type { LlmAdapter } from './llm-adapter.interface';
 import { AiProviderError } from '../../common/utils/errors';
-import { stepAssessmentResponseJsonSchema } from '../../common/types/step-verification.schema';
+import { stepAssessmentResponseJsonSchema } from '../../plan';
 import { stepFidelityResponseJsonSchema } from '../../common/types/step-spec-fidelity.schema';
 
 jest.mock('../../common/logger/log-file-writer', () => ({

@@ -6,7 +6,7 @@ import type {
   PlanProblem,
   ResolutionHistory,
 } from '../common/types/agent.schema';
-import type { StepVerificationSummary } from '../common/types/step-verification.schema';
+import type { StepVerificationSummary } from '../plan';
 
 export type {
   VerificationScript,

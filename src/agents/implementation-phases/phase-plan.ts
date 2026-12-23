@@ -1,6 +1,6 @@
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import type { ResolutionPlan } from '../../common/types/ai.schema';
-import type { StepVerificationSummary } from '../../common/types/step-verification.schema';
+import type { StepVerificationSummary } from '../../plan';
 import type { ImplementerResult, PlanArtifact } from '../interfaces';
 
 export type PlanPhase = NonNullable<ResolutionPlan['phases']>[number];
