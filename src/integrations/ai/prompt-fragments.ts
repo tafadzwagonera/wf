@@ -451,6 +451,20 @@ export const buildReviewApprovalPrompt = (params: { issues: ReviewApprovalIssue[
     + `Return only {"approved": boolean, "approvalReason": string}.`;
 };
 
+export const reviewResolutionDecisionSystemPrompt = 'You decide how to resolve the issues a code review found. '
+  + 'You receive the issues and the review diff. Reply only with the requested JSON.';
+
+export const buildReviewResolutionDecisionPrompt = (
+  params: { issues: ReviewApprovalIssue[]; diff: string; allowedChoices: string[] },
+): string => {
+  const issueList = params.issues.map(formatReviewApprovalIssue).join('\n');
+  const choices = params.allowedChoices.join(', ');
+  return `Decide how to resolve the review issues.\n\nIssues found by the review:\n${issueList}\n\n`
+    + `Diff:\n${params.diff}\n\n`
+    + `Pick exactly one of: ${choices}. Give a "reason" for the choice; it may be an empty string only when the choice is exit.\n`
+    + `Return only {"choice": string, "reason": string}.`;
+};
+
 /**
  * Judgment-oriented review instructions.
  * Gen-5 models produce better reviews when guided by principles

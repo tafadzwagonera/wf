@@ -19,6 +19,8 @@ export namespace ErrorCode {
   export const AI_ERROR = ErrorCode.AI_PROVIDER_ERROR;
 }
 
+export const toErrorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 export {
   AppError,
   ApiError,

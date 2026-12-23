@@ -83,6 +83,7 @@ import { selectProviderSession, type ProviderSessionSelection } from '../common/
 import { PromptService } from '../common/presentation/prompt.service';
 import type { Autopilot } from '../autopilot/autopilot.types';
 import { resolveAutopilot } from '../autopilot/resolve-autopilot';
+import { ReviewResolutionDecisionService } from '../autopilot/resolution-decision.service';
 
 const wfConfigExtensions = ['.ts', '.mts', '.js', '.mjs', '.json', '.yaml', '.yml'];
 
@@ -364,6 +365,9 @@ export class IssueCommand extends CommandRunner {
     super();
   }
 
+  @Inject(ReviewResolutionDecisionService)
+  private readonly reviewResolutionDecisionService: ReviewResolutionDecisionService;
+
   @Inject(PromptService)
   private readonly promptService: PromptService;
 
@@ -382,7 +386,7 @@ export class IssueCommand extends CommandRunner {
 
   @Option({
     flags: '--auto-pilot',
-    description: 'Answer plan chat, stay-on-branch pull and provider-session prompts automatically (defaults overridable by autopilot in wf.config)',
+    description: 'Answer plan chat, stay-on-branch pull, provider-session and review-resolution prompts automatically (defaults overridable by autopilot in wf.config)',
   })
   parseAutoPilot(): boolean {
     return true;
@@ -2088,16 +2092,20 @@ export class IssueCommand extends CommandRunner {
   }
 
   private async recordAndPresentReviewArtifact(
-    reviewArtifact: ReviewArtifact, reviewContext: ReviewRepoContext, sessionRef: SessionRef
+    { reviewArtifact, reviewContext, sessionRef, repo, round }: {
+      reviewArtifact: ReviewArtifact; reviewContext: ReviewRepoContext; sessionRef: SessionRef;
+      repo: string | undefined; round: number;
+    }
   ): Promise<ReviewResolutionChoice> {
     await this.recordReviewProviderSession(sessionRef, reviewArtifact);
     if (reviewArtifact.modelUsed) {
       const { modelUsed } = reviewArtifact;
       await sessionRef.update(session => this.sessionService.recordStageModels(session, 'review', [modelUsed]));
     }
-    return this.persistAndPresentReview(
-      reviewContext.ticketArtifact, reviewContext.planArtifact, reviewArtifact, reviewContext
-    );
+    return this.persistAndPresentReview({
+      ticketArtifact: reviewContext.ticketArtifact, planArtifact: reviewContext.planArtifact,
+      reviewArtifact, reviewContext, repo, round,
+    });
   }
 
   private async collectReviewArtifacts(
@@ -2110,6 +2118,17 @@ export class IssueCommand extends CommandRunner {
       reviewArtifacts: [], sessionRef, repoKeys: toRepoKeys(repos),
       onProviderSessionId: this.createEarlyReviewSessionRecorder(sessionRef),
     };
+    try {
+      await this.reviewReposIntoState(repos, reviewContext, state);
+    } finally {
+      await sessionRef.pending;
+    }
+    return { reviewArtifacts: state.reviewArtifacts, sessionState: sessionRef.current };
+  }
+
+  private async reviewReposIntoState(
+    repos: (string | undefined)[], reviewContext: ReviewRepoContext, state: ReviewCollectionState
+  ): Promise<void> {
     for (const [index, repo] of repos.entries()) {
       try {
         await this.reviewRepoIntoState(repo, reviewContext, state, state.repoKeys[index]);
@@ -2117,8 +2136,6 @@ export class IssueCommand extends CommandRunner {
         this.handleReviewLoopError(error, repo, repos, reviewContext.options);
       }
     }
-    await sessionRef.pending;
-    return { reviewArtifacts: state.reviewArtifacts, sessionState: sessionRef.current };
   }
 
   private async reviewRepoIntoState(
@@ -2142,8 +2159,7 @@ export class IssueCommand extends CommandRunner {
     let context = reviewContext;
     let reviewArtifact = await this.runReviewForRepo(repo, context, state.onProviderSessionId, priorRecordsSource);
     while (reviewArtifact) {
-      const choice = await this.recordAndPresentReviewArtifact(reviewArtifact, context, state.sessionRef);
-      state.reviewArtifacts.push(reviewArtifact);
+      const choice = await this.presentReviewRound({ reviewArtifact, context, state, repo, round: loop.round });
       if (choice !== 'resolve-all' && choice !== 'resolve-errors-warnings') return;
       await this.resolveNextRound(
         { repo, reviewArtifact, severityFilter: toSeverityFilter(choice), reviewContext: context }, loop
@@ -2151,6 +2167,26 @@ export class IssueCommand extends CommandRunner {
       context = this.prepareReReviewContext(context);
       reviewArtifact = await this.runReviewForRepo(repo, context, state.onProviderSessionId, priorRecordsSource);
     }
+  }
+
+  private async presentReviewRound(
+    { reviewArtifact, context, state, repo, round }: {
+      reviewArtifact: ReviewArtifact; context: ReviewRepoContext; state: ReviewCollectionState;
+      repo: string | undefined; round: number;
+    }
+  ): Promise<ReviewResolutionChoice> {
+    const choice = await this.recordAndPresentReviewArtifact(
+      { reviewArtifact, reviewContext: context, sessionRef: state.sessionRef, repo, round }
+    );
+    state.reviewArtifacts.push(reviewArtifact);
+    return choice;
+  }
+
+  private reachedAutopilotRoundCap(autopilot: Autopilot, round: number): boolean {
+    if (!autopilot.enabled || round < autopilot.config.maxResolutionRounds) return false;
+    const reason = `max_rounds round=${round} / ${autopilot.config.maxResolutionRounds}`;
+    appendToLogFile('INFO', `autopilot.answer prompt=reviewResolution answer=exit reason=${reason}`, 'autopilot');
+    return true;
   }
 
   private prepareReReviewContext(context: ReviewRepoContext): ReviewRepoContext {
@@ -2290,9 +2326,15 @@ export class IssueCommand extends CommandRunner {
     repos: (string | undefined)[],
     options: IssueOptions
   ): void {
-    if (repos.length <= 1) throw error;
+    if (repos.length <= 1 || this.resolveIssueAutopilot(options).enabled) throw error;
     const repoLabel = repo ?? path.basename(process.cwd());
-    const message = `Review stage failed for ${repoLabel}: ${error instanceof Error ? error.message : String(error)}`;
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    const message = `Review stage failed for ${repoLabel}: ${errorMessage}`;
+    appendToLogFile(
+      'WARN',
+      `issue.review.repo_failed repo=${repoLabel} error=${errorMessage.replaceAll('\n', ' | ')}`,
+      'review-stage'
+    );
     if (!options?.silent) this.presenter.note('warning', `⚠ ${message}`, 0);
   }
 
@@ -2378,24 +2420,28 @@ export class IssueCommand extends CommandRunner {
   }
 
   private async persistAndPresentReview(
-    ticketArtifact: TicketArtifact,
-    planArtifact: PlanArtifact | undefined,
-    reviewArtifact: ReviewArtifact,
-    reviewContext: ReviewRepoContext
+    { ticketArtifact, planArtifact, reviewArtifact, reviewContext, repo, round }: {
+      ticketArtifact: TicketArtifact; planArtifact: PlanArtifact | undefined; reviewArtifact: ReviewArtifact;
+      reviewContext: ReviewRepoContext; repo?: string; round: number;
+    }
   ): Promise<ReviewResolutionChoice> {
     const { options } = reviewContext;
-    this.printReviewStatus(reviewArtifact, options?.silent);
-    this.printOverwriteWarning(reviewArtifact, reviewContext);
+    this.printReviewAndWarnings(reviewArtifact, reviewContext);
     this.agents.reviewer.persistArtifact(reviewArtifact, ticketArtifact.ticketKey);
     if (!options?.silent) this.presenter.progress('  Saved to ' + reviewArtifact.path);
-    let choice = await this.promptReviewResolution(reviewArtifact, options);
+    let choice = await this.promptReviewResolution({ reviewArtifact, options, repo, round });
     while (choice === 'discuss') {
       await this.startReviewChat(
         ticketArtifact, planArtifact, reviewArtifact, reviewContext.ticketKey, reviewContext.repos, options
       );
-      choice = await this.promptReviewResolution(reviewArtifact, options);
+      choice = await this.promptReviewResolution({ reviewArtifact, options, repo, round });
     }
     return choice;
+  }
+
+  private printReviewAndWarnings(reviewArtifact: ReviewArtifact, reviewContext: ReviewRepoContext): void {
+    this.printReviewStatus(reviewArtifact, reviewContext.options?.silent);
+    this.printOverwriteWarning(reviewArtifact, reviewContext);
   }
 
   private printOverwriteWarning(reviewArtifact: ReviewArtifact, reviewContext: ReviewRepoContext): void {
@@ -2411,11 +2457,47 @@ export class IssueCommand extends CommandRunner {
     this.reviewPresenter.displayReview(artifact.review);
   }
 
+  private async readStagedDiff(repoDir: string): Promise<string> {
+    const diff = await this.gitService.getDiff(true, repoDir);
+    appendToLogFile(
+      'INFO', `autopilot.resolution_diff_read repoDir=${repoDir} bytes=${Buffer.byteLength(diff)}`, 'autopilot',
+    );
+    return diff;
+  }
+
+  /** Reads the staged diff, so it must run after ReviewerAgent has staged this repo. */
+  private async answerReviewResolution(
+    { autopilot, issues, repo }: {
+      autopilot: Extract<Autopilot, { enabled: true }>; issues: CodeIssue[]; repo: string | undefined;
+    }
+  ): Promise<ReviewResolutionChoice> {
+    if (autopilot.config.reviewResolution === 'exit') {
+      appendToLogFile('INFO', 'autopilot.answer prompt=reviewResolution answer=exit reason=config', 'autopilot');
+      return 'exit';
+    }
+    const repoDir = resolveRepoBasePath(repo);
+    const diff = await this.readStagedDiff(repoDir);
+    const allowedChoices: ReviewResolutionChoice[] = buildReviewResolutionChoices(issues)
+      .map(choice => choice.value)
+      .filter(value => value !== 'discuss');
+    const choice = await this.reviewResolutionDecisionService.decide({ issues, diff, repoDir, allowedChoices });
+    appendToLogFile('INFO', `autopilot.answer prompt=reviewResolution answer=${choice}`, 'autopilot');
+    return choice;
+  }
+
   private async promptReviewResolution(
-    reviewArtifact: ReviewArtifact, options: IssueOptions
+    { reviewArtifact, options, repo, round }: {
+      reviewArtifact: ReviewArtifact; options: IssueOptions; repo: string | undefined; round: number;
+    }
   ): Promise<ReviewResolutionChoice> {
     const { issues } = reviewArtifact.review;
-    if (options?.silent || !this.isInteractiveSession() || issues.length === 0) return 'exit';
+    if (issues.length === 0) return 'exit';
+    const autopilot = this.resolveIssueAutopilot(options);
+    if (autopilot.enabled) {
+      if (this.reachedAutopilotRoundCap(autopilot, round)) return 'exit';
+      return this.answerReviewResolution({ autopilot, issues, repo });
+    }
+    if (options?.silent || !this.isInteractiveSession()) return 'exit';
     return this.promptService.select<ReviewResolutionChoice>({
       message: 'What would you like to do with the review?', choices: buildReviewResolutionChoices(issues),
     });

@@ -119,6 +119,8 @@ interface ReviewDiffOptions {
   commentPolicyEnabled?: boolean;
 }
 
+type DiffSummaryOptions = Pick<ReviewDiffOptions, 'repoDir' | 'onProgress'>;
+
 @Injectable()
 export class ReviewStageService {
   constructor(
@@ -131,13 +133,17 @@ export class ReviewStageService {
   async reviewDiff(
     diff: string, options: ReviewDiffOptions
   ): Promise<{ review: CodeReview; sessionId?: string; modelUsed?: string }> {
-    const threshold = this.resolveReviewDiffThreshold();
     const reviewOptions = this.withContextRepos(options);
     const guidelines = this.buildReviewGuidelines(reviewOptions);
-    const segments = splitDiffByFile(diff);
-    const processedDiff = await this.summariseReviewDiff(segments, threshold, options);
-    this.signalOversizedSummarisedDiff(processedDiff, options.onProgress, threshold);
+    const processedDiff = await this.summariseOversizedDiff(diff, options);
     return this.executeReview(processedDiff, guidelines, reviewOptions);
+  }
+
+  async summariseOversizedDiff(diff: string, options: DiffSummaryOptions): Promise<string> {
+    const threshold = this.resolveReviewDiffThreshold();
+    const processedDiff = await this.summariseReviewDiff(splitDiffByFile(diff), threshold, options);
+    this.signalOversizedSummarisedDiff(processedDiff, options.onProgress, threshold);
+    return processedDiff;
   }
 
   private withContextRepos(options: ReviewDiffOptions): ReviewDiffOptions {
@@ -160,7 +166,7 @@ export class ReviewStageService {
   private async summariseReviewDiff(
     segments: DiffSegment[],
     threshold: number,
-    options: ReviewDiffOptions
+    options: DiffSummaryOptions
   ): Promise<string> {
     const onError: SummariseDiffOptions['onError'] = failure =>
       this.handleSummariseFailure(failure, options.onProgress);
@@ -170,7 +176,7 @@ export class ReviewStageService {
     return summariseDiff(segments, threshold, this.createSummariseCallback(options), { onError });
   }
 
-  private createBatchSummariseCallback(options: ReviewDiffOptions): BatchSummariseFn {
+  private createBatchSummariseCallback(options: DiffSummaryOptions): BatchSummariseFn {
     return async (segments: DiffSegment[]) => {
       const files = segments.map(s => s.file).join(', ');
       options.onProgress?.(`Summarising changes in ${segments.length} file(s): ${files}...`);
@@ -239,7 +245,7 @@ export class ReviewStageService {
   }
 
   private createSummariseCallback(
-    options: ReviewDiffOptions
+    options: DiffSummaryOptions
   ): (patch: string, file: string) => Promise<string> {
     return async (patch: string, file: string) => {
       options.onProgress?.(`Summarising changes in ${file}...`);
@@ -248,7 +254,7 @@ export class ReviewStageService {
     };
   }
 
-  private async executeSummarisePrompt(prompt: string, options: ReviewDiffOptions): Promise<string> {
+  private async executeSummarisePrompt(prompt: string, options: DiffSummaryOptions): Promise<string> {
     if (this.shouldUseCliSummarisation()) {
       return this.runCliSummarisation(
         prompt,

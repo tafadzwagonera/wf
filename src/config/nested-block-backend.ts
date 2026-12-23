@@ -12,6 +12,8 @@ export interface NestedBlockBackendInput {
 export const isAgentProvider = (provider: WfAiProviderName | undefined): provider is 'anthropic' | 'openai' =>
   provider === 'anthropic' || provider === 'openai';
 
+export const isStageBackend = (backend: WfBackendMode | undefined): boolean => backend === 'agent' || backend === 'cli';
+
 /**
  * Resolves the backend of a nested stage block (`planStepVerification`, `designConformance`,
  * `review.approval`). Order: the block's own backend; the stage backend when the block uses the stage

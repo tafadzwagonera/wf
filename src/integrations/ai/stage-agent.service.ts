@@ -91,7 +91,11 @@ import type { AIRequest } from '../../common/types/ai.schema';
 import { planModelOutputSchema } from '../../common/types/ai.schema';
 import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
 import { coerceLegacyPlanShape } from '../../common/utils/plan-steps';
-import { codeReviewModelOutputSchema, reviewApprovalResponseSchema } from '../../common/types/review.schema';
+import {
+  codeReviewModelOutputSchema,
+  reviewApprovalResponseSchema,
+  reviewResolutionDecisionSchema,
+} from '../../common/types/review.schema';
 import { generateTicketSchema } from '../../common/types/generate-ticket.schema';
 import { AiProviderError, ConfigurationError, ExecutionError, isAiProviderErrorLike } from '../../common/utils/errors';
 import { formatZodError, isZodErrorLike } from '../../common/utils/zod-error.util';
@@ -1838,6 +1842,11 @@ const stageZodSchemas: Partial<Record<AgentStageName, { parse: (v: unknown) => u
 const approvalResponseValidator = { label: 'review approval', parse: (value: unknown) => reviewApprovalResponseSchema.parse(value),
 };
 
+const resolutionDecisionResponseValidator = {
+  label: 'review resolution decision',
+  parse: (value: unknown) => reviewResolutionDecisionSchema.parse(value),
+};
+
 const resolveStageResponseIssues = (stage: AgentStageName, content: string): string | null => {
   const zodSchema = stageZodSchemas[stage];
   if (!zodSchema) return null;
@@ -2338,6 +2347,13 @@ export class StageAgentService {
     return { content };
   }
 
+  async runResolutionDecisionPrompt(params: Omit<StagePromptParams, 'stage'>): Promise<{ content: string }> {
+    const { content } = await this.runStagePrompt({
+      ...params, stage: 'review', responseValidator: resolutionDecisionResponseValidator,
+    });
+    return { content };
+  }
+
   private assertScreenshotTargetCanReadImages(
     params: Pick<StagePromptParams, 'backendOverride' | 'providerOverride'>,
   ): void {
@@ -2800,7 +2816,7 @@ export class StageAgentService {
   ): CliPassOutcome | null {
     if (!validate) return null;
     if (passResult.source === 'structured_output' && (stage !== 'review' || !useStageSchema)) return null;
-    if (stage === 'review') this.logRawReviewPass(passResult.result);
+    if (stage === 'review' && !responseValidator) this.logRawReviewPass(passResult.result);
     if (passResult.source !== 'structured_output') this.logStructuredOutputMissing(passNumber, passResult.source, sessionId);
     return this.buildCliSchemaRetryOutcome(stage, passResult.result, responseValidator, useStageSchema);
   }
@@ -2913,7 +2929,7 @@ export class StageAgentService {
 
   private buildCodexPrompt(params: StagePromptParams): string {
     const preamble = buildPriorStagePreamble(params.priorStageSummary);
-    const schemaSection = buildCodexSchemaSection(params.stage);
+    const schemaSection = params.structuredOutput ? '' : buildCodexSchemaSection(params.stage);
     const screenshotPaths = params.screenshots?.length
       ? `\n\n${formatUiDesignScreenshotPathsPromptSection(params.screenshots.map(s => s.path))}`
       : '';

@@ -23,6 +23,8 @@ import {
   generatedNamingGuidance,
   needleSearchReminder,
   buildReviewPrompt,
+  reviewResolutionDecisionSystemPrompt,
+  buildReviewResolutionDecisionPrompt,
   reviewInstructions,
   reviewTraceGuidance,
   reviewSubAgentGuidance,
@@ -134,6 +136,27 @@ describe('reviewApprovalSystemPrompt', () => {
   it('describes the diff as the review diff, not a summary', () => {
     expect(reviewApprovalSystemPrompt).toContain('the review diff');
     expect(reviewApprovalSystemPrompt).not.toContain(['summary', 'of the diff'].join(' '));
+  });
+});
+
+describe('reviewResolutionDecisionSystemPrompt', () => {
+  it('keeps source line breaks and indentation out of the prompt', () => {
+    expect(reviewResolutionDecisionSystemPrompt).not.toContain('\n');
+    expect(reviewResolutionDecisionSystemPrompt).not.toContain('  ');
+    expect(reviewResolutionDecisionSystemPrompt).toContain('found. You receive the issues and the review diff.');
+  });
+
+  it('builds a user prompt that lists the issues, every allowed choice and the diff', () => {
+    const prompt = buildReviewResolutionDecisionPrompt({
+      issues: [{ severity: 'error' as const, message: 'bad', file: 'a.ts' }],
+      diff: 'DIFF-BODY',
+      allowedChoices: ['resolve-all', 'exit'],
+    });
+
+    expect(prompt).toContain('Issues found by the review:\n1. error (risk none) a.ts: bad\n');
+    expect(prompt).not.toContain('undefined');
+    expect(prompt).toContain('DIFF-BODY');
+    expect(prompt).toContain('resolve-all, exit');
   });
 });
 

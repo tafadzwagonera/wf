@@ -24,7 +24,7 @@ import { Agent } from '@openai/agents';
 import { DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constant';
 import { planModelOutputSchema } from '../../common/types/ai.schema';
 import { batchSummarySchema } from '../../common/types/batch-summary.schema';
-import { reviewApprovalResponseJsonSchema } from '../../common/types/review.schema';
+import { reviewApprovalResponseJsonSchema, buildResolutionDecisionOutputSchema } from '../../common/types/review.schema';
 import * as logFileWriter from '../../common/logger/log-file-writer';
 
 jest.mock('./adapters/claude-cli-runner', () => ({
@@ -806,6 +806,26 @@ describe('StageAgentService', () => {
       });
 
       expect(result).toEqual({ content: 'approval-reply' });
+      expect(runCliStagePrompt).toHaveBeenCalledTimes(1);
+      expect(runCliStagePrompt.mock.calls[0][0]).toMatchObject({
+        stage: 'review', modelOverride: 'claude-haiku-4-5-20251001', repoDir: '/repo', prompt: 'decide',
+      });
+      expect(runCliStagePrompt.mock.calls[0][0]).toMatchObject({ providerOverride: 'anthropic', backendOverride: 'cli' });
+    });
+  });
+
+  describe('runResolutionDecisionPrompt stage and overrides', () => {
+    it('runs the review stage with the given overrides and returns the reply content', async () => {
+      const service = createStageAgentService(createConfigService());
+      const runCliStagePrompt = jest.fn().mockResolvedValue({ content: 'resolution-reply' });
+      Object.assign(service as unknown as Record<string, unknown>, { runCliStagePrompt });
+
+      const result = await service.runResolutionDecisionPrompt({
+        prompt: 'decide', systemPrompt: 'sys', repoDir: '/repo',
+        backendOverride: 'cli', providerOverride: 'anthropic', modelOverride: 'claude-haiku-4-5-20251001',
+      });
+
+      expect(result).toEqual({ content: 'resolution-reply' });
       expect(runCliStagePrompt).toHaveBeenCalledTimes(1);
       expect(runCliStagePrompt.mock.calls[0][0]).toMatchObject({
         stage: 'review', modelOverride: 'claude-haiku-4-5-20251001', repoDir: '/repo', prompt: 'decide',
@@ -2751,12 +2771,13 @@ describe('StageAgentService', () => {
 
     it('accepts an approval-shaped codex reply without a schema retry', async () => {
       const approvalReply = JSON.stringify({ approved: true, approvalReason: 'No blocking issues.' });
-      spawnCodex.mockImplementationOnce(
-        makeCodexStream(
-          { type: 'thread.started', thread_id: 'approval-tid-1' },
-          { type: 'item.completed', item: { type: 'agent_message', text: approvalReply } }
-        )
-      );
+      const schemaFiles: string[] = [];
+      spawnCodex.mockImplementationOnce(async function* () {
+        const schemaPath = buildCodexCliArgs.mock.calls.at(-1)?.[0].outputSchemaPath;
+        schemaFiles.push(fs.readFileSync(schemaPath, 'utf8'));
+        yield { type: 'thread.started', thread_id: 'approval-tid-1' };
+        yield { type: 'item.completed', item: { type: 'agent_message', text: approvalReply } };
+      });
 
       const service = createStageAgentService(createCodexReviewConfigService());
       jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -2767,7 +2788,93 @@ describe('StageAgentService', () => {
       });
 
       expect(result.content).toBe(approvalReply);
+      expect(spawnCodex.mock.calls).toHaveLength(1);
+      expect(spawnCodex.mock.calls[0][2] as string).not.toContain('Output contract');
+      expect(buildCodexCliArgs.mock.calls.length).toBeGreaterThan(0);
+      expect(typeof buildCodexCliArgs.mock.calls.at(-1)?.[0].outputSchemaPath).toBe('string');
+      expect(schemaFiles).toHaveLength(1);
+      expect(JSON.parse(schemaFiles[0])).toEqual(reviewApprovalResponseJsonSchema);
+    });
+
+    it('omits the stage schema section from the codex prompt for a structured resolution decision', async () => {
+      const decisionReply = JSON.stringify({ choice: 'resolve-all', reason: 'r' });
+      const schemaFiles: string[] = [];
+      spawnCodex.mockImplementationOnce(async function* () {
+        const schemaPath = buildCodexCliArgs.mock.calls.at(-1)?.[0].outputSchemaPath;
+        schemaFiles.push(fs.readFileSync(schemaPath, 'utf8'));
+        yield { type: 'thread.started', thread_id: 'resolution-tid-0' };
+        yield { type: 'item.completed', item: { type: 'agent_message', text: decisionReply } };
+      });
+      const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const service = createStageAgentService(createCodexReviewConfigService());
+
+      const result = await service.runResolutionDecisionPrompt({
+        prompt: 'decide', systemPrompt: 'sys', backendOverride: 'cli', providerOverride: 'openai',
+        structuredOutput: {
+          name: 'review_resolution_decision',
+          schema: buildResolutionDecisionOutputSchema(['resolve-all', 'resolve-errors-warnings', 'exit']),
+        },
+      });
+
+      expect(result.content).toBe(decisionReply);
       expect(spawnCodex).toHaveBeenCalledTimes(1);
+      expect(spawnCodex.mock.calls[0][2] as string).not.toContain('Output contract');
+      expect(typeof buildCodexCliArgs.mock.calls.at(-1)?.[0].outputSchemaPath).toBe('string');
+      expect(schemaFiles).toHaveLength(1);
+      expect(JSON.parse(schemaFiles[0])).toEqual(
+        buildResolutionDecisionOutputSchema(['resolve-all', 'resolve-errors-warnings', 'exit']),
+      );
+      expect(mockLog).toHaveBeenCalled();
+    });
+
+    it('does not write the raw review trace for a claude cli approval run', async () => {
+      const approvalReply = JSON.stringify({ approved: true, approvalReason: 'No blocking issues.' });
+      async function* fakeSpawn() {
+        yield { type: 'result', subtype: 'success', result: approvalReply, session_id: 'approval-session' };
+      }
+      spawnCli.mockClear();
+      spawnCli.mockReturnValue(fakeSpawn());
+      const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
+
+      const result = await service.runApprovalPrompt({
+        prompt: 'decide', systemPrompt: 'sys', backendOverride: 'cli', providerOverride: 'anthropic',
+        structuredOutput: { name: 'review_approval', schema: reviewApprovalResponseJsonSchema },
+      });
+
+      expect(result.content).toBe(approvalReply);
+      expect(spawnCli.mock.calls).toHaveLength(1);
+      expect(spawnCli.mock.calls[0][2]).toContain('decide');
+      expect(mockLog.mock.calls.length).toBeGreaterThan(0);
+      const rawTraceCalls = mockLog.mock.calls.filter(([, message]) => String(message).startsWith('review.trace.raw'));
+      expect(rawTraceCalls).toHaveLength(0);
+    });
+
+    it('does not write the raw review trace for a claude cli resolution decision', async () => {
+      const decisionReply = JSON.stringify({ choice: 'resolve-all', reason: 'r' });
+      async function* fakeSpawn() {
+        yield { type: 'result', subtype: 'success', result: decisionReply, session_id: 'resolution-session' };
+      }
+      spawnCli.mockClear();
+      spawnCli.mockReturnValue(fakeSpawn());
+      const mockLog = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const service = createStageAgentService(createClaudeCliReviewConfigService());
+
+      const result = await service.runResolutionDecisionPrompt({
+        prompt: 'decide', systemPrompt: 'sys', backendOverride: 'cli', providerOverride: 'anthropic',
+        structuredOutput: {
+          name: 'review_resolution_decision',
+          schema: buildResolutionDecisionOutputSchema(['resolve-all', 'resolve-errors-warnings', 'exit']),
+        },
+      });
+
+      expect(result.content).toBe(decisionReply);
+      expect(spawnCli).toHaveBeenCalledTimes(1);
+      const rawTraceCalls = mockLog.mock.calls.filter(([, message]) => String(message).startsWith('review.trace.raw'));
+      expect(rawTraceCalls).toHaveLength(0);
     });
 
     it('rejects a review-shaped codex reply to an approval prompt with an approval-flavored parse message', async () => {
@@ -2795,6 +2902,34 @@ describe('StageAgentService', () => {
         message: expect.stringContaining('Failed to parse review approval from agent response'),
         category: 'parse',
       });
+    });
+
+    it('rejects an approval-shaped codex reply to a resolution decision prompt with a parse error', async () => {
+      const approvalReply = JSON.stringify({ approved: true, approvalReason: 'No blocking issues.' });
+      spawnCodex
+        .mockImplementationOnce(
+          makeCodexStream(
+            { type: 'thread.started', thread_id: 'resolution-tid-1' },
+            { type: 'item.completed', item: { type: 'agent_message', text: approvalReply } }
+          )
+        )
+        .mockImplementationOnce(
+          makeCodexStream({ type: 'item.completed', item: { type: 'agent_message', text: approvalReply } })
+        );
+
+      const service = createStageAgentService(createCodexReviewConfigService());
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      await expect(
+        service.runResolutionDecisionPrompt({
+          prompt: 'decide', systemPrompt: 'sys', backendOverride: 'cli', providerOverride: 'openai',
+        })
+      ).rejects.toMatchObject({
+        message: expect.stringContaining('review resolution decision'),
+        category: 'parse',
+      });
+
+      expect(spawnCodex.mock.calls).toHaveLength(2);
     });
 
     it('surfaces a clean parse error using pass 1 content when the retry pass itself throws (e.g. stale resume)', async () => {

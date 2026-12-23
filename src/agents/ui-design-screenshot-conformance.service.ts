@@ -15,7 +15,7 @@ import type { DesignConformanceFinding } from '../common/types/design-conformanc
 import type {
   WfAiProviderConfig, WfAiProviderName, WfBackendMode, WfImplementStageConfig,
 } from '../common/types/config.schema';
-import { resolveNestedBlockBackend } from '../config/nested-block-backend';
+import { isStageBackend, resolveNestedBlockBackend } from '../config/nested-block-backend';
 import type { UiDesignScreenshot } from '../common/types/ui-design-screenshot';
 import { sliceHeadTail } from './plan-step-evidence-budget';
 
@@ -93,8 +93,6 @@ type CheckRun = { prompt: string; target: ConformanceTarget; repoDir?: string };
 
 const visionProviders: WfAiProviderName[] = ['anthropic', 'openai'];
 
-const stageBackends: WfBackendMode[] = ['agent', 'cli'];
-
 const stageSystemPrompt = 'You compare design screenshots with code diffs and reply only with the requested JSON.';
 
 const structuredOutput = { name: 'design_conformance', schema: designConformanceResponseJsonSchema };
@@ -105,9 +103,6 @@ const buildRequest = (screenshot: UiDesignScreenshot, prompt: string, target: Co
   context: { screenshots: [screenshot] },
   structuredOutput,
 });
-
-const isStageBackend = (backend: WfBackendMode | undefined): boolean =>
-  Boolean(backend && stageBackends.includes(backend));
 
 const toMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 

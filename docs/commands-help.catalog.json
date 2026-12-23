@@ -713,7 +713,7 @@
       },
       {
         "flags": "--auto-pilot",
-        "description": "Answer plan chat, stay-on-branch pull and provider-session prompts automatically (defaults overridable by autopilot in wf.config)"
+        "description": "Answer plan chat, stay-on-branch pull, provider-session and review-resolution prompts automatically (defaults overridable by autopilot in wf.config)"
       },
       {
         "flags": "--branch-name-pattern <pattern>",

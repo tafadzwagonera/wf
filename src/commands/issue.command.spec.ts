@@ -79,6 +79,7 @@ import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-ma
 import { PromptService } from '../common/presentation/prompt.service';
 import { createMockPromptService, resetMockPromptService } from '../common/testing/prompt-service';
 import { autopilotConfigSchema } from '../autopilot/autopilot.types';
+import { ReviewResolutionDecisionService } from '../autopilot/resolution-decision.service';
 
 const mockPromptService = createMockPromptService();
 
@@ -90,7 +91,10 @@ const mockGitService = {
   getDiff: jest.fn().mockResolvedValue(''),
   getDiffFromRef: jest.fn().mockResolvedValue(''),
   getStatus: jest.fn().mockResolvedValue({ files: [], staged: [] }),
+  stageAll: jest.fn().mockResolvedValue(undefined),
 };
+
+const mockDecide = jest.fn();
 
 const mockSessionService = {
   load: jest.fn().mockResolvedValue(null),
@@ -258,6 +262,7 @@ async function buildCommand(): Promise<IssueCommand> {
       },
       { provide: SessionService, useValue: mockSessionService },
       { provide: GitService, useValue: mockGitService },
+      { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
       {
         provide: ReviewPresenter,
         useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -941,6 +946,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -1086,6 +1092,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -1216,6 +1223,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -1354,6 +1362,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -1464,6 +1473,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -1582,6 +1592,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -1694,6 +1705,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -1838,6 +1850,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -1934,6 +1947,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -2003,6 +2017,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -2094,6 +2109,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -2189,6 +2205,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -2293,6 +2310,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -2380,6 +2398,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -2464,6 +2483,7 @@ describe('IssueCommand', () => {
         },
         { provide: SessionService, useValue: mockSessionService },
         { provide: GitService, useValue: mockGitService },
+        { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
         {
           provide: ReviewPresenter,
           useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -2550,6 +2570,7 @@ describe('IssueCommand', () => {
           },
           { provide: SessionService, useValue: mockSessionService },
           { provide: GitService, useValue: mockGitService },
+          { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
           {
             provide: ReviewPresenter,
             useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -4711,6 +4732,7 @@ describe('IssueCommand', () => {
           { provide: AiService, useValue: { getProviderDisplayName: jest.fn().mockReturnValue('OpenAI'), getProviderEndpoint: jest.fn().mockReturnValue('/chat/completions') } },
           { provide: SessionService, useValue: mockSessionService },
           { provide: GitService, useValue: mockGitService },
+          { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
           {
             provide: ReviewPresenter,
             useValue: { displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]) },
@@ -4824,6 +4846,7 @@ describe('IssueCommand', () => {
           { provide: AiService, useValue: { getProviderDisplayName: jest.fn().mockReturnValue('OpenAI'), getProviderEndpoint: jest.fn().mockReturnValue('/chat/completions') } },
           { provide: SessionService, useValue: mockSessionService },
           { provide: GitService, useValue: mockGitService },
+          { provide: ReviewResolutionDecisionService, useValue: { decide: mockDecide } },
           { provide: ReviewPresenter, useValue: {
             displayReview: jest.fn(), formatTraceSectionNotes: jest.fn().mockReturnValue([]),
           } },
@@ -5186,8 +5209,9 @@ describe('IssueCommand', () => {
       (command as any).agents = { reviewer: { persistArtifact: jest.fn() } };
       jest.spyOn(console, 'log').mockImplementation(() => {});
 
-      await (command as any).persistAndPresentReview(ticketArtifact, undefined, reviewArtifact, {
-        ticketKey: 'PROJ-1', repos: [undefined], options: { tracker: 'jira' },
+      await (command as any).persistAndPresentReview({
+        ticketArtifact, planArtifact: undefined, reviewArtifact,
+        reviewContext: { ticketKey: 'PROJ-1', repos: [undefined], options: { tracker: 'jira' } },
       });
 
       expect(startChat).toHaveBeenCalledWith(expect.objectContaining({
@@ -5340,6 +5364,278 @@ describe('IssueCommand', () => {
       jest.restoreAllMocks();
       Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
       Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
+    });
+
+    describe('auto-pilot review resolution', () => {
+      const autoPilotContext = (autopilot?: Record<string, unknown>) => {
+        (getLoadedWfConfig as jest.Mock).mockReturnValue({ tracker: 'jira', ...(autopilot && { autopilot }) });
+        return createMockReviewContext({ options: { autoPilot: true, silent: true } });
+      };
+
+      beforeEach(() => {
+        Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+        mockDecide.mockReset();
+        mockGitService.getDiff.mockResolvedValue('DIFF');
+        mockGitService.getDiff.mockClear();
+        mockGitService.stageAll.mockClear();
+        jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      });
+
+      afterEach(() => {
+        jest.restoreAllMocks();
+        (getLoadedWfConfig as jest.Mock).mockReturnValue({ tracker: 'jira' });
+        mockGitService.getDiff.mockResolvedValue('');
+      });
+
+      it('lets the model answer the menu when the run is silent and not a TTY', async () => {
+        const { command, planner } = await buildResolutionCommand([
+          createMockReviewArtifact([errorIssue]), createMockReviewArtifact([], 'second'),
+        ]);
+        const prompt = answer();
+        mockDecide.mockResolvedValueOnce('resolve-all');
+
+        await (command as any).collectReviewArtifacts(['repo-a'], autoPilotContext(), undefined);
+
+        expect(planner.execute).toHaveBeenCalledTimes(1);
+        expect(prompt).not.toHaveBeenCalled();
+        expect(mockDecide).toHaveBeenCalledTimes(1);
+        expect(mockDecide.mock.calls[0][0]).toEqual({
+          issues: [errorIssue], diff: 'DIFF', repoDir: '/tmp/consumer-app/repo-a',
+          allowedChoices: ['resolve-all', 'resolve-errors-warnings', 'exit'],
+        });
+        const appendSpy = logFileWriter.appendToLogFile as jest.Mock;
+        expect(appendSpy.mock.calls).toContainEqual([
+          'INFO', 'autopilot.answer prompt=reviewResolution answer=resolve-all', 'autopilot',
+        ]);
+      });
+
+      it('reads the reviewer-staged diff without staging again', async () => {
+        const { command } = await buildResolutionCommand([createMockReviewArtifact([errorIssue])]);
+        mockDecide.mockResolvedValueOnce('exit');
+
+        await (command as any).collectReviewArtifacts(['repo-a'], autoPilotContext(), undefined);
+
+        expect(mockGitService.stageAll).not.toHaveBeenCalled();
+        expect(mockGitService.getDiff.mock.calls).toContainEqual([true, '/tmp/consumer-app/repo-a']);
+        expect(mockDecide.mock.calls[0][0].diff).toBe('DIFF');
+        const appendSpy = logFileWriter.appendToLogFile as jest.Mock;
+        expect(appendSpy.mock.calls).toContainEqual([
+          'INFO', 'autopilot.resolution_diff_read repoDir=/tmp/consumer-app/repo-a bytes=4', 'autopilot',
+        ]);
+      });
+
+      it('does not ask the model or read a diff for a cached round-0 review', async () => {
+        const cachedReview = {
+          review: { summary: '', issues: [], suggestions: [], approved: false },
+          path: '/tmp/consumer-app/jira/PROJ-1-cached-review.md', approved: false,
+        };
+        const { command, planner, reviewer } = await buildResolutionCommand([cachedReview]);
+
+        await (command as any).collectReviewArtifacts(['repo-a'], autoPilotContext(), undefined);
+
+        expect(reviewer.execute).toHaveBeenCalledTimes(1);
+        expect(reviewer.execute.mock.calls[0][1]).toMatchObject({ repoDir: '/tmp/consumer-app/repo-a' });
+        expect(mockDecide).not.toHaveBeenCalled();
+        expect(planner.execute).not.toHaveBeenCalled();
+        const freshDiffReads = mockGitService.getDiff.mock.calls
+          .filter(([staged, repoDir]) => staged === true && repoDir === '/tmp/consumer-app/repo-a');
+        expect(freshDiffReads).toHaveLength(0);
+      });
+
+      it('fails a multi-repo auto-pilot run when the planner fails', async () => {
+        const { command, planner, reviewer } = await buildResolutionCommand([
+          createMockReviewArtifact([errorIssue]), createMockReviewArtifact([], 'other'),
+        ]);
+        mockDecide.mockResolvedValue('resolve-all');
+        planner.execute.mockRejectedValueOnce(new Error('planner boom'));
+        const context = { ...autoPilotContext(), isMultiRepo: true, repos: ['repo-a', 'repo-b'] };
+
+        const run = (command as any).collectReviewArtifacts(['repo-a', 'repo-b'], context, undefined);
+
+        await expect(run).rejects.toThrow('planner boom');
+        expect(mockDecide.mock.calls).toHaveLength(1);
+        expect(planner.execute.mock.calls).toHaveLength(1);
+        expect(reviewer.execute.mock.calls).toHaveLength(1);
+        expect(reviewer.execute.mock.calls[0][1]).toMatchObject({ repoDir: '/tmp/consumer-app/repo-a' });
+      });
+
+      it('fails a multi-repo auto-pilot run when the resolution decision fails', async () => {
+        const { command, reviewer } = await buildResolutionCommand([
+          createMockReviewArtifact([errorIssue]), createMockReviewArtifact([], 'other'),
+        ]);
+        mockDecide.mockRejectedValue(new Error('Review resolution decision failed: boom'));
+        const context = { ...autoPilotContext(), isMultiRepo: true, repos: ['repo-a', 'repo-b'] };
+
+        const run = (command as any).collectReviewArtifacts(['repo-a', 'repo-b'], context, undefined);
+
+        await expect(run).rejects.toThrow('Review resolution decision failed: boom');
+        expect(mockDecide).toHaveBeenCalledTimes(1);
+        expect(mockDecide.mock.calls[0][0]).toMatchObject({ issues: [errorIssue], repoDir: '/tmp/consumer-app/repo-a' });
+        expect(reviewer.execute).toHaveBeenCalledTimes(1);
+        expect(reviewer.execute.mock.calls[0][1]).toMatchObject({ repoDir: '/tmp/consumer-app/repo-a' });
+      });
+
+      it('waits for pending session writes before a multi-repo auto-pilot review error propagates', async () => {
+        const { command, reviewer } = await buildResolutionCommand([]);
+        let recorded = false;
+        mockSessionService.recordProviderSessionId.mockImplementation(async session => {
+          await new Promise(resolve => setImmediate(resolve));
+          recorded = true;
+          return session;
+        });
+        reviewer.execute.mockImplementationOnce(async (_context: unknown, options: any) => {
+          options.onProviderSessionId?.('sid-early');
+          throw new Error('review failed');
+        });
+        const context = { ...autoPilotContext(), isMultiRepo: true, repos: ['repo-a', 'repo-b'] };
+
+        const run = (command as any).collectReviewArtifacts(['repo-a', 'repo-b'], context, createMockSessionState());
+
+        await expect(run).rejects.toThrow('review failed');
+        expect(recorded).toBe(true);
+        expect(mockSessionService.recordProviderSessionId.mock.calls[0][1]).toBe('review');
+        expect(mockSessionService.recordProviderSessionId.mock.calls[0][2]).toBe('sid-early');
+      });
+
+      it('does not ask the model when the review has no issues', async () => {
+        const { command, planner } = await buildResolutionCommand([createMockReviewArtifact([])]);
+
+        await (command as any).collectReviewArtifacts(['repo-a'], autoPilotContext(), undefined);
+
+        expect(planner.execute).not.toHaveBeenCalled();
+        expect(mockDecide).not.toHaveBeenCalled();
+      });
+
+      it('exits without asking the model when autopilot.reviewResolution is exit', async () => {
+        const { command, planner } = await buildResolutionCommand([createMockReviewArtifact([errorIssue])]);
+
+        await (command as any).collectReviewArtifacts(
+          ['repo-a'], autoPilotContext({ reviewResolution: 'exit' }), undefined
+        );
+
+        expect(planner.execute).not.toHaveBeenCalled();
+        expect(mockDecide).not.toHaveBeenCalled();
+        const appendSpy = logFileWriter.appendToLogFile as jest.Mock;
+        expect(appendSpy.mock.calls).toContainEqual([
+          'INFO', 'autopilot.answer prompt=reviewResolution answer=exit reason=config', 'autopilot',
+        ]);
+      });
+
+      it('passes only menu-offered choices to the model', async () => {
+        const { command } = await buildResolutionCommand([
+          createMockReviewArtifact([infoIssue]), createMockReviewArtifact([], 'second'),
+        ]);
+        mockDecide.mockResolvedValueOnce('resolve-all');
+
+        await expect(
+          (command as any).collectReviewArtifacts(['repo-a'], autoPilotContext(), undefined)
+        ).resolves.toBeDefined();
+
+        expect(mockDecide).toHaveBeenCalledTimes(1);
+        expect(mockDecide.mock.calls[0][0].allowedChoices).toEqual(['resolve-all', 'exit']);
+      });
+
+      it('fails the run when the model decision fails', async () => {
+        const { command } = await buildResolutionCommand([createMockReviewArtifact([errorIssue])]);
+        mockDecide.mockRejectedValueOnce(new Error('boom'));
+
+        await expect(
+          (command as any).collectReviewArtifacts(['repo-a'], autoPilotContext(), undefined)
+        ).rejects.toThrow('boom');
+
+        expect(mockDecide).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps the silent non-TTY exit and skips the model without the flag', async () => {
+        const { command, planner } = await buildResolutionCommand([createMockReviewArtifact([errorIssue])]);
+
+        await (command as any).collectReviewArtifacts(
+          ['repo-a'], createMockReviewContext({ options: { silent: true } }), undefined
+        );
+
+        expect(planner.execute).not.toHaveBeenCalled();
+        expect(mockDecide).not.toHaveBeenCalled();
+      });
+
+      it('exits after autopilot.maxResolutionRounds resolution rounds', async () => {
+        const secondReview = createMockReviewArtifact([errorIssue], 'second');
+        const { command, planner, reviewer } = await buildResolutionCommand([
+          createMockReviewArtifact([errorIssue]), secondReview,
+        ]);
+        mockDecide.mockResolvedValue('resolve-all');
+
+        await (command as any).collectReviewArtifacts(
+          ['repo-a'], autoPilotContext({ maxResolutionRounds: 1 }), undefined
+        );
+
+        expect(planner.execute.mock.calls).toHaveLength(1);
+        expect(mockDecide).toHaveBeenCalledTimes(1);
+        expect(reviewer.persistArtifact.mock.calls).toHaveLength(2);
+        expect(reviewer.persistArtifact.mock.calls.at(-1)[0]).toBe(secondReview);
+        const appendSpy = logFileWriter.appendToLogFile as jest.Mock;
+        expect(appendSpy.mock.calls).toContainEqual([
+          'INFO',
+          'autopilot.answer prompt=reviewResolution answer=exit reason=max_rounds round=1 / 1',
+          'autopilot',
+        ]);
+      });
+
+      it('allows three resolution rounds when maxResolutionRounds is left at its default', async () => {
+        const { command, reviewer } = await buildResolutionCommand([]);
+        reviewer.execute.mockResolvedValue(createMockReviewArtifact([errorIssue]));
+        mockDecide.mockResolvedValue('resolve-all');
+
+        await (command as any).collectReviewArtifacts(['repo-a'], autoPilotContext(), undefined);
+
+        expect(mockDecide.mock.calls).toHaveLength(3);
+        const appendSpy = logFileWriter.appendToLogFile as jest.Mock;
+        expect(appendSpy.mock.calls).toContainEqual([
+          'INFO',
+          'autopilot.answer prompt=reviewResolution answer=exit reason=max_rounds round=3 / 3',
+          'autopilot',
+        ]);
+      });
+
+      it('exits after three resolution rounds when maxResolutionRounds is 3', async () => {
+        const fourthReview = createMockReviewArtifact([errorIssue], 'fourth');
+        const { command, planner, reviewer } = await buildResolutionCommand([
+          createMockReviewArtifact([errorIssue]),
+          createMockReviewArtifact([errorIssue], 'second'),
+          createMockReviewArtifact([errorIssue], 'third'),
+          fourthReview,
+        ]);
+        mockDecide.mockResolvedValue('resolve-all');
+
+        await (command as any).collectReviewArtifacts(
+          ['repo-a'], autoPilotContext({ maxResolutionRounds: 3 }), undefined
+        );
+
+        expect(planner.execute.mock.calls).toHaveLength(3);
+        expect(mockDecide.mock.calls).toHaveLength(3);
+        expect(reviewer.persistArtifact.mock.calls.at(-1)[0]).toBe(fourthReview);
+        const appendSpy = logFileWriter.appendToLogFile as jest.Mock;
+        expect(appendSpy.mock.calls).toContainEqual([
+          'INFO',
+          'autopilot.answer prompt=reviewResolution answer=exit reason=max_rounds round=3 / 3',
+          'autopilot',
+        ]);
+      });
+
+      it('does not log max_rounds when the capped round has no issues', async () => {
+        const { command, reviewer } = await buildResolutionCommand([
+          createMockReviewArtifact([errorIssue]), createMockReviewArtifact([], 'second'),
+        ]);
+        mockDecide.mockResolvedValue('resolve-all');
+
+        await (command as any).collectReviewArtifacts(
+          ['repo-a'], autoPilotContext({ maxResolutionRounds: 1 }), undefined
+        );
+
+        expect(reviewer.persistArtifact.mock.calls).toHaveLength(2);
+        const appendSpy = logFileWriter.appendToLogFile as jest.Mock;
+        const messages = appendSpy.mock.calls.map(call => call[1] as string);
+        expect(messages.some(message => message.includes('reason=max_rounds'))).toBe(false);
+      });
     });
 
     it('shows no prompt when the review has no issues', async () => {
@@ -5798,6 +6094,7 @@ describe('IssueCommand', () => {
 
     it('labels a resolution failure as a stage failure and moves to the next repo', async () => {
       const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       const { command, planner, reviewer } = await buildResolutionCommand([
         createMockReviewArtifact([errorIssue]), createMockReviewArtifact([], 'other'),
       ]);
@@ -5811,6 +6108,9 @@ describe('IssueCommand', () => {
       const loggedLines = logSpy.mock.calls.map(([line]) => String(line));
       expect(loggedLines.some(line => line.includes('Review stage failed for repo-a: plan exploded'))).toBe(true);
       expect(reviewer.execute).toHaveBeenCalledTimes(2);
+      const warning = appendSpy.mock.calls.find(([level]) => level === 'WARN');
+      expect(warning?.[1]).toContain('issue.review.repo_failed repo=repo-a error=plan exploded');
+      expect(warning?.[2]).toBe('review-stage');
     });
   });
 

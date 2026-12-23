@@ -247,6 +247,32 @@ export const reviewApprovalResponseJsonSchema = {
 
 export type ReviewApprovalResponse = z.infer<typeof reviewApprovalResponseSchema>;
 
+const reviewResolutionDecisionChoices = ['resolve-all', 'resolve-errors-warnings', 'exit'] as const;
+
+export const reviewResolutionDecisionSchema = z
+  .object({
+    choice: z.enum(reviewResolutionDecisionChoices),
+    reason: nullableOptional(z.string()),
+  })
+  .superRefine((decision, context) => {
+    if (decision.choice === 'exit' || decision.reason?.trim()) return;
+    context.addIssue({
+      code: 'custom',
+      path: ['reason'],
+      message: 'reason is required when choice is not exit',
+    });
+  });
+
+export const buildResolutionDecisionOutputSchema = (choices: readonly string[]) => ({
+  type: 'object',
+  additionalProperties: false,
+  required: ['choice', 'reason'],
+  properties: {
+    choice: { type: 'string', enum: [...choices] },
+    reason: { type: 'string' },
+  },
+});
+
 export type CodeIssue = z.infer<typeof codeIssueSchema>;
 export type CodeIssueSeverity = z.infer<typeof codeIssueSeveritySchema>;
 export type CodeReview = z.infer<typeof codeReviewSchema>;

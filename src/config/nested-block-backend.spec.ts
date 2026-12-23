@@ -1,5 +1,5 @@
 import type { WfAiProviderName, WfBackendMode } from '../common/types/config.schema';
-import { isAgentProvider, resolveNestedBlockBackend } from './nested-block-backend';
+import { isAgentProvider, isStageBackend, resolveNestedBlockBackend } from './nested-block-backend';
 
 type ResolveInput = Parameters<typeof resolveNestedBlockBackend>[0];
 
@@ -61,6 +61,17 @@ describe('resolveNestedBlockBackend', () => {
     });
 
     expect(resolveNestedBlockBackend(input)).toBe('agent');
+  });
+});
+
+describe('isStageBackend', () => {
+  it.each<[WfBackendMode | undefined, boolean]>([
+    ['agent', true],
+    ['cli', true],
+    ['standard', false],
+    [undefined, false],
+  ])('returns whether %s is a stage backend', (backend, expected) => {
+    expect(isStageBackend(backend)).toBe(expected);
   });
 });
 

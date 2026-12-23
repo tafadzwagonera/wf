@@ -68,7 +68,7 @@ When multiple files exist, `wf` uses this precedence order from top to bottom. W
 - `autopilot.reviewSession` accepts `'new'` or `'latest'` and defaults to `'new'`.
 - `autopilot.reviewResolution` accepts `'model'` or `'exit'` and defaults to `'model'`.
 - `autopilot.maxResolutionRounds` accepts a positive integer and defaults to `3`.
-- `wf issue --auto-pilot` reads the `autopilot` block, which overrides the built-in defaults for `planChat`, `pullBranch`, `implementSession` and `reviewSession` only when the flag is set; `reviewResolution` and `maxResolutionRounds` are not read yet.
+- `wf issue --auto-pilot` reads the `autopilot` block, which overrides the built-in defaults for `planChat`, `pullBranch`, `implementSession` and `reviewSession` only when the flag is set; `reviewResolution` ('model' asks the approval or review model, 'exit' leaves the review) and `maxResolutionRounds` (resolution rounds before auto-pilot exits) are applied too.
 - `slack.botToken` and `slack.userToken` are used by `issue:generate` to fetch Slack thread content from permalinks.
 - `fetch` cannot be overridden.
 - `wf config get` and `wf config list` read the normalized runtime config.
