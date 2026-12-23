@@ -1,9 +1,11 @@
 import { ExecutionError } from '../common/errors/app.error';
+import type { AIRequest } from '../common/types/ai.schema';
+import type { WfBackendMode } from '../common/types/config.schema';
 import type { EvidenceCitation } from '../common/types/review.schema';
 
-export type InvestigationStage = 'plan' | 'review';
+export type InvestigationStage = 'plan' | 'review' | 'implement';
 
-export type ClaimKind = 'risk' | 'assumption' | 'behavior';
+export type ClaimKind = 'risk' | 'issue' | 'assumption' | 'file' | 'callsite' | 'reuse';
 
 export type Claim = {
   id: string;
@@ -13,7 +15,7 @@ export type Claim = {
   steps: number[];
 };
 
-export type FixedInvestigatorId = 'conventions' | 'dependencies';
+export type FixedInvestigatorId = 'callers' | 'tests' | 'reuse' | 'earlier-rounds' | 'test-coverage';
 
 export type ReportVerdict = 'confirmed' | 'refuted' | 'inconclusive';
 
@@ -51,3 +53,35 @@ export class InvestigationBlockedError extends ExecutionError {
     this.name = 'InvestigationBlockedError';
   }
 }
+
+export type TurnTimeouts = AIRequest['turnTimeouts'];
+
+export type InvestigationTarget = { backend: WfBackendMode } & (
+  | { providerOverride?: undefined; modelOverride?: string }
+  | { providerOverride: 'anthropic' | 'openai'; modelOverride: string }
+);
+
+export type FixedInvestigator = { id: FixedInvestigatorId; brief(input: string): string };
+
+export type InvestigationProfile = {
+  stage: InvestigationStage;
+  identifySystemPrompt: string;
+  describeInput(input: string): string;
+  fixed: FixedInvestigator[];
+  investigatorBrief(claim: Claim, input: string): string;
+};
+
+export type IdentifyOptions = {
+  profile: InvestigationProfile;
+  input: string;
+  target: InvestigationTarget;
+  repoDir: string;
+  logContext: string;
+  turnTimeouts?: TurnTimeouts;
+};
+
+export type InvestigateOptions = IdentifyOptions & { claims: Claim[]; concurrency: number };
+
+export type RunInvestigationOptions = IdentifyOptions & { concurrency: number };
+
+export type InvestigationRun = { claims: Claim[]; reports: InvestigationReport[] };

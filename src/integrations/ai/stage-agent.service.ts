@@ -2028,7 +2028,7 @@ export class StageAgentService {
     return backend === 'agent' || backend === 'cli';
   }
 
-  resolveTargetForStage(stage: AgentStageName): { provider: string; model: string } {
+  resolveTargetForStage(stage: AgentStageName): { provider: 'anthropic' | 'openai'; model: string } {
     return { provider: this.resolveStageProvider(stage), model: this.resolveStageModel(stage) };
   }
 

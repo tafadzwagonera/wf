@@ -1,7 +1,13 @@
 import { MAX_REPORT_SUMMARY_CHARS } from './investigation.defaults';
 import type { Claim, FixedInvestigatorId, InvestigationReport, ReportEvidence } from './investigation.types';
 
-const fixedInvestigatorIds: readonly string[] = ['conventions', 'dependencies'] satisfies FixedInvestigatorId[];
+const fixedInvestigatorIds: readonly string[] = [
+  'callers',
+  'tests',
+  'reuse',
+  'earlier-rounds',
+  'test-coverage',
+] satisfies FixedInvestigatorId[];
 
 export const REPORT_CONTRACT_LINE
   = "Cite each finding's evidence as [R<n>] in note (only reports that are not refuted), or give a verifiable "

@@ -1,5 +1,5 @@
 import { ValidationError } from '../errors/app.error';
-import { mapWithConcurrency } from './map-with-concurrency';
+import { assertValidConcurrencyLimit, mapWithConcurrency } from './map-with-concurrency';
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -20,6 +20,20 @@ const createDeferred = <T>(): Deferred<T> => {
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 5; i += 1) await Promise.resolve();
 };
+
+describe('assertValidConcurrencyLimit', () => {
+  it.each([0, -1, 1.5])('throws a ValidationError for %p', limit => {
+    expect(() => assertValidConcurrencyLimit(limit)).toThrow(ValidationError);
+  });
+
+  it('names the rejected value in the message', () => {
+    expect(() => assertValidConcurrencyLimit(0)).toThrow('got 0');
+  });
+
+  it.each([1, 4])('returns undefined for %p', limit => {
+    expect(assertValidConcurrencyLimit(limit)).toBeUndefined();
+  });
+});
 
 describe('mapWithConcurrency', () => {
   afterEach(() => jest.restoreAllMocks());

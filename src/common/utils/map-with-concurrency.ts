@@ -1,6 +1,6 @@
 import { ValidationError } from '../errors/app.error';
 
-const assertValidLimit = (limit: number): void => {
+export const assertValidConcurrencyLimit = (limit: number): void => {
   if (!Number.isInteger(limit) || limit < 1) {
     throw new ValidationError(`Concurrency limit must be a positive integer, got ${limit}`);
   }
@@ -22,7 +22,7 @@ export const mapWithConcurrency = async <T, R>(
   limit: number,
   fn: (item: T) => Promise<R>,
 ): Promise<R[]> => {
-  assertValidLimit(limit);
+  assertValidConcurrencyLimit(limit);
   const results: R[] = new Array(items.length);
   const worker = createWorker(items, results, fn);
   const workers = Array.from({ length: Math.min(limit, items.length) }, () => worker());

@@ -36,8 +36,13 @@ describe('renderReportsSection', () => {
   });
 
   it('shows the fixed investigator id when the claim is not an identified claim', () => {
-    const output = renderReportsSection({ reports: [createReport({ claimId: 'conventions' })], claims });
-    expect(output.split('\n')[0]).toBe('[R1] confirmed | fixed: conventions | a.ts:3 "quote"');
+    const output = renderReportsSection({ reports: [createReport({ claimId: 'callers' })], claims });
+    expect(output.split('\n')[0]).toBe('[R1] confirmed | fixed: callers | a.ts:3 "quote"');
+  });
+
+  it('shows the earlier-rounds fixed investigator id', () => {
+    const output = renderReportsSection({ reports: [createReport({ claimId: 'earlier-rounds' })], claims });
+    expect(output.split('\n')[0]).toContain('fixed: earlier-rounds');
   });
 
   it('cuts a long summary to MAX_REPORT_SUMMARY_CHARS', () => {
