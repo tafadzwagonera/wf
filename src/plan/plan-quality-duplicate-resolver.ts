@@ -1,6 +1,6 @@
-import type { ResolutionPlan } from '../types/ai.schema';
-import { findConfigReadClusters, findFunctionsByName } from './find-existing-resolvers';
-import { buildPlannedPathSet } from './planned-paths';
+import type { ResolutionPlan } from '../common/types/ai.schema';
+import { findConfigReadClusters, findFunctionsByName } from '../common/utils/find-existing-resolvers';
+import { buildPlannedPathSet } from '../common/utils/planned-paths';
 import type { PlanQualityViolation } from './plan-quality';
 
 interface DetectDuplicateResolverParams {

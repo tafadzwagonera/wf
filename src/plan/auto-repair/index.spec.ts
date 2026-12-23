@@ -1,6 +1,6 @@
 import type { ResolutionPlan } from '../../common/types/ai.schema';
 import type { TestInfraContext } from '../../common/types/detection.schema';
-import { validatePlanQuality } from '../../common/utils/plan-quality';
+import { validatePlanQuality } from '../plan-quality';
 import { autoRepairPlan } from './index';
 
 const mockTestInfra: TestInfraContext = {

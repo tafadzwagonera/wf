@@ -17,7 +17,6 @@ import {
   writePlanArtifactManifest,
 } from '../../common/utils/plan-artifact';
 import { buildMultiRepoFileReader } from '../../common/utils/build-repo-file-reader';
-import { verifyPlanRiskEvidence } from '../../plan/verify-plan-risk-evidence';
 import { autoRepairPlan } from '../../plan/auto-repair';
 import { estimatePlanComplexity } from '../../common/utils/estimate-plan-complexity';
 import type { PlanRisk } from '../../common/types/ai.schema';
@@ -29,11 +28,12 @@ import { detectTestInfra, type TestInfraContext } from '../../common/utils/detec
 import { detectPackageManager, detectRepoConventions } from '../../common/utils/detect-repo-conventions';
 import {
   createPlanQualityError,
+  DUPLICATE_RESOLVER_RULE_ID,
   reportPlanQualityViolations,
   validatePlanQualityWithLookups,
+  verifyPlanRiskEvidence,
   type PlanQualityViolation,
-} from '../../common/utils/plan-quality';
-import { DUPLICATE_RESOLVER_RULE_ID } from '../../common/utils/plan-quality-duplicate-resolver';
+} from '../../plan';
 import type { RepoConventionsContext,
   PriorPlanContext,
   PlanCorrelationResult,

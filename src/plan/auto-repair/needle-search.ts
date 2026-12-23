@@ -7,7 +7,7 @@ import {
   buildNeedleSearchCommand,
   isCaseInsensitiveZeroMatchCommand,
   removedTermsIn,
-} from '../../common/utils/plan-quality';
+} from '../plan-quality';
 
 const uninspectableTermPattern = /['"\\$`]/;
 

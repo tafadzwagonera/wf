@@ -6,14 +6,14 @@ import {
   validatePlanQuality,
   validatePlanQualityWithLookups,
 } from './plan-quality';
-import * as logFileWriter from '../logger/log-file-writer';
-import { findConfigReadClusters } from './find-existing-resolvers';
-import type { NodeInfra, TestInfraContext } from '../types/detection.schema';
-import { formatRunnerInvocation } from './verification-commands';
-import { planStepPrinciples } from '../../integrations/ai/prompt-fragments';
+import * as logFileWriter from '../common/logger/log-file-writer';
+import { findConfigReadClusters } from '../common/utils/find-existing-resolvers';
+import type { NodeInfra, TestInfraContext } from '../common/types/detection.schema';
+import { formatRunnerInvocation } from '../common/utils/verification-commands';
+import { planStepPrinciples } from '../integrations/ai/prompt-fragments';
 import { execFileSync } from 'node:child_process';
 
-jest.mock('./find-existing-resolvers');
+jest.mock('../common/utils/find-existing-resolvers');
 jest.mock('node:child_process', () => ({ ...jest.requireActual('node:child_process'), execFileSync: jest.fn() }));
 
 describe('validatePlanQuality', () => {

@@ -41,7 +41,7 @@ import {
 } from './prompt-fragments';
 import { codeReviewModelOutputSchema, codeReviewSchema } from '../../common/types/review.schema';
 import { createTempDir } from '../../common/testing/temp-dir';
-import { validatePlanQuality } from '../../common/utils/plan-quality';
+import { validatePlanQuality } from '../../plan';
 import type { TestInfraContext } from '../../common/types/detection.schema';
 
 describe('resolutionHistoryGuidance', () => {

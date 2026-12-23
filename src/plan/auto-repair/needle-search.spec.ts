@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import * as logFileWriter from '../../common/logger/log-file-writer';
 import type { ResolutionPlan } from '../../common/types/ai.schema';
-import { validatePlanQuality, validatePlanQualityWithLookups } from '../../common/utils/plan-quality';
+import { validatePlanQuality, validatePlanQualityWithLookups } from '../plan-quality';
 import { repairNeedleSearch } from './needle-search';
 
 jest.mock('node:child_process', () => ({ ...jest.requireActual('node:child_process'), execFileSync: jest.fn() }));

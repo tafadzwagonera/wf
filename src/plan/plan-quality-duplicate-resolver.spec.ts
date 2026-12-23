@@ -1,7 +1,7 @@
-import { findConfigReadClusters, findFunctionsByName } from './find-existing-resolvers';
+import { findConfigReadClusters, findFunctionsByName } from '../common/utils/find-existing-resolvers';
 import { detectDuplicateResolverViolations } from './plan-quality-duplicate-resolver';
 
-jest.mock('./find-existing-resolvers');
+jest.mock('../common/utils/find-existing-resolvers');
 
 const REPO_DIR = '/repo';
 const CLUSTER_FILE = 'src/integrations/ai/ai.service.ts';

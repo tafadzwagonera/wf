@@ -1133,7 +1133,7 @@ describe('IssuePlanCommand', () => {
       },
     };
 
-    const { validatePlanQuality } = require('../common/utils/plan-quality');
+    const { validatePlanQuality } = require('../plan');
     const violations = validatePlanQuality({ plan: generatedPlan as any });
     const verificationAllowlistViolation = violations.find(v => v.ruleId === 'verification-allowlist');
     const expectedRiskDescription = `[plan-quality] [${verificationAllowlistViolation?.ruleId}] ${verificationAllowlistViolation?.message}`;

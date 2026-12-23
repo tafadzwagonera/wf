@@ -1,6 +1,6 @@
 import type { ResolutionPlan } from '../../common/types/ai.schema';
 import type { TestInfraContext } from '../../common/types/detection.schema';
-import type { PlanQualityViolation } from '../../common/utils/plan-quality';
+import type { PlanQualityViolation } from '../plan-quality';
 import type { PlanQualityRuleId } from '../../common/utils/plan-quality-rule-ids';
 import { repairMockFactoryPrefix } from './mock-factory-prefix';
 import { repairNeedleSearch } from './needle-search';
