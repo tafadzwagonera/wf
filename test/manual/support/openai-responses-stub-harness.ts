@@ -9,11 +9,14 @@ const distMainPath = path.join(projectRoot, 'dist', 'main.js');
 
 export type ScriptedFunctionCall = { kind: 'function_call'; callId: string; name: string; args: Record<string, unknown> };
 export type ScriptedMessage = { kind: 'message'; text: string };
-export type ScriptedOutput = ScriptedFunctionCall | ScriptedMessage;
+export type ScriptedError = { kind: 'error'; status: number; message: string };
+export type ScriptedDrop = { kind: 'drop' };
+export type ScriptedOutput = ScriptedFunctionCall | ScriptedMessage | ScriptedError | ScriptedDrop;
 
 export type RecordedTool = { type?: string; name?: string; parameters?: Record<string, unknown> };
 
 export type RecordedRequest = {
+  previousResponseId?: string;
   instructions: string;
   input: unknown;
   stream: boolean;
@@ -31,7 +34,9 @@ type StubState = { script: ScriptedOutput[]; served: number; requests: RecordedR
 
 const usage = { input_tokens: 10, output_tokens: 5, total_tokens: 15 };
 
-const toOutputItem = (output: ScriptedOutput, index: number): Record<string, unknown> => (
+type ScriptedResponse = ScriptedFunctionCall | ScriptedMessage;
+
+const toOutputItem = (output: ScriptedResponse, index: number): Record<string, unknown> => (
   output.kind === 'function_call'
     ? {
         type: 'function_call', id: `fc_${index}`, call_id: output.callId, name: output.name,
@@ -43,7 +48,7 @@ const toOutputItem = (output: ScriptedOutput, index: number): Record<string, unk
       }
 );
 
-const buildResponse = (output: ScriptedOutput, index: number): Record<string, unknown> => ({
+const buildResponse = (output: ScriptedResponse, index: number): Record<string, unknown> => ({
   id: `resp_${index}`, object: 'response', created_at: 0, status: 'completed', model: 'stub',
   output: [toOutputItem(output, index)], usage,
 });
@@ -56,6 +61,7 @@ const toRecordedRequest = (body: string): RecordedRequest => {
   const parsed: unknown = JSON.parse(body);
   const record = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
   return {
+    ...(typeof record['previous_response_id'] === 'string' && { previousResponseId: record['previous_response_id'] }),
     instructions: typeof record['instructions'] === 'string' ? record['instructions'] : '',
     input: record['input'],
     stream: record['stream'] === true,
@@ -76,15 +82,25 @@ const respondAsJson = (res: http.ServerResponse, response: Record<string, unknow
   res.end(JSON.stringify(response));
 };
 
+const respondWithError = (res: http.ServerResponse, status: number, message: string): void => {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ error: { message, type: 'invalid_request_error' } }));
+};
+
+type ScriptedFailure = ScriptedError | ScriptedDrop;
+
+const respondWithFailure = (output: ScriptedFailure | undefined, served: number, res: http.ServerResponse): void => {
+  if (output?.kind === 'drop') res.socket?.destroy();
+  else if (output) respondWithError(res, output.status, output.message);
+  else respondWithError(res, 500, `stub script exhausted after ${served} responses`);
+};
+
 const respond = (state: StubState, request: RecordedRequest, res: http.ServerResponse): void => {
   const output = state.script[state.served];
-  if (!output) {
-    res.writeHead(500, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: { message: `stub script exhausted after ${state.served} responses` } }));
-    return;
-  }
-  const response = buildResponse(output, state.served);
+  const index = state.served;
   state.served += 1;
+  if (output?.kind !== 'function_call' && output?.kind !== 'message') return respondWithFailure(output, index, res);
+  const response = buildResponse(output, index);
   if (request.stream) respondAsStream(res, response);
   else respondAsJson(res, response);
 };

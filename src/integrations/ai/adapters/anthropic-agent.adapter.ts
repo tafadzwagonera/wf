@@ -4,7 +4,7 @@ import { AiProviderError, ConfigurationError } from '../../../common/utils/error
 import { AppError, ERROR_CODE } from '../../../common/errors/app.error';
 import { formatPlanRisks } from '../../../common/utils/plan-risk';
 import { planStepDescriptions } from '../../../common/utils/plan-steps';
-import type { PlanProblem } from '../../../common/types/agent.schema';
+import type { PlanProblem, ProviderSessionIdCallback } from '../../../common/types/agent.schema';
 import {
   type CanUseTool,
   type SDKResultMessage,
@@ -27,6 +27,8 @@ import type {
   VerificationOutcome,
 } from '../../../common/types/agent.schema';
 import { loadAnthropicAgentSdk } from './load-anthropic-agent-sdk';
+import { isStaleResumeError } from '../stale-resume-error';
+import { appendToLogFile } from '../../../common/logger/log-file-writer';
 import { isNodeOnPath, locateClaudeExecutable } from './locate-claude-executable';
 import { isSeaRuntime } from '../../../common/utils/runtime-assets';
 import { estimateAnthropicModelUsageCost, formatLlmCostLine } from '../llm-cost';
@@ -482,6 +484,24 @@ const drainSdkMessages = async (
   return undefined;
 };
 
+type SdkSession = AsyncIterable<SDKMessage> & { close(): void };
+
+const reportSdkSessionIds = (session: SdkSession, onProviderSessionId?: ProviderSessionIdCallback): SdkSession => {
+  if (!onProviderSessionId) return session;
+  const tapped = (async function* () {
+    let observed: string | undefined;
+    for await (const message of session) {
+      const sessionId = (message as { session_id?: string }).session_id;
+      if (sessionId && sessionId !== observed) {
+        observed = sessionId;
+        onProviderSessionId(sessionId);
+      }
+      yield message;
+    }
+  })();
+  return Object.assign(tapped, { close: () => session.close() });
+};
+
 const runSdkSession = async (
   session: AsyncIterable<SDKMessage> & { close(): void },
   repoDir: string,
@@ -528,6 +548,7 @@ const logSdkSummary = (result: SDKResultMessage, presenter: CliPresenter): void 
 const logSdkCompletion = (result: SDKResultMessage, presenter: CliPresenter): void => {
   presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Agent completed in ${result.num_turns} turn(s).`, 'success');
   logSdkUsage(result, presenter);
+  if (result.session_id) presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Provider session: ${result.session_id}`, 'muted');
   logSdkSummary(result, presenter);
 };
 
@@ -869,6 +890,7 @@ type InitialSessionParams = {
   activityState: ActivityState;
   taskBriefParams: BuildTaskBriefParams;
   promptOverride?: string;
+  onProviderSessionId?: ProviderSessionIdCallback;
 };
 
 const assertNoAgentError = (result: SDKResultMessage): void => {
@@ -878,11 +900,27 @@ const assertNoAgentError = (result: SDKResultMessage): void => {
 };
 
 const runInitialSdkSession = async (p: InitialSessionParams, presenter: CliPresenter): Promise<SDKResultMessage> => {
+  try {
+    return await runInitialSdkSessionOnce(p, presenter);
+  } catch (error) {
+    if (!p.resumeSessionId || !isStaleResumeError(error)) throw error;
+    const cause = (error instanceof Error ? error.message : String(error)).replaceAll(/\s+/g, ' ').slice(0, 300);
+    const message = `issue.session.resume-fallback stage=implement provider=anthropic backend=agent cause=${cause}`
+      + ` dropped-session=${p.resumeSessionId}`;
+    presenter.agentLine(ANTHROPIC_AGENT_LABEL, message, 'warning', { logToFile: false });
+    appendToLogFile('WARN', message, ANTHROPIC_AGENT_LABEL);
+    return runInitialSdkSessionOnce({ ...p, resumeSessionId: undefined }, presenter);
+  }
+};
+
+const runInitialSdkSessionOnce = async (
+  p: InitialSessionParams, presenter: CliPresenter
+): Promise<SDKResultMessage> => {
   const resumeOption = p.resumeSessionId ? { resume: p.resumeSessionId } : {};
   presenter.accent(colors.bold(`\n  [${ANTHROPIC_AGENT_LABEL}] Running agent loop in ${p.repoDir}...`));
   const sessionOptions = { ...p.sdkOptions, ...resumeOption };
   const prompt = resolveInitialUserPrompt(p.promptOverride, p.taskBriefParams);
-  const session = p.query({ prompt, options: sessionOptions });
+  const session = reportSdkSessionIds(p.query({ prompt, options: sessionOptions }), p.onProviderSessionId);
   const finalResult = await runSdkSession(session, p.repoDir, p.touchedFiles, p.activityState, presenter);
   // Supplement files_persisted tracking with git-based discovery since
   // the SDK may not emit files_persisted for all writes in acceptEdits mode.
@@ -949,6 +987,7 @@ const executeAgentSession = async (s: AgentSessionParams, presenter: CliPresente
     query: s.query, sdkOptions: s.sdkOptions, resumeSessionId: s.params.options.resumeProviderSessionId,
     repoDir: s.repoDir, touchedFiles: s.touchedFiles, activityState: s.activityState, taskBriefParams,
     promptOverride: s.params.options.initialPromptOverride,
+    onProviderSessionId: s.params.options.onProviderSessionId,
   }, presenter);
   logSdkCompletion(finalResult, presenter);
   collectResultPlanProblems(s.activityState, finalResult, s.planStepCount, presenter);

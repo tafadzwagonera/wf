@@ -1155,7 +1155,7 @@ export class IssueReviewCommand extends CommandRunner {
 
   @Option({
     flags: '--session-id <id>',
-    description: 'Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, or Codex CLI session ID). '
+    description: 'Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, Codex CLI, or OpenAI agent response ID). '
       + 'For --sonar, also looked up as the originating wf session to recover its recorded source branch, '
       + 'ahead of the --ticket-key/plan-manifest/reflog/prompt chain.',
   })

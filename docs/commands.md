@@ -96,7 +96,7 @@ wf issue:plan --detect test-infra --output /tmp/test-infra.md
 | `-o, --output <path>` | With --detect, write the rendered detection output to this file path instead of stdout; several kinds are written to one file in the order listed. Cannot be combined with --save; an unusable path (a directory, or under a file) is a validation error |
 | `-r, --repos <repos...>` | Space-separated list of repositories affected by this ticket (workspace/repo or repo-name). With --custom-plan only the first repository is used; the rest are ignored with a warning. Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. Every repository must resolve locally or the command exits with an error. |
 | `--save` | With --detect, save the rendered detection output to ~/.wf/<repo>/<YYYY-MM-DD>-detect.<ext> (the extension follows -f: md by default, json, yaml or yml) instead of printing it. Cannot be combined with --output |
-| `--session-id <id>` | Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, or Codex CLI session ID) |
+| `--session-id <id>` | Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, Codex CLI, or OpenAI agent response ID) |
 | `-s, --silent` | Suppress decorative output and interactive prompts. Emits only the plan path for piping |
 | `-k, --ticket-key <key>` | Ticket key to fetch and plan (e.g. PROJ-2971) |
 | `-t, --tracker <tracker>` | Tracker to fetch from if local artifact not found |
@@ -193,7 +193,7 @@ wf issue:review --ticket-key PROJ-2971 --figma https://figma.com/design/abc/Page
 | `-o, --output <path>` | Save review to file |
 | `--replace-criteria <path>` | Path to a markdown file whose criteria replace the default review guidelines entirely; a relative path resolves from the first --repos repository |
 | `-r, --repos <repos...>` | Space-separated repositories. The first is the anchor: the repository being reviewed and where config loads from. Every later repository is read-only context the reviewer can search for callers and shared contracts; each must exist locally, and the review stage must run on the agent or cli backend (the standard backend ignores them with a warning). Review every repository with `wf issue -r a b`. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects) |
-| `--session-id <id>` | Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, or Codex CLI session ID). For --sonar, also looked up as the originating wf session to recover its recorded source branch, ahead of the --ticket-key/plan-manifest/reflog/prompt chain. |
+| `--session-id <id>` | Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, Codex CLI, or OpenAI agent response ID). For --sonar, also looked up as the originating wf session to recover its recorded source branch, ahead of the --ticket-key/plan-manifest/reflog/prompt chain. |
 | `-s, --silent` | Suppress decorative output and interactive prompts. Emits only the review artifact path for piping |
 | `--skip-verification` | Skip pre-review verification (lint, typecheck, test) in the target repository |
 | `--sonar` | Enable the SonarQube CLI scan, overriding stages.review.sonar config |
@@ -573,7 +573,7 @@ wf issue:implement -k PROJ-123 --model-routing mechanical
 | `--model-routing <mode>` | Model selection strategy: auto (complexity, targeted-write, step-count, and pattern routing), default (force default model), mechanical (force cheaper model). Defaults to auto. |
 | `--no-branch` | Suppress branch creation; work directly on the current branch |
 | `-r, --repos <repos...>` | Space-separated repositories; the first repository reference anchors artifact lookup and is an execution context. The remaining repository references are execution contexts for a multi-repository issue. Implementation runs per-repo with cross-repo read context from all other repos. Names resolve from cwd, a sibling directory, then $WF_REPOS_DIR (default: $HOME/Apps, Projects, apps, projects). Optional inside a repos dir where cwd is the anchor, otherwise the first repo is the anchor and is confirmed. Every repository must resolve locally or the command exits with an error. |
-| `--session-id <id>` | Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, or Codex CLI session ID) |
+| `--session-id <id>` | Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, Codex CLI, or OpenAI agent response ID) |
 | `-s, --silent` | Auto-stash without prompting; branch selection and naming still prompt when a TTY is available |
 | `--skip-install` | Skip automatic dependency install after branch pull |
 | `-k, --ticket-key <key>` | Ticket key to implement (e.g. PROJ-2971) |

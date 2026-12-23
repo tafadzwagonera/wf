@@ -8,6 +8,7 @@ import { AiService, ResolutionPlan } from '../../integrations/ai/ai.service';
 import { StageAgentService } from '../../integrations/ai/stage-agent.service';
 import { resolveSkills, collectQualityRules, splitSkillsByLoaded, logSkippedSkill } from '../../skills';
 import type { SkillQualityRule } from '../../skills/skill.types';
+import type { ProviderSessionIdCallback } from '../../common/types/agent.schema';
 import {
   buildPlanArtifactFilename,
   buildPlanArtifactManifest,
@@ -100,6 +101,7 @@ interface GeneratePlanOptions {
   onProgress?: (line: string) => void;
   priorStageSummary?: string;
   resumeProviderSessionId?: string;
+  onProviderSessionId?: ProviderSessionIdCallback;
   loadedSkills?: string[];
   testInfra?: TestInfraContext;
   resolutionHistory?: ResolutionHistory;
@@ -480,6 +482,7 @@ export class PlanStageService {
       figmaLinks, uiDesignScreenshots: options.uiDesignScreenshots, repoDir: options.repoDir,
       contextRepoDirs: options.contextRepoDirs,
       resumeProviderSessionId: options.resumeProviderSessionId,
+      onProviderSessionId: options.onProviderSessionId,
       loadedSkills: options.loadedSkills,
       resolutionHistory: options.resolutionHistory,
     };
@@ -792,7 +795,7 @@ export class PlanStageService {
       reuseCandidates: o.reuseCandidates, skillNames: skillIds.length ? skillIds : undefined,
       loadedSkillNames: loadedSkillIds.length ? loadedSkillIds : undefined,
       onProgress: o.onProgress, priorStageSummary: o.priorStageSummary,
-      resumeProviderSessionId: o.resumeProviderSessionId,
+      resumeProviderSessionId: o.resumeProviderSessionId, onProviderSessionId: o.onProviderSessionId,
       resolutionHistory: o.resolutionHistory, ...this.codeDelegationParams(ctx),
     };
   }

@@ -6,6 +6,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   classifyAgentError,
+  createResponseIdReporter,
   extractUsageFromEvent,
   formatProgressMessage,
   parseRetryDelayMs,
@@ -389,6 +390,25 @@ describe('OpenAIAgentAdapter', () => {
 
     it('returns null for output_text_delta', () => {
       expect(formatProgressMessage(makeRawModelEvent({ type: 'output_text_delta', delta: 'hello' }))).toBeNull();
+    });
+  });
+
+  describe('createResponseIdReporter', () => {
+    it('reports each new response id once and ignores unrelated events', () => {
+      const onProviderSessionId = jest.fn();
+      const report = createResponseIdReporter(onProviderSessionId);
+
+      report(makeRawModelEvent({ type: 'response_started' }));
+      report(makeRawModelEvent({ type: 'response_done', response: { id: 'resp_1' } }));
+      report(makeRawModelEvent({ type: 'response_done', response: { id: 'resp_1' } }));
+      report(makeRawModelEvent({ type: 'response_done', response: { id: 'resp_2' } }));
+
+      expect(onProviderSessionId.mock.calls).toEqual([['resp_1'], ['resp_2']]);
+    });
+
+    it('does nothing without a callback', () => {
+      expect(() => createResponseIdReporter()(makeRawModelEvent({ type: 'response_done', response: { id: 'r' } })))
+        .not.toThrow();
     });
   });
 

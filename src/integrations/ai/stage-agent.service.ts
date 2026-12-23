@@ -19,7 +19,7 @@ import {
 } from './adapters/anthropic-agent.adapter';
 import { isUnavailableModelError } from './adapters/ai-provider-error.classify';
 import {
-  extractUsageFromEvent, OPENAI_AGENT_LABEL,
+  createResponseIdReporter, extractUsageFromEvent, OPENAI_AGENT_LABEL,
   formatProgressMessage as formatOpenAiProgressMessage,
 } from './adapters/openai-agent.adapter';
 import { loadAnthropicAgentSdk } from './adapters/load-anthropic-agent-sdk';
@@ -100,6 +100,7 @@ import {
 } from '../../common/types/review.schema';
 import { generateTicketSchema } from '../../common/types/generate-ticket.schema';
 import { AiProviderError, ConfigurationError, ExecutionError, isAiProviderErrorLike } from '../../common/utils/errors';
+import { isStaleResumeError } from './stale-resume-error';
 import { formatZodError, isZodErrorLike } from '../../common/utils/zod-error.util';
 import type { TestInfraContext } from '../../common/types/detection.schema';
 import type { WfAiProviderName } from '../../common/types/config.schema';
@@ -680,6 +681,7 @@ type StageGeneratePlanParams = GeneratePlanParams & {
   delegation?: DelegationMode;
   investigationReports?: string;
   onProgress?: StageProgressCallback;
+  onProviderSessionId?: ProviderSessionIdCallback;
   priorStageSummary?: string;
   resumeProviderSessionId?: string;
 };
@@ -1037,6 +1039,36 @@ const serializeOpenAiFinalOutput = (output: unknown): string => {
   return JSON.stringify(output);
 };
 
+type OpenAiStageRunOptions = {
+  model?: string; signal?: AbortSignal; onEvent?: () => void;
+  previousResponseId?: string; onProviderSessionId?: ProviderSessionIdCallback;
+} & SubAgentCallbacks;
+
+const buildOpenAiStageRunOptions = (params: StagePromptParams, model: string): OpenAiStageRunOptions => ({
+  model, previousResponseId: params.resumeProviderSessionId,
+  onProviderSessionId: params.onProviderSessionId, ...pickSubAgentCallbacks(params),
+});
+
+const buildOpenAiEventTap = (run?: OpenAiStageRunOptions) => {
+  const reportResponseId = createResponseIdReporter(run?.onProviderSessionId);
+  return (event: unknown): void => {
+    run?.onEvent?.();
+    reportResponseId(event);
+  };
+};
+
+type OpenAiStageStart = {
+  agent: Agent<OpenAiStageContext>; runner: Runner; context: OpenAiStageContext; input: string; maxTurns: number;
+};
+
+const startOpenAiStageStream = (stage: OpenAiStageStart, run?: OpenAiStageRunOptions) => {
+  const { signal, previousResponseId } = run ?? {};
+  return stage.runner.run(stage.agent, stage.input, {
+    stream: true, context: stage.context, maxTurns: stage.maxTurns,
+    ...(signal && { signal }), ...(previousResponseId && { previousResponseId }),
+  });
+};
+
 const finalizeCodexResult = (
   result: string, sessionId: string | undefined, presenter: CliPresenter,
 ): { content: string; sessionId?: string } => {
@@ -1045,6 +1077,7 @@ const finalizeCodexResult = (
     if (sessionId) presenter.agentLine(CODEX_STAGE_LABEL, `Provider session: ${sessionId}`, 'warning');
     throw new AiProviderError('Codex CLI finished without returning a result.', null, true, 'stall');
   }
+  presenter.agentLine(CODEX_STAGE_LABEL, 'Result extracted via agent_message (pass 1)', 'accent');
   if (sessionId) presenter.agentLine(CODEX_STAGE_LABEL, `Provider session: ${sessionId}`, 'muted');
   return { content: result.trim(), sessionId };
 };
@@ -1118,13 +1151,20 @@ const emitCodexProgressLine = (message: CodexCliMessage, onProgress?: StageProgr
   if (line) onProgress(line);
 };
 
+const trackCodexThread = (
+  state: CodexStageResultState, message: CodexCliMessage, onProviderSessionId?: ProviderSessionIdCallback
+): void => {
+  if (message.type !== 'thread.started' || !message.thread_id) return;
+  state.sessionId = observeProviderSessionId(message.thread_id, state.sessionId, onProviderSessionId);
+};
+
 const accumulateCodexStageResult = (
   state: CodexStageResultState,
   message: CodexCliMessage, stage: AgentStageName,
-  onProgress?: StageProgressCallback
+  onProgress?: StageProgressCallback, onProviderSessionId?: ProviderSessionIdCallback
 ): void => {
   if (extractCodexMessageError(message)) throwCodexMessageError(message, stage);
-  if (message.type === 'thread.started' && message.thread_id) state.sessionId = message.thread_id;
+  trackCodexThread(state, message, onProviderSessionId);
   const stopReason = extractCodexStopReason(message);
   if (stopReason) state.stopReason = stopReason;
   accumulateCodexTokenUsage(state, message);
@@ -1167,6 +1207,7 @@ interface CodexStageResultOpts {
   wallClockMs?: number;
   inactivityMs?: number;
   onSubAgentDispatches?: SubAgentDispatchCallback;
+  onProviderSessionId?: ProviderSessionIdCallback;
 }
 
 const CODEX_SESSION_LOOKBACK_DAYS = 2;
@@ -1231,7 +1272,7 @@ const processCodexStageResult = async (
   };
   const stream = spawnCodex(args, repoDir, fullPrompt, undefined, opts?.wallClockMs, opts?.inactivityMs);
   for await (const message of stream) {
-    accumulateCodexStageResult(state, message, stage, opts?.onProgress);
+    accumulateCodexStageResult(state, message, stage, opts?.onProgress, opts?.onProviderSessionId);
   }
   await reportCodexSpawnedAgents(state, opts?.onSubAgentDispatches);
   return { ...finalizeCodexStageResult(state, stage, presenter), costUsd: computeCodexCostUsd(opts?.model, state) };
@@ -1655,7 +1696,9 @@ const buildOpenAiStageToolset = (opts: { stage: AgentStageName; repoDir?: string
 };
 
 type AnthropicSession = AsyncIterable<Record<string, unknown>> & { close: () => void };
-type AnthropicResultHandler = (msg: Record<string, unknown>) => { content: string } | undefined;
+type AnthropicStageResult = { content: string; source?: string };
+
+type AnthropicResultHandler = (msg: Record<string, unknown>) => AnthropicStageResult | undefined;
 
 const observeAnthropicSessionId = (
   message: Record<string, unknown>, current: string | undefined, onProviderSessionId?: ProviderSessionIdCallback
@@ -1665,10 +1708,13 @@ const observeAnthropicSessionId = (
 };
 
 const finalizeAnthropicSessionResult = (
-  result: { content: string }, sessionId: string | undefined, sessionLogPrefix: string, presenter: CliPresenter,
+  result: AnthropicStageResult, sessionId: string | undefined, logResult: boolean, presenter: CliPresenter,
 ): { content: string; sessionId?: string } => {
-  if (sessionId && sessionLogPrefix) presenter.accent(sessionLogPrefix + sessionId);
-  return { ...result, sessionId };
+  if (result.source && logResult) {
+    presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Result extracted via ${result.source} (pass 1)`, 'accent');
+  }
+  if (sessionId && logResult) presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Provider session: ${sessionId}`, 'muted');
+  return { content: result.content, sessionId };
 };
 
 type AnthropicDrainAfterResult = {
@@ -1679,14 +1725,14 @@ type AnthropicDrainAfterResult = {
 type DrainAnthropicSessionOptions = {
   session: AnthropicSession;
   handler: AnthropicResultHandler;
-  sessionLogPrefix: string;
+  logResult: boolean;
   presenter: CliPresenter;
   onProviderSessionId?: ProviderSessionIdCallback;
   drainAfterResult?: AnthropicDrainAfterResult;
   onEnd?: () => void;
 };
 
-type AnthropicSessionRead = { firstResult?: { content: string }; sessionId?: string; deadline?: number };
+type AnthropicSessionRead = { firstResult?: AnthropicStageResult; sessionId?: string; deadline?: number };
 
 const anthropicDeadlineMarker = Symbol('anthropic-deadline');
 
@@ -1770,16 +1816,7 @@ const drainAnthropicSession = async (
   const { firstResult, sessionId } = await readAnthropicSession(options);
   if (!firstResult) throw new AiProviderError('Claude Agent SDK finished without returning a result.');
   options.onEnd?.();
-  return finalizeAnthropicSessionResult(firstResult, sessionId, options.sessionLogPrefix, options.presenter);
-};
-
-const RESUME_SESSION_REFERENCE_PATTERN = /\b(?:session(?:[_ ]?id)?|conversation|thread)\b/i;
-const RESUME_SESSION_INVALID_PATTERN = /\b(?:invalid|unknown|expired|stale|missing|not found|does not exist)\b/i;
-
-const isStaleResumeError = (error: unknown): boolean => {
-  const message = error instanceof Error ? error.message : String(error);
-  return (RESUME_SESSION_REFERENCE_PATTERN.test(message) && RESUME_SESSION_INVALID_PATTERN.test(message))
-    || /\bno\s+(?:conversation|thread|session)\s+found\b/i.test(message);
+  return finalizeAnthropicSessionResult(firstResult, sessionId, options.logResult, options.presenter);
 };
 
 type AnthropicResultMessage = {
@@ -1822,7 +1859,8 @@ const buildAnthropicStageResultHandler = (
 ): AnthropicResultHandler => msg => {
   recordDispatches(msg);
   const outcome = extractAnthropicResultMessage(msg, callbacks.onProgress, subAgentBriefs);
-  return outcome ? { content: outcome.trim() } : undefined;
+  const source = 'structured_output' in msg ? 'structured_output' : 'result';
+  return outcome ? { content: outcome.trim(), source } : undefined;
 };
 
 const createDispatchRecorder = (callbacks: AnthropicStageCallbacks) => (message: Record<string, unknown>): void => {
@@ -1971,6 +2009,7 @@ type CodexPassBase = {
   responseValidator?: ResponseValidator;
   jsonSchema?: string;
   onSubAgentDispatches?: SubAgentDispatchCallback;
+  onProviderSessionId?: ProviderSessionIdCallback;
 };
 
 type CodexPassOpts = {
@@ -1978,6 +2017,7 @@ type CodexPassOpts = {
   stage: AgentStageName; model: string; repoDir: string; prompt: string; sessionId?: string;
   onProgress?: StageProgressCallback; wallClockMs?: number; inactivityMs?: number;
   jsonSchema?: string; onSubAgentDispatches?: SubAgentDispatchCallback;
+  onProviderSessionId?: ProviderSessionIdCallback;
 };
 
 const nonRetryableCodexErrorCategories = new Set(['stall', 'truncation']);
@@ -2101,6 +2141,7 @@ export class StageAgentService {
       stage: 'plan', prompt: await buildStagePlanPrompt(params, this.configService), systemPrompt: planSystemPrompt,
       repoDir: process.cwd(), readDirs: params.contextRepoDirs, onProgress: params.onProgress,
       priorStageSummary: params.priorStageSummary, resumeProviderSessionId: params.resumeProviderSessionId,
+      onProviderSessionId: params.onProviderSessionId,
       onSubAgentDispatches: tally.record, onOutstandingSubAgents: tally.recordOutstanding,
       delegation: params.delegation,
       ...(screenshots.length ? { screenshots } : {}),
@@ -2479,8 +2520,7 @@ export class StageAgentService {
     if (backend === 'cli') return provider === 'openai' ? this.runCodexCliStagePrompt(reminded) : this.runCliStagePrompt(reminded);
     const enriched = { ...reminded, prompt: appendAgentSdkScreenshotPaths(reminded.prompt, reminded.screenshots) };
     if (provider === 'anthropic') return this.runAnthropicStagePrompt(enriched);
-    const content = await this.runOpenAiStagePrompt(enriched);
-    return { content };
+    return this.runOpenAiStagePrompt(enriched);
   }
 
   private async runAnthropicStagePrompt(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {
@@ -2533,30 +2573,29 @@ export class StageAgentService {
     const drain = createAnthropicStageDrain(callbacks, this.resolvePostResultBudgetMs(stage));
     const { handler, drainAfterResult, onEnd } = drain;
     return drainAnthropicSession({
-      session, handler, sessionLogPrefix: `  [${ANTHROPIC_AGENT_LABEL}] Provider session: `,
+      session, handler, logResult: true,
       presenter: this.presenter, onProviderSessionId: callbacks.onProviderSessionId, drainAfterResult, onEnd,
     });
   }
 
-  private async runOpenAiStagePrompt(params: StagePromptParams): Promise<string> {
+  private async runOpenAiStagePrompt(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {
     const apiKey = this.requireOpenAiApiKey();
     setTracingExportApiKey(apiKey);
-    if (params.resumeProviderSessionId) this.logOpenAiResumeUnsupported(params.resumeProviderSessionId);
     const resolvedModel = this.resolveModelForStage(params.stage, params.modelOverride);
     const { agent, runner, context } = await this.buildOpenAiStageAgent({
       ...pickOpenAiStageAgentOptions(params), apiKey, model: resolvedModel,
     });
-    const { content } = await this.processOpenAiStageResult(
+    const { content, responseId } = await this.processOpenAiStageResult(
       agent, runner, context, params.prompt, OPENAI_STAGE_MAX_TURNS, params.onProgress,
-      { model: resolvedModel, ...pickSubAgentCallbacks(params) }
+      buildOpenAiStageRunOptions(params, resolvedModel)
     );
-    return content;
+    this.logOpenAiStageResult(responseId);
+    return { content, sessionId: responseId };
   }
 
-  private logOpenAiResumeUnsupported(resumeProviderSessionId: string): void {
-    const message = `Session resumption is not yet supported for the OpenAI agent backend, ignoring session ${resumeProviderSessionId} and starting fresh.`;
-    this.presenter.agentLine(OPENAI_AGENT_LABEL, message, 'warning', { logToFile: false });
-    appendToLogFile('WARN', message, 'stage-agent');
+  private logOpenAiStageResult(responseId: string | undefined): void {
+    this.presenter.agentLine(OPENAI_AGENT_LABEL, 'Result extracted via final_output (pass 1)', 'accent');
+    if (responseId) this.presenter.agentLine(OPENAI_AGENT_LABEL, `Provider session: ${responseId}`, 'muted');
   }
 
   private requireOpenAiApiKey(): string {
@@ -2602,11 +2641,11 @@ export class StageAgentService {
 
   private async drainOpenAiStream(
     streamedRun: AsyncIterable<unknown>,
-    onProgress?: StageProgressCallback, onEvent?: () => void
+    onProgress?: StageProgressCallback, onEvent?: (event: unknown) => void
   ): Promise<OpenAiStreamProgress> {
     const progress = createOpenAiStreamProgress();
     for await (const event of streamedRun) {
-      onEvent?.();
+      onEvent?.(event);
       this.accumulateOpenAiStreamEvent({ event, onProgress, progress });
     }
     return progress;
@@ -2615,16 +2654,16 @@ export class StageAgentService {
   private async processOpenAiStageResult(
     agent: Agent<OpenAiStageContext>, runner: Runner, context: OpenAiStageContext,
     input: string, maxTurns: number, onProgress?: StageProgressCallback,
-    run?: { model?: string; signal?: AbortSignal; onEvent?: () => void } & SubAgentCallbacks
-  ): Promise<{ content: string; costUsd?: number }> {
-    const { model, signal, onEvent, onSubAgentDispatches, onOutstandingSubAgents } = run ?? {};
-    const streamedRun = await runner.run(agent, input, { stream: true, context, maxTurns, ...(signal && { signal }) });
-    const progress = await this.drainOpenAiStream(streamedRun, onProgress, onEvent);
-    onSubAgentDispatches?.(progress.subAgentDispatches);
-    onOutstandingSubAgents?.(progress.toolActivity.subAgentBriefs.size);
+    run?: OpenAiStageRunOptions
+  ): Promise<{ content: string; costUsd?: number; responseId?: string }> {
+    const streamedRun = await startOpenAiStageStream({ agent, runner, context, input, maxTurns }, run);
+    const progress = await this.drainOpenAiStream(streamedRun, onProgress, buildOpenAiEventTap(run));
+    run?.onSubAgentDispatches?.(progress.subAgentDispatches);
+    run?.onOutstandingSubAgents?.(progress.toolActivity.subAgentBriefs.size);
     if (streamedRun.error) throw new AiProviderError(`OpenAI agent run failed: ${this.extractStreamError(streamedRun.error)}`);
-    const costUsd = model ? estimateOpenAiStageCostUsd(model, progress.counts) : undefined;
-    return { content: serializeOpenAiFinalOutput(streamedRun.finalOutput), costUsd };
+    const costUsd = run?.model ? estimateOpenAiStageCostUsd(run.model, progress.counts) : undefined;
+    const content = serializeOpenAiFinalOutput(streamedRun.finalOutput);
+    return { content, costUsd, responseId: streamedRun.lastResponseId };
   }
 
   private async chatTurnOnce(params: ChatTurnParams): Promise<AgentChatTurnResult> {
@@ -2647,11 +2686,17 @@ export class StageAgentService {
     try {
       return await this.chatTurnOnce(params);
     } catch (error) {
+      if (params.session?.sessionId && isStaleResumeError(error)) return this.chatTurnFresh(params, error);
       if (!isUnavailableModelError(error)) throw error;
       const fallbackModel = this.resolveFallbackModel(params.stage);
       if (!fallbackModel || params.providerOverride) throw error;
       return this.chatTurnWithFallback(params, error, fallbackModel);
     }
+  }
+
+  private async chatTurnFresh(params: ChatTurnParams, error: unknown): Promise<AgentChatTurnResult> {
+    this.logResumeFallback(params.stage, error, params.session?.sessionId ?? '');
+    return this.chatTurnOnce({ ...params, session: undefined });
   }
 
   private async chatTurnWithFallback(
@@ -2709,7 +2754,7 @@ export class StageAgentService {
       if (typeof rawCost === 'number') costUsd = rawCost;
       return { content: outcome.trim() };
     };
-    const result = await drainAnthropicSession({ session, handler, sessionLogPrefix: '', presenter: this.presenter });
+    const result = await drainAnthropicSession({ session, handler, logResult: false, presenter: this.presenter });
     const sessionId = result.sessionId ?? existingSessionId;
     return { content: result.content, costUsd, session: { provider: 'anthropic' as const, sessionId } };
   }
@@ -2999,6 +3044,7 @@ export class StageAgentService {
       jsonSchema: this.resolveCodexStageJsonSchema(params),
       responseValidator: params.responseValidator,
       onSubAgentDispatches: params.onSubAgentDispatches, delegation: params.delegation,
+      onProviderSessionId: params.onProviderSessionId,
     });
   }
 
@@ -3031,7 +3077,7 @@ export class StageAgentService {
     return processCodexStageResult(args, opts.repoDir, opts.prompt, opts.stage, this.presenter, {
       sessionId: opts.sessionId, model: opts.model, onProgress: opts.onProgress,
       wallClockMs: opts.wallClockMs, inactivityMs: opts.inactivityMs,
-      onSubAgentDispatches: opts.onSubAgentDispatches,
+      onSubAgentDispatches: opts.onSubAgentDispatches, onProviderSessionId: opts.onProviderSessionId,
     });
   }
 
@@ -3076,12 +3122,14 @@ export class StageAgentService {
     stage: AgentStageName; model: string; repoDir: string; onProgress?: StageProgressCallback;
     responseValidator?: ResponseValidator; wallClockMs?: number; inactivityMs?: number; jsonSchema?: string;
     onSubAgentDispatches?: SubAgentDispatchCallback; delegation?: DelegationMode;
+    onProviderSessionId?: ProviderSessionIdCallback;
   }): CodexPassBase {
     return {
       stage: opts.stage, model: opts.model, repoDir: opts.repoDir, onProgress: opts.onProgress,
       responseValidator: opts.responseValidator, wallClockMs: opts.wallClockMs,
       inactivityMs: opts.inactivityMs, jsonSchema: opts.jsonSchema,
       onSubAgentDispatches: opts.onSubAgentDispatches, delegation: opts.delegation,
+      onProviderSessionId: opts.onProviderSessionId,
     };
   }
 

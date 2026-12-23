@@ -225,6 +225,7 @@ type ImplementSessionContext = {
   loadedSkills?: string[];
   priorStageSummary?: string;
   onRecords?: RecordsCallback;
+  onProviderSessionId?: ProviderSessionIdCallback;
 };
 
 type ImplementStageResult = {
@@ -1542,7 +1543,20 @@ export class IssueCommand extends CommandRunner {
   ): Promise<{ planArtifact: PlanArtifact; sessionState: SessionState | undefined }> {
     sessionState &&= await this.recordStageStart(sessionState, 'plan');
 
-    const planArtifact = await this.generatePlanArtifact(ticketArtifact, action, ctx);
+    const planSessionRef = createSessionRef(sessionState);
+    const planArtifact = await this.generatePlanArtifact({
+      ticketArtifact, action, ctx, onProviderSessionId: this.createEarlySessionRecorder(planSessionRef, 'plan'),
+    });
+    await planSessionRef.pending;
+    sessionState = await this.recordPlanSession(planSessionRef.current, planArtifact);
+    await this.offerPlanChat(ticketArtifact, planArtifact, ctx);
+
+    return { planArtifact, sessionState };
+  }
+
+  private async recordPlanSession(
+    sessionState: SessionState | undefined, planArtifact: PlanArtifact
+  ): Promise<SessionState | undefined> {
     if (sessionState && planArtifact.sessionId) {
       sessionState = await this.sessionService.recordProviderSessionId(sessionState, 'plan', planArtifact.sessionId);
     }
@@ -1553,26 +1567,24 @@ export class IssueCommand extends CommandRunner {
     if (sessionState && planArtifact.modelUsed) {
       sessionState = await this.sessionService.recordStageModels(sessionState, 'plan', [planArtifact.modelUsed]);
     }
-    await this.offerPlanChat(ticketArtifact, planArtifact, ctx);
-
-    return { planArtifact, sessionState };
+    return sessionState;
   }
 
-  private async generatePlanArtifact(
-    ticketArtifact: TicketArtifact, action: ResolutionAction, ctx: ResolvedWorkflowContext
-  ): Promise<PlanArtifact> {
+  private async generatePlanArtifact({ ticketArtifact, action, ctx, onProviderSessionId }: {
+    ticketArtifact: TicketArtifact; action: ResolutionAction; ctx: ResolvedWorkflowContext;
+    onProviderSessionId?: ProviderSessionIdCallback;
+  }): Promise<PlanArtifact> {
     const uiDesignScreenshots = this.resolvePlanScreenshots(ctx, ticketArtifact.ticketKey);
     const planArtifact = await this.agents.planner.execute(ticketArtifact, {
       action, skipExisting: ctx.skipExisting,
-      affectedRepositories: ctx.options?.repos
-        ? toRepoBasenames(ctx.options.repos)
-        : [path.basename(ctx.repoBaseDir)],
+      affectedRepositories: ctx.options?.repos ? toRepoBasenames(ctx.options.repos) : [path.basename(ctx.repoBaseDir)],
       repoDir: ctx.repoBaseDir,
       contextRepoDirs: this.resolveContextRepoDirs(ctx.options?.repos?.[0], ctx.options?.repos ?? []),
       silent: ctx.options?.silent,
       sourceKind: ctx.customSourcePath ? 'custom' : 'ticket',
       uiDesignScreenshots,
       figma: ctx.options?.figma,
+      onProviderSessionId,
     });
     if (ctx.options?.silent) this.presenter.printValue(planArtifact.path);
     return planArtifact;
@@ -1734,10 +1746,9 @@ export class IssueCommand extends CommandRunner {
     candidate: ProviderSessionCandidate | null;
     forcedChoice: 'new' | 'latest' | undefined;
   }): Promise<ProviderSessionSelection> {
-    if (!isResumableBackend(fingerprint)) return { kind: 'new' };
     return selectProviderSession({
-      candidate, fingerprint, interactive: this.isInteractiveSession(), promptService: this.promptService,
-      forcedChoice,
+      candidate: isResumableBackend(fingerprint) ? candidate : null, fingerprint,
+      interactive: this.isInteractiveSession(), promptService: this.promptService, forcedChoice,
     });
   }
 
@@ -1892,6 +1903,7 @@ export class IssueCommand extends CommandRunner {
             this.scopeSessionContextToRepo(sessionContext, repo, primaryRepo), sessionRef, 'implement', repoKeys[index]
           ),
           ...(onRecords && { onRecords }),
+          ...this.primaryRepoSessionRecorder(sessionRef, repo, primaryRepo),
         };
         const result = await this.executeRepoImplementation(
           ticketArtifact, planArtifact, repo, repos, options, isMultiRepo, scopedContext
@@ -2116,7 +2128,7 @@ export class IssueCommand extends CommandRunner {
     const sessionRef = createSessionRef(sessionState);
     const state: ReviewCollectionState = {
       reviewArtifacts: [], sessionRef, repoKeys: toRepoKeys(repos),
-      onProviderSessionId: this.createEarlyReviewSessionRecorder(sessionRef),
+      onProviderSessionId: this.createEarlySessionRecorder(sessionRef, 'review'),
     };
     try {
       await this.reviewReposIntoState(repos, reviewContext, state);
@@ -2287,23 +2299,31 @@ export class IssueCommand extends CommandRunner {
   }
 
   /**
-   * Persists the review stage's provider session ID the moment the provider stream first
-   * reports it, instead of waiting for the review artifact. An interrupted or crashed
-   * review would otherwise leave `providerSessionId` null in the session file, making the
+   * Persists a stage's provider session ID the moment the provider stream first
+   * reports it, instead of waiting for the stage artifact. An interrupted or crashed
+   * stage would otherwise leave `providerSessionId` null in the session file, making the
    * stage unresumable.
    */
-  private createEarlyReviewSessionRecorder(sessionRef: SessionRef): ProviderSessionIdCallback | undefined {
+  private createEarlySessionRecorder(sessionRef: SessionRef, stage: string): ProviderSessionIdCallback | undefined {
     if (!sessionRef.current) return undefined;
     return providerSessionId => {
-      if (sessionRef.current?.stages.review?.providerSessionId === providerSessionId) return;
-      sessionRef.update(session => this.sessionService.recordProviderSessionId(session, 'review', providerSessionId))
+      if (sessionRef.current?.stages[stage]?.providerSessionId === providerSessionId) return;
+      sessionRef.update(session => this.sessionService.recordProviderSessionId(session, stage, providerSessionId))
         .catch((error: unknown) => appendToLogFile(
           'WARN',
-          `issue.session.early-record-failed stage=review session=${providerSessionId} `
+          `issue.session.early-record-failed stage=${stage} session=${providerSessionId} `
           + `error=${error instanceof Error ? error.message : String(error)}`,
           'session'
         ));
     };
+  }
+
+  private primaryRepoSessionRecorder(
+    sessionRef: SessionRef, repo: string | undefined, primaryRepo: string | undefined
+  ): Pick<ImplementSessionContext, 'onProviderSessionId'> {
+    if (resolveRepoBasePath(repo) !== resolveRepoBasePath(primaryRepo)) return {};
+    const onProviderSessionId = this.createEarlySessionRecorder(sessionRef, 'implement');
+    return onProviderSessionId ? { onProviderSessionId } : {};
   }
 
   private createRecordsRecorder(sessionRef: SessionRef, stage: string, repoKey: string): RecordsCallback | undefined {

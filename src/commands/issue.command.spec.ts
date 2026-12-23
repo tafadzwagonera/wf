@@ -189,6 +189,7 @@ const resetMockSessionService = (): void => {
   mockSessionService.getLatestCompatibleProviderSession.mockReturnValue(null);
 
   (selectProviderSession as jest.Mock).mockReset();
+  (selectProviderSession as jest.Mock).mockResolvedValue({ kind: 'new' });
   mockSessionService.isExpired.mockReset();
   mockSessionService.isExpired.mockReturnValue(false);
   mockSessionService.getSessionDir.mockReset();
@@ -420,7 +421,7 @@ describe('IssueCommand', () => {
     expect(result.sessionContext.resumeProviderSessionId).toBeUndefined();
   });
 
-  it('starts unsupported provider backends fresh without invoking the session selector', async () => {
+  it('offers no latest candidate to unsupported provider backends but still invokes the session selector', async () => {
     const command = await buildCommand();
     mockSessionService.validateForStage.mockReturnValue({
       canResume: false,
@@ -434,7 +435,8 @@ describe('IssueCommand', () => {
       sessionState: createMockSessionState(), stage: 'implement', options: undefined,
     });
 
-    expect(selectProviderSession).not.toHaveBeenCalled();
+    expect(selectProviderSession).toHaveBeenCalledTimes(1);
+    expect((selectProviderSession as jest.Mock).mock.calls[0][0].candidate).toBeNull();
     expect(result.sessionContext).toEqual({ loadedSkills: [], priorStageSummary: 'Plan summary' });
   });
 
@@ -3131,7 +3133,7 @@ describe('IssueCommand', () => {
       stubResumableStage(command, 'implement');
       (command as any).configService.get = jest.fn((key: string, defaultValue?: string) => {
         if (key === 'stages.implement.provider') return 'openai';
-        if (key === 'stages.implement.backend') return 'agent';
+        if (key === 'stages.implement.backend') return 'standard';
         return defaultValue;
       });
       (getLoadedWfConfig as jest.Mock).mockReturnValue({ tracker: 'jira', autopilot: { implementSession: 'latest' } });
@@ -3139,7 +3141,7 @@ describe('IssueCommand', () => {
 
       await (command as any).prepareImplementSession(createMockSessionState(), { autoPilot: true });
 
-      expect(selectProviderSession).not.toHaveBeenCalled();
+      expect((selectProviderSession as jest.Mock).mock.calls[0][0].candidate).toBeNull();
       expect(appendSpy.mock.calls).toContainEqual(sessionAnswerLog('implementSession', 'new', 'latest'));
     });
 

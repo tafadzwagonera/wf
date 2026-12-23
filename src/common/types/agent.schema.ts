@@ -160,6 +160,7 @@ export const implementerOptionsSchema = z.object({
   designConformanceRequested: z.boolean().optional(),
   concurrency: z.number().int().min(1).optional(),
   onRecords: z.custom<RecordsCallback>().optional(),
+  onProviderSessionId: z.custom<ProviderSessionIdCallback>().optional(),
   autopilot: autopilotSchema.optional(),
 });
 

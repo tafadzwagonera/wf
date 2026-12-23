@@ -726,7 +726,9 @@ export class ClaudeCliAdapter implements ImplementerBackend {
     let resultText = '';
     for await (const message of this.openImplementStream(p)) {
       this.logCliMessage(message, p.repoDir, activityState, touchedFiles);
+      const previous = sessionId;
       sessionId = processCliStream(message, p.repoDir, sessionId, touchedFiles, this.presenter);
+      if (sessionId && sessionId !== previous) p.options.onProviderSessionId?.(sessionId);
       if (message.type === 'result' && !message.is_error) resultText = message.result ?? '';
     }
     return { sessionId, resultText };

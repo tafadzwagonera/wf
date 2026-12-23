@@ -1967,6 +1967,48 @@ describe('StageAgentService', () => {
       jest.restoreAllMocks();
     });
 
+    it('reports the Codex thread id through onProviderSessionId as soon as the stream starts', async () => {
+      const validTicket = JSON.stringify({
+        title: 'Fix login timeout', type: 'bug', priority: 'high', description: 'The session expires prematurely.',
+      });
+      async function* fakeSpawn() {
+        yield { type: 'thread.started', thread_id: 'tid-early' };
+        yield { type: 'item.completed', item: { type: 'agent_message', text: validTicket } };
+      }
+      spawnCodex.mockReturnValue(fakeSpawn());
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const onProviderSessionId = jest.fn();
+
+      const service = createStageAgentService(createCodexConfigService());
+      await (service as any).runCodexCliStagePrompt({
+        stage: 'generate', prompt: 'test', systemPrompt: 'sys', onProviderSessionId,
+      });
+
+      expect(onProviderSessionId).toHaveBeenCalledWith('tid-early');
+      jest.restoreAllMocks();
+    });
+
+    it('logs the extraction source before the provider session for Codex CLI', async () => {
+      const validTicket = JSON.stringify({
+        title: 'Fix login timeout', type: 'bug', priority: 'high', description: 'The session expires prematurely.',
+      });
+      async function* fakeSpawn() {
+        yield { type: 'thread.started', thread_id: 'tid-9' };
+        yield { type: 'item.completed', item: { type: 'agent_message', text: validTicket } };
+      }
+      spawnCodex.mockReturnValue(fakeSpawn());
+      const mockPresenter = { agentLine: jest.fn(), accent: jest.fn(), note: jest.fn() };
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      const service = createStageAgentService(createCodexConfigService(), mockPresenter as unknown as CliPresenter);
+      await (service as any).runCodexCliStagePrompt({ stage: 'generate', prompt: 'test', systemPrompt: 'sys' });
+
+      const lines = mockPresenter.agentLine.mock.calls.map(call => call[1]);
+      expect(lines).toContain('Result extracted via agent_message (pass 1)');
+      expect(lines.indexOf('Result extracted via agent_message (pass 1)')).toBeLessThan(lines.indexOf('Provider session: tid-9'));
+      jest.restoreAllMocks();
+    });
+
     it('escapes newlines in Codex agent message text', async () => {
       const validTicket = JSON.stringify({
         title: 'Fix login timeout',
@@ -6402,23 +6444,42 @@ describe('StageAgentService', () => {
       );
     });
 
-    it('names the ignored session id and logs a WARN when the OpenAI agent backend cannot resume', async () => {
+    it('retries a chat turn without the session when the saved chat session is stale', async () => {
+      const service = createStageAgentService(createAnthropicAgentConfigService());
+      const chatTurnOnce = jest.spyOn(service as any, 'chatTurnOnce')
+        .mockRejectedValueOnce(new Error('No conversation found with session ID: stale-sid'))
+        .mockResolvedValueOnce({ content: 'fresh' });
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+      const result = await service.chatTurn({
+        stage: 'review', systemPrompt: 'sys', userMessage: 'hi',
+        session: { provider: 'anthropic', sessionId: 'stale-sid' },
+      } as never);
+
+      expect(result).toEqual({ content: 'fresh' });
+      expect(chatTurnOnce).toHaveBeenCalledTimes(2);
+      expect((chatTurnOnce.mock.calls[1][0] as { session?: unknown }).session).toBeUndefined();
+    });
+
+    it('resumes the OpenAI agent backend from the saved response id and reports new ones', async () => {
       const service = createStageAgentService({
         get: jest.fn((key: string, defaultValue?: unknown) => (key === 'ai.openaiApiKey' ? 'key' : defaultValue)),
       } as unknown as ConfigService);
-      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-      const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
       jest.spyOn(service as any, 'buildOpenAiStageAgent').mockResolvedValue({ agent: {}, runner: {}, context: {} });
-      jest.spyOn(service as any, 'processOpenAiStageResult').mockResolvedValue({ content: 'ok' });
+      const processSpy = jest.spyOn(service as any, 'processOpenAiStageResult')
+        .mockResolvedValue({ content: 'ok', responseId: 'resp_new' });
+      const onProviderSessionId = jest.fn();
 
-      await (service as any).runOpenAiStagePrompt({
-        stage: 'plan', prompt: 'p', systemPrompt: 'sys', resumeProviderSessionId: 'oa-sid',
+      const result = await (service as any).runOpenAiStagePrompt({
+        stage: 'plan', prompt: 'p', systemPrompt: 'sys', resumeProviderSessionId: 'resp_old', onProviderSessionId,
       });
 
-      expect(logSpy.mock.calls.some(call => String(call[0]).includes('ignoring session oa-sid and starting fresh.'))).toBe(true);
-      expect(appendSpy).toHaveBeenCalledWith(
-        'WARN', expect.stringContaining('ignoring session oa-sid and starting fresh.'), 'stage-agent'
-      );
+      expect(result).toEqual({ content: 'ok', sessionId: 'resp_new' });
+      const runOptions = processSpy.mock.calls[0][6] as { previousResponseId?: string; onProviderSessionId?: unknown };
+      expect(runOptions.previousResponseId).toBe('resp_old');
+      expect(runOptions.onProviderSessionId).toBe(onProviderSessionId);
     });
 
     it('retries fresh when Claude CLI backend throws a stale-resume error', async () => {
@@ -7352,7 +7413,7 @@ describe('StageAgentService', () => {
       let capturedParams: unknown;
       jest.spyOn(service as any, 'runOpenAiStagePrompt').mockImplementation(async (p: unknown) => {
         capturedParams = p;
-        return mockResponse;
+        return { content: mockResponse };
       });
       const mockScreenshot = { path: '/p/design.png', mediaType: 'image/png' as const, base64: 'x' };
 

@@ -74,7 +74,8 @@ import { TDD_SKILL_ID } from '../../../skills/skill-content';
 import { buildSkillPromptFragment } from '../../../skills';
 import { buildUiDesignComplianceSystemPromptSection } from '../prompt-fragments';
 import type { ResolutionPlan } from '../ai.service';
-import type { PlanProblem } from '../../../common/types/agent.schema';
+import type { PlanProblem, ProviderSessionIdCallback } from '../../../common/types/agent.schema';
+import { isStaleResumeError } from '../stale-resume-error';
 
 const execAsync = promisify(exec);
 const MAX_BUFFER_IN_BYTES = 1024 * 1024 * 10;
@@ -139,6 +140,7 @@ type StreamLoopState = {
   lastObservedInputTokens: number;
   consecutiveRateLimitAttempts: number;
   eventsInSegment: number;
+  reportResponseId: (event: unknown) => void;
   readonly fileChangeEvents: number;
 };
 
@@ -317,6 +319,16 @@ const extractResponseDone = (event: unknown): Record<string, unknown> | null => 
   if ((event as { type?: string }).type !== 'raw_model_stream_event') return null;
   const raw = event as { data?: { type?: string; response?: unknown } };
   return raw.data?.type === 'response_done' ? (raw.data.response ?? null) as Record<string, unknown> | null : null;
+};
+
+export const createResponseIdReporter = (onProviderSessionId?: ProviderSessionIdCallback) => {
+  let lastReported: string | undefined;
+  return (event: unknown): void => {
+    const responseId = extractResponseDone(event)?.id;
+    if (!onProviderSessionId || typeof responseId !== 'string' || responseId === lastReported) return;
+    lastReported = responseId;
+    onProviderSessionId(responseId);
+  };
 };
 
 export const extractUsageFromEvent = (event: unknown): OpenAiUsageSummary | null => {
@@ -988,6 +1000,7 @@ const drainStreamEvents = async (
   loop.eventsInSegment = 0;
   for await (const event of run) {
     loop.eventsInSegment++;
+    loop.reportResponseId(event);
     processStreamEvent(event, run, loop, presenter);
   }
 };
@@ -1081,6 +1094,7 @@ const logCompletion = (
   presenter: CliPresenter): void => {
   presenter.agentLine(OPENAI_AGENT_LABEL, `Agent completed in ${run.currentTurn} turn(s).`, 'success');
   logUsageSummary(summary, model, presenter);
+  if (run.lastResponseId) presenter.agentLine(OPENAI_AGENT_LABEL, `Provider session: ${run.lastResponseId}`, 'muted');
   if (summary.compacted) presenter.accent(`  [${OPENAI_AGENT_LABEL}] Context compaction triggered during run`);
   presenter.note('success', '\n✔ OpenAI agent implementation complete', 0);
   logFinalOutput(typeof run.finalOutput === 'string' ? run.finalOutput.trim() : '', presenter);
@@ -1300,7 +1314,9 @@ const acceptPassDeclarations = (p: ContinuationLoopParams, run: OaiStreamedRun, 
   });
 };
 
-const runContinuationLoop = async (p: ContinuationLoopParams, presenter: CliPresenter): Promise<string> => {
+type LoopOutcome = { lastText: string; responseId?: string };
+
+const runContinuationLoop = async (p: ContinuationLoopParams, presenter: CliPresenter): Promise<LoopOutcome> => {
   const fileCount = p.repoFiles.filter(f => !isGlobPattern(f)).length;
   const s = initOaiContinuationState(p, fileCount);
   while (!hasReachedOaiHardCap(s.passNum, presenter)) {
@@ -1317,7 +1333,7 @@ const runContinuationLoop = async (p: ContinuationLoopParams, presenter: CliPres
     const accepted = acceptPassDeclarations(p, s.cur, presenter);
     s.lastPassMadeChanges = p.loop.fileChangeEvents > eventsBefore || accepted > 0;
   }
-  return s.lastText;
+  return { lastText: s.lastText, responseId: s.cur.lastResponseId };
 };
 
 const collectSummaryPaths = (map: Map<string, string>, status: string): string[] =>
@@ -1466,7 +1482,7 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     verificationScripts: VerificationScript[],
     notApplicableFiles: Set<string>,
     planProblems: PlanProblem[],
-    finalText: string,
+    outcome: LoopOutcome,
   ): OpenAiRunResult {
     logFileSummary(
       c.mutable.fileChangeStatus, notApplicableFiles, verificationScripts, buildAllowedCommands(verificationScripts),
@@ -1474,8 +1490,8 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     const verificationOutcomes = resolveSkippedSteps(verificationScripts, c.vs.verificationOutcomes);
     printVerificationReport(verificationOutcomes, this.presenter);
     return {
-      sessionId: undefined, verificationOutcomes, modelsUsed: [c.model], planProblems,
-      ...buildFinalMessageField({ label: OPENAI_AGENT_LABEL, text: finalText, presenter: this.presenter }),
+      sessionId: outcome.responseId, verificationOutcomes, modelsUsed: [c.model], planProblems,
+      ...buildFinalMessageField({ label: OPENAI_AGENT_LABEL, text: outcome.lastText, presenter: this.presenter }),
     };
   }
 
@@ -1483,17 +1499,16 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     params: GenerateAndVerifyParams & { options: ImplementerOptions },
     c: Awaited<ReturnType<OpenAIAgentAdapter['buildRunComponents']>>
   ): Promise<OpenAiRunResult> {
-    const run = await runStreamWithRetry(await this.startInitialRun(c), c.config, c.loop, '', this.presenter);
-    throwOnRunError(run, '', this.presenter);
+    const run = await this.runInitialStream(c, params.options.resumeProviderSessionId);
     logCompletion(run, c.loop.usageSummary, c.model, this.presenter);
     const notApplicableFiles = new Set<string>();
     const planProblems: PlanProblem[] = [];
     collectPlanProblems(planProblems, finalOutputText(run), {
       stepCount: params.planArtifact.plan.steps.length, present: line => this.presenter.printValue(line),
     });
-    const finalText = await runContinuationLoop(
+    const outcome = await runContinuationLoop(
       this.buildContinuationLoopParams(params, c, { run, notApplicableFiles, planProblems }), this.presenter);
-    return this.buildRunResult(c, params.verificationScripts, notApplicableFiles, planProblems, finalText);
+    return this.buildRunResult(c, params.verificationScripts, notApplicableFiles, planProblems, outcome);
   }
 
   private buildContinuationLoopParams(
@@ -1508,12 +1523,32 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     };
   }
 
-  private startInitialRun(
-    c: { agent: OaiAgent; prompt: string; config: StreamRunConfig; context: OpenAiImplementerContext }
-  ) {
-    return c.config.runner.run(c.agent, c.prompt, {
+  private async runInitialStream(
+    c: Awaited<ReturnType<OpenAIAgentAdapter['buildRunComponents']>>, resumeResponseId: string | undefined
+  ): Promise<OaiStreamedRun> {
+    try {
+      return await this.streamInitialRun(c, resumeResponseId);
+    } catch (error) {
+      if (!resumeResponseId || !isStaleResumeError(error)) throw error;
+      const cause = (error instanceof Error ? error.message : String(error)).replaceAll(/\s+/g, ' ').slice(0, 300);
+      const message = `issue.session.resume-fallback stage=implement provider=openai backend=agent cause=${cause}`
+        + ` dropped-session=${resumeResponseId}`;
+      this.presenter.agentLine(OPENAI_AGENT_LABEL, message, 'warning', { logToFile: false });
+      appendToLogFile('WARN', message, OPENAI_AGENT_LABEL);
+      return this.streamInitialRun(c, undefined);
+    }
+  }
+
+  private async streamInitialRun(
+    c: Awaited<ReturnType<OpenAIAgentAdapter['buildRunComponents']>>, previousResponseId: string | undefined
+  ): Promise<OaiStreamedRun> {
+    const started = await c.config.runner.run(c.agent, c.prompt, {
       stream: true, context: c.context, maxTurns: c.config.maxTurns, session: c.config.compaction,
+      ...(previousResponseId && { previousResponseId }),
     });
+    const run = await runStreamWithRetry(started, c.config, c.loop, '', this.presenter);
+    throwOnRunError(run, '', this.presenter);
+    return run;
   }
 
   private initProvider(options: ImplementerOptions, plan?: ResolutionPlan) {
@@ -1543,7 +1578,7 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     const { mutable, vs } = this.initMutableState(params.verificationScripts);
     const context = this.buildContext(repoDir, options.additionalRepoDirs ?? [], params.verificationScripts);
     const { agent, prompt } = await this.buildAgentAndPrompt(params, repoDir, model, mutable, vs, options);
-    const loop = this.buildLoopState(mutable);
+    const loop = this.buildLoopState(mutable, options);
     const compaction = buildCompactionSession(client, model, params.planArtifact.plan.steps.length, loop);
     const runner = new Runner({ modelProvider: provider });
     const config: StreamRunConfig = { runner, agent, context, maxTurns: 500, compaction };
@@ -1589,12 +1624,6 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     const sysPrompt = this.buildAgentSystemPrompt(params, repoDir);
     const preamble = buildPriorStagePreamble(options.priorStageSummary);
     const skillFragment = await this.buildSkillFragment(params);
-    if (options.resumeProviderSessionId) {
-      const message = 'Session resumption is not yet supported for the OpenAI agent backend, '
-        + `ignoring session ${options.resumeProviderSessionId} and starting fresh.`;
-      this.presenter.agentLine(OPENAI_AGENT_LABEL, message, 'warning', { logToFile: false });
-      appendToLogFile('WARN', message, OPENAI_AGENT_LABEL);
-    }
     return buildAgent(model, `${preamble}${sysPrompt}${skillFragment}`, createAllTools(mutable, vs, this.presenter));
   }
 
@@ -1612,8 +1641,9 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     return `${skillPart}${figmaPart}`;
   }
 
-  private buildLoopState(mutable: ToolMutableState): StreamLoopState {
+  private buildLoopState(mutable: ToolMutableState, options: ImplementerOptions): StreamLoopState {
     return {
+      reportResponseId: createResponseIdReporter(options.onProviderSessionId),
       usageSummary: { inputTokens: 0, outputTokens: 0, totalTokens: 0, cachedInputTokens: 0, compacted: false },
       fileChangeStatus: mutable.fileChangeStatus,
       lastObservedInputTokens: 0, consecutiveRateLimitAttempts: 0, eventsInSegment: 0,

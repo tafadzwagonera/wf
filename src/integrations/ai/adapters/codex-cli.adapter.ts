@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 import { colors } from '../../../common/presentation/theme';
 import * as path from 'node:path';
-import type { BuildTaskBriefParams, PlanProblem } from '../../../common/types/agent.schema';
+import type { BuildTaskBriefParams, PlanProblem, ProviderSessionIdCallback } from '../../../common/types/agent.schema';
 import { AiProviderError } from '../../../common/utils/errors';
 import { formatPlanRisks } from '../../../common/utils/plan-risk';
 import { planStepDescriptions } from '../../../common/utils/plan-steps';
@@ -95,6 +95,7 @@ type StreamContext = {
   planStepCount: number;
   wallClockMs: number;
   inactivityMs: number;
+  onProviderSessionId?: ProviderSessionIdCallback;
 };
 
 const buildPriorStagePreamble = (options: ImplementerOptions): string =>
@@ -300,6 +301,7 @@ const applyCodexMessage = (
   trackFinalAgentMessage(message, state);
   const result = processCodexMessage(message, ctx, presenter);
   logCodexFileChanges(message, ctx.repoDir, state, presenter);
+  if (result.sessionId && result.sessionId !== state.sessionId) ctx.onProviderSessionId?.(result.sessionId);
   if (result.sessionId) state.sessionId = result.sessionId;
   if (result.wrote) state.wrote = true;
 };
@@ -361,6 +363,7 @@ const buildStreamContext = async (
     cliArgs, repoDir, implementPrompt, wallClockMs, inactivityMs,
     touchedFiles: new Set<string>(), activityState, verificationScripts: params.verificationScripts,
     planStepCount: params.planArtifact.plan.steps.length,
+    onProviderSessionId: params.options.onProviderSessionId,
   };
 };
 

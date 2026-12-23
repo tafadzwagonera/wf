@@ -450,6 +450,58 @@ describe('AnthropicAgentAdapter', () => {
     });
   });
 
+  describe('early provider session reporting in generateAndVerify', () => {
+    it('reports the session id as soon as the stream emits it', async () => {
+      const init = { type: 'system', subtype: 'init', session_id: 'early-sid' } as unknown as SDKMessage;
+      const mockQuery = jest.fn().mockImplementation(() => makeSdkSession([init, makeResultSuccess()]));
+      mockSdkModule({ query: mockQuery } as never);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const onProviderSessionId = jest.fn();
+
+      const adapter = await createAdapter();
+      const base = makeParams();
+      await adapter.generateAndVerify({ ...base, options: { ...base.options, onProviderSessionId } });
+
+      expect(onProviderSessionId).toHaveBeenCalledWith('early-sid');
+    });
+  });
+
+  describe('stale resume fallback in generateAndVerify', () => {
+    it('retries the initial session without resume when the saved session is stale', async () => {
+      const mockQuery = jest.fn()
+        .mockImplementationOnce(() => {
+          throw new Error('No conversation found with session ID: stale-sid');
+        })
+        .mockImplementation(() => makeSdkSession([makeResultSuccess()]));
+      mockSdkModule({ query: mockQuery } as never);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      const adapter = await createAdapter();
+      const base = makeParams();
+      await adapter.generateAndVerify({ ...base, options: { ...base.options, resumeProviderSessionId: 'stale-sid' } });
+
+      expect(mockQuery).toHaveBeenCalledTimes(2);
+      expect(mockQuery.mock.calls[0][0].options.resume).toBe('stale-sid');
+      expect(mockQuery.mock.calls[1][0].options.resume).toBeUndefined();
+    });
+
+    it('rethrows errors that are not stale-resume errors', async () => {
+      const mockQuery = jest.fn().mockImplementation(() => {
+        throw new Error('network down');
+      });
+      mockSdkModule({ query: mockQuery } as never);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+
+      const adapter = await createAdapter();
+      const base = makeParams();
+
+      await expect(
+        adapter.generateAndVerify({ ...base, options: { ...base.options, resumeProviderSessionId: 'sid' } })
+      ).rejects.toThrow('network down');
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('model routing in generateAndVerify', () => {
     it('uses mechanical model when --model-routing=mechanical', async () => {
       const mockQuery = jest.fn().mockImplementation(() => makeSdkSession([makeResultSuccess()]));

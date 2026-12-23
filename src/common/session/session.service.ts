@@ -25,6 +25,7 @@ const DEFAULT_TTL_DAYS = 7;
 const resumableCombinations = new Set([
   'anthropic/agent',
   'anthropic/cli',
+  'openai/agent',
   'openai/cli',
 ]);
 

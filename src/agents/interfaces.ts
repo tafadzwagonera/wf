@@ -61,6 +61,7 @@ export interface PlannerOptions {
   uiDesignScreenshots?: string[];
   figma?: boolean;
   resumeProviderSessionId?: string;
+  onProviderSessionId?: ProviderSessionIdCallback;
   loadedSkills?: string[];
   resolutionHistory?: ResolutionHistory;
 }

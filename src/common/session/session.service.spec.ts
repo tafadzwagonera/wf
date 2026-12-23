@@ -218,13 +218,13 @@ describe('SessionService', () => {
   });
 
   it('recordStageStart creates a fresh record for an interrupted non-resumable stage', async () => {
-    const openaiAgentFingerprint: StageConfigFingerprint = { provider: 'openai', backend: 'agent' };
+    const openaiStandardFingerprint: StageConfigFingerprint = { provider: 'openai', backend: 'standard' };
     let session = createMockSessionState();
-    session = await service.recordStageStart(session, 'plan', openaiAgentFingerprint, 'gpt-5.4');
+    session = await service.recordStageStart(session, 'plan', openaiStandardFingerprint, 'gpt-5.4');
     session = await service.recordProviderSessionId(session, 'plan', 'thread-123');
     const originalRecord = session.stages['plan'];
 
-    const updated = await service.recordStageStart(session, 'plan', openaiAgentFingerprint, 'gpt-5.4');
+    const updated = await service.recordStageStart(session, 'plan', openaiStandardFingerprint, 'gpt-5.4');
 
     expect(updated.stages['plan']).not.toBe(originalRecord);
     expect(updated.stages['plan'].providerSessionId).toBeNull();
@@ -897,30 +897,43 @@ describe('SessionService', () => {
       expect(result.priorSummary).toBe('Plan summary content');
     });
 
-    it('returns canResume false when target backend is not resumable (openai/agent)', async () => {
+    it('returns canResume false when target backend is not resumable (openai/standard)', async () => {
       let session = createMockSessionState();
       session = await service.recordStageStart(session, 'plan', mockFingerprint, 'claude-sonnet-4-20250514');
       session = await service.recordProviderSessionId(session, 'plan', 'sid-1');
       session = await service.recordStageComplete(session, 'plan', 'Plan done');
 
-      const openaiAgentFingerprint: StageConfigFingerprint = { provider: 'openai', backend: 'agent' };
-      const result = service.validateForStage(session, 'implement', openaiAgentFingerprint, _s => openaiAgentFingerprint);
+      const openaiStandardFingerprint: StageConfigFingerprint = { provider: 'openai', backend: 'standard' };
+      const result = service.validateForStage(session, 'implement', openaiStandardFingerprint, _s => openaiStandardFingerprint);
 
       expect(result.canResume).toBe(false);
       expect(result.resumableProviderSessionId).toBeNull();
       expect(result.priorSummary).toBe('Plan done');
     });
 
-    it('returns canResume false for interrupted stage on non-resumable backend (openai/agent)', async () => {
-      const openaiAgentFingerprint: StageConfigFingerprint = { provider: 'openai', backend: 'agent' };
+    it('returns canResume false for interrupted stage on non-resumable backend (openai/standard)', async () => {
+      const openaiStandardFingerprint: StageConfigFingerprint = { provider: 'openai', backend: 'standard' };
       let session = createMockSessionState();
-      session = await service.recordStageStart(session, 'plan', openaiAgentFingerprint, 'gpt-5.4');
+      session = await service.recordStageStart(session, 'plan', openaiStandardFingerprint, 'gpt-5.4');
       session = await service.recordProviderSessionId(session, 'plan', 'thread-123');
 
-      const result = service.validateForStage(session, 'plan', openaiAgentFingerprint, _s => openaiAgentFingerprint);
+      const result = service.validateForStage(session, 'plan', openaiStandardFingerprint, _s => openaiStandardFingerprint);
 
       expect(result.canResume).toBe(false);
       expect(result.warnings.some(w => w.includes('does not support session resumption'))).toBe(true);
+    });
+
+    it('returns canResume true for resumable backend (openai/agent)', async () => {
+      const openaiAgentFingerprint: StageConfigFingerprint = { provider: 'openai', backend: 'agent' };
+      let session = createMockSessionState();
+      session = await service.recordStageStart(session, 'plan', openaiAgentFingerprint, 'gpt-5.4');
+      session = await service.recordProviderSessionId(session, 'plan', 'resp_1');
+      session = await service.recordStageComplete(session, 'plan', 'Plan done');
+
+      const result = service.validateForStage(session, 'implement', openaiAgentFingerprint, _s => openaiAgentFingerprint);
+
+      expect(result.canResume).toBe(true);
+      expect(result.resumableProviderSessionId).toBe('resp_1');
     });
 
     it('returns canResume true for resumable backend (openai/cli)', async () => {
@@ -937,9 +950,9 @@ describe('SessionService', () => {
     });
 
     it('does not resume from a non-resumable prior backend even when the target backend is resumable', async () => {
-      const openaiAgentFingerprint: StageConfigFingerprint = { provider: 'openai', backend: 'agent' };
+      const openaiStandardFingerprint: StageConfigFingerprint = { provider: 'openai', backend: 'standard' };
       let session = createMockSessionState();
-      session = await service.recordStageStart(session, 'plan', openaiAgentFingerprint, 'gpt-5.4');
+      session = await service.recordStageStart(session, 'plan', openaiStandardFingerprint, 'gpt-5.4');
       session = await service.recordProviderSessionId(session, 'plan', 'thread-123');
       session = await service.recordStageComplete(session, 'plan', 'Plan done');
 
@@ -949,7 +962,7 @@ describe('SessionService', () => {
       expect(result.canResume).toBe(false);
       expect(result.resumableProviderSessionId).toBeNull();
       expect(result.priorSummary).toBe('Plan done');
-      expect(result.warnings.some(w => w.includes('cannot resume from openai/agent'))).toBe(true);
+      expect(result.warnings.some(w => w.includes('cannot resume from openai/standard'))).toBe(true);
     });
 
     it('falls back to the implement session with an accurate warning when an interrupted review never recorded a provider session ID', async () => {

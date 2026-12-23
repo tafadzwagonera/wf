@@ -318,7 +318,7 @@ export class IssuePlanCommand extends CommandRunner {
 
   @Option({
     flags: '--session-id <id>',
-    description: 'Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, or Codex CLI session ID)',
+    description: 'Resume an AI provider session (e.g. Anthropic sess_*, Claude CLI, Codex CLI, or OpenAI agent response ID)',
   })
   parseSessionId(val: string): string {
     return val;
