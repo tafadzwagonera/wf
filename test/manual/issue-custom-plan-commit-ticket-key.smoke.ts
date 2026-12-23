@@ -13,7 +13,12 @@
  *      does not contain the plan name.
  *   3. Same plan with `git.commitFormat: conventional`: the provider prompt asks for conventional commits and the
  *      `fix(checkout): ...` subject is kept as written.
- *   4. Every run exits 0 and leaves a clean working tree.
+ *   4. Plan `2026-12-22-two-call-investigation-2-helpers` (word-and-number phrase mid-name) with
+ *      `git.commitFormat: conventional`: the subject carries no `INVESTIGATION-2` key, the provider prompt asks for
+ *      conventional commits and the `fix(checkout): ...` subject is kept as written.
+ *   5. Plan `2026-11-12-cop-12-fix-login` (commit-msg hook requires a key): the subject is
+ *      `COP-12: Validate country code`.
+ *   6. Every run exits 0 and leaves a clean working tree.
  *
  * Wire up: compiled CLI (`dist/main.js issue`), fake claude implements, HTTP stub answers the commit-message call.
  * Teardown: temp repo, fake CLI and stub server removed.
@@ -32,6 +37,8 @@ const { counts, pass, fail } = createReporter();
 
 const PLAN_WITH_KEY = '2026-11-12-proj-4220-checkout-country';
 const PLAN_WITHOUT_KEY = '2026-11-12-checkout-country';
+const PLAN_WITH_MID_NAME_PHRASE = '2026-12-22-two-call-investigation-2-helpers';
+const PLAN_WITH_SHORT_KEY = '2026-11-12-cop-12-fix-login';
 const CONVENTIONAL_SUBJECT = `fix(checkout): ${GENERATED_SUBJECT}`;
 
 const git = (scenario: CommitScenario, ...args: string[]): string =>
@@ -99,10 +106,44 @@ async function checkConfiguredConventionalFormat(stub: CommitStub): Promise<void
   }
 }
 
+const checkSubjectHasNoPlanDerivedText = (scenario: CommitScenario): void => {
+  const subject = git(scenario, 'log', '-1', '--format=%s');
+  check(!subject.toUpperCase().includes('INVESTIGATION-2'), 'plan with mid-name phrase: no fake key in the subject', subject);
+  check(!subject.includes(PLAN_WITH_MID_NAME_PHRASE), 'plan with mid-name phrase: the plan name is not in the subject', subject);
+};
+
+async function checkMidNamePhraseIsNeverAKey(stub: CommitStub): Promise<void> {
+  const scenario = createCommitScenario('wf-commit-midname-', PLAN_WITH_MID_NAME_PHRASE);
+  try {
+    removeCommitMsgHook(scenario);
+    setCommitFormat(scenario, 'conventional');
+    stub.setMessage(CONVENTIONAL_SUBJECT);
+    await runAndCheckClean(scenario, stub, 'plan with mid-name phrase');
+    checkSubjectHasNoPlanDerivedText(scenario);
+    checkPromptAsksForConventional(stub);
+    checkSubject(scenario, CONVENTIONAL_SUBJECT, 'plan with mid-name phrase');
+  } finally {
+    cleanupCommitScenario(scenario);
+  }
+}
+
+async function checkShortKeyEmbeddedInPlanName(stub: CommitStub): Promise<void> {
+  const scenario = createCommitScenario('wf-commit-shortkey-', PLAN_WITH_SHORT_KEY);
+  try {
+    stub.setMessage(GENERATED_SUBJECT);
+    await runAndCheckClean(scenario, stub, 'plan with short key');
+    checkSubject(scenario, `COP-12: ${GENERATED_SUBJECT}`, 'plan with short key');
+  } finally {
+    cleanupCommitScenario(scenario);
+  }
+}
+
 async function runChecks(stub: CommitStub): Promise<void> {
   await checkKeyEmbeddedInPlanName(stub);
   await checkPlanNameWithoutKeyIsNeverAPrefix(stub);
   await checkConfiguredConventionalFormat(stub);
+  await checkMidNamePhraseIsNeverAKey(stub);
+  await checkShortKeyEmbeddedInPlanName(stub);
 }
 
 async function main(): Promise<void> {

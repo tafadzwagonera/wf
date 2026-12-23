@@ -9,6 +9,16 @@ describe('extractTicketKeyFromSourceName', () => {
     expect(extractTicketKeyFromSourceName(sourceName)).toBe(expected);
   });
 
+  it.each([
+    '2026-12-22-two-call-investigation-2-helpers',
+    '2026-11-12-fix-utf-8-handling',
+  ])(
+    'ignores a word-and-number phrase in the middle of %s',
+    sourceName => {
+      expect(extractTicketKeyFromSourceName(sourceName)).toBeUndefined();
+    }
+  );
+
   it.each(['2026-11-12-checkout-country', 'plan', '2026-11-12'])(
     'returns undefined when %s has no ticket key',
     sourceName => {
