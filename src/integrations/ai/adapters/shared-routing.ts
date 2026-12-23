@@ -424,6 +424,11 @@ export const formatRisksSection = (planRisks?: string[]): string => {
     : list;
 };
 
+const formatAssumptionEvidenceSection = (evidence?: string): string => evidence
+  ? `\n\nAssumption pre-check (code-run investigation of the plan's assumptions):\n${evidence}\n`
+  + `Report every refuted item as a PLAN-PROBLEM. ${planProblemInstruction}`
+  : '';
+
 const describeAction = (planAction: 'fix' | 'feature' | 'investigate' | undefined): string => {
   switch (planAction) {
     case 'fix':
@@ -550,7 +555,7 @@ Tracked files:
 ${resolveTrackedFileList(params)}
 
 Verification commands:
-${formatVerificationList(params.verificationScripts)}${formatRisksSection(params.planRisks)}${buildPhaseCheckpointSection(params.phases, params.planSteps)}${params.skillFragment ?? ''}${params.figmaContextSection ? '\n\n' + params.figmaContextSection : ''}`;
+${formatVerificationList(params.verificationScripts)}${formatRisksSection(params.planRisks)}${formatAssumptionEvidenceSection(params.assumptionEvidence)}${buildPhaseCheckpointSection(params.phases, params.planSteps)}${params.skillFragment ?? ''}${params.figmaContextSection ? '\n\n' + params.figmaContextSection : ''}`;
 
 /**
  * Backward-compatible wrapper that joins the behavioral context and task brief.

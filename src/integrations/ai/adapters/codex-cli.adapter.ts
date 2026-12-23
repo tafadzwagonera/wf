@@ -51,6 +51,7 @@ type GenerateAndVerifyParams = {
   tddConfigured?: boolean;
   figmaContextSection?: string;
   uiDesignScreenshotPaths?: string[];
+  assumptionEvidence?: string;
   verificationPassOffset?: number;
   getChangeSignature?: () => Promise<string>;
   verificationSkipCache?: VerificationSkipCache;
@@ -118,7 +119,8 @@ const buildCodexTaskBriefParams = (params: GenerateAndVerifyParams): BuildTaskBr
   repoFiles: params.repoFiles, trackedFilePaths: params.trackedFilePaths,
   verificationScripts: params.verificationScripts, planSteps: planStepDescriptions(params.planArtifact.plan.steps),
   planSummary: params.planArtifact.plan.summary, planAction: params.planArtifact.plan.action,
-  planRisks: formatPlanRisks(params.planArtifact.plan.risks), contextFiles: params.contextFiles,
+  planRisks: formatPlanRisks(params.planArtifact.plan.risks), assumptionEvidence: params.assumptionEvidence,
+  contextFiles: params.contextFiles,
   figmaContextSection: params.figmaContextSection, phases: params.planArtifact.plan.phases ?? undefined,
 });
 

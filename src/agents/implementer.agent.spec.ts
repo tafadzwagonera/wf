@@ -26,6 +26,7 @@ import * as implementVerification from '../common/utils/implement-verification';
 import * as verificationReport from '../integrations/ai/adapters/verification-report';
 import { updatePlanArtifactManifestSourceBranch } from '../common/utils/plan-artifact';
 import { PromptService } from '../common/presentation/prompt.service';
+import { InvestigationService } from '../investigation';
 import { createMockPromptService, resetMockPromptService } from '../common/testing/prompt-service';
 
 const mockPromptService = createMockPromptService();
@@ -194,7 +195,12 @@ describe('ImplementerAgent', () => {
             isEnabledForStage: jest.fn().mockReturnValue(false),
             chatTurn: jest.fn(),
             logResolvedStageTarget: jest.fn(),
+            resolveTargetForStage: jest.fn().mockReturnValue({ provider: 'anthropic', model: 'claude-sonnet-4-6' }),
           },
+        },
+        {
+          provide: InvestigationService,
+          useValue: { run: jest.fn() },
         },
         {
           provide: PlanStepVerificationService,
@@ -675,6 +681,7 @@ describe('ImplementerAgent', () => {
             },
           },
           { provide: FigmaStageService, useValue: { resolveIfEnabled: jest.fn().mockResolvedValue(undefined) } },
+          { provide: InvestigationService, useValue: { run: jest.fn() } },
         ],
       }).compile();
 
@@ -785,6 +792,7 @@ describe('ImplementerAgent', () => {
             },
           },
           { provide: FigmaStageService, useValue: { resolveIfEnabled: jest.fn().mockResolvedValue(undefined) } },
+          { provide: InvestigationService, useValue: { run: jest.fn() } },
         ],
       }).compile();
 
@@ -3783,6 +3791,7 @@ describe('ImplementerAgent', () => {
             },
           },
           { provide: FigmaStageService, useValue: { resolveIfEnabled: jest.fn().mockResolvedValue(undefined) } },
+          { provide: InvestigationService, useValue: { run: jest.fn() } },
         ],
       }).compile();
 
@@ -3921,6 +3930,232 @@ describe('ImplementerAgent', () => {
       );
 
     afterEach(() => jest.restoreAllMocks());
+
+    describe('assumption pre-check', () => {
+      const refutedRun = {
+        claims: [{ id: 'C1', kind: 'assumption', statement: 'helper exists', files: ['a.ts'], steps: [3] }],
+        reports: [{
+          id: 'R1', claimId: 'C1', verdict: 'refuted', summary: 'helper missing',
+          evidence: [{ file: 'a.ts', line: 4, quote: 'q' }],
+        }],
+      };
+      const threeSteps = ['Generic setup', 'repo-a/src/example.ts: change A', 'repo-a/src/example.ts: change B'];
+      const scopedOptions = { additionalRepoDirs: ['/tmp/repo-b'] };
+
+      const investigationRun = () => (agent as any).investigationService.run as jest.Mock;
+      const logCalls = () => (appendToLogFile as jest.Mock).mock.calls;
+
+      const enableCodeDelegation = (delegation?: string) => {
+        const original = (configService.get as jest.Mock).getMockImplementation();
+        (configService.get as jest.Mock).mockImplementation((key: string, fallback?: unknown) =>
+          key === 'stages.implement.delegation' ? delegation ?? fallback : original?.(key, fallback));
+      };
+
+      const expectRunArguments = () => {
+        const [runArguments] = investigationRun().mock.calls[0];
+        expect(runArguments.profile.stage).toBe('implement');
+        expect(runArguments.input).toContain('3. ');
+        expect(runArguments.target.backend).toBe('agent');
+      };
+
+      it('records a refuted claim as a plan problem in original step numbering', async () => {
+        setupWithChanges();
+        enableCodeDelegation('code');
+        const adapter = mockAdapter(undefined);
+        investigationRun().mockResolvedValue(refutedRun);
+
+        const result = await executeWith(threeSteps, scopedOptions);
+
+        expectRunArguments();
+        expect(result).toMatchObject({
+          type: 'implementation',
+          planProblems: [{ step: 3, reason: expect.stringContaining('a.ts:4'), instead: expect.stringMatching(/\S/) }],
+        });
+        expect(adapter.mock.calls[0][0].assumptionEvidence).toContain('helper missing');
+        expect(logCalls()).toContainEqual([
+          'INFO', 'implement.precheck.refuted step=3 claim=C1', 'implement-precheck',
+        ]);
+      });
+
+      it('keeps the implementer-reported problem for the same step', async () => {
+        setupWithChanges();
+        enableCodeDelegation('code');
+        mockAdapter([{ step: 3, reason: 'mine', instead: 'x' }]);
+        investigationRun().mockResolvedValue(refutedRun);
+
+        const result = await executeWith(threeSteps, scopedOptions);
+
+        expect(result).toMatchObject({ planProblems: [{ step: 3, reason: 'mine', instead: 'x' }] });
+      });
+
+      it('skips when the plan has no risks or files', async () => {
+        setupWithChanges();
+        enableCodeDelegation('code');
+        mockAdapter(undefined);
+
+        await agent.execute(
+          ticketArtifact,
+          buildPlan({ affectedFiles: [], risks: [], steps: [{ description: 'repo-a/src/example.ts: update' }] }),
+          baseOptions,
+        );
+
+        expect(investigationRun()).not.toHaveBeenCalled();
+        expect(logCalls()).toContainEqual([
+          'INFO', 'implement.precheck.skipped reason=no-claims', 'implement-precheck',
+        ]);
+      });
+
+      it('model mode is unchanged', async () => {
+        setupWithChanges();
+        const adapter = mockAdapter(undefined);
+
+        await executeWith(threeSteps, scopedOptions);
+
+        expect(investigationRun()).not.toHaveBeenCalled();
+        expect(adapter.mock.calls[0][0]).not.toHaveProperty('assumptionEvidence');
+      });
+
+      it('continues when the investigation throws', async () => {
+        setupWithChanges();
+        enableCodeDelegation('code');
+        const adapter = mockAdapter([reportOne]);
+        investigationRun().mockRejectedValue(new Error('boom'));
+
+        const result = await executeWith(threeSteps, scopedOptions);
+
+        expectRunArguments();
+        expect(result).toMatchObject({ type: 'implementation', planProblems: [reportOne] });
+        expect(adapter.mock.calls[0][0]).not.toHaveProperty('assumptionEvidence');
+        expect(logCalls()).toContainEqual(['WARN', 'implement.precheck.failed error=boom', 'implement-precheck']);
+      });
+
+      it('continues without evidence when identify yields no claims', async () => {
+        setupWithChanges();
+        enableCodeDelegation('code');
+        const adapter = mockAdapter([reportOne]);
+        investigationRun().mockResolvedValue({ claims: [], reports: [] });
+
+        const result = await executeWith(threeSteps, scopedOptions);
+
+        expectRunArguments();
+        expect(result).toMatchObject({ type: 'implementation', planProblems: [reportOne] });
+        expect(adapter.mock.calls[0][0]).not.toHaveProperty('assumptionEvidence');
+      });
+
+      it('drops claim steps outside the scoped steps', async () => {
+        setupWithChanges();
+        enableCodeDelegation('code');
+        mockAdapter(undefined);
+        const [claim] = refutedRun.claims;
+        investigationRun().mockResolvedValue({ ...refutedRun, claims: [{ ...claim, steps: [1, 3, 9] }] });
+
+        const result = await executeWith(
+          ['Update repo-b/src/x.ts', ...threeSteps.slice(1)], scopedOptions,
+        );
+
+        expect(investigationRun()).toHaveBeenCalledTimes(1);
+        expect(result).toMatchObject({ planProblems: [{ step: 3 }] });
+        expect(result.type === 'implementation' && result.planProblems).toHaveLength(1);
+        expect(logCalls()).toContainEqual(['WARN', 'implement.precheck.step-dropped step=1 claim=C1', 'implement-precheck']);
+        expect(logCalls()).toContainEqual(['WARN', 'implement.precheck.step-dropped step=9 claim=C1', 'implement-precheck']);
+        expect(logCalls()).not.toContainEqual([
+          'INFO', 'implement.precheck.refuted step=1 claim=C1', 'implement-precheck',
+        ]);
+      });
+
+      it('reports one problem per step when a refuted claim spans two steps', async () => {
+        setupWithChanges();
+        enableCodeDelegation('code');
+        mockAdapter(undefined);
+        const [claim] = refutedRun.claims;
+        investigationRun().mockResolvedValue({ ...refutedRun, claims: [{ ...claim, steps: [2, 3] }] });
+
+        const result = await executeWith(threeSteps, scopedOptions);
+
+        expect(result.type === 'implementation' && result.planProblems?.map(problem => problem.step)).toEqual([2, 3]);
+        expect(logCalls()).toContainEqual([
+          'INFO', 'implement.precheck.done claims=1 refuted=1 problems=2', 'implement-precheck',
+        ]);
+      });
+
+      it('warns when a refuted report names an unknown claim', async () => {
+        setupWithChanges();
+        enableCodeDelegation('code');
+        mockAdapter(undefined);
+        const [report] = refutedRun.reports;
+        investigationRun().mockResolvedValue({ ...refutedRun, reports: [{ ...report, claimId: 'C9' }] });
+
+        const result = await executeWith(threeSteps, scopedOptions);
+
+        expect(investigationRun()).toHaveBeenCalledTimes(1);
+        expect(result.type === 'implementation' && result.planProblems).toHaveLength(0);
+        expect(logCalls()).toContainEqual([
+          'WARN', 'implement.precheck.unusable report=R1 reason=unknown-claim', 'implement-precheck',
+        ]);
+      });
+
+      it('warns when a refuted report has no evidence', async () => {
+        setupWithChanges();
+        enableCodeDelegation('code');
+        mockAdapter(undefined);
+        const [report] = refutedRun.reports;
+        investigationRun().mockResolvedValue({ ...refutedRun, reports: [{ ...report, evidence: [] }] });
+
+        const result = await executeWith(threeSteps, scopedOptions);
+
+        expect(investigationRun()).toHaveBeenCalledTimes(1);
+        expect(result.type === 'implementation' && result.planProblems).toHaveLength(0);
+        expect(logCalls()).toContainEqual([
+          'WARN', 'implement.precheck.unusable report=R1 reason=no-evidence', 'implement-precheck',
+        ]);
+      });
+
+      it('logs start before the investigation and done after it', async () => {
+        setupWithChanges();
+        enableCodeDelegation('code');
+        mockAdapter(undefined);
+        investigationRun().mockResolvedValue(refutedRun);
+
+        await executeWith(threeSteps, scopedOptions);
+
+        expect(investigationRun()).toHaveBeenCalledTimes(1);
+        const calls = logCalls();
+        const startIndex = calls.findIndex(call => call[1] === 'implement.precheck.start');
+        expect(startIndex).toBeGreaterThanOrEqual(0);
+        const startOrder = (appendToLogFile as jest.Mock).mock.invocationCallOrder[startIndex];
+        expect(startOrder).toBeLessThan(investigationRun().mock.invocationCallOrder[0]);
+        expect(calls).toContainEqual([
+          'INFO', 'implement.precheck.done claims=1 refuted=1 problems=1', 'implement-precheck',
+        ]);
+        expect(calls.some(call => String(call[1]).startsWith('implement.precheck.start '))).toBe(false);
+      });
+
+      it('passes the evidence to every phase and merges problems at finalize', async () => {
+        setupWithChanges();
+        enableCodeDelegation('code');
+        const adapter = mockAdapter(undefined);
+        investigationRun().mockResolvedValue(refutedRun);
+        const phasedPlan = buildPlan({
+          affectedFiles: ['repo-a/src/example.ts'],
+          steps: threeSteps.map(description => ({ description })),
+          phases: [
+            { label: 'One', stepIndices: [1], filePaths: ['repo-a/src/example.ts'], verifyAfter: [] },
+            { label: 'Two', stepIndices: [2], filePaths: ['repo-a/src/example.ts'], verifyAfter: [] },
+          ],
+        });
+
+        const result = await agent.execute(ticketArtifact, phasedPlan, { ...baseOptions, ...scopedOptions });
+
+        expect(investigationRun()).toHaveBeenCalledTimes(1);
+        expect(adapter.mock.calls).toHaveLength(2);
+        for (const [params] of adapter.mock.calls) {
+          expect(params.assumptionEvidence).toContain('helper missing');
+        }
+        expect(result).toMatchObject({
+          planProblems: [{ step: 3, reason: expect.stringContaining('a.ts:4') }],
+        });
+      });
+    });
 
     it('returns the planProblems reported by the adapter', async () => {
       setupWithChanges();
@@ -5642,6 +5877,7 @@ describe('ImplementerAgent', () => {
             },
           },
           { provide: FigmaStageService, useValue: { resolveIfEnabled: jest.fn().mockResolvedValue(undefined) } },
+          { provide: InvestigationService, useValue: { run: jest.fn() } },
           { provide: UiDesignScreenshotsStageService, useValue: mockUiService },
         ],
       }).compile();

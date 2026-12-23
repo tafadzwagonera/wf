@@ -88,6 +88,12 @@ import { ClaudeCliAdapter } from '../integrations/ai/adapters/claude-cli.adapter
 import { CodexCliAdapter } from '../integrations/ai/adapters/codex-cli.adapter';
 import { executeWithCatch, executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { PromptService } from '../common/presentation/prompt.service';
+import {
+  InvestigationService, implementProfile, renderReportsSection, INVESTIGATION_CONCURRENCY,
+} from '../investigation';
+import type { Claim, InvestigationReport, InvestigationRun, InvestigationTarget } from '../investigation';
+import { resolveDelegationMode } from '../common/types/investigation.types';
+import { formatPlanRisks } from '../common/utils/plan-risk';
 
 interface FileResolution {
   repoName: string;
@@ -127,6 +133,7 @@ type ExecuteBackendAdapterArgs = {
   options: ImplementerOptions;
   resolved: FileResolution;
   onVerificationStart?: () => void;
+  assumptionEvidence?: string;
 };
 
 type AdapterCaptureResult = {
@@ -258,6 +265,7 @@ type PhaseRunArgs = {
   options: ImplementerOptions;
   branchName: string | null;
   resolved: FileResolution;
+  preCheck?: AssumptionPreCheck;
 };
 
 type BackendRunArgs = {
@@ -267,9 +275,69 @@ type BackendRunArgs = {
   branchName: string | null;
   resolved: FileResolution;
   steps: PlannedStep[];
+  assumptionEvidence?: string;
 };
 
-type FinalizeArgs = Omit<PlanStepVerificationArgs, 'ledger'> & { originalSteps: PlannedStep[] };
+type AssumptionPreCheck = { section: string; problems: PlanProblem[] };
+
+const buildAssumptionInput = (
+  { plan }: PlanArtifact, { originalSteps, scopedSteps }: { originalSteps: PlannedStep[]; scopedSteps: PlannedStep[] },
+): string => {
+  const stepLines = scopedSteps.map(step => `${originalSteps.indexOf(step) + 1}. ${step.text}`);
+  return [
+    `Summary: ${plan.summary}`,
+    `Steps:\n${stepLines.join('\n')}`,
+    `Risks:\n${formatPlanRisks(plan.risks).join('\n')}`,
+    `Files:\n${toAffectedFilePaths(plan.affectedFiles).join('\n')}`,
+  ].join('\n\n');
+};
+
+const logUnusableReport = (reportId: string, reason: 'unknown-claim' | 'no-evidence'): PlanProblem[] => {
+  appendToLogFile('WARN', `implement.precheck.unusable report=${reportId} reason=${reason}`, 'implement-precheck');
+  return [];
+};
+
+const toPreCheckProblems = (
+  report: InvestigationReport, { claims, stepNumbers }: { claims: Claim[]; stepNumbers: number[] },
+): PlanProblem[] => {
+  const claim = claims.find(candidate => candidate.id === report.claimId);
+  const [evidence] = report.evidence;
+  if (!claim) return logUnusableReport(report.id, 'unknown-claim');
+  if (!evidence) return logUnusableReport(report.id, 'no-evidence');
+  for (const step of claim.steps.filter(candidate => !stepNumbers.includes(candidate))) {
+    appendToLogFile('WARN', `implement.precheck.step-dropped step=${step} claim=${claim.id}`, 'implement-precheck');
+  }
+  return claim.steps.filter(step => stepNumbers.includes(step)).map(step => {
+    appendToLogFile('INFO', `implement.precheck.refuted step=${step} claim=${claim.id}`, 'implement-precheck');
+    return {
+      step,
+      reason: `${evidence.file}:${evidence.line} shows ${report.summary}`,
+      instead: `Follow the evidence: ${report.summary}`,
+    };
+  });
+};
+
+const summarisePreCheck = (
+  { claims, reports }: InvestigationRun, stepNumbers: number[],
+): AssumptionPreCheck | undefined => {
+  if (claims.length === 0) {
+    appendToLogFile('INFO', 'implement.precheck.skipped reason=no-claims-identified', 'implement-precheck');
+    return undefined;
+  }
+  const refutedReports = reports.filter(report => report.verdict === 'refuted');
+  const problems = refutedReports.flatMap(report => toPreCheckProblems(report, { claims, stepNumbers }));
+  appendToLogFile(
+    'INFO',
+    `implement.precheck.done claims=${claims.length} refuted=${refutedReports.length} problems=${problems.length}`,
+    'implement-precheck',
+  );
+  return { section: renderReportsSection({ reports, claims }), problems };
+};
+
+type FinalizeArgs = Omit<PlanStepVerificationArgs, 'ledger'> & {
+  originalSteps: PlannedStep[];
+  preCheck?: AssumptionPreCheck;
+};
 
 type BackendRun = { result: ImplementerResult; baseline: RunStart['baseline'] };
 
@@ -386,6 +454,9 @@ export class ImplementerAgent {
   @Inject(PromptService)
   private readonly promptService: PromptService;
 
+  @Inject(InvestigationService)
+  private readonly investigationService: InvestigationService;
+
   /**
    * Executes the implementation plan for the given ticket.
    * Generates a branch name, then delegates the entire generate-and-verify loop
@@ -402,7 +473,7 @@ export class ImplementerAgent {
    */
   private async prepareImplementationPlan(
     ticket: TicketArtifact, planArtifact: PlanArtifact, options: ImplementerOptions,
-  ): Promise<{ branchName: string | null; resolved: any; phaseArgs: any; originalSteps: any; filteredSteps: any }> {
+  ): Promise<PhaseRunArgs> {
     this.printImplementationHeader(options);
     this.validateImplementationScope(planArtifact, options.repoDir, options.allowMultiRepoScope);
     const branchName = await this.handleBranchWorkflow(ticket, planArtifact, options);
@@ -410,12 +481,57 @@ export class ImplementerAgent {
     const originalSteps = toPlannedSteps(planArtifact);
     const filteredSteps = this.filterStepsForRepo(originalSteps, resolved.repoFiles, resolved.repoName);
     this.logPlanSteps(filteredSteps.map(step => step.text));
-    const scopedPlan = scopePlanToSteps(planArtifact, filteredSteps);
+    const preCheck = await this.runAssumptionPreCheck({
+      planArtifact, originalSteps, scopedSteps: filteredSteps, repoDir: options.repoDir ?? process.cwd(),
+    });
     const scopes = resolvePhaseScopes(originalSteps, filteredSteps, planArtifact.plan.phases ?? []);
-    const phaseArgs = {
-      ticket, planArtifact: scopedPlan, scopes, originalSteps, filteredSteps, options, branchName, resolved,
+    const phaseArgs: PhaseRunArgs = {
+      ticket, planArtifact: scopePlanToSteps(planArtifact, filteredSteps), scopes, originalSteps, filteredSteps,
+      options, branchName, resolved, preCheck,
     };
-    return { branchName, resolved, phaseArgs, originalSteps, filteredSteps };
+    return phaseArgs;
+  }
+
+  private resolveInvestigationTarget(): InvestigationTarget {
+    const backend = this.configService.get<WfBackendMode>('stages.implement.backend', 'agent');
+    const hasStageOverride = this.configService.get('stages.implement.provider')
+      || this.configService.get('stages.implement.model');
+    if (!hasStageOverride) return { backend };
+    const { provider, model } = this.stageAgentService.resolveTargetForStage('implement');
+    return { backend, providerOverride: provider, modelOverride: model };
+  }
+
+  private async runAssumptionPreCheck(opts: {
+    planArtifact: PlanArtifact; originalSteps: PlannedStep[]; scopedSteps: PlannedStep[]; repoDir: string;
+  }): Promise<AssumptionPreCheck | undefined> {
+    const delegation = this.configService.get('stages.implement.delegation');
+    if (resolveDelegationMode({ delegation }) !== 'code') return undefined;
+    const { plan } = opts.planArtifact;
+    if (!plan.risks?.length && toAffectedFilePaths(plan.affectedFiles).length === 0) {
+      appendToLogFile('INFO', 'implement.precheck.skipped reason=no-claims', 'implement-precheck');
+      return undefined;
+    }
+    const stepNumbers = opts.scopedSteps.map(step => opts.originalSteps.indexOf(step) + 1);
+    return this.investigateAssumptions({
+      input: buildAssumptionInput(opts.planArtifact, opts), repoDir: opts.repoDir, stepNumbers,
+    });
+  }
+
+  private async investigateAssumptions(
+    { input, repoDir, stepNumbers }: { input: string; repoDir: string; stepNumbers: number[] },
+  ): Promise<AssumptionPreCheck | undefined> {
+    appendToLogFile('INFO', 'implement.precheck.start', 'implement-precheck');
+    try {
+      const run = await this.investigationService.run({
+        profile: implementProfile, input, repoDir, logContext: 'implement-precheck',
+        concurrency: INVESTIGATION_CONCURRENCY, target: this.resolveInvestigationTarget(),
+      });
+      return summarisePreCheck(run, stepNumbers);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      appendToLogFile('WARN', `implement.precheck.failed error=${message}`, 'implement-precheck');
+      return undefined;
+    }
   }
 
   async execute(
@@ -429,19 +545,23 @@ export class ImplementerAgent {
     this.verificationSkipCache = createVerificationSkipCache({
       getChangeSignature: () => this.gitService.getChangeSignature(options.repoDir),
     });
-    const prep = await this.prepareImplementationPlan(ticket, planArtifact, options);
-    const run = await this.runScopedBackend(prep.phaseArgs);
+    const phaseArgs = await this.prepareImplementationPlan(ticket, planArtifact, options);
+    const run = await this.runScopedBackend(phaseArgs);
     return this.verifyAndFinalize({
-      ticket, scopedPlan: prep.phaseArgs.planArtifact, options, resolved: prep.resolved,
-      filteredSteps: prep.filteredSteps, originalSteps: prep.originalSteps, ...run
+      ticket, scopedPlan: phaseArgs.planArtifact, options, resolved: phaseArgs.resolved,
+      filteredSteps: phaseArgs.filteredSteps, originalSteps: phaseArgs.originalSteps,
+      preCheck: phaseArgs.preCheck, ...run
     });
   }
 
   private runScopedBackend(args: PhaseRunArgs): Promise<BackendRun> {
-    const { ticket, planArtifact, scopes, options, branchName, resolved, filteredSteps } = args;
+    const { ticket, planArtifact, scopes, options, branchName, resolved, filteredSteps, preCheck } = args;
     return scopes.length > 0
       ? this.runPhases(args)
-      : this.runBackend({ ticket, planArtifact, options, branchName, resolved, steps: filteredSteps });
+      : this.runBackend({
+          ticket, planArtifact, options, branchName, resolved, steps: filteredSteps,
+          assumptionEvidence: preCheck?.section,
+        });
   }
 
   private async runPhases(args: PhaseRunArgs): Promise<BackendRun> {
@@ -488,6 +608,7 @@ export class ImplementerAgent {
     appendToLogFile('INFO', `implement.phase.start label=${scope.phase.label} steps=${scope.steps.length}`, 'implement-phase');
     const run = await this.runBackend({
       ticket, planArtifact: narrowPlanToPhase(planArtifact, scope), options, branchName, resolved, steps: scope.steps,
+      assumptionEvidence: args.preCheck?.section,
     });
     const result = await this.verifyPhase(args, scope, run).catch((error: unknown) => {
       if (error instanceof ExecutionError && error.message.includes('returned no implementation')) {
@@ -534,7 +655,7 @@ export class ImplementerAgent {
   }
 
   private async verifyAndFinalize(args: FinalizeArgs): Promise<ImplementerResult> {
-    const { result, originalSteps, ...verificationArgs } = args;
+    const { result, originalSteps, preCheck, ...verificationArgs } = args;
     const ledger = createPlanProblemLedger(result.type === 'implementation' ? result.planProblems ?? [] : []);
     const phased = result.type === 'implementation' && result.finishedPhases !== undefined;
     const verified = phased ? result : await this.applyPlanStepVerification({ ...verificationArgs, result, ledger });
@@ -543,7 +664,14 @@ export class ImplementerAgent {
     const final = phased
       ? withProblems
       : toOriginalStepNumbering(withProblems, { localSteps: args.filteredSteps, originalSteps });
-    return this.finalizePlanProblems(final);
+    return this.finalizePlanProblems(this.mergePreCheckProblems(final, preCheck));
+  }
+
+  private mergePreCheckProblems(result: ImplementerResult, preCheck?: AssumptionPreCheck): ImplementerResult {
+    if (!preCheck?.problems.length || result.type !== 'implementation') return result;
+    const merged = createPlanProblemLedger(result.planProblems ?? []);
+    merged.add(preCheck.problems);
+    return { ...result, planProblems: merged.all() };
   }
 
   private async runDesignConformanceCheck(args: Omit<PlanStepVerificationArgs, 'ledger'>): Promise<void> {
@@ -881,13 +1009,15 @@ export class ImplementerAgent {
   }
 
   private async runBackend(args: BackendRunArgs): Promise<{ result: ImplementerResult; baseline: RunStart['baseline'] }> {
-    const { ticket, planArtifact, options, branchName, resolved, steps } = args;
+    const { ticket, planArtifact, options, branchName, resolved, steps, assumptionEvidence } = args;
     const start = await this.captureRunStart(options.repoDir);
     const policy = resolveCommitPolicy(planArtifact.plan.estimatedComplexity);
     this.armFidelityPrefetch({
       steps, options, baseRef: start.baseline?.sha, policy, baselineSignature: start.changeSignature,
     });
-    const { adapterResult, error } = await this.runAdapterCaptureError(ticket, planArtifact, options, resolved);
+    const { adapterResult, error } = await this.runAdapterCaptureError(
+      ticket, planArtifact, options, resolved, assumptionEvidence,
+    );
     await this.enforceCommitPolicy(policy, start.baseline, options.repoDir);
     if (error !== undefined) throw error instanceof Error ? error : new ExecutionError('adapter failed with non-Error value');
     if (adapterResult === undefined) throw new ExecutionError('adapter returned no result');
@@ -1275,11 +1405,11 @@ export class ImplementerAgent {
 
   private async runAdapterCaptureError(
     ticket: TicketArtifact, planArtifact: PlanArtifact,
-    options: ImplementerOptions, resolved: FileResolution
+    options: ImplementerOptions, resolved: FileResolution, assumptionEvidence?: string,
   ): Promise<AdapterCaptureResult> {
     try {
       const adapterResult = await this.executeBackendAdapter({
-        ticket, planArtifact, options, resolved,
+        ticket, planArtifact, options, resolved, assumptionEvidence,
         onVerificationStart: () => { this.startFidelityPrefetchLogged(); },
       });
       this.logCompletionStatus(planArtifact);
@@ -1495,7 +1625,7 @@ export class ImplementerAgent {
   }
 
   private async executeBackendAdapter(args: ExecuteBackendAdapterArgs) {
-    const { ticket, planArtifact, options, resolved, onVerificationStart } = args;
+    const { ticket, planArtifact, options, resolved, onVerificationStart, assumptionEvidence } = args;
     const { repoName, contextFiles } = resolved;
     const verificationScripts = this.buildVerificationScripts(options.repoDir, planArtifact, options.isNewRepo);
     const tracked = await this.alignTrackedFiles(resolved.repoFiles, repoName, options.repoDir);
@@ -1509,6 +1639,7 @@ export class ImplementerAgent {
       ticket, planArtifact, options, verificationScripts, contextFiles,
       repoName, ...tracked, conventionsSection, ...skillParams, verificationPassOffset: this.verificationPassOffset,
       onVerificationStart,
+      ...(assumptionEvidence && { assumptionEvidence }),
     });
     this.recordPassOutcome(options, res);
     return res;

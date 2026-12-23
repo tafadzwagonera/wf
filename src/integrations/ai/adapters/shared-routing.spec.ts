@@ -490,6 +490,22 @@ describe('buildTaskBrief', () => {
     expect(buildTaskBrief({ ...baseParams, planRisks })).toContain(formatRisksSection(planRisks));
   });
 
+  it('leaves the brief unchanged when assumptionEvidence is absent', () => {
+    const legacy = buildTaskBrief({ ...baseParams, planRisks: ['r'] });
+    expect(legacy).toBe(buildTaskBrief({ ...baseParams, planRisks: ['r'], assumptionEvidence: undefined }));
+    expect(legacy).not.toContain('Assumption pre-check');
+  });
+
+  it('appends assumption evidence after the risks section', () => {
+    const result = buildTaskBrief({
+      ...baseParams,
+      planRisks: ['Unverified assumption: x'],
+      assumptionEvidence: '[R1] refuted | c1',
+    });
+    expect(result.indexOf('[R1] refuted | c1')).toBeGreaterThan(result.indexOf('Risks and considerations:'));
+    expect(result).toContain('PLAN-PROBLEM');
+  });
+
   describe('formatRisksSection unverified assumptions', () => {
     const plainList = '\n\nRisks and considerations:\n  1. [low] Other';
 

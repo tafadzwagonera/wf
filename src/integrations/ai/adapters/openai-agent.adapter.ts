@@ -185,6 +185,7 @@ type GenerateAndVerifyParams = {
   skillNames?: string[];
   figmaContextSection?: string;
   uiDesignScreenshotPaths?: string[];
+  assumptionEvidence?: string;
 };
 
 const findSafePruneIndex = (
@@ -1434,7 +1435,8 @@ const buildOaiTaskBriefParams = (params: GenerateAndVerifyParams, repoDir: strin
   repoFiles: params.repoFiles, trackedFilePaths: params.trackedFilePaths,
   verificationScripts: params.verificationScripts, planSteps: planStepDescriptions(params.planArtifact.plan.steps),
   planSummary: params.planArtifact.plan.summary, planAction: params.planArtifact.plan.action,
-  planRisks: formatPlanRisks(params.planArtifact.plan.risks), contextFiles: params.contextFiles,
+  planRisks: formatPlanRisks(params.planArtifact.plan.risks), assumptionEvidence: params.assumptionEvidence,
+  contextFiles: params.contextFiles,
   figmaContextSection: params.figmaContextSection,
   phases: params.planArtifact.plan.phases ?? undefined,
 });

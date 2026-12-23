@@ -17,7 +17,8 @@ export type FakeClaudeMode
     | 'assessorPartialOverlap' | 'intentFidelity'
     | 'planProblem' | 'planProblemMalformed' | 'planProblemNoChange' | 'untrackedFidelity' | 'interleavedToolResults' | 'fixOnFailure'
     | 'editWithDiff' | 'bashEditWithDiff' | 'writeNestedTernary' | 'nestedTernaryThenFix'
-    | 'phasesSatisfied' | 'phasesUnchanged' | 'phasesFinding' | 'phasesUnchecked' | 'phasesMalformed';
+    | 'phasesSatisfied' | 'phasesUnchanged' | 'phasesFinding' | 'phasesUnchecked' | 'phasesMalformed'
+    | 'assumptionPrecheck';
 
 export type PlanOverrides = {
   steps?: string[];
@@ -29,6 +30,8 @@ export type PlanOverrides = {
   skills?: string[];
   sourceName?: string;
   styleCheck?: Record<string, unknown>;
+  risks?: string[];
+  delegation?: 'model' | 'code';
 };
 
 export type ImplementHarness = {
@@ -116,6 +119,10 @@ if (mode.startsWith('phases') && n === 1) {
     fs.appendFileSync('src/b.ts', '// implemented\\n');
     toolUse('Edit', 'src/b.ts');
   }
+}
+if (mode === 'assumptionPrecheck' && !fs.readFileSync('src/a.ts', 'utf8').includes('implemented')) {
+  fs.appendFileSync('src/a.ts', '// implemented\\n');
+  toolUse('Edit', 'src/a.ts');
 }
 if (mode === 'planProblem' && n === 1) {
   fs.appendFileSync('src/a.ts', '// implemented\\n');
@@ -219,6 +226,19 @@ if (mode === 'declareAndEdit' && n === 2) {
 }
 result(text);
 };
+const isIdentifyPrompt = fullPrompt.includes('Turn its summary, steps, risks and files into claims');
+const isInvestigatorPrompt = fullPrompt.includes('Verify this claim against the repository.');
+const respondStructured = (structuredOutput) => emit({
+  type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(structuredOutput),
+  structured_output: structuredOutput, session_id: 's1', num_turns: 1,
+});
+const respondAsIdentify = () => respondStructured({
+  claims: [{ id: 'c1', kind: 'assumption', statement: 'helper foo exists', files: ['src/a.ts'], steps: [1] }],
+});
+const respondAsInvestigator = () => respondStructured({
+  verdict: 'refuted', summary: 'helper foo is not defined in src/a.ts',
+  evidence: [{ file: 'src/a.ts', line: 1, quote: 'export {};' }],
+});
 const isFidelityPrompt = fullPrompt.includes('## Plan step') && fullPrompt.includes('## Your task');
 const usesFidelityStub = mode === 'intentFidelity' || mode === 'untrackedFidelity' || mode.startsWith('planProblem')
   || mode.startsWith('phases');
@@ -234,16 +254,21 @@ const respondAsPhaseFidelity = () => {
     session_id: 's1', num_turns: 1,
   });
 };
-if (mode.startsWith('phases') && isFidelityPrompt) respondAsPhaseFidelity();
+if (mode === 'assumptionPrecheck' && isIdentifyPrompt) respondAsIdentify();
+else if (mode === 'assumptionPrecheck' && isInvestigatorPrompt) respondAsInvestigator();
+else if (mode.startsWith('phases') && isFidelityPrompt) respondAsPhaseFidelity();
 else if (usesFidelityStub && isFidelityPrompt) result('{"findings":[]}');
 else if ((mode.startsWith('assessor') || usesFidelityStub) && isAssessorPrompt) respondAsAssessor();
 else respondAsImplementer();
 `;
 
-type StageConfigOverrides = Pick<PlanOverrides, 'stepVerification' | 'skills' | 'styleCheck'>;
+type StageConfigOverrides = Pick<PlanOverrides, 'stepVerification' | 'skills' | 'styleCheck' | 'delegation'>;
 
-const buildImplementStageConfig = ({ stepVerification, skills, styleCheck }: StageConfigOverrides): string => {
+const buildImplementStageConfig = (
+  { stepVerification, skills, styleCheck, delegation }: StageConfigOverrides,
+): string => {
   const extras = [
+    ...(delegation ? [`delegation: ${JSON.stringify(delegation)}`] : []),
     ...(stepVerification ? [`planStepVerification: ${JSON.stringify(stepVerification)}`] : []),
     ...(styleCheck ? [`styleCheck: ${JSON.stringify(styleCheck)}`] : []),
     ...(skills ? [`skills: ${JSON.stringify(skills)}`] : []),
@@ -297,7 +322,7 @@ const buildPlanJson = (
   estimatedComplexity: overrides.estimatedComplexity ?? 'low',
   affectedFiles: buildAffectedFiles(repoName, plannedFiles, overrides.statusByFile),
   affectedRepositories: [repoName],
-  risks: [],
+  risks: (overrides.risks ?? []).map(description => ({ description, severity: 'low' })),
   ...(overrides.verification ? { verification: overrides.verification } : {}),
 });
 

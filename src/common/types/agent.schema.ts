@@ -177,6 +177,7 @@ export const buildTaskBriefParamsSchema = z.object({
   planSteps: z.array(z.string()),
   planSummary: z.string().optional(),
   planRisks: z.array(z.string()).optional(),
+  assumptionEvidence: z.string().optional(),
   planAction: resolutionActionSchema.optional(),
   skillFragment: z.string().optional(),
   continuationSkillFragment: z.string().optional(),
@@ -236,6 +237,7 @@ export type ImplementerBackend = {
     tddConfigured?: boolean;
     figmaContextSection?: string;
     uiDesignScreenshotPaths?: string[];
+    assumptionEvidence?: string;
     verificationPassOffset?: number;
     getChangeSignature?: () => Promise<string>;
     verificationSkipCache?: VerificationSkipCache;

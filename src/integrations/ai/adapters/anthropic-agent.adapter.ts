@@ -800,6 +800,7 @@ type GenerateAndVerifyParams = {
   tddConfigured?: boolean;
   figmaContextSection?: string;
   uiDesignScreenshotPaths?: string[];
+  assumptionEvidence?: string;
 };
 
 const buildSystemPromptParams = (params: GenerateAndVerifyParams, repoDir: string): SystemPromptParams => ({
@@ -918,6 +919,7 @@ const buildAgentSessionTaskBriefParams = (
   trackedFilePaths: s.params.trackedFilePaths, verificationScripts: s.params.verificationScripts,
   planSteps: planStepDescriptions(s.params.planArtifact.plan.steps), planSummary: s.params.planArtifact.plan.summary,
   planRisks: formatPlanRisks(s.params.planArtifact.plan.risks), planAction: s.params.planArtifact.plan.action,
+  assumptionEvidence: s.params.assumptionEvidence,
   skillFragment: orUndefined(skillFragment), continuationSkillFragment: orUndefined(continuationSkillFragment),
   reminderSkillNames: resolveLoadedSkillNames(s.params, s.params.options), tddConfigured: s.params.tddConfigured,
   figmaContextSection: joinContextSections(
