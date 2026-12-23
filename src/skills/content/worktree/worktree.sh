@@ -23,8 +23,11 @@ implement creates <repo-parent>/<repo-name>-<name> as a worktree on a new branch
        `wf issue` command; -b is the branch to cut from (default: the branch
        checked out in <repo>); -r or --repos names the repository. Flags may
        come before or after <name>.
-finish moves the worktree's wf artifacts into the repo's artifact folder,
-       rebases the branch onto the branch checked out in <repo>, fast-forwards
+finish moves the worktree's wf artifacts into the repo's artifact folder
+       (it lists every colliding file and stops before moving or merging
+       anything when one already exists), fetches origin and stops when the
+       branch checked out in <repo> is behind its origin copy, notes files
+       that branch and the worktree both changed, rebases the branch onto the branch checked out in <repo>, fast-forwards
        that branch to it, and removes the worktree and branch. Commit inside
        the worktree first. It also deletes the criteria copies in
        ~/.wf/<repo-name>-<name>-review/, folds the rest of that folder into the
@@ -200,9 +203,13 @@ implement() {
 assert_no_artifact_collisions() {
   source_dir="$1"
   target_dir="$2"
-  (cd "$source_dir" && find . -type f) | while read -r relative; do
-    [ ! -e "$target_dir/$relative" ] || fail "artifact already exists: $target_dir/$relative"
-  done
+  collisions="$(cd "$source_dir" && find . -type f | while read -r relative; do
+    [ ! -e "$target_dir/${relative#./}" ] || echo "  $source_dir/${relative#./} -> $target_dir/${relative#./}"
+  done)"
+  [ -z "$collisions" ] || fail "artifact already exists, and finish never overwrites one; nothing was moved or merged.
+Colliding files (moving from -> already in place):
+$collisions
+Compare each pair, delete or rename the copy you do not need, then rerun finish"
 }
 
 move_artifacts() {
@@ -252,6 +259,34 @@ assert_no_fold_collisions() {
     assert_no_artifact_collisions "$review_artifacts" "$(wf_home)/$(basename "$repo")"
     [ ! -d "$artifacts" ] || assert_no_artifact_collisions "$review_artifacts" "$artifacts"
   fi
+}
+
+fetch_origin() {
+  repo="$1"
+  git -C "$repo" remote get-url origin >/dev/null 2>&1 || return 0
+  echo "fetching origin"
+  git -C "$repo" fetch origin || echo "warning: git fetch origin failed; checking against the last fetched state" >&2
+}
+
+assert_base_not_behind_origin() {
+  repo="$1"
+  base="$2"
+  git -C "$repo" rev-parse -q --verify "refs/remotes/origin/$base" >/dev/null || return 0
+  behind="$(git -C "$repo" rev-list --count "$base..origin/$base")"
+  [ "$behind" -eq 0 ] || fail "$base is $behind commit(s) behind origin/$base; update it with: git -C $repo merge --ff-only origin/$base, then rerun finish"
+}
+
+warn_about_base_overlap() {
+  repo="$1"
+  base="$2"
+  name="$3"
+  fork="$(git -C "$repo" merge-base "$base" "$name")" || return 0
+  branch_files="$(git -C "$repo" diff --name-only "$fork" "$name")"
+  overlap="$(git -C "$repo" diff --name-only "$fork" "$base" | while read -r file; do
+    printf '%s\n' "$branch_files" | grep -Fxq -- "$file" && echo "  $file" || true
+  done)"
+  [ -z "$overlap" ] || echo "note: $base changed these files since $name forked, and $name changes them too; the rebase may conflict:
+$overlap" >&2
 }
 
 assert_finish_target_exists() {
@@ -307,6 +342,9 @@ finish() {
   base="$(git -C "$repo" symbolic-ref -q --short HEAD)" || fail "main checkout is on a detached HEAD; check out the branch to merge into"
   artifacts="$(wf_home)/$(basename "$worktree")"
   assert_no_fold_collisions "$repo" "$name" "$artifacts"
+  fetch_origin "$repo"
+  assert_base_not_behind_origin "$repo" "$base"
+  warn_about_base_overlap "$repo" "$base" "$name"
 
   git -C "$worktree" rebase "$base" || fail "rebase onto $base hit conflicts; resolve them in $worktree (git rebase --continue), then rerun finish"
   git -C "$repo" merge --ff-only "$name" || fail "$base moved during the merge; rerun finish to rebase again"

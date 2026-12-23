@@ -18,6 +18,9 @@
  *  10. `finish` folds `<repo>-<name>-review` artifacts into the repo's folder, deletes the criteria copies and
  *      removes a leftover `-review` worktree, with or without the implement worktree
  *  11. `finish` refuses before merging when the same review artifact sits in both folders
+ *  12. `finish` lists every colliding artifact with its source and existing target and says nothing was moved
+ *  13. `finish` fetches origin and refuses when the base branch is behind its origin copy
+ *  14. `finish` notes files that the base branch and the worktree branch both changed since the fork
  *
  * Wire up: builds a throwaway git repo under a temp repos dir, with WF_HOME and WF_REPOS_DIR
  * pointed at temp folders so nothing touches ~/.wf or ~/Projects. The repo has no
@@ -159,14 +162,42 @@ const checkFinishRefusesDirtyWorktree = (sandbox: Sandbox): void => {
   git(sandbox.worktree, 'commit', '-q', '-m', 'feature');
 };
 
+const plantCollidingArtifacts = (sandbox: Sandbox, collidingNames: readonly string[]): void => {
+  for (const collidingName of collidingNames) {
+    fs.writeFileSync(path.join(sandbox.worktreeArtifacts, collidingName), 'review\n');
+    fs.writeFileSync(path.join(sandbox.repoArtifacts, collidingName), 'older review\n');
+  }
+};
+
+const removeCollidingArtifacts = (sandbox: Sandbox, collidingNames: readonly string[]): void => {
+  const [keptInWorktree, ...discarded] = collidingNames;
+  fs.rmSync(path.join(sandbox.repoArtifacts, keptInWorktree));
+  for (const name of discarded) {
+    fs.rmSync(path.join(sandbox.repoArtifacts, name));
+    fs.rmSync(path.join(sandbox.worktreeArtifacts, name));
+  }
+};
+
+const listsEveryCollision = (sandbox: Sandbox, output: string, collidingNames: readonly string[]): boolean =>
+  collidingNames.every(
+    collidingName =>
+      output.includes(path.join(sandbox.worktreeArtifacts, collidingName))
+      && output.includes(path.join(sandbox.repoArtifacts, collidingName)),
+  );
+
 const checkFinishRefusesArtifactCollision = (sandbox: Sandbox): void => {
-  const reviewName = `${sandbox.name}-review.md`;
-  const existingReview = path.join(sandbox.repoArtifacts, reviewName);
-  fs.writeFileSync(path.join(sandbox.worktreeArtifacts, reviewName), 'review\n');
-  fs.writeFileSync(existingReview, 'older review\n');
+  const collidingNames = [`${sandbox.name}-review.md`, `${sandbox.name}-notes.md`];
+  plantCollidingArtifacts(sandbox, collidingNames);
   const { status, output } = runScript(sandbox, 'finish', sandbox.name, '-r', 'sample');
   check(status !== 0 && output.includes('already exists'), 'finish refuses to overwrite an existing artifact', output);
-  fs.rmSync(existingReview);
+  check(output.includes('nothing was moved'), 'finish says nothing was moved when it refuses', output);
+  check(
+    listsEveryCollision(sandbox, output, collidingNames),
+    'finish lists every colliding file with its source and existing target',
+    output,
+  );
+  check(!output.includes('/./'), 'finish prints collision paths without a ./ segment', output);
+  removeCollidingArtifacts(sandbox, collidingNames);
 };
 
 const checkFinishMergesBranch = (sandbox: Sandbox): void => {
@@ -446,18 +477,93 @@ const runRemovedWorktreeCollisionScenario = (): void => {
   }
 };
 
+const attachOrigin = (sandbox: Sandbox): string => {
+  const origin = path.join(sandbox.root, 'origin.git');
+  git(sandbox.root, 'init', '-q', '--bare', '-b', 'master', origin);
+  git(sandbox.repo, 'remote', 'add', 'origin', origin);
+  git(sandbox.repo, 'push', '-q', 'origin', 'master');
+  return origin;
+};
+
+const pushCommitFromAnotherClone = (sandbox: Sandbox, origin: string): void => {
+  const clone = path.join(sandbox.root, 'other-clone');
+  git(sandbox.root, 'clone', '-q', origin, clone);
+  fs.writeFileSync(path.join(clone, 'upstream.txt'), 'upstream\n');
+  git(clone, 'add', '-A');
+  git(clone, 'commit', '-q', '-m', 'upstream');
+  git(clone, 'push', '-q', 'origin', 'master');
+};
+
+const checkFinishRefusesBehindOrigin = (sandbox: Sandbox): void => {
+  const { status, output } = runScript(sandbox, 'finish', sandbox.name, '-r', 'sample');
+  check(status !== 0 && output.includes('behind origin/master'), 'finish refuses when master is behind origin', output);
+  check(output.includes('merge --ff-only origin/master'), 'finish tells how to update the base branch', output);
+  check(git(sandbox.repo, 'branch', '--list', sandbox.name) !== '', 'finish merges nothing when the base is behind');
+};
+
+const runBehindOriginScenario = (): void => {
+  console.log('\nfinish refuses when the base branch is behind origin\n');
+  const sandbox = createSandbox(TICKET_KEY);
+  try {
+    const origin = attachOrigin(sandbox);
+    runScript(sandbox, 'implement', sandbox.name, '-r', 'sample');
+    commitFeature(sandbox);
+    pushCommitFromAnotherClone(sandbox, origin);
+    checkFinishRefusesBehindOrigin(sandbox);
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true });
+  }
+};
+
+const commitOnMaster = (sandbox: Sandbox, file: string, content: string): void => {
+  fs.writeFileSync(path.join(sandbox.repo, file), content);
+  git(sandbox.repo, 'add', '-A');
+  git(sandbox.repo, 'commit', '-q', '-m', `change ${file}`);
+};
+
+const sharedFileContent = (first: string, last: string): string =>
+  `${first}\n${Array.from({ length: 8 }, (_, index) => `line ${index}`).join('\n')}\n${last}\n`;
+
+const planOverlappingEdits = (sandbox: Sandbox): void => {
+  commitOnMaster(sandbox, 'shared.txt', sharedFileContent('first', 'last'));
+  runScript(sandbox, 'implement', sandbox.name, '-r', 'sample');
+  fs.writeFileSync(path.join(sandbox.worktree, 'shared.txt'), sharedFileContent('first changed on branch', 'last'));
+  git(sandbox.worktree, 'add', '-A');
+  git(sandbox.worktree, 'commit', '-q', '-m', 'branch change');
+  commitOnMaster(sandbox, 'shared.txt', sharedFileContent('first', 'last changed on master'));
+};
+
+const runBaseOverlapScenario = (): void => {
+  console.log('\nfinish notes files that the base branch and the worktree both changed\n');
+  const sandbox = createSandbox(TICKET_KEY);
+  try {
+    planOverlappingEdits(sandbox);
+    const { status, output } = runScript(sandbox, 'finish', sandbox.name, '-r', 'sample');
+    check(status === 0, 'finish still succeeds when the overlapping edits do not conflict', output);
+    check(output.includes('may conflict') && output.includes('shared.txt'), 'finish names the overlapping file', output);
+  } finally {
+    fs.rmSync(sandbox.root, { recursive: true, force: true });
+  }
+};
+
+const scenarios: ReadonlyArray<() => void> = [
+  runCustomPlanScenario,
+  runTicketScenario,
+  runRemovedWorktreeScenario,
+  runFinishFromWorktreeScenario,
+  runUnknownNameScenario,
+  runUnsafeNameScenario,
+  runReviewFoldScenario,
+  runReviewFoldAfterRemovalScenario,
+  runReviewCollisionScenario,
+  runRemovedWorktreeCollisionScenario,
+  runBehindOriginScenario,
+  runBaseOverlapScenario,
+];
+
 const main = async (): Promise<void> => {
   console.log('\nworktree skill script: implement and finish');
-  runCustomPlanScenario();
-  runTicketScenario();
-  runRemovedWorktreeScenario();
-  runFinishFromWorktreeScenario();
-  runUnknownNameScenario();
-  runUnsafeNameScenario();
-  runReviewFoldScenario();
-  runReviewFoldAfterRemovalScenario();
-  runReviewCollisionScenario();
-  runRemovedWorktreeCollisionScenario();
+  for (const scenario of scenarios) scenario();
   summarise(counts);
 };
 
