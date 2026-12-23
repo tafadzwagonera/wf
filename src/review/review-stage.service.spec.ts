@@ -1632,6 +1632,23 @@ describe('ReviewStageService', () => {
         expect(persisted[0]).toContain('expected 4, saw 2');
       });
 
+      it('runs the short-delegation retry before the outstanding-sub-agent retry', async () => {
+        const { service, stageAgentService } = await buildService({ agentEnabled: true });
+        const reviewCode = stageAgentService.reviewCode as jest.Mock;
+        reviewCode.mockResolvedValueOnce({ ...shortReview(), subAgentDispatches: 1 });
+        reviewCode.mockResolvedValueOnce({ ...shortReview(), subAgentDispatches: 2, outstandingSubAgents: 2 });
+        reviewCode.mockResolvedValueOnce({ ...shortReview(), subAgentDispatches: 2, outstandingSubAgents: 0 });
+        jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+
+        await service.reviewDiff('diff', { context: 'ticket PROJ-OUT7: retry order' });
+
+        expect(reviewCode).toHaveBeenCalledTimes(3);
+        const lastGuidelines = (callIndex: number): string => reviewCode.mock.calls[callIndex][1].at(-1);
+        expect(lastGuidelines(1)).toContain('review-evidence-delegation-required');
+        expect(lastGuidelines(1)).not.toContain('outstanding sub-agent');
+        expect(lastGuidelines(2)).toContain('outstanding sub-agent');
+      });
+
       it('counts the original run when both retries ran', async () => {
         const { service, stageAgentService } = await buildService({ agentEnabled: true });
         const reviewCode = stageAgentService.reviewCode as jest.Mock;

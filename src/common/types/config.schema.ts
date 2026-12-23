@@ -58,6 +58,8 @@ export const wfAiProviderConfigSchema = z.object({
   default: z.boolean().optional(),
 });
 
+export const wfDelegationModeSchema = z.enum(['model', 'code']);
+
 export const wfAiStageTargetConfigSchema = z.object({
   provider: wfAiProviderNameSchema,
   model: z.string().min(1).optional(),
@@ -71,6 +73,7 @@ export const wfAiStageTargetConfigSchema = z.object({
 export const wfPlanStageConfigSchema = wfAiStageTargetConfigSchema.extend({
   figma: z.boolean().optional(),
   skills: z.array(wfPlanSkillNameSchema).optional(),
+  delegation: wfDelegationModeSchema.optional(),
 });
 
 export const wfVerificationConditionsConfigSchema = z
@@ -186,6 +189,7 @@ export const wfImplementStageConfigSchema = wfAiStageTargetConfigSchema
     models: wfImplementStageModelsConfigSchema.optional(),
     modelRoutingThresholds: wfImplementStageModelRoutingThresholdsConfigSchema.optional(),
     skills: z.array(wfImplementSkillNameSchema).optional(),
+    delegation: wfDelegationModeSchema.optional(),
     verificationConditions: wfVerificationConditionsConfigSchema.optional(),
     planStepVerification: wfPlanStepVerificationConfigSchema.optional(),
     styleCheck: wfStyleCheckConfigSchema.optional(),
@@ -196,6 +200,7 @@ export const wfImplementStageConfigSchema = wfAiStageTargetConfigSchema
 
 export const wfReviewStageConfigSchema = wfAiStageTargetConfigSchema.extend({
   sonar: z.boolean().optional(),
+  delegation: wfDelegationModeSchema.optional(),
   figma: z.boolean().optional(),
   maxDiffLength: z.number().int().min(1).optional(),
   epilogueTimeoutMs: z.number().int().min(0).optional(),
@@ -316,10 +321,12 @@ export const normalizedAiStageTargetConfigSchema = z.object({
 export const normalizedPlanStageConfigSchema = normalizedAiStageTargetConfigSchema.extend({
   figma: z.boolean().optional(),
   skills: z.array(z.string()).optional(),
+  delegation: wfDelegationModeSchema.optional(),
 });
 
 export const normalizedReviewStageConfigSchema = normalizedAiStageTargetConfigSchema.extend({
   sonar: z.boolean().optional(),
+  delegation: wfDelegationModeSchema.optional(),
   figma: z.boolean().optional(),
   maxDiffLength: z.number().int().min(1).optional(),
   epilogueTimeoutMs: z.number().int().min(0).optional(),
@@ -344,6 +351,7 @@ export const normalizedImplementStageConfigSchema = z.object({
   inactivityMs: z.number().int().min(0).optional(),
   verificationConditions: normalizedVerificationConditionsConfigSchema.optional(),
   skills: z.array(z.string()).optional(),
+  delegation: wfDelegationModeSchema.optional(),
   planStepVerification: wfPlanStepVerificationConfigSchema.optional(),
   designConformance: wfDesignConformanceConfigSchema.optional(),
 }).superRefine(validatePullStepVerificationProvider);

@@ -36,6 +36,8 @@ import {
   reviewApprovalSystemPrompt,
   CROSS_REPO_CITATION_RULE,
   EVIDENCE_REQUIREMENT_RULE,
+  GRADUATED_EVIDENCE_RULE,
+  subAgentSplitRule,
 } from './prompt-fragments';
 import { codeReviewModelOutputSchema, codeReviewSchema } from '../../common/types/review.schema';
 import { createTempDir } from '../../common/testing/temp-dir';
@@ -196,6 +198,10 @@ describe('buildReviewPrompt', () => {
     expect(reviewTraceGuidance).toContain('read-only file reads');
     expect(reviewTraceGuidance).toContain('no executable code');
     expect(reviewTraceGuidance).toContain('Do not fabricate');
+  });
+
+  it('includes the sub-agent delegation guidance', () => {
+    expect(buildReviewPrompt({ diff: 'DIFF', guidelines: [] })).toContain(reviewSubAgentGuidance);
   });
 
   it('includes frame-aligned tree guidance in trace principles', () => {
@@ -453,6 +459,41 @@ describe('buildReviewPrompt', () => {
   });
 });
 
+describe('evidence rule constants', () => {
+  it('pins EVIDENCE_REQUIREMENT_RULE', () => {
+    expect(EVIDENCE_REQUIREMENT_RULE).toBe(`Evidence rule:
+     every warning or error carries at least one evidence citation (documentation findings are exempt); for
+     something missing, cite the line where it would live and quote the code that lacks it; report a finding you
+     cannot cite as "info" or as "Unverified assumption: ...".`);
+  });
+
+  it('pins GRADUATED_EVIDENCE_RULE', () => {
+    expect(GRADUATED_EVIDENCE_RULE).toBe(`Graduated evidence rule: evidence requirements match severity tier — info
+     needs a citation, warning also needs an entryPointTrace (call chain from user-reachable entry point like a
+     route or CLI command to the issue, with file:line:quote at each step), error also needs a concreteTrigger
+     (specific input/state producing wrong output, with a triggerPath of file:line:quote citations tracing the code
+     path; a trigger without a triggerPath does not count). Issues lacking their tier's proof are demoted one tier
+     at a time, not discarded.`);
+  });
+
+  it('pins CROSS_REPO_CITATION_RULE', () => {
+    expect(CROSS_REPO_CITATION_RULE).toBe(`Cross-repository citations: when a "Related repositories" section is
+     present, cite code in a context repository as <repo-basename>/<path> (for example repo-b/src/client.ts); code
+     in the reviewed repository keeps its repository-relative path.`);
+  });
+});
+
+describe('sub-agent rule fragments', () => {
+  it.each([
+    ['subAgentSplitRule', subAgentSplitRule, 'Sub-agents investigate and the main agent judges'],
+    ['subAgentBriefRule', subAgentBriefRule, 'must require file:line citations with the exact'],
+    ['subAgentBriefRule', subAgentBriefRule, 'uncited claims will be discarded'],
+    ['subAgentEvidenceRule', subAgentEvidenceRule, 'Discard anything a sub-agent reports without file:line evidence'],
+  ])('%s contains a stable phrase', (_name, fragment, phrase) => {
+    expect(fragment).toContain(phrase);
+  });
+});
+
 describe('cross-repository citation format', () => {
   it.each([
     ['reviewSubAgentGuidance', reviewSubAgentGuidance],
@@ -474,6 +515,7 @@ describe('investigatorSubAgentInstructions', () => {
     'list_files',
     'search_files',
     'run_readonly_command',
+    'exact quote of that line',
   ])('contains %s', fragment => {
     expect(investigatorSubAgentInstructions).toContain(fragment);
   });
@@ -729,6 +771,12 @@ describe('planFileListingInstructions evidence', () => {
     );
     expect(planFileListingInstructions).toContain('do not pre-discount severity by risk');
   });
+
+  it('requires high risks to carry evidence citations and an entryPointTrace', () => {
+    expect(planFileListingInstructions.replaceAll(/\s+/g, ' ')).toContain(
+      'high risks require evidence citations AND an "entryPointTrace"',
+    );
+  });
 });
 
 describe('reviewOutputSchema evidence', () => {
@@ -746,6 +794,14 @@ describe('reviewOutputSchema evidence', () => {
     expect(prompt).toContain('Give every issue a "quote"');
     expect(prompt).toContain('Report one issue per location');
     expect(prompt).toContain('Populate each issue\'s "evidence" array');
+  });
+
+  it('embeds the evidence, graduated evidence and cross-repository rules', () => {
+    expect(reviewOutputSchema).toContain(EVIDENCE_REQUIREMENT_RULE);
+    expect(reviewOutputSchema).toContain(GRADUATED_EVIDENCE_RULE);
+    expect(reviewOutputSchema).toContain(CROSS_REPO_CITATION_RULE);
+    expect(reviewOutputSchema).toContain('Give every citation a "quote"');
+    expect(reviewOutputSchema).toContain('Give every issue a "quote"');
   });
 });
 
@@ -785,6 +841,19 @@ describe('evidence requirement for warnings and errors', () => {
 
 describe('planStepPrinciples', () => {
   afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    'existence-check-required',
+    'needle-search-required',
+    'rename-target-required',
+    'test-call-assertion-required',
+    'tdd-red-green-labels',
+    'pre-implementation-observation',
+    'verification-inline-allowlist-drift',
+    'terraform-fmt-scope',
+  ])('names the plan-quality rule %s', ruleId => {
+    expect(planStepPrinciples).toContain(ruleId);
+  });
 
   it('requires phase ownership and enforced checkpoints', () => {
     expect(planStepPrinciples).toContain('filePaths');

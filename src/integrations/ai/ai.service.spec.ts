@@ -4,7 +4,19 @@ import {
   AiService,
   parseJsonResponse,
   sanitizeCodeReviewTrace,
+  findingsSystemPrompt,
+  buildFindingsPrompt,
 } from './ai.service';
+import type { ResolutionPlan } from './ai.service';
+import { JSON_OUTPUT_RULES } from './json-output-rules';
+import {
+  buildReviewPrompt,
+  headlessPipelineInstruction,
+  planChangePrinciple,
+  planFileListingInstructions,
+  planStepPrinciples,
+  reviewScopeRule,
+} from './prompt-fragments';
 import { LoggerService } from '../../common/logger/logger.service';
 import type { LlmAdapter } from './llm-adapter.interface';
 import { AiProviderError } from '../../common/utils/errors';
@@ -1910,6 +1922,120 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
 
       const prompt = (adapter.execute as jest.Mock).mock.calls[0][0].prompt as string;
       expect(prompt).not.toMatch(/Skill\('[^']+'\)/);
+    });
+
+    it('sends the review system prompt with the headless, scope and CodeReview rules', async () => {
+      const adapter = createAdapter();
+      const service = createAiService(mockLogger, adapter, createConfigService());
+
+      await service.reviewCode('diff --git a/file', ['check style']);
+
+      expect(adapter.execute).toHaveBeenCalledTimes(1);
+      const request = (adapter.execute as jest.Mock).mock.calls[0][0];
+      expect(request.stage).toBe('review');
+      expect(request.systemPrompt).toContain(headlessPipelineInstruction);
+      expect(request.systemPrompt).toContain(reviewScopeRule);
+      expect(request.systemPrompt).toContain('Return your response as a JSON object matching the CodeReview interface');
+    });
+
+    it('sends the prompt built from the diff and guidelines', async () => {
+      const adapter = createAdapter();
+      const service = createAiService(mockLogger, adapter, createConfigService());
+      const diff = 'diff --git a/file';
+      const guidelines = ['check style'];
+
+      await service.reviewCode(diff, guidelines);
+
+      expect(adapter.execute).toHaveBeenCalledTimes(1);
+      expect((adapter.execute as jest.Mock).mock.calls[0][0].prompt).toBe(buildReviewPrompt({ diff, guidelines }));
+    });
+  });
+
+  describe('generatePlan prompt', () => {
+    const planResponse = {
+      content: JSON.stringify({
+        action: 'fix', summary: 'Plan', steps: ['Step 1'], affectedRepositories: ['repo-a'],
+      }),
+      provider: 'openai',
+      model: 'gpt-5.4',
+    };
+
+    const generatePlanRequest = async () => {
+      const adapter = createAdapter();
+      adapter.execute.mockResolvedValue(planResponse);
+      const service = createAiService(mockLogger, adapter, createConfigService());
+
+      await service.generatePlan('fix', '# PROJ-123: Fix', { affectedRepositories: ['repo-a'] });
+
+      expect(adapter.execute).toHaveBeenCalledTimes(1);
+      return (adapter.execute as jest.Mock).mock.calls[0][0];
+    };
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('sends the plan system prompt with the headless and ResolutionPlan rules', async () => {
+      const request = await generatePlanRequest();
+
+      expect(request.stage).toBe('plan');
+      expect(request.systemPrompt).toContain(headlessPipelineInstruction);
+      expect(request.systemPrompt).toContain('ResolutionPlan interface');
+    });
+
+    it.each([
+      ['planStepPrinciples', planStepPrinciples],
+      ['planFileListingInstructions', planFileListingInstructions],
+      ['planChangePrinciple', planChangePrinciple],
+      ['JSON_OUTPUT_RULES', JSON_OUTPUT_RULES],
+    ])('sends a plan prompt containing %s', async (_name, fragment) => {
+      const request = await generatePlanRequest();
+
+      expect(request.prompt).toContain(fragment);
+    });
+  });
+
+  describe('findings prompts', () => {
+    it('pins the findings system prompt phrases', () => {
+      expect(findingsSystemPrompt).toContain('You are a software investigator');
+      expect(findingsSystemPrompt).toContain(headlessPipelineInstruction);
+      expect(findingsSystemPrompt).toContain('Return your response as a JSON object.');
+    });
+
+    it('embeds the plan JSON and optional ticket context in the findings prompt', () => {
+      const plan = { action: 'investigate', summary: 'Why slow', steps: [] } as unknown as ResolutionPlan;
+
+      const withTicket = buildFindingsPrompt(plan, 'Ticket body');
+
+      expect(withTicket).toContain('Investigation Plan:');
+      expect(withTicket).toContain(JSON.stringify(plan, null, 2));
+      expect(withTicket).toContain('Ticket Context:\nTicket body');
+      expect(buildFindingsPrompt(plan)).not.toContain('Ticket Context:');
+    });
+  });
+
+  describe('validation correction prompt', () => {
+    it('asks the model to correct invalid plan JSON using the Zod error text', async () => {
+      const adapter = createAdapter();
+      adapter.execute.mockResolvedValue({
+        content: JSON.stringify({ action: 'fix', summary: 'Fixed plan', steps: ['Step 1'], affectedRepositories: ['repo'] }),
+        provider: 'openai',
+        model: 'gpt-5.4',
+      });
+      const service = createAiService(mockLogger, adapter, createConfigService());
+      const rawJson = JSON.stringify({
+        action: 'fix', summary: 'Broken plan', steps: ['Step 1'], risks: [{ description: 'bad', severity: 'urgent' }],
+      });
+
+      await service.validatePlanJson(rawJson);
+
+      expect(adapter.execute).toHaveBeenCalledTimes(1);
+      const { prompt } = (adapter.execute as jest.Mock).mock.calls[0][0];
+      expect(prompt).toContain('The following JSON failed schema validation.');
+      expect(prompt).toContain('Validation errors:\n');
+      expect(prompt).toContain('severity');
+      expect(prompt).toContain(`Invalid payload:\n${rawJson}`);
+      expect(prompt).toContain('Return ONLY the corrected, minified JSON object.');
     });
   });
 

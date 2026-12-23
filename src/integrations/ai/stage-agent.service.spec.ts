@@ -8,13 +8,14 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { existsSync } from 'node:fs';
-import { buildAnthropicBaseOptions, buildRipgrepCommand, StageAgentService, buildSanitisedJsonSchema, extractCliResultContent } from './stage-agent.service';
+import { buildAnthropicBaseOptions, buildRipgrepCommand, isSubAgentEligible, StageAgentService, buildSanitisedJsonSchema, extractCliResultContent } from './stage-agent.service';
 import { AiProviderError, ExecutionError } from '../../common/utils/errors';
 import { discoverDirAgentConfigs } from './adapters/discover-dir-agent-configs';
 import {
   headlessPipelineInstruction,
   planDelegationOutputCheck,
   planSubAgentGuidance,
+  resolutionHistoryGuidance,
   resumedReviewDelegationReminder,
   reviewScopeRule,
 } from './prompt-fragments';
@@ -230,6 +231,21 @@ describe('StageAgentService', () => {
 
     it.each(['generate', 'implement'])('omits Task for %s with a repoDir', async stage => {
       expect(await buildToolNames(stage, '/tmp/repo')).toEqual(stageReadOnlyToolNames);
+    });
+
+    it('omits Task for review when delegation is code', async () => {
+      const service = createStageAgentService(createConfigService());
+      const build = (service as unknown as {
+        buildOpenAiStageAgent: (options: Record<string, unknown>) => Promise<{
+          agent: { tools: Array<{ name: string }> };
+        }>;
+      }).buildOpenAiStageAgent;
+
+      const { agent } = await build.call(service, {
+        stage: 'review', systemPrompt: 'sys', apiKey: 'key', repoDir: '/tmp/repo', delegation: 'code',
+      });
+
+      expect(agent.tools.map(t => t.name)).toEqual(stageReadOnlyToolNames);
     });
 
     it('gives review no tools without a repoDir', async () => {
@@ -1304,6 +1320,25 @@ describe('StageAgentService', () => {
       .toMatch(/^Return ONLY a valid JSON object\. Reference:/);
   });
 
+  it('puts the artefact-reading sub-agent step for the resolution history into the plan prompt', async () => {
+    const service = createStageAgentService(createConfigService());
+    const mockRunStagePrompt = jest.fn().mockResolvedValue({
+      content: JSON.stringify({
+        action: 'fix', summary: 'Fix it', steps: ['step 1'], estimatedComplexity: 'low', affectedFiles: [], risks: [],
+      }),
+    });
+    (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
+    const resolutionHistory = {
+      repeatedIssues: [{ severity: 'warning' as const, message: 'Unused import left behind', file: 'src/a.ts' }],
+    };
+
+    await service.generatePlan({ action: 'fix', issueContent: 'Fix callback handling', resolutionHistory });
+
+    const prompt = mockRunStagePrompt.mock.calls[0]?.[0]?.prompt as string;
+    expect(mockRunStagePrompt).toHaveBeenCalledTimes(1);
+    expect(prompt).toContain(resolutionHistoryGuidance(resolutionHistory, { hasSubAgentTool: true }));
+  });
+
   it('uses a test-first plan example that parses against planModelOutputSchema', async () => {
     const service = createStageAgentService(createConfigService());
     const mockRunStagePrompt = jest.fn().mockResolvedValue({
@@ -2291,6 +2326,60 @@ describe('StageAgentService', () => {
       expect(result.subAgentDispatches).toBe(1);
       expect(logSpy).toHaveBeenCalledWith('WARN', expect.stringContaining('role unverified'), expect.any(String));
       logSpy.mockRestore();
+    });
+
+    it('grants the plan pass a Codex role config_file override and withholds it from implement', async () => {
+      buildCodexCliArgs.mockClear();
+      spawnCodex.mockImplementation(makeCodexStream({
+        type: 'item.completed', item: { type: 'agent_message', text: validPlanJson },
+      }));
+      const service = createStageAgentService(createCodexConfigService());
+
+      await service.generatePlan({ action: 'fix', issueContent: 'Role pin' });
+      await service.runScreenshotPrompt({
+        prompt: 'compare', systemPrompt: 'sys', repoDir: '/tmp/repo',
+        screenshots: [{ path: '/designs/a.png', mediaType: 'image/png', base64: '' }],
+        backendOverride: 'cli', providerOverride: 'openai', modelOverride: 'gpt-5.4-mini',
+      }).catch(() => undefined);
+
+      expect(buildCodexCliArgs).toHaveBeenCalledTimes(2);
+      const planOverrides: string[] = buildCodexCliArgs.mock.calls[0][0].configOverrides ?? [];
+      expect(planOverrides.some(entry => entry.includes('config_file'))).toBe(true);
+      expect(buildCodexCliArgs.mock.calls[1][0].configOverrides).toBeUndefined();
+    });
+
+    it('withholds the Codex role config_file override from a review pass under code delegation', async () => {
+      buildCodexCliArgs.mockClear();
+      spawnCodex.mockImplementation(makeCodexStream({
+        type: 'item.completed', item: { type: 'agent_message', text: 'ok' },
+      }));
+      const service = createStageAgentService(createCodexConfigService());
+
+      await service.runApprovalPrompt({
+        prompt: 'decide', systemPrompt: 'sys', repoDir: '/tmp/repo',
+        backendOverride: 'cli', providerOverride: 'openai', delegation: 'code',
+      }).catch(() => undefined);
+
+      expect(buildCodexCliArgs).toHaveBeenCalledTimes(1);
+      const overrides: string[] = buildCodexCliArgs.mock.calls[0][0].configOverrides ?? [];
+      expect(overrides.some(entry => entry.includes('config_file'))).toBe(false);
+    });
+
+    it('withholds the Codex role config_file override from a chat turn under code delegation', async () => {
+      buildCodexCliArgs.mockClear();
+      spawnCodex.mockImplementation(makeCodexStream({
+        type: 'item.completed', item: { type: 'agent_message', text: 'ok' },
+      }));
+      const service = createStageAgentService(createCodexConfigService());
+
+      await service.chatTurn({
+        stage: 'review', systemPrompt: 'sys', userMessage: 'hello', delegation: 'code',
+        backendOverride: 'cli', providerOverride: 'openai',
+      }).catch(() => undefined);
+
+      expect(buildCodexCliArgs).toHaveBeenCalledTimes(1);
+      const overrides: string[] = buildCodexCliArgs.mock.calls[0][0].configOverrides ?? [];
+      expect(overrides.some(entry => entry.includes('config_file'))).toBe(false);
     });
 
     it('removes the Codex role file when the pass throws', async () => {
@@ -3476,6 +3565,51 @@ describe('StageAgentService', () => {
       const options = mockQuery.mock.calls[0][0].options;
       expect(options.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'Task', 'Agent']);
       expect(options.allowedTools).toEqual(options.tools);
+      expect(options.agents?.['wf-investigator']).toBeDefined();
+    });
+
+    it('withholds sub-agent tools and agents from a review agent SDK pass under code delegation', async () => {
+      const mockQuery = jest.fn().mockReturnValue(Object.assign(
+        (async function* () {
+          yield { type: 'result', subtype: 'success', result: validReviewJson };
+        })(),
+        { close: jest.fn() }
+      ));
+      mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+      const service = createStageAgentService(createAnthropicAgentReviewConfigService());
+
+      await service.runApprovalPrompt({
+        prompt: 'decide', systemPrompt: 'sys', repoDir: '/tmp/repo',
+        backendOverride: 'agent', providerOverride: 'anthropic', delegation: 'code',
+      }).catch(() => undefined);
+
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+      const options = mockQuery.mock.calls[0][0].options;
+      expect(options.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash']);
+      expect(options.agents).toBeUndefined();
+    });
+
+    it('withholds sub-agent tools and agents from an implement agent SDK pass', async () => {
+      const mockQuery = jest.fn().mockReturnValue(Object.assign(
+        (async function* () {
+          yield { type: 'result', subtype: 'success', result: 'ok' };
+        })(),
+        { close: jest.fn() }
+      ));
+      mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+      const service = createStageAgentService(createAnthropicAgentReviewConfigService());
+
+      await service.runScreenshotPrompt({
+        prompt: 'compare', systemPrompt: 'sys', repoDir: '/tmp/repo',
+        screenshots: [{ path: '/designs/a.png', mediaType: 'image/png', base64: '' }],
+        backendOverride: 'agent', providerOverride: 'anthropic',
+      });
+
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+      const options = mockQuery.mock.calls[0][0].options;
+      expect(options.tools).not.toContain('Task');
+      expect(options.tools).not.toContain('Agent');
+      expect(options.agents).toBeUndefined();
     });
   });
 
@@ -4503,6 +4637,96 @@ describe('StageAgentService', () => {
       jest.restoreAllMocks();
     });
 
+    it('passes agents to buildCliArgs and appends the launch suffix for the plan stage', async () => {
+      spawnCli.mockReturnValue((async function* () {
+        yield {
+          type: 'result', subtype: 'success', session_id: 'agents-session',
+          result: JSON.stringify({
+            action: 'fix', summary: 'Fix it', steps: ['step 1'], estimatedComplexity: 'low',
+            affectedFiles: [], risks: [],
+          }),
+        };
+      })());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
+
+      await service.generatePlan({ action: 'fix', issueContent: 'Agents pin' });
+
+      expect(buildCliArgs).toHaveBeenCalledTimes(1);
+      const args = buildCliArgs.mock.calls[0][0];
+      expect(args.agents).toBeDefined();
+      expect(args.tools).toEqual(expect.arrayContaining(['Task', 'Agent']));
+      expect(args.prompt).toContain('To dispatch it, call the Task tool');
+    });
+
+    it('appends the launch suffix to a review prompt but not to an implement prompt naming wf-investigator', async () => {
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
+      const runCliStagePrompt = jest.fn().mockResolvedValue({ content: 'reply' });
+      Object.assign(service as unknown as Record<string, unknown>, { runCliStagePrompt });
+      const launchSuffix = 'To dispatch it, call the Task tool';
+      const common = {
+        prompt: 'dispatch wf-investigator', systemPrompt: 'sys', repoDir: '/repo',
+        backendOverride: 'cli' as const, providerOverride: 'anthropic' as const,
+      };
+
+      await service.runApprovalPrompt(common);
+      await service.runScreenshotPrompt({
+        ...common, screenshots: [{ path: '/designs/a.png', mediaType: 'image/png', base64: '' }],
+      });
+
+      expect(runCliStagePrompt).toHaveBeenCalledTimes(2);
+      expect(runCliStagePrompt.mock.calls[0][0].prompt).toContain(launchSuffix);
+      expect(runCliStagePrompt.mock.calls[1][0].prompt).not.toContain(launchSuffix);
+    });
+
+    it('omits the launch suffix from a review prompt under code delegation', async () => {
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
+      const runCliStagePrompt = jest.fn().mockResolvedValue({ content: 'reply' });
+      Object.assign(service as unknown as Record<string, unknown>, { runCliStagePrompt });
+      const common = {
+        prompt: 'dispatch wf-investigator', systemPrompt: 'sys', repoDir: '/repo',
+        backendOverride: 'cli' as const, providerOverride: 'anthropic' as const,
+      };
+
+      await service.runApprovalPrompt({ ...common, delegation: 'code' });
+
+      expect(runCliStagePrompt).toHaveBeenCalledTimes(1);
+      expect(runCliStagePrompt.mock.calls[0][0].prompt).not.toContain('To dispatch it, call the Task tool');
+    });
+
+    it('withholds agents and sub-agent tools from the review stage under code delegation', async () => {
+      spawnCli.mockReturnValue((async function* () {
+        yield { type: 'result', subtype: 'success', result: '{}', session_id: 'review-code' };
+      })());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
+
+      await service.runApprovalPrompt({
+        prompt: 'decide', systemPrompt: 'sys', repoDir: '/tmp/repo',
+        backendOverride: 'cli', providerOverride: 'anthropic', modelOverride: 'claude-sonnet-4-6',
+        delegation: 'code',
+      }).catch(() => undefined);
+
+      expect(buildCliArgs).toHaveBeenCalled();
+      const args = buildCliArgs.mock.calls[0][0];
+      expect(args.agents).toBeUndefined();
+      expect(args.tools).not.toContain('Task');
+      expect(args.tools).not.toContain('Agent');
+    });
+
+    it('passes agents to buildCliArgs for the review stage', async () => {
+      spawnCli.mockReturnValue((async function* () {
+        yield { type: 'result', subtype: 'success', result: '{}', session_id: 'review-agents' };
+      })());
+      const service = createStageAgentService(createClaudeCliPlanConfigService());
+
+      await service.runApprovalPrompt({
+        prompt: 'decide', systemPrompt: 'sys', repoDir: '/tmp/repo',
+        backendOverride: 'cli', providerOverride: 'anthropic', modelOverride: 'claude-sonnet-4-6',
+      }).catch(() => undefined);
+
+      expect(buildCliArgs).toHaveBeenCalled();
+      expect(buildCliArgs.mock.calls[0][0].agents).toBeDefined();
+    });
+
     it.each([0, 2])('preserves %i dispatches on schema exhaustion', async count => {
       const response = JSON.stringify({ action: 'fix', summary: 'bad' });
       spawnCli.mockImplementation(async function* () {
@@ -5499,6 +5723,13 @@ describe('StageAgentService', () => {
         expect(args.permissionMode).toBe('acceptEdits');
         expect(args.tools).toEqual(expect.arrayContaining(['Read', 'Edit', 'Write']));
         expect(args.addDirs).toEqual(['/wf/proj']);
+      });
+
+      it('passes no agents to buildCliArgs for the implement stage', async () => {
+        const args = await runChat({ repoDir: '/tmp/repo' });
+        expect(buildCliArgs).toHaveBeenCalledTimes(1);
+        expect(args.agents).toBeUndefined();
+        expect(args.tools).not.toContain('Task');
       });
 
       it('stays in plan mode with inspection tools when allowEdits is absent', async () => {
@@ -7810,6 +8041,20 @@ describe('StageAgentService', () => {
         }),
       );
     });
+  });
+});
+
+describe('isSubAgentEligible', () => {
+  it.each([
+    ['plan', true], ['review', true], ['generate', false], ['implement', false],
+  ] as const)('defaults %s to model delegation (%s)', (stage, expected) => {
+    expect(isSubAgentEligible(stage)).toBe(expected);
+    expect(isSubAgentEligible(stage, 'model')).toBe(expected);
+    expect(isSubAgentEligible(stage, undefined)).toBe(expected);
+  });
+
+  it.each(['plan', 'review', 'generate', 'implement'] as const)('returns false for %s under code delegation', stage => {
+    expect(isSubAgentEligible(stage, 'code')).toBe(false);
   });
 });
 

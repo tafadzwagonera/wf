@@ -2437,6 +2437,39 @@ describe('PlanStageService', () => {
       expect(loggedLines(appendSpy, 'INFO')).toContain('plan.subagents.outstanding count=0');
     });
 
+    it('retries with the delegation violation and reminder when a high risk has no delegated evidence', async () => {
+      const { service, stageAgentService } = await buildService(true);
+      const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+      const highRiskPlan = { ...mockPlan, risks: [{ description: 'Risky change', severity: 'high' }] };
+      mockGeneratePlan.mockResolvedValueOnce({ plan: highRiskPlan, subAgentDispatches: 0, outstandingSubAgents: 0 })
+        .mockResolvedValueOnce({ plan: highRiskPlan, subAgentDispatches: 1, outstandingSubAgents: 0 });
+      jest.spyOn(require('../../common/logger/log-file-writer'), 'appendToLogFile').mockImplementation(() => undefined);
+
+      await service.generatePlan('Ticket body', { action: 'fix' });
+
+      expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+      const feedback: string[] = mockGeneratePlan.mock.calls[1][0].planQualityFeedback;
+      expect(feedback).toEqual(expect.arrayContaining([expect.stringContaining('(expected 1, saw 0)')]));
+      expect(feedback.filter(item => item.includes('risk-evidence-delegation-required'))).toHaveLength(1);
+    });
+
+    it('adds the delegation reminder to the retry feedback when only sub-agents are outstanding', async () => {
+      const { service, stageAgentService } = await buildService(true);
+      const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;
+      mockGeneratePlan.mockResolvedValueOnce({ plan: mockPlan, ...enoughDispatches, outstandingSubAgents: 2 })
+        .mockResolvedValueOnce({ plan: mockPlan, ...enoughDispatches, outstandingSubAgents: 0 });
+      jest.spyOn(require('../../common/logger/log-file-writer'), 'appendToLogFile').mockImplementation(() => undefined);
+
+      await service.generatePlan('Ticket body', { action: 'fix' });
+
+      expect(mockGeneratePlan).toHaveBeenCalledTimes(2);
+      const feedback: string[] = mockGeneratePlan.mock.calls[1][0].planQualityFeedback;
+      expect(feedback).toEqual(expect.arrayContaining([
+        expect.stringContaining('2 sub-agent result(s) were not awaited'),
+        expect.stringContaining('[risk-evidence-delegation-required] Use the read-only wf-investigator'),
+      ]));
+    });
+
     it('persists the violation as a plan-quality risk without throwing when the retry still has outstanding agents', async () => {
       const { service, stageAgentService } = await buildService(true);
       const mockGeneratePlan = stageAgentService.generatePlan as jest.Mock;

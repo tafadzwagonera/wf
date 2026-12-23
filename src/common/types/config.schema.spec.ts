@@ -100,6 +100,20 @@ describe('wfConfigSchema loader parity', () => {
   });
 });
 
+describe('stage delegation', () => {
+  it.each(['plan', 'implement', 'review'])('accepts delegation model and code on the %s stage', stage => {
+    expect(wfConfigSchema.safeParse({ stages: { [stage]: { provider: 'anthropic', delegation: 'model' } } }).success).toBe(true);
+    expect(wfConfigSchema.safeParse({ stages: { [stage]: { provider: 'anthropic', delegation: 'code' } } }).success).toBe(true);
+  });
+
+  it.each(['plan', 'implement', 'review'])('rejects delegation auto on the %s stage naming the path', stage => {
+    const result = wfConfigSchema.safeParse({ stages: { [stage]: { provider: 'anthropic', delegation: 'auto' } } });
+
+    expect(result.success).toBe(false);
+    expect(JSON.stringify(result.error?.issues.map(issue => issue.path))).toContain('delegation');
+  });
+});
+
 describe('wfImplementStageConfigSchema planStepVerification', () => {
   afterEach(() => jest.restoreAllMocks());
 

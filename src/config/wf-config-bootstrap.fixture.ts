@@ -177,6 +177,7 @@ const stageTargetBaseCases: FieldCase[] = [
 const stageExtraCases: FieldCase[] = [
   stageExtra('plan', 'figma', true),
   stageExtra('plan', 'skills', ['writing-plans']),
+  stageExtra('plan', 'delegation', 'code'),
   stageExtra('implement', 'figma', true),
   stageExtra('implement', 'stallThresholdForVerificationFix', 7),
   stageExtra('implement', 'models.default', 'claude-default-sentinel'),
@@ -184,6 +185,7 @@ const stageExtraCases: FieldCase[] = [
   stageExtra('implement', 'modelRoutingThresholds.maxTargetedWritesForDefault', 3),
   stageExtra('implement', 'modelRoutingThresholds.maxPlanStepsForDefault', 4),
   stageExtra('implement', 'skills', ['coding-style']),
+  stageExtra('implement', 'delegation', 'code'),
   stageExtra('implement', 'verificationConditions.policyFile', 'implement-policy.md'),
   stageExtra('implement', 'verificationConditions.scripts', { lint: 'yarn lint' }),
   stageExtra('implement', 'planStepVerification.enabled', true),
@@ -202,6 +204,7 @@ const stageExtraCases: FieldCase[] = [
   stageExtra('implement', 'designConformance.model', 'claude-design-sentinel'),
   stageExtra('implement', 'designConformance.backend', 'cli'),
   stageExtra('review', 'sonar', true),
+  stageExtra('review', 'delegation', 'code'),
   stageExtra('review', 'figma', true),
   stageExtra('review', 'maxDiffLength', 9001),
   stageExtra('review', 'epilogueTimeoutMs', 9002),

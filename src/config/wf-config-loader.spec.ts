@@ -4,6 +4,7 @@ import * as path from 'path';
 import { collectDroppedStageFields, discoverWfConfigPath, getLoadedWfConfig, initializeWfConfig, loadTypeScriptConfig, loadWfConfig, normalizeWfConfig } from './wf-config-loader';
 import { defineConfig } from './public-config';
 import { ValidationError } from '../common/utils/errors';
+import { resolveDelegationMode } from '../common/types/investigation.types';
 import { DEFAULT_OPENAI_MODEL } from '../common/constant';
 import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
 import { restoreEnv, withEnv } from '../common/testing/env';
@@ -666,6 +667,34 @@ describe('wf-config-loader', () => {
       });
 
       expect(config.stages.implement?.skills).toEqual(['coding-style', 'test-driven-development']);
+    });
+
+    it.each(['plan', 'implement', 'review'] as const)('preserves delegation code on the %s stage', stage => {
+      const config = normalizeWfConfig({
+        ai: [{ provider: 'openai', apiKey: 'openai-key', model: 'gpt-5.4' }],
+        stages: { [stage]: { provider: 'openai', model: 'gpt-5.4', delegation: 'code' } },
+      });
+
+      expect(config.stages[stage]?.delegation).toBe('code');
+    });
+
+    it.each(['plan', 'implement', 'review'] as const)('omits delegation on the %s stage when absent', stage => {
+      const config = normalizeWfConfig({
+        ai: [{ provider: 'openai', apiKey: 'openai-key', model: 'gpt-5.4' }],
+        stages: { [stage]: { provider: 'openai', model: 'gpt-5.4' } },
+      });
+
+      expect(config.stages[stage]).not.toHaveProperty('delegation');
+      expect(resolveDelegationMode(config.stages[stage])).toBe('model');
+    });
+
+    it.each(['plan', 'implement', 'review'])('rejects delegation auto on the %s stage naming its path', stage => {
+      expect(() =>
+        normalizeWfConfig({
+          ai: [{ provider: 'openai', apiKey: 'openai-key', model: 'gpt-5.4' }],
+          stages: { [stage]: { provider: 'openai', model: 'gpt-5.4', delegation: 'auto' } },
+        } as never),
+      ).toThrow(`stages.${stage}.delegation`);
     });
 
     it('preserves figma on plan stage config through normalization', () => {

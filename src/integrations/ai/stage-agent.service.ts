@@ -26,6 +26,7 @@ import { loadAnthropicAgentSdk } from './adapters/load-anthropic-agent-sdk';
 import { loadAiContextConfig } from './adapters/load-ai-context-config';
 import { discoverDirAgentConfigs } from './adapters/discover-dir-agent-configs';
 import type { ResolutionHistory } from '../../common/types/agent.schema';
+import type { DelegationMode } from '../../common/types/investigation.types';
 import { JSON_OUTPUT_RULES } from './json-output-rules';
 import {
   buildPlanTestConventionsBlock,
@@ -141,6 +142,9 @@ const subAgentTaskToolName = 'Task' as const;
 const anthropicStageTools = ['Read', 'Glob', 'Grep', 'Bash'] as const;
 const subAgentTools = [subAgentTaskToolName, 'Agent'] as const;
 const subAgentEligibleStages = new Set<AgentStageName>(['review', 'plan']);
+
+export const isSubAgentEligible = (stage: AgentStageName, delegation?: DelegationMode): boolean =>
+  delegation !== 'code' && subAgentEligibleStages.has(stage);
 const allowedReadOnlyCommandPrefixes = [
   'pwd',
   'ls',
@@ -223,6 +227,7 @@ type CliChatPassOpts = {
 };
 
 type CliStagePassOpts = {
+  delegation?: DelegationMode;
   onSubAgentDispatches?: SubAgentDispatchCallback;
   onOutstandingSubAgents?: SubAgentOutstandingCallback;
   forkSession?: boolean;
@@ -646,6 +651,7 @@ type ReviewEpilogueRequest = {
 };
 
 type StagePromptParams = {
+  delegation?: DelegationMode;
   onSubAgentDispatches?: SubAgentDispatchCallback;
   onOutstandingSubAgents?: SubAgentOutstandingCallback;
   backendOverride?: WfBackendMode;
@@ -679,6 +685,7 @@ type StageGeneratePlanResult = {
 };
 
 type ChatTurnParams = {
+  delegation?: DelegationMode;
   allowEdits?: boolean;
   artifactDir?: string;
   turnTimeouts?: AIRequest['turnTimeouts'];
@@ -696,6 +703,7 @@ type ChatTurnParams = {
 };
 
 type OpenAiStageAgentOptions = {
+  delegation?: DelegationMode;
   stage: AgentStageName;
   systemPrompt: string;
   repoDir?: string;
@@ -711,7 +719,7 @@ const pickOpenAiStageAgentOptions = (
 ): Omit<OpenAiStageAgentOptions, 'apiKey'> => ({
   stage: params.stage, systemPrompt: params.systemPrompt, repoDir: params.repoDir,
   priorStageSummary: params.priorStageSummary, jsonSchema: params.jsonSchema,
-  structuredOutput: params.structuredOutput,
+  structuredOutput: params.structuredOutput, delegation: params.delegation,
 });
 
 type AgentChatTurnResult = { content: string; costUsd?: number; session: AgentChatSession };
@@ -1610,10 +1618,10 @@ const buildOpenAiInvestigatorTool = () =>
     runOptions: { maxTurns: OPENAI_INVESTIGATOR_MAX_TURNS },
   });
 
-const buildOpenAiStageToolset = (opts: { stage: AgentStageName; repoDir?: string }) => {
+const buildOpenAiStageToolset = (opts: { stage: AgentStageName; repoDir?: string; delegation?: DelegationMode }) => {
   if (!opts.repoDir) return [];
   const tools = buildOpenAiStageTools();
-  return subAgentEligibleStages.has(opts.stage) ? [...tools, buildOpenAiInvestigatorTool()] : tools;
+  return isSubAgentEligible(opts.stage, opts.delegation) ? [...tools, buildOpenAiInvestigatorTool()] : tools;
 };
 
 type AnthropicSession = AsyncIterable<Record<string, unknown>> & { close: () => void };
@@ -1927,6 +1935,7 @@ const buildCodexRetryPrompt = (issues: string): string =>
   `Your previous response did not validate against the required JSON schema. Issues:\n${issues}\n\nPlease output ONLY a corrected JSON object. Raw, minified JSON only — no commentary or markdown.`;
 
 type CodexPassBase = {
+  delegation?: DelegationMode;
   stage: AgentStageName; model: string; repoDir: string;
   onProgress?: StageProgressCallback; wallclockMs?: number; inactivityMs?: number;
   responseValidator?: ResponseValidator;
@@ -1935,6 +1944,7 @@ type CodexPassBase = {
 };
 
 type CodexPassOpts = {
+  delegation?: DelegationMode;
   stage: AgentStageName; model: string; repoDir: string; prompt: string; sessionId?: string;
   onProgress?: StageProgressCallback; wallclockMs?: number; inactivityMs?: number;
   jsonSchema?: string; onSubAgentDispatches?: SubAgentDispatchCallback;
@@ -1999,7 +2009,8 @@ const withInvestigatorLaunchSuffix = (
   backend: WfBackendMode,
   provider: WfAiProviderName,
 ): StagePromptParams => {
-  if (!subAgentEligibleStages.has(params.stage) || !params.prompt.includes(INVESTIGATOR_AGENT_NAME)) return params;
+  const mentionsInvestigator = params.prompt.includes(INVESTIGATOR_AGENT_NAME);
+  if (!isSubAgentEligible(params.stage, params.delegation) || !mentionsInvestigator) return params;
   const suffix = investigatorLaunchSuffix[resolveInvestigatorLaunchBackend(backend, provider)];
   return { ...params, prompt: `${params.prompt}\n\n${suffix}` };
 };
@@ -2462,7 +2473,7 @@ export class StageAgentService {
       jsonSchema: params.jsonSchema,
       structuredOutput: params.structuredOutput,
       readDirs: [...this.resolveScreenshotReadDirs(params.screenshots), ...(params.readDirs ?? [])],
-      allowSubAgents: subAgentEligibleStages.has(params.stage),
+      allowSubAgents: isSubAgentEligible(params.stage, params.delegation),
     });
   }
 
@@ -2685,7 +2696,7 @@ export class StageAgentService {
   }
 
   private async resolveOpenAiChatAgent(
-    params: Pick<ChatTurnParams, 'stage' | 'systemPrompt' | 'repoDir' | 'session' | 'structuredOutput'>,
+    params: Pick<ChatTurnParams, 'stage' | 'systemPrompt' | 'repoDir' | 'session' | 'structuredOutput' | 'delegation'>,
     apiKey: string,
     model: string
   ): Promise<{ agent: Agent<OpenAiStageContext>; runner: Runner; context: OpenAiStageContext }> {
@@ -2696,7 +2707,7 @@ export class StageAgentService {
     }
     return this.buildOpenAiStageAgent({
       stage: params.stage, systemPrompt: params.systemPrompt, repoDir: params.repoDir,
-      apiKey, structuredOutput: params.structuredOutput, model,
+      apiKey, structuredOutput: params.structuredOutput, model, delegation: params.delegation,
     });
   }
 
@@ -2725,7 +2736,7 @@ export class StageAgentService {
         : params.jsonSchema ?? claudeCliStageResponseSchemas[params.stage],
       resumeProviderSessionId: params.resumeProviderSessionId, onProgress: params.onProgress,
       onProviderSessionId: params.onProviderSessionId, responseValidator: params.responseValidator,
-      ...pickSubAgentCallbacks(params),
+      ...pickSubAgentCallbacks(params), delegation: params.delegation,
       forkSession: params.forkSession, screenshots: params.screenshots, readDirs: params.readDirs,
     };
   }
@@ -2883,11 +2894,12 @@ export class StageAgentService {
   ): ReturnType<typeof buildCliArgs> {
     return buildCliArgs({
       prompt, appendSystemPrompt: opts.systemPrompt, model: opts.model,
-      cwd: opts.repoDir ?? process.cwd(), tools: this.resolveCliStagePassTools(opts.stage, opts.repoDir),
+      cwd: opts.repoDir ?? process.cwd(),
+      tools: this.resolveCliStagePassTools(opts.stage, opts.delegation, opts.repoDir),
       permissionMode: 'plan', sessionId: isResume ? opts.sessionId : undefined,
       jsonSchema: opts.jsonSchema, forkSession: opts.passNumber === 1 ? opts.forkSession : undefined,
       screenshots: opts.screenshots, addDirs: opts.readDirs?.length ? opts.readDirs : undefined,
-      agents: subAgentEligibleStages.has(opts.stage) ? renderClaudeCliAgents() : undefined,
+      agents: isSubAgentEligible(opts.stage, opts.delegation) ? renderClaudeCliAgents() : undefined,
     });
   }
 
@@ -2895,9 +2907,9 @@ export class StageAgentService {
     return repoDir ? ['Read', 'Glob', 'Grep', 'Bash', 'Skill'] : [];
   }
 
-  private resolveCliStagePassTools(stage: AgentStageName, repoDir?: string): string[] {
+  private resolveCliStagePassTools(stage: AgentStageName, delegation?: DelegationMode, repoDir?: string): string[] {
     const inspectionTools = this.resolveCliInspectionTools(repoDir);
-    if (!subAgentEligibleStages.has(stage) || inspectionTools.length === 0) return inspectionTools;
+    if (!isSubAgentEligible(stage, delegation) || inspectionTools.length === 0) return inspectionTools;
     return [...inspectionTools, ...subAgentTools];
   }
 
@@ -2954,7 +2966,7 @@ export class StageAgentService {
       inactivityMs: this.resolveStageInactivityTimeoutMs(params.stage),
       jsonSchema: this.resolveCodexStageJsonSchema(params),
       responseValidator: params.responseValidator,
-      onSubAgentDispatches: params.onSubAgentDispatches,
+      onSubAgentDispatches: params.onSubAgentDispatches, delegation: params.delegation,
     });
   }
 
@@ -2971,7 +2983,7 @@ export class StageAgentService {
   ): Promise<{ content: string; sessionId?: string; costUsd?: number }> {
     let rolePath: string | undefined;
     try {
-      rolePath = await this.createCodexRoleFile(opts.stage);
+      rolePath = await this.writeCodexInvestigatorRoleFile(opts.stage, opts.delegation);
       const args = this.buildCodexStageArgs(opts, schemaPath, rolePath);
       return await this.executeCodexStagePass(opts, args);
     } finally {
@@ -2998,8 +3010,11 @@ export class StageAgentService {
     return schemaPath;
   }
 
-  private async createCodexRoleFile(stage: AgentStageName): Promise<string | undefined> {
-    if (!subAgentEligibleStages.has(stage)) return undefined;
+  private async writeCodexInvestigatorRoleFile(
+    stage: AgentStageName,
+    delegation?: DelegationMode
+  ): Promise<string | undefined> {
+    if (!isSubAgentEligible(stage, delegation)) return undefined;
     const rolePath = codexTempFilePath('wf-codex-role', 'toml');
     await fs.writeFile(rolePath, renderCodexRoleToml(), 'utf8');
     return rolePath;
@@ -3028,13 +3043,13 @@ export class StageAgentService {
   private buildCodexPassBase(opts: {
     stage: AgentStageName; model: string; repoDir: string; onProgress?: StageProgressCallback;
     responseValidator?: ResponseValidator; wallclockMs?: number; inactivityMs?: number; jsonSchema?: string;
-    onSubAgentDispatches?: SubAgentDispatchCallback;
+    onSubAgentDispatches?: SubAgentDispatchCallback; delegation?: DelegationMode;
   }): CodexPassBase {
     return {
       stage: opts.stage, model: opts.model, repoDir: opts.repoDir, onProgress: opts.onProgress,
       responseValidator: opts.responseValidator, wallclockMs: opts.wallclockMs,
       inactivityMs: opts.inactivityMs, jsonSchema: opts.jsonSchema,
-      onSubAgentDispatches: opts.onSubAgentDispatches,
+      onSubAgentDispatches: opts.onSubAgentDispatches, delegation: opts.delegation,
     };
   }
 
@@ -3194,7 +3209,8 @@ export class StageAgentService {
 
   private buildCodexCliChatRunOptions(params: ChatTurnParams) {
     return {
-      stage: params.stage, model: this.resolveModelForStage(params.stage, params.modelOverride),
+      stage: params.stage, delegation: params.delegation,
+      model: this.resolveModelForStage(params.stage, params.modelOverride),
       repoDir: params.repoDir ?? process.cwd(),
       initialPrompt: this.buildCodexChatPrompt(params), initialSessionId: params.session?.sessionId,
       responseValidator: params.responseValidator,

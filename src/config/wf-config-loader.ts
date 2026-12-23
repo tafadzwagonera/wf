@@ -705,6 +705,7 @@ const buildImplementStageOptionalFields = (implementStageConfig: WfImplementStag
     modelRoutingThresholds: implementStageConfig.modelRoutingThresholds,
   }),
   ...(implementStageConfig.skills && { skills: implementStageConfig.skills }),
+  ...(implementStageConfig.delegation && { delegation: implementStageConfig.delegation }),
   ...buildImplementStageCheckFields(implementStageConfig),
   ...(implementStageConfig.figma !== undefined && { figma: implementStageConfig.figma }),
   ...(implementStageConfig.stallThresholdForVerificationFix !== undefined && {
@@ -755,6 +756,7 @@ const normalizePlanStageConfig = (
     ...planTarget,
     ...(planConfig?.skills && { skills: planConfig.skills }),
     ...(planConfig?.figma !== undefined && { figma: planConfig.figma }),
+    ...(planConfig?.delegation && { delegation: planConfig.delegation }),
   };
 };
 
@@ -781,19 +783,27 @@ const validateNestedBlockBackend = (
   }
 };
 
+const validateReviewStageBackends = (
+  reviewConfig: WfReviewStageConfig | undefined,
+  reviewProvider: WfAiProviderName
+): void => {
+  validateReviewApprovalModel(reviewConfig, reviewProvider);
+  validateNestedBlockBackend('review.approval', reviewConfig?.approval, reviewProvider);
+};
+
 const normalizeReviewStageConfig = (
   reviewConfig: WfReviewStageConfig | undefined,
   reviewTarget: NormalizedAiStageTargetConfig | undefined
 ): NormalizedReviewStageConfig | undefined => {
   if (!reviewTarget) return undefined;
-  validateReviewApprovalModel(reviewConfig, reviewTarget.provider);
-  validateNestedBlockBackend('review.approval', reviewConfig?.approval, reviewTarget.provider);
+  validateReviewStageBackends(reviewConfig, reviewTarget.provider);
   const normalized: NormalizedReviewStageConfig = { ...reviewTarget };
   if (reviewConfig?.approval) normalized.approval = reviewConfig.approval;
   if (reviewConfig?.maxDiffLength !== undefined) normalized.maxDiffLength = reviewConfig.maxDiffLength;
   if (reviewConfig?.epilogueTimeoutMs !== undefined) normalized.epilogueTimeoutMs = reviewConfig.epilogueTimeoutMs;
   if (reviewConfig?.sonar !== undefined) normalized.sonar = reviewConfig.sonar;
   if (reviewConfig?.figma !== undefined) normalized.figma = reviewConfig.figma;
+  if (reviewConfig?.delegation !== undefined) normalized.delegation = reviewConfig.delegation;
   return normalized;
 };
 

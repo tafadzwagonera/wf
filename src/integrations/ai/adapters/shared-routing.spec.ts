@@ -481,6 +481,15 @@ describe('buildTaskBrief', () => {
     expect(result).toContain('May break build');
   });
 
+  it('omits the risks heading when planRisks is absent', () => {
+    expect(buildTaskBrief(baseParams)).not.toContain('Risks and considerations:');
+  });
+
+  it('embeds the formatRisksSection output verbatim when planRisks is provided', () => {
+    const planRisks = ['May break build', 'Unverified assumption: the cache is warm'];
+    expect(buildTaskBrief({ ...baseParams, planRisks })).toContain(formatRisksSection(planRisks));
+  });
+
   describe('formatRisksSection unverified assumptions', () => {
     const plainList = '\n\nRisks and considerations:\n  1. [low] Other';
 
