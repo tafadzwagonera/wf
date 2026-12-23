@@ -66,7 +66,7 @@ export const wfAiStageTargetConfigSchema = z.object({
   backend: wfBackendModeSchema.optional(),
   maxTokens: z.number().int().min(1).optional(),
   outputFormat: z.enum(['json', 'md', 'yaml', 'yml']).optional(),
-  wallclockMs: z.number().int().min(0).optional(),
+  wallClockMs: z.number().int().min(0).optional(),
   inactivityMs: z.number().int().min(0).optional(),
 }).strict();
 
@@ -314,7 +314,7 @@ export const normalizedAiStageTargetConfigSchema = z.object({
   backend: wfBackendModeSchema,
   maxTokens: z.number().int().min(1).optional(),
   outputFormat: z.enum(['json', 'md', 'yaml', 'yml']).optional(),
-  wallclockMs: z.number().int().min(0).optional(),
+  wallClockMs: z.number().int().min(0).optional(),
   inactivityMs: z.number().int().min(0).optional(),
 });
 
@@ -347,7 +347,7 @@ export const normalizedImplementStageConfigSchema = z.object({
   modelRoutingThresholds: wfImplementStageModelRoutingThresholdsConfigSchema.optional(),
   backend: wfBackendModeSchema,
   maxTokens: z.number().int().min(1).optional(),
-  wallclockMs: z.number().int().min(0).optional(),
+  wallClockMs: z.number().int().min(0).optional(),
   inactivityMs: z.number().int().min(0).optional(),
   verificationConditions: normalizedVerificationConditionsConfigSchema.optional(),
   skills: z.array(z.string()).optional(),

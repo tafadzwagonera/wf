@@ -12,7 +12,7 @@ export interface CliRunIdentity {
   args: string[];
   envKeys: string[];
   promptChars: number;
-  wallclockMs: number;
+  wallClockMs: number;
   inactivityMs: number;
   context?: string;
 }
@@ -77,7 +77,7 @@ export const logCliSpawn = (identity: CliRunIdentity): void => {
     bin: identity.binary,
     model: identity.model ?? 'unknown',
     cwd: identity.cwd,
-    wallclockMs: identity.wallclockMs,
+    wallClockMs: identity.wallClockMs,
     inactivityMs: identity.inactivityMs,
     promptChars: identity.promptChars,
     envKeys: `[${identity.envKeys.join(',')}]`,
@@ -111,7 +111,7 @@ interface CliKillOpts {
   reason: CliKillReason;
   elapsedMs: number;
   inactivityMs: number;
-  wallclockMs: number;
+  wallClockMs: number;
 }
 
 const buildKillLine = (opts: CliKillOpts): string =>
@@ -120,7 +120,7 @@ const buildKillLine = (opts: CliKillOpts): string =>
     reason: opts.reason,
     elapsedMs: opts.elapsedMs,
     inactivityMs: opts.inactivityMs,
-    wallclockMs: opts.wallclockMs,
+    wallClockMs: opts.wallClockMs,
   })}`;
 
 export const logCliKill = (opts: CliKillOpts): void => {

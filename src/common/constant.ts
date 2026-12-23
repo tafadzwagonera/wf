@@ -8,7 +8,7 @@ export const DEFAULT_FIDELITY_CONCURRENCY = 2;
 export const MAX_PLAN_WRITE_TARGETS = 15;
 export const MAX_PLAN_TOTAL_WRITE_TARGETS = 45;
 export const ASSESSOR_TURN_TIMEOUTS = {
-  wallclockMs: 15 * 60 * 1000,
+  wallClockMs: 15 * 60 * 1000,
   inactivityMs: 2 * 60 * 1000,
 } as const;
 

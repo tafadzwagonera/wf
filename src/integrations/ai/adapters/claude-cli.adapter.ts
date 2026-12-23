@@ -680,14 +680,14 @@ export class ClaudeCliAdapter implements ImplementerBackend {
 
   /**
    * Resolves the implement stage's wall-clock and inactivity timeouts from config.
-   * Without this the hardcoded defaults apply, and `stages.implement.wallclockMs` /
+   * Without this the hardcoded defaults apply, and `stages.implement.wallClockMs` /
    * `inactivityMs` are silently ignored even though the schema accepts them.
    *
    * @returns Wall-clock and inactivity timeouts in milliseconds
    */
-  private resolveImplementTimeouts(): { wallclockMs: number; inactivityMs: number } {
+  private resolveImplementTimeouts(): { wallClockMs: number; inactivityMs: number } {
     return {
-      wallclockMs: this.configService.get<number>('stages.implement.wallclockMs', CLI_TIMEOUT_MS),
+      wallClockMs: this.configService.get<number>('stages.implement.wallClockMs', CLI_TIMEOUT_MS),
       inactivityMs: this.configService.get<number>(
         'stages.implement.inactivityMs',
         CLI_INACTIVITY_TIMEOUT_MS
@@ -711,12 +711,12 @@ export class ClaudeCliAdapter implements ImplementerBackend {
   }
 
   private openImplementStream(p: CliSessionParams): AsyncGenerator<ClaudeCliMessage, void, undefined> {
-    const { wallclockMs, inactivityMs } = this.resolveImplementTimeouts();
+    const { wallClockMs, inactivityMs } = this.resolveImplementTimeouts();
     const prompt = buildClaudeStdinPrompt({
       prompt: resolveInitialUserPrompt(p.options.initialPromptOverride, p.taskBriefParams),
       screenshots: p.uiDesignScreenshotPaths?.map(toScreenshot),
     });
-    return spawnCli(buildImplementCliArgs(p), p.repoDir, prompt, undefined, wallclockMs, inactivityMs);
+    return spawnCli(buildImplementCliArgs(p), p.repoDir, prompt, undefined, wallClockMs, inactivityMs);
   }
 
   private async readImplementStream(
@@ -988,8 +988,8 @@ export class ClaudeCliAdapter implements ImplementerBackend {
   private async runSinglePass(p: SinglePassParams): Promise<SinglePassResult> {
     const continuationPrompt = p.promptOverride ?? this.buildPassPrompt(p);
     const continueArgs = buildPassCliArgs(p, continuationPrompt);
-    const { wallclockMs, inactivityMs } = this.resolveImplementTimeouts();
-    const stream = spawnCli(continueArgs, p.repoDir, continuationPrompt, undefined, wallclockMs, inactivityMs);
+    const { wallClockMs, inactivityMs } = this.resolveImplementTimeouts();
+    const stream = spawnCli(continueArgs, p.repoDir, continuationPrompt, undefined, wallClockMs, inactivityMs);
     const result: SinglePassResult = { sessionId: p.sessionId, wrote: false, resultText: '' };
     for await (const message of stream) this.applyPassMessage(p, message, result);
     return result;

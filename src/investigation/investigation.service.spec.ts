@@ -86,7 +86,7 @@ describe('InvestigationService', () => {
 
     it('sends the profile prompt and input with a structured-output contract and no edits', async () => {
       mockChatTurn.mockResolvedValue(reply({ claims: [createClaim('C1')] }));
-      const claims = await service.identify({ ...base(), turnTimeouts: { wallclockMs: 5, inactivityMs: 3 } });
+      const claims = await service.identify({ ...base(), turnTimeouts: { wallClockMs: 5, inactivityMs: 3 } });
       expect(mockChatTurn).toHaveBeenCalledTimes(1);
       const params = mockChatTurn.mock.calls[0][0];
       expect(params.systemPrompt).toBe(profile.identifySystemPrompt);
@@ -97,7 +97,7 @@ describe('InvestigationService', () => {
       expect(params.stage).toBe('plan');
       expect(params.allowEdits).toBeUndefined();
       expect(params.backendOverride).toBe('agent');
-      expect(params.turnTimeouts).toEqual({ wallclockMs: 5, inactivityMs: 3 });
+      expect(params.turnTimeouts).toEqual({ wallClockMs: 5, inactivityMs: 3 });
       expect(claims).toHaveLength(1);
     });
 

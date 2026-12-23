@@ -280,7 +280,7 @@ const makeResetInactivity = (
 };
 
 const buildTimers = (
-  state: KillState, wallclockMs: number, inactivityMs: number, kill: () => void,
+  state: KillState, wallClockMs: number, inactivityMs: number, kill: () => void,
 ) => {
   const onTimeout = () => {
     state.timedOut = true;
@@ -291,17 +291,17 @@ const buildTimers = (
     kill();
   };
   state.inactivityHandle = inactivityMs > 0 ? setTimeout(onInactivity, inactivityMs) : undefined;
-  const timeoutHandle = wallclockMs > 0 ? setTimeout(onTimeout, wallclockMs) : undefined;
+  const timeoutHandle = wallClockMs > 0 ? setTimeout(onTimeout, wallClockMs) : undefined;
   return { timeoutHandle, resetInactivity: makeResetInactivity(state, inactivityMs, onInactivity) };
 };
 
-const buildKillController = (proc: ChildProcess, wallclockMs: number, inactivityMs: number): KillController => {
+const buildKillController = (proc: ChildProcess, wallClockMs: number, inactivityMs: number): KillController => {
   const state: KillState = {
     killed: false, exited: false, timedOut: false, inactivityTimedOut: false, inactivityHandle: undefined,
     noProgress: false, consecutiveAgentMessages: 0,
   };
   const kill = makeKillFn(proc, state);
-  const { timeoutHandle, resetInactivity } = buildTimers(state, wallclockMs, inactivityMs, kill);
+  const { timeoutHandle, resetInactivity } = buildTimers(state, wallClockMs, inactivityMs, kill);
   return {
     kill, timeoutHandle,
     observeMessage: makeObserveMessage(state, resetInactivity, kill),
@@ -318,11 +318,11 @@ const collectCodexResult = (yieldedAny: boolean, stderrCollector: BoundedStderr)
   throw new AiProviderError(`Codex CLI failed: ${extractCodexErrorMessages(stderr)}`);
 };
 
-export const buildTimeoutMessage = (wallclockMs: number): CodexCliMessage => ({
+export const buildTimeoutMessage = (wallClockMs: number): CodexCliMessage => ({
   type: 'error',
   subtype: 'timeout',
   is_error: true,
-  result: `Codex CLI timed out after ${Math.round(wallclockMs / 1000)}s without returning a result.`,
+  result: `Codex CLI timed out after ${Math.round(wallClockMs / 1000)}s without returning a result.`,
 });
 
 export const buildInactivityTimeoutMessage = (inactivityMs: number): CodexCliMessage => ({
@@ -354,12 +354,12 @@ interface CodexSession {
   yieldedRef: [boolean];
 }
 
-const buildCodexSession = (child: ChildProcess, wallclockMs: number, inactivityMs: number): CodexSession => {
+const buildCodexSession = (child: ChildProcess, wallClockMs: number, inactivityMs: number): CodexSession => {
   if (!child.stdout) throw new ExecutionError('codex child process stdout not available');
   return {
     rl: createInterface({ input: child.stdout }),
     stderrCollector: attachStderrCollector(child),
-    ctrl: buildKillController(child, wallclockMs, inactivityMs),
+    ctrl: buildKillController(child, wallClockMs, inactivityMs),
     yieldedRef: [false],
   };
 };
@@ -405,10 +405,10 @@ async function* runCodexStream(
 }
 
 const resolveTerminationMessage = (
-  ctrl: KillController, wallclockMs: number, inactivityMs: number,
+  ctrl: KillController, wallClockMs: number, inactivityMs: number,
 ): CodexCliMessage | undefined => {
   if (ctrl.noProgress()) return buildNoProgressMessage(MAX_CONSECUTIVE_AGENT_MESSAGES);
-  if (ctrl.timedOut()) return buildTimeoutMessage(wallclockMs);
+  if (ctrl.timedOut()) return buildTimeoutMessage(wallClockMs);
   if (ctrl.inactivityTimedOut()) return buildInactivityTimeoutMessage(inactivityMs);
   return undefined;
 };
@@ -436,33 +436,33 @@ const throwCodexSpawnError = (error: NodeJS.ErrnoException): never => {
 
 export async function* spawnCodex(
   args: string[], cwd: string, prompt?: string, env?: Record<string, string>,
-  wallclockMs = CLI_TIMEOUT_MS, inactivityMs = CLI_INACTIVITY_TIMEOUT_MS,
+  wallClockMs = CLI_TIMEOUT_MS, inactivityMs = CLI_INACTIVITY_TIMEOUT_MS,
 ): AsyncGenerator<CodexCliMessage, void, undefined> {
   const runId = buildRunId();
   const startedAtMs = Date.now();
   const child = spawnCodexProcess(args, cwd, env, prompt);
   const spawnErrorRef = watchCodexChild({ child, runId, startedAtMs });
-  logCodexSpawn({ runId, args, cwd, env, prompt, wallclockMs, inactivityMs });
-  yield* streamCodexRun(child, wallclockMs, inactivityMs, spawnErrorRef);
+  logCodexSpawn({ runId, args, cwd, env, prompt, wallClockMs, inactivityMs });
+  yield* streamCodexRun(child, wallClockMs, inactivityMs, spawnErrorRef);
 }
 
 const logCodexSpawn = (opts: {
   runId: string; args: string[]; cwd: string; env?: Record<string, string>; prompt?: string;
-  wallclockMs: number; inactivityMs: number;
+  wallClockMs: number; inactivityMs: number;
 }): void =>
   logCliSpawn({
     runId: opts.runId, binary: 'codex', model: extractArgValue(opts.args, '--model'), cwd: opts.cwd,
     args: opts.args, envKeys: Object.keys(opts.env ?? {}), promptChars: opts.prompt?.length ?? 0,
-    wallclockMs: opts.wallclockMs, inactivityMs: opts.inactivityMs, context: logContext,
+    wallClockMs: opts.wallClockMs, inactivityMs: opts.inactivityMs, context: logContext,
   });
 
 async function* streamCodexRun(
-  child: ChildProcess, wallclockMs: number, inactivityMs: number,
+  child: ChildProcess, wallClockMs: number, inactivityMs: number,
   spawnErrorRef: { error?: NodeJS.ErrnoException },
 ): AsyncGenerator<CodexCliMessage, void, undefined> {
-  const session = buildCodexSession(child, wallclockMs, inactivityMs);
+  const session = buildCodexSession(child, wallClockMs, inactivityMs);
   yield* runCodexStream(session, installCodexSigintHandler(child, session.rl));
-  const terminationMsg = resolveTerminationMessage(session.ctrl, wallclockMs, inactivityMs);
+  const terminationMsg = resolveTerminationMessage(session.ctrl, wallClockMs, inactivityMs);
   if (terminationMsg) {
     yield terminationMsg;
     return;

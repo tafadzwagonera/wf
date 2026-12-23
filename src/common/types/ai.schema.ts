@@ -22,7 +22,7 @@ export const aiRequestSchema = z.object({
   structuredOutput: structuredOutputSchema.optional(),
   backend: z.enum(['agent', 'cli', 'standard']).optional(),
   turnTimeouts: z
-    .object({ wallclockMs: z.number().int().positive(), inactivityMs: z.number().int().positive() })
+    .object({ wallClockMs: z.number().int().positive(), inactivityMs: z.number().int().positive() })
     .optional(),
 });
 

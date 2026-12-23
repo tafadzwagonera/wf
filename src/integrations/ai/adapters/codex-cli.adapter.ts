@@ -93,7 +93,7 @@ type StreamContext = {
   activityState: ActivityState;
   verificationScripts: VerificationScript[];
   planStepCount: number;
-  wallclockMs: number;
+  wallClockMs: number;
   inactivityMs: number;
 };
 
@@ -312,7 +312,7 @@ const processCodexStream = async (
     changeBaseline: trySnapshotChangedFiles(ctx.repoDir, CODEX_ADAPTER_LABEL, presenter),
   };
   for await (const message of spawnCodex(
-    ctx.cliArgs, ctx.repoDir, ctx.implementPrompt, undefined, ctx.wallclockMs, ctx.inactivityMs,
+    ctx.cliArgs, ctx.repoDir, ctx.implementPrompt, undefined, ctx.wallClockMs, ctx.inactivityMs,
   )) {
     applyCodexMessage(message, ctx, state, presenter);
   }
@@ -350,7 +350,7 @@ type RunCodexStreamResult = { sessionId: string | undefined; touchedFiles: Set<s
 
 const buildStreamContext = async (
   params: GenerateAndVerifyParams, repoDir: string, model: string, activityState: ActivityState,
-  wallclockMs: number, inactivityMs: number,
+  wallClockMs: number, inactivityMs: number,
 ): Promise<StreamContext> => {
   const implementPrompt = params.options.initialPromptOverride ?? await buildCodexImplementPrompt(params, repoDir);
   const cliArgs = buildCodexCliArgs({
@@ -358,7 +358,7 @@ const buildStreamContext = async (
     sessionId: params.options.resumeProviderSessionId,
   });
   return {
-    cliArgs, repoDir, implementPrompt, wallclockMs, inactivityMs,
+    cliArgs, repoDir, implementPrompt, wallClockMs, inactivityMs,
     touchedFiles: new Set<string>(), activityState, verificationScripts: params.verificationScripts,
     planStepCount: params.planArtifact.plan.steps.length,
   };
@@ -366,9 +366,9 @@ const buildStreamContext = async (
 
 const runCodexStream = async (
   params: GenerateAndVerifyParams, repoDir: string, model: string, activityState: ActivityState,
-  wallclockMs: number, inactivityMs: number,
+  wallClockMs: number, inactivityMs: number,
   presenter: CliPresenter): Promise<RunCodexStreamResult> => {
-  const ctx = await buildStreamContext(params, repoDir, model, activityState, wallclockMs, inactivityMs);
+  const ctx = await buildStreamContext(params, repoDir, model, activityState, wallClockMs, inactivityMs);
   const { sessionId, finalMessageText }
     = await processCodexStream(ctx, params.options.resumeProviderSessionId, presenter);
   return { sessionId, touchedFiles: ctx.touchedFiles, finalMessageText };
@@ -397,9 +397,9 @@ export class CodexCliAdapter implements ImplementerBackend {
     @Optional() private readonly presenter: CliPresenter = new CliPresenter(),
   ) {}
 
-  private resolveImplementTimeouts(): { wallclockMs: number; inactivityMs: number } {
+  private resolveImplementTimeouts(): { wallClockMs: number; inactivityMs: number } {
     return {
-      wallclockMs: this.configService.get<number>('stages.implement.wallclockMs', CLI_TIMEOUT_MS),
+      wallClockMs: this.configService.get<number>('stages.implement.wallClockMs', CLI_TIMEOUT_MS),
       inactivityMs: this.configService.get<number>(
         'stages.implement.inactivityMs', CLI_INACTIVITY_TIMEOUT_MS,
       ),
@@ -423,9 +423,9 @@ export class CodexCliAdapter implements ImplementerBackend {
   ): Promise<CodexSessionResult> {
     this.presenter.accent(colors.bold(`\n  [${CODEX_ADAPTER_LABEL}] Running Codex CLI agent in ${repoDir}...`));
     const activityState: ActivityState = { verificationOutcomes: [], planProblems: [] };
-    const { wallclockMs, inactivityMs } = this.resolveImplementTimeouts();
+    const { wallClockMs, inactivityMs } = this.resolveImplementTimeouts();
     const { sessionId, touchedFiles, finalMessageText } = await runCodexStream(
-      params, repoDir, model, activityState, wallclockMs, inactivityMs,
+      params, repoDir, model, activityState, wallClockMs, inactivityMs,
       this.presenter);
     await discoverChangedFiles(repoDir, touchedFiles, this.presenter);
     const finalized = await this.finalizeCodexSession({
@@ -521,12 +521,12 @@ export class CodexCliAdapter implements ImplementerBackend {
   private buildBaseStreamContext(
     params: GenerateAndVerifyParams, activityState: ActivityState, touchedFiles: Set<string>, repoDir: string,
   ): StreamContext {
-    const { wallclockMs, inactivityMs } = this.resolveImplementTimeouts();
+    const { wallClockMs, inactivityMs } = this.resolveImplementTimeouts();
     return {
       cliArgs: [], repoDir, implementPrompt: '', touchedFiles,
       activityState, verificationScripts: params.verificationScripts,
       planStepCount: params.planArtifact.plan.steps.length,
-      wallclockMs, inactivityMs,
+      wallClockMs, inactivityMs,
     };
   }
 

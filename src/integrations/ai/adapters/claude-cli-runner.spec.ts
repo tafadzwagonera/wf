@@ -632,7 +632,7 @@ describe('claude-cli-runner', () => {
       const child = createMockChildProcess();
       mockSpawn.mockReturnValue(child as any);
 
-      // wallclockMs=0 disables wall-clock; inactivityMs=200ms
+      // wallClockMs=0 disables wall-clock; inactivityMs=200ms
       const gen = spawnCli(['-p'], '/repo', 'test', undefined, 0, 200);
 
       const messages: Array<{ type: string; subtype?: string }> = [];
@@ -660,7 +660,7 @@ describe('claude-cli-runner', () => {
       const child = createMockChildProcess();
       mockSpawn.mockReturnValue(child as any);
 
-      // wallclockMs=0 disables wall-clock; inactivityMs=50ms
+      // wallClockMs=0 disables wall-clock; inactivityMs=50ms
       const gen = spawnCli(['-p'], '/repo', 'test', undefined, 0, 50);
 
       const messages: Array<{ type: string; subtype?: string; is_error?: boolean; result?: string }> = [];
@@ -692,7 +692,7 @@ describe('claude-cli-runner', () => {
       const timeoutMsg = messages.find(m => m.type === 'error' && m.subtype === 'timeout');
       if (!timeoutMsg) throw new Error('expected timeoutMsg');
       expect(timeoutMsg.result).toContain('Increase stages.review.epilogueTimeoutMs in wf.config.ts');
-      expect(timeoutMsg.result).not.toContain('stages.<stage>.wallclockMs');
+      expect(timeoutMsg.result).not.toContain('stages.<stage>.wallClockMs');
     });
 
     it('names the provided inactivity config key in the inactivity timeout message', async () => {
@@ -717,7 +717,7 @@ describe('claude-cli-runner', () => {
       const child = createMockChildProcess();
       mockSpawn.mockReturnValue(child as any);
 
-      // wallclockMs=0 disables wall-clock; inactivityMs=100ms
+      // wallClockMs=0 disables wall-clock; inactivityMs=100ms
       const gen = spawnCli(['-p'], '/repo', 'test', undefined, 0, 100);
 
       const messages: Array<{ type: string; subtype?: string; is_error?: boolean; result?: string }> = [];

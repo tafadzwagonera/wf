@@ -90,7 +90,7 @@ describe('cli-run-logger', () => {
         args: ['-p'],
         envKeys: [],
         promptChars: 10,
-        wallclockMs: 1800000,
+        wallClockMs: 1800000,
         inactivityMs: 120000,
       });
       expect(spy).toHaveBeenCalledTimes(1);
@@ -126,7 +126,7 @@ describe('cli-run-logger', () => {
         reason: 'inactivity',
         elapsedMs: 120041,
         inactivityMs: 120000,
-        wallclockMs: 1800000,
+        wallClockMs: 1800000,
       });
       expect(spy).toHaveBeenCalledWith('WARN', expect.stringContaining('cli.kill'), 'claude-cli');
       expect(spy).toHaveBeenCalledWith('WARN', expect.stringContaining('reason=inactivity'), 'claude-cli');
@@ -139,7 +139,7 @@ describe('cli-run-logger', () => {
         reason: 'cleanup',
         elapsedMs: 100,
         inactivityMs: 120000,
-        wallclockMs: 1800000,
+        wallClockMs: 1800000,
       });
       expect(spy).not.toHaveBeenCalled();
     });
@@ -227,7 +227,7 @@ describe('cli-run-logger', () => {
           args: ['exec'],
           envKeys: [],
           promptChars: 10,
-          wallclockMs: 1800000,
+          wallClockMs: 1800000,
           inactivityMs: 120000,
           context: 'codex-cli',
         });
@@ -267,7 +267,7 @@ describe('cli-run-logger', () => {
         args: ['-p'],
         envKeys: Object.keys({ ANTHROPIC_API_KEY: 'sk-live-xyz' }).sort(),
         promptChars: 10,
-        wallclockMs: 1800000,
+        wallClockMs: 1800000,
         inactivityMs: 120000,
       });
       expect(spy).toHaveBeenCalledTimes(1);

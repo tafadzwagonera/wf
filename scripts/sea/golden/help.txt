@@ -115,7 +115,7 @@ Commands:
                          with provider anthropic or openai for the Agent SDK
                          path, or backend: cli with provider anthropic or openai
                          for the CLI headless mode (Claude CLI or Codex CLI
-                         respectively). Set stages.implement.wallclockMs to
+                         respectively). Set stages.implement.wallClockMs to
                          override the wall-clock subprocess timeout (default: 15
                          minutes) and stages.implement.inactivityMs to override
                          the per-message inactivity timeout (default: 2

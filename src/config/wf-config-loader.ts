@@ -641,7 +641,7 @@ const buildNormalizedStageTarget = (
   backend,
   maxTokens: stageTarget.maxTokens,
   outputFormat: stageTarget.outputFormat,
-  wallclockMs: stageTarget.wallclockMs,
+  wallClockMs: stageTarget.wallClockMs,
   inactivityMs: stageTarget.inactivityMs,
 });
 

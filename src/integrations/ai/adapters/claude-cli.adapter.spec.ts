@@ -349,7 +349,7 @@ describe('ClaudeCliAdapter', () => {
     };
 
     it('forwards configured implement timeouts to spawnCli', async () => {
-      await generate({ 'stages.implement.wallclockMs': 1800000, 'stages.implement.inactivityMs': 600000 });
+      await generate({ 'stages.implement.wallClockMs': 1800000, 'stages.implement.inactivityMs': 600000 });
       expect(mockSpawnCli.mock.calls[0][4]).toBe(1800000);
       expect(mockSpawnCli.mock.calls[0][5]).toBe(600000);
     });

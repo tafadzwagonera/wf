@@ -515,7 +515,7 @@ describe('codex-cli-runner', () => {
         expect(mockAppendToLogFile).toHaveBeenCalled();
         const spawnLine = loggedMessages().find(m => m.startsWith('cli.spawn'));
         const exitLine = loggedMessages().find(m => m.startsWith('cli.exit'));
-        expect(spawnLine).toMatch(/^cli\.spawn run=\w+ bin=codex .*wallclockMs=900000 inactivityMs=120000/);
+        expect(spawnLine).toMatch(/^cli\.spawn run=\w+ bin=codex .*wallClockMs=900000 inactivityMs=120000/);
         expect(exitLine).toMatch(/^cli\.exit run=\w+ code=0 signal=null elapsedMs=\d+$/);
         expect(spawnLine?.match(/run=(\w+)/)?.[1]).toBe(exitLine?.match(/run=(\w+)/)?.[1]);
         const cliCalls = mockAppendToLogFile.mock.calls.filter(call => /^cli\.(spawn|exit) /.test(call[1]));

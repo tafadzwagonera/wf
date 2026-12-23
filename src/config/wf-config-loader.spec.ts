@@ -579,19 +579,19 @@ describe('wf-config-loader', () => {
       });
     });
 
-    it('accepts wallclockMs on implement stage config', () => {
+    it('accepts wallClockMs on implement stage config', () => {
       const config = normalizeWfConfig({
         ai: [{ provider: 'openai', apiKey: 'openai-key', model: 'gpt-5.4' }],
         stages: {
           implement: {
             provider: 'openai',
             model: 'gpt-5.4',
-            wallclockMs: 1200000,
+            wallClockMs: 1200000,
           },
         },
       });
 
-      expect(config.stages.implement?.wallclockMs).toBe(1200000);
+      expect(config.stages.implement?.wallClockMs).toBe(1200000);
     });
 
     it('accepts inactivityMs on implement stage config', () => {
@@ -609,19 +609,19 @@ describe('wf-config-loader', () => {
       expect(config.stages.implement?.inactivityMs).toBe(300000);
     });
 
-    it('accepts wallclockMs: 0 on implement stage config to disable wall-clock limit', () => {
+    it('accepts wallClockMs: 0 on implement stage config to disable wall-clock limit', () => {
       const config = normalizeWfConfig({
         ai: [{ provider: 'openai', apiKey: 'openai-key', model: 'gpt-5.4' }],
         stages: {
           implement: {
             provider: 'openai',
             model: 'gpt-5.4',
-            wallclockMs: 0,
+            wallClockMs: 0,
           },
         },
       });
 
-      expect(config.stages.implement?.wallclockMs).toBe(0);
+      expect(config.stages.implement?.wallClockMs).toBe(0);
     });
 
     it('accepts inactivityMs: 0 on implement stage config to disable inactivity limit', () => {
@@ -752,7 +752,7 @@ describe('wf-config-loader', () => {
           implement: {
             provider: 'openai',
             model: 'gpt-5.4',
-            wallclockMs: 1800000,
+            wallClockMs: 1800000,
             inactivityMs: 600000,
             verificationConditions: {
               scripts: { lint: 'yarn lint' },
@@ -761,7 +761,7 @@ describe('wf-config-loader', () => {
         },
       });
 
-      expect(config.stages.implement?.wallclockMs).toBe(1800000);
+      expect(config.stages.implement?.wallClockMs).toBe(1800000);
       expect(config.stages.implement?.inactivityMs).toBe(600000);
       expect(config.stages.implement?.verificationConditions?.scripts).toEqual({ lint: 'yarn lint' });
     });

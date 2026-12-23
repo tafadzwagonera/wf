@@ -2396,7 +2396,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
     });
 
     it('forwards turnTimeouts to chatTurn unchanged', async () => {
-      const turnTimeouts = { wallclockMs: 900000, inactivityMs: 120000 };
+      const turnTimeouts = { wallClockMs: 900000, inactivityMs: 120000 };
       await service.execute({
         stage: 'implement', backend: 'cli', provider: 'openai', prompt: 'p', turnTimeouts,
       });
@@ -2483,7 +2483,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
         const result = await service.execute({
           stage: 'implement',
           prompt: 'p',
-          turnTimeouts: { wallclockMs: 900000, inactivityMs: 120000 },
+          turnTimeouts: { wallClockMs: 900000, inactivityMs: 120000 },
         });
 
         expect(result.content).toBe('ok');
@@ -2507,7 +2507,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           prompt: 'p',
           provider: 'anthropic',
           model: 'claude-sonnet-4-6',
-          turnTimeouts: { wallclockMs: 900000, inactivityMs: 120000 },
+          turnTimeouts: { wallClockMs: 900000, inactivityMs: 120000 },
         });
 
         expect(result.content).toBe('ok');
@@ -2553,7 +2553,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
             .execute({
               stage: 'implement',
               prompt: 'p',
-              turnTimeouts: { wallclockMs: 900000, inactivityMs: 120000 },
+              turnTimeouts: { wallClockMs: 900000, inactivityMs: 120000 },
             })
             .catch((error: unknown) => error);
           await jest.advanceTimersByTimeAsync(900000);
@@ -2565,7 +2565,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           expect(adapter.execute.mock.calls[0][0].prompt).toBe('p');
           expect(mockAppendToLogFile).toHaveBeenCalledWith(
             'ERROR',
-            expect.stringMatching(/^ai\.execute\.adapter-deadline-exceeded stage=implement wallclockMs=900000$/),
+            expect.stringMatching(/^ai\.execute\.adapter-deadline-exceeded stage=implement wallClockMs=900000$/),
             'llm-adapter',
           );
         });
@@ -2578,7 +2578,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
           const result = await service.execute({
             stage: 'implement',
             prompt: 'p',
-            turnTimeouts: { wallclockMs: 900000, inactivityMs: 120000 },
+            turnTimeouts: { wallClockMs: 900000, inactivityMs: 120000 },
           });
 
           expect(result.content).toBe('ok');

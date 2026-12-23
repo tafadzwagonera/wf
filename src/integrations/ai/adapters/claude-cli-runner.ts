@@ -112,7 +112,7 @@ interface KillContext {
   runId: string;
   state: TimeoutState;
   startedAtMs: number;
-  wallclockMs: number;
+  wallClockMs: number;
   inactivityMs: number;
 }
 
@@ -473,7 +473,7 @@ const resolveTimeoutMessage = (
     return buildTimeoutMessage(msg, 'inactivity_timeout');
   }
   if (state.killReason === 'wall-clock') {
-    const key = timeoutConfigKeys?.wallClock ?? 'stages.<stage>.wallclockMs';
+    const key = timeoutConfigKeys?.wallClock ?? 'stages.<stage>.wallClockMs';
     const msg = `Claude CLI exceeded the ${Math.round(wallMs / 1000)}s wall-clock limit. Increase ${key} in wf.config.ts.`;
     return buildTimeoutMessage(msg, 'timeout');
   }
@@ -489,7 +489,7 @@ interface CliSession {
   killChild: (reason: CliKillReason) => void;
   state: TimeoutState;
   tm: TimeoutManager;
-  wallclockMs: number;
+  wallClockMs: number;
   inactivityMs: number;
   messageCount: number;
 }
@@ -499,7 +499,7 @@ interface InitCliSessionParams {
   cwd: string;
   prompt: string | undefined;
   env: Record<string, string> | undefined;
-  wallclockMs: number;
+  wallClockMs: number;
   inactivityMs: number;
 }
 
@@ -511,23 +511,23 @@ const buildRunIdentity = (runId: string, params: InitCliSessionParams): CliRunId
   args: params.args,
   envKeys: params.env ? Object.keys(params.env).sort((a, b) => a.localeCompare(b)) : [],
   promptChars: params.prompt?.length ?? 0,
-  wallclockMs: params.wallclockMs,
+  wallClockMs: params.wallClockMs,
   inactivityMs: params.inactivityMs,
 });
 
 const initCliSession = (params: InitCliSessionParams): CliSession => {
   const runId = buildRunId();
   const startedAtMs = Date.now();
-  const { wallclockMs, inactivityMs } = params;
+  const { wallClockMs, inactivityMs } = params;
   const { child, rl, stderr, exitRecord } = spawnChildProcess({ ...params, runId, startedAtMs });
   logCliSpawn(buildRunIdentity(runId, params));
   const state: TimeoutState = {};
-  const killChild = makeKillChild(child, { runId, state, startedAtMs, wallclockMs, inactivityMs }, exitRecord);
-  const tm = createTimeoutManager(killChild, wallclockMs, inactivityMs);
+  const killChild = makeKillChild(child, { runId, state, startedAtMs, wallClockMs, inactivityMs }, exitRecord);
+  const tm = createTimeoutManager(killChild, wallClockMs, inactivityMs);
   tm.resetInactivity();
   return {
     runId, startedAtMs, rl, stderr, exitRecord, killChild,
-    state, tm, wallclockMs, inactivityMs, messageCount: 0,
+    state, tm, wallClockMs, inactivityMs, messageCount: 0,
   };
 };
 
@@ -596,7 +596,7 @@ const finalizeCliRun = (session: CliSession): void => {
  * @param cwd - Working directory for the subprocess
  * @param prompt - Prompt text piped to the subprocess via stdin
  * @param env - Optional environment variable overrides
- * @param wallclockMs - Wall-clock timeout in milliseconds (default: 10 minutes)
+ * @param wallClockMs - Wall-clock timeout in milliseconds (default: 10 minutes)
  * @param inactivityMs - Inactivity timeout in milliseconds; reset on each non-system-chatter
  *   yielded message (default: 2 minutes)
  * @returns Async generator yielding `ClaudeCliMessage` objects
@@ -604,12 +604,12 @@ const finalizeCliRun = (session: CliSession): void => {
 export async function* spawnCli(
   args: string[], cwd: string,
   prompt?: string, env?: Record<string, string>,
-  wallclockMs: number = CLI_TIMEOUT_MS, inactivityMs: number = CLI_INACTIVITY_TIMEOUT_MS,
+  wallClockMs: number = CLI_TIMEOUT_MS, inactivityMs: number = CLI_INACTIVITY_TIMEOUT_MS,
   timeoutConfigKeys?: CliTimeoutConfigKeys
 ): AsyncGenerator<ClaudeCliMessage, void, undefined> {
-  const session = initCliSession({ args, cwd, prompt, env, wallclockMs, inactivityMs });
+  const session = initCliSession({ args, cwd, prompt, env, wallClockMs, inactivityMs });
   const s = yield* runCliStream(session);
-  const timeoutMsg = resolveTimeoutMessage(s.state, s.inactivityMs, s.wallclockMs, timeoutConfigKeys);
+  const timeoutMsg = resolveTimeoutMessage(s.state, s.inactivityMs, s.wallClockMs, timeoutConfigKeys);
   if (timeoutMsg) {
     yield timeoutMsg;
     return;
