@@ -697,6 +697,28 @@ describe('wf-config-loader', () => {
       ).toThrow(`stages.${stage}.delegation`);
     });
 
+    it.each([
+      ['plan', 0],
+      ['implement', 1.5],
+      ['review', -1],
+    ] as const)('rejects investigation concurrency on the %s stage when it is %s', (stage, concurrency) => {
+      expect(() =>
+        normalizeWfConfig({
+          ai: [{ provider: 'openai', apiKey: 'openai-key', model: 'gpt-5.4' }],
+          stages: { [stage]: { provider: 'openai', model: 'gpt-5.4', investigation: { concurrency } } },
+        } as never),
+      ).toThrow(`stages.${stage}.investigation.concurrency`);
+    });
+
+    it.each(['plan', 'implement', 'review'] as const)('omits investigation on the %s stage when absent', stage => {
+      const config = normalizeWfConfig({
+        ai: [{ provider: 'openai', apiKey: 'openai-key', model: 'gpt-5.4' }],
+        stages: { [stage]: { provider: 'openai', model: 'gpt-5.4' } },
+      });
+
+      expect(config.stages[stage]).not.toHaveProperty('investigation');
+    });
+
     it('preserves figma on plan stage config through normalization', () => {
       const config = normalizeWfConfig({
         ai: [{ provider: 'openai', apiKey: 'openai-key', model: 'gpt-5.4' }],

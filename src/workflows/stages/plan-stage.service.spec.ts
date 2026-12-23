@@ -2,7 +2,6 @@ import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { AiService } from '../../integrations/ai/ai.service';
 import {
-  INVESTIGATION_CONCURRENCY,
   InvestigationBlockedError,
   InvestigationService,
   renderReportsSection,
@@ -115,10 +114,14 @@ describe('PlanStageService', () => {
         {
           provide: ConfigService,
           useValue: {
-            get: jest.fn((key: string) => {
+            get: jest.fn((key: string, fallback?: unknown) => {
               if (key === 'stages.plan') return planStageConfig;
               if (key === 'stages.plan.backend') return planStageConfig?.backend;
-              return undefined;
+              if (key === 'stages.plan.investigation.concurrency') {
+                const investigation = planStageConfig?.investigation as { concurrency?: number } | undefined;
+                return investigation?.concurrency ?? fallback;
+              }
+              return fallback;
             }),
           },
         },
@@ -2878,9 +2881,22 @@ describe('PlanStageService', () => {
       expect(runOptions.input).toContain('Ticket body');
       expect(runOptions.target).toEqual({ backend: 'agent' });
       expect(runOptions.repoDir).toBe(process.cwd());
-      expect(runOptions.concurrency).toBe(INVESTIGATION_CONCURRENCY);
+      expect(runOptions.concurrency).toBeUndefined();
       expect(runOptions.logContext).toBe('plan-stage');
       expect(loggedLines(appendSpy)).toContain('plan.delegation.gated mode=code');
+    });
+
+    it('passes the configured investigation concurrency to the investigation run', async () => {
+      spyOnLog();
+      const { service, investigationService, stageAgentService } = await buildService(
+        true, { ...codeConfig, investigation: { concurrency: 2 } },
+      );
+      (stageAgentService.generatePlan as jest.Mock).mockResolvedValue({ plan: backedPlan });
+
+      await service.generatePlan('Ticket body', { action: 'feature', repoDir: process.cwd() });
+
+      const [runOptions] = (investigationService.run as jest.Mock).mock.calls[0];
+      expect(runOptions.concurrency).toBe(2);
     });
 
     it('uses the configured backend for the investigation target', async () => {

@@ -11,7 +11,6 @@ import { AiProviderError } from '../common/utils/errors';
 import * as logFileWriter from '../common/logger/log-file-writer';
 import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
 import {
-  INVESTIGATION_CONCURRENCY,
   InvestigationBlockedError,
   InvestigationService,
   renderReportsSection,
@@ -171,6 +170,7 @@ describe('ReviewStageService', () => {
     reviewSkills,
     mockStageExecutionMode = 'agent',
     reviewDelegation,
+    reviewInvestigationConcurrency,
   }: {
     modelApproval?: ReturnType<typeof createMockModelApprovalService>;
     agentEnabled?: boolean;
@@ -178,6 +178,7 @@ describe('ReviewStageService', () => {
     reviewSkills?: string[];
     mockStageExecutionMode?: 'agent' | 'cli';
     reviewDelegation?: 'model' | 'code';
+    reviewInvestigationConcurrency?: number;
   } = {}) => {
     const module = await Test.createTestingModule({
       providers: [
@@ -191,6 +192,7 @@ describe('ReviewStageService', () => {
               if (key === 'stages.review') return reviewDelegation ? { delegation: reviewDelegation } : fallback;
               if (key === 'stages.review.backend') return reviewBackend ?? fallback;
               if (key === 'stages.review.skills') return reviewSkills;
+              if (key === 'stages.review.investigation.concurrency') return reviewInvestigationConcurrency ?? fallback;
               return fallback;
             }),
           },
@@ -1385,9 +1387,22 @@ describe('ReviewStageService', () => {
         expect(runOptions.input).toContain('the-diff');
         expect(runOptions.repoDir).toBe('/repo');
         expect(runOptions.target).toEqual({ backend: 'agent' });
-        expect(runOptions.concurrency).toBe(INVESTIGATION_CONCURRENCY);
+        expect(runOptions.concurrency).toBeUndefined();
         expect(runOptions.logContext).toBe('review-stage');
         expect(loggedLines(appendSpy)).toContain('review.delegation.gated mode=code');
+      });
+
+      it('passes the configured investigation concurrency to the investigation run', async () => {
+        jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        const { service, investigationService, stageAgentService } = await buildService({
+          agentEnabled: true, reviewDelegation: 'code', reviewInvestigationConcurrency: 2,
+        });
+        (stageAgentService.reviewCode as jest.Mock).mockResolvedValue(reviewResult([backedIssue], 'sess-1'));
+
+        await service.reviewDiff('the-diff', { context: 'ticket PROJ-CODE1: code', repoDir: '/repo' });
+
+        const [runOptions] = (investigationService.run as jest.Mock).mock.calls[0];
+        expect(runOptions.concurrency).toBe(2);
       });
 
       it('passes the delegation mode and rendered reports to the agent review', async () => {

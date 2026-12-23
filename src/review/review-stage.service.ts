@@ -35,7 +35,6 @@ import { resolveDefaultStageBackend } from '../config/stage-backend-defaults';
 import { resolveDelegationMode, type DelegationMode } from '../common/types/investigation.types';
 import type { WfBackendMode } from '../common/types/config.schema';
 import {
-  INVESTIGATION_CONCURRENCY,
   InvestigationService,
   MAX_SYNTHESIS_ATTEMPTS,
   renderReportsSection,
@@ -466,7 +465,7 @@ export class ReviewStageService {
       target: {
         backend: this.configService.get<WfBackendMode>('stages.review.backend', resolveDefaultStageBackend('review')),
       },
-      concurrency: INVESTIGATION_CONCURRENCY,
+      concurrency: this.configService.get<number>('stages.review.investigation.concurrency'),
       logContext: 'review-stage',
     });
   }

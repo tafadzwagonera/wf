@@ -8,7 +8,7 @@ import { ValidationError } from '../common/errors/app.error';
 import * as logFileWriter from '../common/logger/log-file-writer';
 import { resolveInvestigatorModel } from '../integrations/ai/evidence-investigator';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
-import { MAX_CLAIMS } from './investigation.defaults';
+import { INVESTIGATION_CONCURRENCY, MAX_CLAIMS } from './investigation.defaults';
 import { identifyStructuredSchema, investigatorReplyStructuredSchema } from './investigation.schema';
 import { InvestigationService } from './investigation.service';
 import type { Claim, InvestigationProfile, InvestigationTarget } from './investigation.types';
@@ -157,8 +157,36 @@ describe('InvestigationService', () => {
         inFlight -= 1;
         return reply(createReport());
       });
-      await service.investigate({ ...base(), target: { backend: 'cli' }, claims, concurrency: 4 });
+      await service.investigate({ ...base(), target: { backend: 'cli' }, claims });
       expect(peak).toBe(1);
+    });
+
+    it('uses the configured concurrency on the cli backend', async () => {
+      let inFlight = 0;
+      let peak = 0;
+      mockChatTurn.mockImplementation(async () => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise(resolve => setImmediate(resolve));
+        inFlight -= 1;
+        return reply(createReport());
+      });
+      await service.investigate({ ...base(), target: { backend: 'cli' }, claims, concurrency: 2 });
+      expect(peak).toBe(2);
+    });
+
+    it('defaults to INVESTIGATION_CONCURRENCY on the agent backend', async () => {
+      let inFlight = 0;
+      let peak = 0;
+      mockChatTurn.mockImplementation(async () => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise(resolve => setImmediate(resolve));
+        inFlight -= 1;
+        return reply(createReport());
+      });
+      await service.investigate({ ...base(), claims: Array.from({ length: 8 }, (_v, i) => createClaim(`C${i}`)) });
+      expect(peak).toBe(INVESTIGATION_CONCURRENCY);
     });
 
     it('numbers reports in claim then fixed order even when replies resolve out of order', async () => {
@@ -294,6 +322,34 @@ describe('InvestigationService', () => {
       expect(messages.some(message => message.includes('plan.json') && message.includes('round.diff'))).toBe(true);
     });
 
+    it('starts the fixed investigators while identify is still running', async () => {
+      let finishIdentify: (value: unknown) => void = () => undefined;
+      mockChatTurn.mockImplementation((params: { systemPrompt: string }) =>
+        params.systemPrompt === profile.identifySystemPrompt
+          ? new Promise(resolve => { finishIdentify = resolve; })
+          : Promise.resolve(reply(createReport())));
+      const running = service.run({ ...base(), concurrency: 2 });
+      await new Promise(resolve => setImmediate(resolve));
+      const messagesBeforeIdentifyFinishes: string[] = mockChatTurn.mock.calls.map(([params]) => params.userMessage);
+      finishIdentify(reply({ claims: [] }));
+      await running;
+      expect(messagesBeforeIdentifyFinishes).toEqual(expect.arrayContaining(['callers in', 'tests in']));
+    });
+
+    it('numbers the early fixed reports after the claim reports', async () => {
+      mockChatTurn.mockImplementation(async (params: { systemPrompt: string }) =>
+        params.systemPrompt === profile.identifySystemPrompt
+          ? reply({ claims: [createClaim('a'), createClaim('b')] })
+          : reply(createReport()));
+      const { reports } = await service.run({ ...base(), concurrency: 2 });
+      expect(reports.map(report => [report.id, report.claimId])).toEqual([
+        ['R1', 'C1'],
+        ['R2', 'C2'],
+        ['R3', 'callers'],
+        ['R4', 'tests'],
+      ]);
+    });
+
     it('returns an empty run for the implement profile with no claims', async () => {
       mockChatTurn.mockResolvedValue(reply({ claims: [] }));
       const result = await service.run({ ...base(), profile: implementProfile, concurrency: 2 });
@@ -309,11 +365,10 @@ describe('InvestigationService', () => {
       expect(mockChatTurn.mock.calls).toHaveLength(0);
     });
 
-    it('ignores the caller concurrency on the cli backend', async () => {
-      mockChatTurn.mockResolvedValueOnce(reply({ claims: [] })).mockResolvedValue(reply(createReport()));
-      const result = await service.run({ ...base(), target: { backend: 'cli' }, concurrency: 0 });
-      expect(result.reports.map(report => report.claimId)).toEqual(['callers', 'tests']);
-      expect(mockChatTurn.mock.calls).toHaveLength(3);
+    it('rejects a non-positive concurrency on the cli backend', async () => {
+      await expect(service.run({ ...base(), target: { backend: 'cli' }, concurrency: 0 }))
+        .rejects.toBeInstanceOf(ValidationError);
+      expect(mockChatTurn.mock.calls).toHaveLength(0);
     });
   });
 });

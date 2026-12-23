@@ -159,7 +159,8 @@ Similarly, `review.approval: {}` is rejected; at least one of `provider`, `model
 - `model`: the stage's own model dispatches the read-only `wf-investigator` sub-agents and wf checks how many ran.
 - `code`: wf runs the investigation itself. It makes one identify call that lists the claims, then runs one investigator per claim plus the fixed investigators, then makes one synthesis call that has no sub-agent instructions. Each plan risk or review issue must cite `[R<n>]` in an evidence note, naming a report that is not refuted, or give a file, line and exact quote that wf can verify.
 - Code mode applies only on the `agent` and `cli` backends. On the `standard` backend `wf` ignores it and logs `plan.delegation.ignored` or `review.delegation.ignored` with `reason=standard-backend`.
-- On the `cli` backend the investigators run one at a time. On the `agent` backend they run in parallel, up to 4 at once.
+- By default the investigators run one at a time on the `cli` backend and in parallel, up to 4 at once, on the `agent` backend. The fixed investigators start while the identify call is still running, so one extra call can be in flight at that point.
+- `stages.plan`, `stages.implement` and `stages.review` accept `investigation?: { concurrency?: number }` (whole number, 1 or more; default 4 on the `agent` backend and 1 on `cli`). It sets how many investigators run at once on any backend, and replaces the backend default. Raise it on `cli` with care: the default of 1 was chosen as a cautious start and parallel `cli` runs under load have not been measured.
 - When findings are still unbacked after one retry of the synthesis call, the stage stops with a `Blocked:` error that lists the findings. Re-run the stage, or set `delegation: 'model'`.
 
 ## Stage Skills

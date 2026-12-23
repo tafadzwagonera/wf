@@ -50,7 +50,6 @@ import {
   blockUnbackedFindings,
   buildPlanProfile,
   findUnbackedFindings,
-  INVESTIGATION_CONCURRENCY,
   InvestigationService,
   renderReportsSection,
   type InvestigationRun,
@@ -192,7 +191,7 @@ export class PlanStageService {
       input: [ctx.ticketContent, fixContext].filter(Boolean).join('\n'),
       repoDir: repoDir ?? process.cwd(),
       target: { backend: this.configService.get('stages.plan.backend') ?? resolveDefaultStageBackend('plan') },
-      concurrency: INVESTIGATION_CONCURRENCY,
+      concurrency: this.configService.get<number>('stages.plan.investigation.concurrency'),
       logContext: 'plan-stage',
     });
   }

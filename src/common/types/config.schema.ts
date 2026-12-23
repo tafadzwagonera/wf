@@ -60,6 +60,10 @@ export const wfAiProviderConfigSchema = z.object({
 
 export const wfDelegationModeSchema = z.enum(['model', 'code']);
 
+export const wfInvestigationConfigSchema = z.object({
+  concurrency: z.number().int().min(1).optional(),
+}).strict();
+
 export const wfAiStageTargetConfigSchema = z.object({
   provider: wfAiProviderNameSchema,
   model: z.string().min(1).optional(),
@@ -74,6 +78,7 @@ export const wfPlanStageConfigSchema = wfAiStageTargetConfigSchema.extend({
   figma: z.boolean().optional(),
   skills: z.array(wfPlanSkillNameSchema).optional(),
   delegation: wfDelegationModeSchema.optional(),
+  investigation: wfInvestigationConfigSchema.optional(),
 });
 
 export const wfVerificationConditionsConfigSchema = z
@@ -190,6 +195,7 @@ export const wfImplementStageConfigSchema = wfAiStageTargetConfigSchema
     modelRoutingThresholds: wfImplementStageModelRoutingThresholdsConfigSchema.optional(),
     skills: z.array(wfImplementSkillNameSchema).optional(),
     delegation: wfDelegationModeSchema.optional(),
+    investigation: wfInvestigationConfigSchema.optional(),
     verificationConditions: wfVerificationConditionsConfigSchema.optional(),
     planStepVerification: wfPlanStepVerificationConfigSchema.optional(),
     styleCheck: wfStyleCheckConfigSchema.optional(),
@@ -201,6 +207,7 @@ export const wfImplementStageConfigSchema = wfAiStageTargetConfigSchema
 export const wfReviewStageConfigSchema = wfAiStageTargetConfigSchema.extend({
   sonar: z.boolean().optional(),
   delegation: wfDelegationModeSchema.optional(),
+  investigation: wfInvestigationConfigSchema.optional(),
   figma: z.boolean().optional(),
   maxDiffLength: z.number().int().min(1).optional(),
   epilogueTimeoutMs: z.number().int().min(0).optional(),
@@ -322,11 +329,13 @@ export const normalizedPlanStageConfigSchema = normalizedAiStageTargetConfigSche
   figma: z.boolean().optional(),
   skills: z.array(z.string()).optional(),
   delegation: wfDelegationModeSchema.optional(),
+  investigation: wfInvestigationConfigSchema.optional(),
 });
 
 export const normalizedReviewStageConfigSchema = normalizedAiStageTargetConfigSchema.extend({
   sonar: z.boolean().optional(),
   delegation: wfDelegationModeSchema.optional(),
+  investigation: wfInvestigationConfigSchema.optional(),
   figma: z.boolean().optional(),
   maxDiffLength: z.number().int().min(1).optional(),
   epilogueTimeoutMs: z.number().int().min(0).optional(),
@@ -352,6 +361,7 @@ export const normalizedImplementStageConfigSchema = z.object({
   verificationConditions: normalizedVerificationConditionsConfigSchema.optional(),
   skills: z.array(z.string()).optional(),
   delegation: wfDelegationModeSchema.optional(),
+  investigation: wfInvestigationConfigSchema.optional(),
   planStepVerification: wfPlanStepVerificationConfigSchema.optional(),
   designConformance: wfDesignConformanceConfigSchema.optional(),
 }).superRefine(validatePullStepVerificationProvider);

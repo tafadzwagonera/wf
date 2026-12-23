@@ -3958,6 +3958,20 @@ describe('ImplementerAgent', () => {
         expect(runArguments.target.backend).toBe('agent');
       };
 
+      it('passes the configured investigation concurrency to the investigation run', async () => {
+        setupWithChanges();
+        enableCodeDelegation('code');
+        const original = (configService.get as jest.Mock).getMockImplementation();
+        (configService.get as jest.Mock).mockImplementation((key: string, fallback?: unknown) =>
+          key === 'stages.implement.investigation.concurrency' ? 2 : original?.(key, fallback));
+        mockAdapter(undefined);
+        investigationRun().mockResolvedValue(refutedRun);
+
+        await executeWith(threeSteps, scopedOptions);
+
+        expect(investigationRun().mock.calls[0][0].concurrency).toBe(2);
+      });
+
       it('records a refuted claim as a plan problem in original step numbering', async () => {
         setupWithChanges();
         enableCodeDelegation('code');

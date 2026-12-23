@@ -80,8 +80,12 @@ export type IdentifyOptions = {
   turnTimeouts?: TurnTimeouts;
 };
 
-export type InvestigateOptions = IdentifyOptions & { claims: Claim[]; concurrency: number };
+export type InvestigateOptions = IdentifyOptions & {
+  claims: Claim[];
+  concurrency?: number;
+  fixedReports?: InvestigationReport[];
+};
 
-export type RunInvestigationOptions = IdentifyOptions & { concurrency: number };
+export type RunInvestigationOptions = IdentifyOptions & { concurrency?: number };
 
 export type InvestigationRun = { claims: Claim[]; reports: InvestigationReport[] };

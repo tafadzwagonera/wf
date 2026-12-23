@@ -706,6 +706,7 @@ const buildImplementStageOptionalFields = (implementStageConfig: WfImplementStag
   }),
   ...(implementStageConfig.skills && { skills: implementStageConfig.skills }),
   ...(implementStageConfig.delegation && { delegation: implementStageConfig.delegation }),
+  ...(implementStageConfig.investigation && { investigation: implementStageConfig.investigation }),
   ...buildImplementStageCheckFields(implementStageConfig),
   ...(implementStageConfig.figma !== undefined && { figma: implementStageConfig.figma }),
   ...(implementStageConfig.stallThresholdForVerificationFix !== undefined && {
@@ -757,6 +758,7 @@ const normalizePlanStageConfig = (
     ...(planConfig?.skills && { skills: planConfig.skills }),
     ...(planConfig?.figma !== undefined && { figma: planConfig.figma }),
     ...(planConfig?.delegation && { delegation: planConfig.delegation }),
+    ...(planConfig?.investigation && { investigation: planConfig.investigation }),
   };
 };
 
@@ -791,20 +793,23 @@ const validateReviewStageBackends = (
   validateNestedBlockBackend('review.approval', reviewConfig?.approval, reviewProvider);
 };
 
+const buildReviewStageOptionalFields = (reviewConfig: WfReviewStageConfig | undefined) => ({
+  ...(reviewConfig?.approval && { approval: reviewConfig.approval }),
+  ...(reviewConfig?.maxDiffLength !== undefined && { maxDiffLength: reviewConfig.maxDiffLength }),
+  ...(reviewConfig?.epilogueTimeoutMs !== undefined && { epilogueTimeoutMs: reviewConfig.epilogueTimeoutMs }),
+  ...(reviewConfig?.sonar !== undefined && { sonar: reviewConfig.sonar }),
+  ...(reviewConfig?.figma !== undefined && { figma: reviewConfig.figma }),
+  ...(reviewConfig?.delegation !== undefined && { delegation: reviewConfig.delegation }),
+  ...(reviewConfig?.investigation && { investigation: reviewConfig.investigation }),
+});
+
 const normalizeReviewStageConfig = (
   reviewConfig: WfReviewStageConfig | undefined,
   reviewTarget: NormalizedAiStageTargetConfig | undefined
 ): NormalizedReviewStageConfig | undefined => {
   if (!reviewTarget) return undefined;
   validateReviewStageBackends(reviewConfig, reviewTarget.provider);
-  const normalized: NormalizedReviewStageConfig = { ...reviewTarget };
-  if (reviewConfig?.approval) normalized.approval = reviewConfig.approval;
-  if (reviewConfig?.maxDiffLength !== undefined) normalized.maxDiffLength = reviewConfig.maxDiffLength;
-  if (reviewConfig?.epilogueTimeoutMs !== undefined) normalized.epilogueTimeoutMs = reviewConfig.epilogueTimeoutMs;
-  if (reviewConfig?.sonar !== undefined) normalized.sonar = reviewConfig.sonar;
-  if (reviewConfig?.figma !== undefined) normalized.figma = reviewConfig.figma;
-  if (reviewConfig?.delegation !== undefined) normalized.delegation = reviewConfig.delegation;
-  return normalized;
+  return { ...reviewTarget, ...buildReviewStageOptionalFields(reviewConfig) };
 };
 
 const getInputProviders = (validatedConfig: WfConfig): WfAiProviderConfig[] =>

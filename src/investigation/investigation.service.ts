@@ -7,7 +7,7 @@ import { formatZodError } from '../common/utils/zod-error.util';
 import { parseJsonResponse } from '../integrations/ai/ai.service';
 import { resolveInvestigatorModel } from '../integrations/ai/evidence-investigator';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
-import { CLI_BACKEND_CONCURRENCY, MAX_CLAIMS } from './investigation.defaults';
+import { CLI_BACKEND_CONCURRENCY, INVESTIGATION_CONCURRENCY, MAX_CLAIMS } from './investigation.defaults';
 import {
   identifyReplySchema,
   identifyStructuredSchema,
@@ -55,7 +55,7 @@ const buildTargetParams = ({
 });
 
 const resolveLimit = ({ target, concurrency }: Pick<InvestigateOptions, 'target' | 'concurrency'>): number =>
-  target.backend === 'cli' ? CLI_BACKEND_CONCURRENCY : concurrency;
+  concurrency ?? (target.backend === 'cli' ? CLI_BACKEND_CONCURRENCY : INVESTIGATION_CONCURRENCY);
 
 const buildIdentifyParams = (opts: IdentifyOptions): ChatTurnParams => ({
   stage: opts.profile.stage,
@@ -68,7 +68,7 @@ const buildIdentifyParams = (opts: IdentifyOptions): ChatTurnParams => ({
 });
 
 const buildInvestigatorParams = (
-  opts: InvestigateOptions,
+  opts: IdentifyOptions,
   { task, modelOverride }: { task: InvestigatorTask; modelOverride: string },
 ): ChatTurnParams => ({
   stage: opts.profile.stage,
@@ -83,18 +83,22 @@ const buildInvestigatorParams = (
   }),
 });
 
-const buildTasks = ({ claims, profile, input }: InvestigateOptions): InvestigatorTask[] => [
-  ...claims.map((claim, index) => ({
+const buildClaimTasks = ({ claims, profile, input }: InvestigateOptions): InvestigatorTask[] =>
+  claims.map((claim, index) => ({
     id: `R${index + 1}`,
     claimId: claim.id,
     brief: profile.investigatorBrief(claim, input),
-  })),
-  ...profile.fixed.map((fixed, index) => ({
-    id: `R${claims.length + index + 1}`,
+  }));
+
+const buildFixedTasks = ({ profile, input }: IdentifyOptions): InvestigatorTask[] =>
+  profile.fixed.map((fixed, index) => ({
+    id: `F${index + 1}`,
     claimId: fixed.id,
     brief: fixed.brief(input),
-  })),
-];
+  }));
+
+const numberFixedReports = (fixedReports: InvestigationReport[], claimCount: number): InvestigationReport[] =>
+  fixedReports.map((report, index) => ({ ...report, id: `R${claimCount + index + 1}` }));
 
 const logReport = ({ report, rawReport, logContext }: {
   report: InvestigationReport;
@@ -143,11 +147,14 @@ export class InvestigationService {
 
   async investigate(opts: InvestigateOptions): Promise<InvestigationReport[]> {
     const { logContext, repoDir, profile } = opts;
-    const tasks = buildTasks(opts);
+    const tasks = buildClaimTasks(opts);
     const limit = resolveLimit(opts);
     const modelOverride = this.resolveInvestigatorModelForStage(profile.stage);
-    appendToLogFile('INFO', `investigation.investigate.start tasks=${tasks.length} limit=${limit}`, logContext);
-    const rawReports = await mapWithConcurrency(tasks, limit, task => this.runTask(opts, { task, modelOverride }));
+    const fixedReports = opts.fixedReports ?? (await this.investigateFixed(opts));
+    const taskCount = tasks.length + fixedReports.length;
+    appendToLogFile('INFO', `investigation.investigate.start tasks=${taskCount} limit=${limit}`, logContext);
+    const claimReports = await mapWithConcurrency(tasks, limit, task => this.runTask(opts, { task, modelOverride }));
+    const rawReports = [...claimReports, ...numberFixedReports(fixedReports, opts.claims.length)];
     const reports = verifyReportEvidence({ reports: rawReports, repoDir, logContext });
     logReports({ reports, rawReports, logContext });
     appendToLogFile('INFO', `investigation.investigate.done reports=${reports.length}`, logContext);
@@ -156,9 +163,18 @@ export class InvestigationService {
 
   async run(opts: RunInvestigationOptions): Promise<InvestigationRun> {
     assertValidConcurrencyLimit(resolveLimit(opts));
-    const claims = await this.identify(opts);
+    const [claims, fixedReports] = await Promise.all([this.identify(opts), this.investigateFixed(opts)]);
     if (opts.profile.stage === 'implement' && claims.length === 0) return { claims: [], reports: [] };
-    return { claims, reports: await this.investigate({ ...opts, claims }) };
+    return { claims, reports: await this.investigate({ ...opts, claims, fixedReports }) };
+  }
+
+  private async investigateFixed(opts: RunInvestigationOptions): Promise<InvestigationReport[]> {
+    const tasks = buildFixedTasks(opts);
+    if (tasks.length === 0) return [];
+    const limit = resolveLimit(opts);
+    const modelOverride = this.resolveInvestigatorModelForStage(opts.profile.stage);
+    appendToLogFile('INFO', `investigation.fixed.start tasks=${tasks.length} limit=${limit}`, opts.logContext);
+    return mapWithConcurrency(tasks, limit, task => this.runTask(opts, { task, modelOverride }));
   }
 
   private resolveInvestigatorModelForStage(stage: InvestigationStage): string {
@@ -166,7 +182,7 @@ export class InvestigationService {
   }
 
   private async runTask(
-    opts: InvestigateOptions,
+    opts: IdentifyOptions,
     { task, modelOverride }: { task: InvestigatorTask; modelOverride: string },
   ): Promise<InvestigationReport> {
     try {

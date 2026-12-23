@@ -31,7 +31,6 @@ export { implementProfile } from './profiles/implement.profile';
 export {
   CLI_BACKEND_CONCURRENCY,
   DEFAULT_DELEGATION_MODE,
-  INVESTIGATION_CONCURRENCY,
   MAX_CLAIMS,
   MAX_REPORT_SUMMARY_CHARS,
   MAX_SYNTHESIS_ATTEMPTS,

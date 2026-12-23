@@ -88,9 +88,7 @@ import { ClaudeCliAdapter } from '../integrations/ai/adapters/claude-cli.adapter
 import { CodexCliAdapter } from '../integrations/ai/adapters/codex-cli.adapter';
 import { executeWithCatch, executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import { PromptService } from '../common/presentation/prompt.service';
-import {
-  InvestigationService, implementProfile, renderReportsSection, INVESTIGATION_CONCURRENCY,
-} from '../investigation';
+import { InvestigationService, implementProfile, renderReportsSection } from '../investigation';
 import type { Claim, InvestigationReport, InvestigationRun, InvestigationTarget } from '../investigation';
 import { resolveDelegationMode } from '../common/types/investigation.types';
 import { formatPlanRisks } from '../common/utils/plan-risk';
@@ -524,7 +522,8 @@ export class ImplementerAgent {
     try {
       const run = await this.investigationService.run({
         profile: implementProfile, input, repoDir, logContext: 'implement-precheck',
-        concurrency: INVESTIGATION_CONCURRENCY, target: this.resolveInvestigationTarget(),
+        concurrency: this.configService.get<number>('stages.implement.investigation.concurrency'),
+        target: this.resolveInvestigationTarget(),
       });
       return summarisePreCheck(run, stepNumbers);
     } catch (error) {
