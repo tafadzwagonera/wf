@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import * as path from 'node:path';
-import { TicketArtifact, PlanArtifact, PlannerOptions, ResolutionAction } from './interfaces';
+import { TicketArtifact, PlanArtifact, PlannerOptions, ResolutionAction } from '../agents/interfaces';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { PlanStageService } from '../workflows/stages/plan-stage.service';
 import { formatPlanCorrelationReport } from '../common/utils/detect-prior-plans';

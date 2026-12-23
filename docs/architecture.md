@@ -51,7 +51,6 @@ wf/
 │   │
 │   ├── agents/                    # Domain agents (business logic per stage)
 │   │   ├── fetcher.agent.ts       #   fetches ticket data from tracker adapters
-│   │   ├── planner.agent.ts       #   generates implementation plans via AI
 │   │   ├── implementer.agent.ts   #   drives AI agent backends to write code
 │   │   ├── committer.agent.ts     #   generates commit messages from staged diffs
 │   │   └── agent-orchestrator.service.ts
@@ -96,6 +95,11 @@ wf/
 │   │       ├── typescript/
 │   │       ├── ux/
 │   │       └── writing-plans/
+│   ├── plan/                      # Plan domain (planner agent, plan quality, risk evidence) behind the index.ts barrel
+│   │   ├── index.ts               #   public entry; other folders import plan code from here, except the leaf imports listed under Plan domain layout
+│   │   ├── planner.agent.ts       #   generates implementation plans via AI
+│   │   └── risk-evidence-delegation.ts
+│   │
 │   ├── review/                    # Review domain (command, agent, stage, presenter) behind the index.ts barrel
 │   │   ├── index.ts               #   public entry; other folders import review code from here, except the self-contained helpers listed under Review domain layout
 │   │   ├── review.module.ts
@@ -120,6 +124,7 @@ wf/
 - **Config resolution.** `wf` resolves config from the target repository when `--repos` is supplied, not from the caller's cwd. This lets a single wf installation manage many repositories with different settings.
 - **Review sonar gating.** `stages.review.sonar` defaults to disabled when omitted. Set it to `true` to enable the SonarQube CLI during review; requires `sonar` on PATH and an authenticated `sonar auth status`. Findings are reported and review continues; a missing CLI or auth/project misconfiguration skips review for the affected target or repository with a warning, without aborting the rest of the run. Pass `--sonar` to force it on for a single review run, or `--sonar-only` to run the scan by itself for local repositories and exit before AI review.
 - **Review domain layout.** The review domain lives in `src/review/` behind the `src/review/index.ts` barrel; `src/common/types/review.schema.ts`, `src/common/utils/review-verification.types.ts` and `src/common/utils/resolve-review-summary.ts` stay in `src/common` because `src/integrations` (which may not import `**/review/**`) and other `src/common` files import them, and `src/common/preview/*` is dry-run preview, not review. `verify-review-evidence.ts` lives in `src/common/utils`. Common cannot import review, agents, commands, or workflows.
+- **Plan domain layout.** The plan domain lives in `src/plan/` behind the `src/plan/index.ts` barrel; `src/common/utils/planned-paths.ts` stays in `src/common` because `estimate-plan-complexity.ts` imports it, and plan step verification stays in `src/agents` until it no longer depends on implement code; `src/workflows/stages/plan-stage.service.ts`, `src/review/review-stage.service.ts` and `src/agents/interfaces.ts` import plan leaf files instead of the barrel, because the barrel loads `planner.agent.ts`, which loads `plan-stage.service.ts`, and an ESLint `no-restricted-imports` block enforces this until 3a4 moves `plan-stage.service.ts` into `src/plan`.
 - **Code-run investigation.** With `stages.implement.delegation: 'code'`, wf runs an identify → investigate → synthesize flow itself: one call turns the work into claims, one investigator call per claim returns an evidence-checked report, and the stage consumes the reports. The flow lives in `src/investigation/`: `investigation.service.ts` (the service), `profiles/` (one profile per stage), and `investigation.defaults.ts` (concurrency and limits). Only the implement stage consumes it today, as an assumption pre-check before the first phase; for plan and review, `code` only turns off model sub-agents.
 - **Session continuity.** `--session-id` enables conversation resumption across invocations. For `wf issue`, it also restores saved workflow metadata so `wf issue --session-id <uuid>` can resume without restating source flags. See [Session Continuity](session-continuity.md).
 

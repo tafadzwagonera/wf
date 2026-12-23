@@ -28,12 +28,12 @@ import { detectTestInfra, type TestInfraContext } from '../../common/utils/detec
 import { detectPackageManager, detectRepoConventions } from '../../common/utils/detect-repo-conventions';
 import {
   createPlanQualityError,
-  DUPLICATE_RESOLVER_RULE_ID,
   reportPlanQualityViolations,
   validatePlanQualityWithLookups,
-  verifyPlanRiskEvidence,
   type PlanQualityViolation,
-} from '../../plan';
+} from '../../plan/plan-quality';
+import { DUPLICATE_RESOLVER_RULE_ID } from '../../plan/plan-quality-duplicate-resolver';
+import { verifyPlanRiskEvidence } from '../../plan/verify-plan-risk-evidence';
 import type { RepoConventionsContext,
   PriorPlanContext,
   PlanCorrelationResult,
@@ -56,7 +56,7 @@ import {
 } from '../../investigation';
 import {
   findMissingRiskEvidenceDelegation, findOutstandingPlanSubAgents, requiredPlanDispatches, withDelegationReminder,
-} from './risk-evidence-delegation';
+} from '../../plan/risk-evidence-delegation';
 
 type PlanResult = {
   plan: ResolutionPlan; sessionId?: string; modelUsed?: string; planCorrelation?: PlanCorrelationResult;

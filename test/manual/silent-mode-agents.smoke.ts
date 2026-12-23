@@ -18,7 +18,7 @@ import * as path from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { FetcherAgent } from '../../src/agents/fetcher.agent';
-import { PlannerAgent } from '../../src/agents/planner.agent';
+import { PlannerAgent } from '../../src/plan';
 import { ReviewerAgent, ReviewStageService } from '../../src/review';
 import { CommitterAgent } from '../../src/agents/committer.agent';
 import { FetchStageService } from '../../src/workflows/stages/fetch-stage.service';

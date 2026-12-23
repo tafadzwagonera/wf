@@ -1,6 +1,6 @@
-import type { PlanRisk } from '../../common/types/ai.schema';
-import type { CodeIssue } from '../../common/types/review.schema';
-import { INVESTIGATOR_AGENT_NAME } from '../../integrations/ai/prompt-fragments';
+import type { PlanRisk } from '../common/types/ai.schema';
+import type { CodeIssue } from '../common/types/review.schema';
+import { INVESTIGATOR_AGENT_NAME } from '../integrations/ai/prompt-fragments';
 
 export const RISK_EVIDENCE_DELEGATION_RULE_ID = 'risk-evidence-delegation-required';
 export const REVIEW_EVIDENCE_DELEGATION_RULE_ID = 'review-evidence-delegation-required';

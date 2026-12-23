@@ -3,7 +3,7 @@ import { AIModule } from '../integrations/ai/ai.module';
 import { IssueTrackerModule } from '../integrations/issue-trackers/issue-tracker.module';
 import { GitModule } from '../integrations/git/git.module';
 import { FetcherAgent } from './fetcher.agent';
-import { PlannerAgent } from './planner.agent';
+import { PlannerAgent } from '../plan';
 import { ImplementerAgent } from './implementer.agent';
 import { CommitterAgent } from './committer.agent';
 import { AgentOrchestrator } from './agent-orchestrator.service';

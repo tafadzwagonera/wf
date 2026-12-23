@@ -46,7 +46,7 @@ import { deriveReviewArtifactPath } from '../common/utils/plan-artifact';
 import { ProviderSessionIdCallback, StageProgressCallback } from '../common/types/agent.schema';
 import { isAiProviderErrorLike } from '../common/utils/errors';
 import { appendToLogFile } from '../common/logger/log-file-writer';
-import { findMissingReviewEvidenceDelegation, requiredReviewDispatches } from '../workflows/stages/risk-evidence-delegation';
+import { findMissingReviewEvidenceDelegation, requiredReviewDispatches } from '../plan/risk-evidence-delegation';
 import { buildMultiRepoFileReader, buildRepoFileReader } from '../common/utils/build-repo-file-reader';
 import type { UiDesignScreenshot } from '../common/types/ui-design-screenshot';
 

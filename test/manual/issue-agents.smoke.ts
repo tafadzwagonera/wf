@@ -3,7 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { AgentOrchestrator } from '../../src/agents/agent-orchestrator.service';
 import { FetcherAgent } from '../../src/agents/fetcher.agent';
-import { PlannerAgent } from '../../src/agents/planner.agent';
+import { PlannerAgent } from '../../src/plan';
 import { ImplementerAgent } from '../../src/agents/implementer.agent';
 import { ReviewerAgent } from '../../src/review';
 import { CommitterAgent } from '../../src/agents/committer.agent';

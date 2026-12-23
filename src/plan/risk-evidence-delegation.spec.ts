@@ -1,6 +1,6 @@
-import type { CodeIssue } from '../../common/types/review.schema';
-import type { PlanRisk } from '../../common/types/ai.schema';
-import { INVESTIGATOR_AGENT_NAME } from '../../integrations/ai/prompt-fragments';
+import type { CodeIssue } from '../common/types/review.schema';
+import type { PlanRisk } from '../common/types/ai.schema';
+import { INVESTIGATOR_AGENT_NAME } from '../integrations/ai/prompt-fragments';
 import {
   findInsufficientDelegation,
   findMissingReviewEvidenceDelegation,
