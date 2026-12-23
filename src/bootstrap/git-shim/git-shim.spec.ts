@@ -7,8 +7,14 @@ const shimPath = path.resolve(__dirname, 'git');
 const trailerError = 'wf: git commit message contains a trailer';
 const attribution = 'Co-Authored-By: X <x@y.z>';
 
+const pathWithoutShim = (process.env.PATH ?? '')
+  .split(path.delimiter)
+  .filter(entry => entry !== path.dirname(shimPath) && !entry.includes(path.join('.wf', 'bin', 'git-shim')))
+  .join(path.delimiter);
+
 const gitEnv = {
   ...process.env,
+  PATH: pathWithoutShim,
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_NAME: 't',
@@ -232,13 +238,9 @@ describe('git shim commit message checks', () => {
     const interpretTrailersWarning = 'wf: git interpret-trailers failed; only Co-Authored-By and Signed-off-by lines were checked';
 
     const writeFailingInterpretTrailersGit = (): string => {
-      const filteredPath = (process.env.PATH ?? '')
-        .split(path.delimiter)
-        .filter(entry => !entry.includes(path.join('.wf', 'bin', 'git-shim')))
-        .join(path.delimiter);
       const realGit = execFileSync('sh', ['-c', 'command -v git'], {
         cwd: repoDir,
-        env: { ...gitEnv, PATH: filteredPath },
+        env: gitEnv,
         encoding: 'utf8',
       }).trim();
       const fakeGitPath = path.join(createTempDir('git-shim-fake-git'), 'git');
