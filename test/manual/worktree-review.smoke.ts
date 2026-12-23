@@ -203,7 +203,7 @@ const checkStagedDiff = (sandbox: Sandbox): void => {
 };
 
 const checkDefaultRun = (sandbox: Sandbox): void => {
-  const { status, stdout, output } = runScript(sandbox, {}, 'sample', '--skip-verification');
+  const { status, stdout, output } = runScript(sandbox, {}, '-r', 'sample', '--skip-verification');
   const expected = path.join(reviewArtifactsFor(sandbox, BRANCH_NAME), `review-${BRANCH_NAME}-review.md`);
   check(status === 0, 'review exits 0 when the stub review succeeds', output);
   check(
@@ -246,7 +246,7 @@ const checkDefaultRunCleanup = (sandbox: Sandbox, expected: string, stdout: stri
 };
 
 const checkTicketAndFormatRun = (sandbox: Sandbox): void => {
-  const { status, stdout, output } = runScript(sandbox, {}, '-k', 'PROJ-1', '-b', 'master', 'sample', '-f', 'json');
+  const { status, stdout, output } = runScript(sandbox, {}, '-k', 'PROJ-1', '-b', 'master', '-r', 'sample', '-f', 'json');
   const args = readStubArgs(sandbox);
   const expected = path.join(reviewArtifactsFor(sandbox, 'PROJ-1'), 'jira', 'PROJ-1-review.json');
   check(status === 0, 'review exits 0 with a ticket key and format', output);
@@ -281,14 +281,14 @@ const checkCustomPlanArtifact = (sandbox: Sandbox, stem: string, stdout: string,
 const checkCustomPlanRun = (sandbox: Sandbox): void => {
   const stem = '2026-11-26-sample-plan';
   fs.writeFileSync(path.join(sandbox.repoArtifacts, `${stem}.md`), '# plan\n');
-  const { status, stdout, output } = runScript(sandbox, {}, '-c', stem, 'sample');
+  const { status, stdout, output } = runScript(sandbox, {}, '-c', stem, '-r', 'sample');
   const args = readStubArgs(sandbox);
   check(status === 0, 'review exits 0 with a custom plan stem', output);
   check(!args.includes('-k'), 'review passes no ticket key for a custom plan', args.join(' '));
   check(args.includes(`${stem}-review.md`), 'review names the custom plan artifact <stem>-review.md', args.join(' '));
   check(args.includes(worktreeFor(sandbox, stem)), 'review names the worktree after the plan stem', args.join(' '));
   checkCustomPlanArtifact(sandbox, stem, stdout, output);
-  const both = runScript(sandbox, {}, '-c', stem, '-k', 'PROJ-1', 'sample');
+  const both = runScript(sandbox, {}, '-c', stem, '-k', 'PROJ-1', '-r', 'sample');
   check(both.status !== 0 && both.output.includes('not both'), 'review rejects -c together with -k', both.output);
   checkReposFolderIntact(sandbox, 'after a rejected -c with -k');
 };
@@ -297,7 +297,7 @@ const checkOutputOverwriteRun = (sandbox: Sandbox): void => {
   const target = path.join(reviewArtifactsFor(sandbox, BRANCH_NAME), 'custom.md');
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, 'older review\n');
-  const { status, stdout, output } = runScript(sandbox, {}, '-o', 'custom.md', 'sample');
+  const { status, stdout, output } = runScript(sandbox, {}, '-o', 'custom.md', '-r', 'sample');
   check(status === 0, 'review exits 0 with -o', output);
   check(fs.readFileSync(target, 'utf-8') === 'stub review\n', 'review overwrites an earlier artifact of the same name');
   check(stdout.trim().endsWith(`review artifact: ${target}`), 'review prints the -o artifact path', output);
@@ -311,27 +311,27 @@ const checkRefusal = (sandbox: Sandbox, args: string[], expectedText: string, me
 };
 
 const checkRefusals = (sandbox: Sandbox): void => {
-  checkRefusal(sandbox, ['-b', 'nope', 'sample'], 'not found', 'review refuses an unknown source branch');
-  checkRefusal(sandbox, ['-b', BRANCH, 'sample'], 'source branch', 'review refuses when the branch is its own source');
+  checkRefusal(sandbox, ['-b', 'nope', '-r', 'sample'], 'not found', 'review refuses an unknown source branch');
+  checkRefusal(sandbox, ['-b', BRANCH, '-r', 'sample'], 'source branch', 'review refuses when the branch is its own source');
 };
 
 const checkCheckoutRefusals = (sandbox: Sandbox): void => {
   git(sandbox.repo, 'checkout', '-q', '-b', 'empty', 'develop');
-  checkRefusal(sandbox, ['sample'], 'no changes', 'review refuses a branch with no changes');
+  checkRefusal(sandbox, ['-r', 'sample'], 'no changes', 'review refuses a branch with no changes');
   check(!fs.existsSync(worktreeFor(sandbox, 'empty')), 'review removes the worktree after refusing');
   git(sandbox.repo, 'checkout', '-q', '--detach');
-  checkRefusal(sandbox, ['sample'], 'detached', 'review refuses a detached HEAD');
+  checkRefusal(sandbox, ['-r', 'sample'], 'detached', 'review refuses a detached HEAD');
   git(sandbox.repo, 'checkout', '-q', BRANCH);
 };
 
 const checkAbsoluteOutputRejected = (sandbox: Sandbox): void => {
-  const { status, output } = runScript(sandbox, {}, '-o', '/tmp/review.md', 'sample');
-  check(status !== 0 && output.includes('relative'), 'review rejects an absolute -o path', output);
+  const { status, output } = runScript(sandbox, {}, '-o', '/tmp/review.md', '-r', 'sample');
+  check(status !== 0 && output.includes('plain file name'), 'review rejects an absolute -o path', output);
   checkReposFolderIntact(sandbox, 'after an absolute -o refusal');
 };
 
 const checkFailedReviewCleansUp = (sandbox: Sandbox): void => {
-  const { status, output } = runScript(sandbox, { WF_STUB_FAIL: '1' }, 'sample');
+  const { status, output } = runScript(sandbox, { WF_STUB_FAIL: '1' }, '-r', 'sample');
   check(status !== 0 && output.includes('wf issue:review failed'), 'review fails when wf issue:review fails', output);
   check(!fs.existsSync(worktreeFor(sandbox, BRANCH_NAME)), 'review removes the worktree when wf issue:review fails');
   check(
@@ -386,7 +386,7 @@ const checkCriteriaNotForwarded = (sandbox: Sandbox, lastLine: string, output: s
 
 const checkCriteriaCopied = (sandbox: Sandbox): void => {
   seedCriteria(sandbox);
-  const { status, stdout, output } = runScript(sandbox, {}, 'sample');
+  const { status, stdout, output } = runScript(sandbox, {}, '-r', 'sample');
   const lastLine = stdout.trim().split('\n').at(-1) ?? '';
   check(status === 0, 'review exits 0 when criteria files exist', output);
   checkCriteriaListed(sandbox, output);
