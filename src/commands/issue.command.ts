@@ -148,7 +148,7 @@ interface IssueOptions {
   autoPilot?: boolean;
   branch?: boolean;
   branchNamePattern?: string;
-  fidelityConcurrency?: number;
+  concurrency?: number;
   customPlan?: string;
   dryRun?: boolean;
   force?: boolean;
@@ -393,11 +393,11 @@ export class IssueCommand extends CommandRunner {
   }
 
   @Option({
-    flags: '--fidelity-concurrency <n>',
-    description: 'Override stages.implement.planStepVerification.fidelityConcurrency (max parallel spec-fidelity AI calls, default 2) for this run',
+    flags: '--concurrency <n>',
+    description: 'Override stages.implement.planStepVerification.concurrency (max parallel spec-fidelity AI calls, default 2) for this run',
   })
-  parseFidelityConcurrency(val: string): number {
-    return parsePositiveIntegerFlag('--fidelity-concurrency', val);
+  parseConcurrency(val: string): number {
+    return parsePositiveIntegerFlag('--concurrency', val);
   }
 
   @Option({
@@ -1856,7 +1856,7 @@ export class IssueCommand extends CommandRunner {
       silent: options.silent, noBranch: options.noBranch, stayOnCurrentBranch: options.stayOnCurrentBranch,
       branchNamePattern: options.branchNamePattern, skipInstall: options.skipInstall,
       isNewRepo: planArtifact?.plan.newRepositories?.includes(repo ?? '') ?? false,
-      figma: options?.figma, fidelityConcurrency: options.fidelityConcurrency, ...designConformanceOption(options),
+      figma: options?.figma, concurrency: options.concurrency, ...designConformanceOption(options),
       autopilot: this.resolveIssueAutopilot(options),
       ...sessionContext,
     };

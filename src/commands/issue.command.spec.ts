@@ -3184,29 +3184,29 @@ describe('IssueCommand', () => {
     });
   });
 
-  describe('parseFidelityConcurrency', () => {
+  describe('parseConcurrency', () => {
     it('returns the parsed number for a positive integer', async () => {
       const command = await buildCommand();
 
-      expect((command as any).parseFidelityConcurrency('2')).toBe(2);
+      expect((command as any).parseConcurrency('2')).toBe(2);
     });
 
     it('throws a ValidationError for zero', async () => {
       const command = await buildCommand();
 
-      expect(() => (command as any).parseFidelityConcurrency('0')).toThrow(ValidationError);
+      expect(() => (command as any).parseConcurrency('0')).toThrow(ValidationError);
     });
   });
 
-  describe('buildImplementerOptions fidelityConcurrency', () => {
-    it('maps fidelityConcurrency from the issue options', async () => {
+  describe('buildImplementerOptions concurrency', () => {
+    it('maps concurrency from the issue options', async () => {
       const command = await buildCommand();
 
       const opts = (command as any).buildImplementerOptions(
-        'repo', ['repo'], { tracker: 'jira', fidelityConcurrency: 3 }, false, {},
+        'repo', ['repo'], { tracker: 'jira', concurrency: 3 }, false, {},
       );
 
-      expect(opts).toHaveProperty('fidelityConcurrency', 3);
+      expect(opts).toHaveProperty('concurrency', 3);
     });
   });
 

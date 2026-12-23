@@ -158,7 +158,7 @@ export const implementerOptionsSchema = z.object({
   /** Skip post-pull dependency install (use when node_modules is known-clean). */
   skipInstall: z.boolean().optional(),
   designConformanceRequested: z.boolean().optional(),
-  fidelityConcurrency: z.number().int().min(1).optional(),
+  concurrency: z.number().int().min(1).optional(),
   onRecords: z.custom<RecordsCallback>().optional(),
   autopilot: autopilotSchema.optional(),
 });

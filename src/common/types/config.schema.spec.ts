@@ -139,12 +139,12 @@ describe('wfImplementStageConfigSchema planStepVerification', () => {
     ).toThrow();
   });
 
-  it('accepts planStepVerification with fidelityConcurrency: 2', () => {
-    expect(wfPlanStepVerificationConfigSchema.safeParse({ fidelityConcurrency: 2 }).success).toBe(true);
+  it('accepts planStepVerification with concurrency: 2', () => {
+    expect(wfPlanStepVerificationConfigSchema.safeParse({ concurrency: 2 }).success).toBe(true);
   });
 
-  it.each([0, 1.5, '2'])('rejects planStepVerification with fidelityConcurrency: %p', value => {
-    expect(wfPlanStepVerificationConfigSchema.safeParse({ fidelityConcurrency: value }).success).toBe(false);
+  it.each([0, 1.5, '2'])('rejects planStepVerification with concurrency: %p', value => {
+    expect(wfPlanStepVerificationConfigSchema.safeParse({ concurrency: value }).success).toBe(false);
   });
 
   it('accepts push and pull verification modes', () => {

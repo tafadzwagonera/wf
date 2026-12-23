@@ -267,20 +267,20 @@ Commands:
                          stages.implement.planStepVerification.enabled to false
                          to turn it off, and it skips itself with a log line
                          when there are no changes, no assessed steps, a new
-                         repo, or a low-complexity plan.
-                         When it runs, a post-implementation AI auditor re-reads
-                         the diff and scores each plan step as done,
-                         partially-done, not-done, not-applicable, or
-                         unverifiable. Terminal done, not-applicable, and
-                         unverifiable verdicts are sticky and never reassessed;
-                         only pending steps receive another fidelity pre-pass
-                         and fix round. A finding that survives one targeted fix
-                         round is suppressed with a WARN log and summary count.
-                         Each assessor prompt renders its example response from
-                         the real [Plan step N] indices being assessed and tells
-                         the model never to renumber from 0; a reply with an
-                         index outside the assessed set, or none of the expected
-                         indices, fails the attempt (logged as
+                         repo, or a low-complexity plan. When it runs, a
+                         post-implementation AI auditor re-reads the diff and
+                         scores each plan step as done, partially-done,
+                         not-done, not-applicable, or unverifiable. Terminal
+                         done, not-applicable, and unverifiable verdicts are
+                         sticky and never reassessed; only pending steps receive
+                         another fidelity pre-pass and fix round. A finding that
+                         survives one targeted fix round is suppressed with a
+                         WARN log and summary count. Each assessor prompt
+                         renders its example response from the real [Plan step
+                         N] indices being assessed and tells the model never to
+                         renumber from 0; a reply with an index outside the
+                         assessed set, or none of the expected indices, fails
+                         the attempt (logged as
                          `step-verify.assess.attempt-failed`) and is retried
                          once instead of being filled in as not-done, while a
                          single omitted index still falls back to not-done.
@@ -364,17 +364,16 @@ Commands:
                          deviations — regex patterns, required parameters, exact
                          threshold values, and string literals — against the
                          diff, using one AI call per assessed step, up to
-                         planStepVerification.fidelityConcurrency (default 2) in
-                         parallel (override with --fidelity-concurrency). The
-                         fidelity pre-pass uses the same
-                         planStepVerification.provider, .model, and .backend
-                         overrides as the step assessor; an unset provider falls
-                         back to the implement provider only when `.model` is
-                         set, and an unset backend follows the nested-block
-                         rule: the implement backend, or for a different
-                         provider its `ai[].backend`, else the stage default;
-                         set `backend: 'standard'` to call the provider API
-                         directly. Steps with confirmed concrete mismatches
+                         planStepVerification.concurrency (default 2) in
+                         parallel (override with --concurrency). The fidelity
+                         pre-pass uses the same planStepVerification.provider,
+                         .model, and .backend overrides as the step assessor; an
+                         unset provider falls back to the implement provider
+                         only when `.model` is set, and an unset backend follows
+                         the nested-block rule: the implement backend, or for a
+                         different provider its `ai[].backend`, else the stage
+                         default; set `backend: 'standard'` to call the provider
+                         API directly. Steps with confirmed concrete mismatches
                          receive a [SPEC FIDELITY ERRORS] annotation that causes
                          the step assessor to score them partially-done and
                          enter a fix round even when the code looks

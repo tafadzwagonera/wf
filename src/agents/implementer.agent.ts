@@ -1081,7 +1081,7 @@ export class ImplementerAgent {
   private resolveFidelityConcurrency(
     options: ImplementerOptions, cfg: WfPlanStepVerificationConfig | undefined,
   ): number {
-    return options.fidelityConcurrency ?? cfg?.fidelityConcurrency ?? DEFAULT_FIDELITY_CONCURRENCY;
+    return options.concurrency ?? cfg?.concurrency ?? DEFAULT_FIDELITY_CONCURRENCY;
   }
 
   private createFidelityRefresher(

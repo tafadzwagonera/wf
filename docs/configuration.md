@@ -190,7 +190,7 @@ On the Anthropic agent (SDK) backend, the plan stage keeps reading for late sub-
 
 ## Plan Step Verification
 
-`stages.implement` accepts `planStepVerification?: { enabled?: boolean; stallWindow?: number; fidelityConcurrency?: number; mode?: 'push' | 'pull'; provider?: WfAiProviderName; model?: string; backend?: 'agent' | 'cli' | 'standard' }`.
+`stages.implement` accepts `planStepVerification?: { enabled?: boolean; stallWindow?: number; concurrency?: number; mode?: 'push' | 'pull'; provider?: WfAiProviderName; model?: string; backend?: 'agent' | 'cli' | 'standard' }`.
 
 **Turning it on or off.** It runs by default. Set `enabled` to `false` to turn it off. Unset and `true` both run it. It skips itself with a log line when there are no changes, no assessed steps, a new repo, or a low-complexity plan.
 
@@ -199,7 +199,7 @@ On the Anthropic agent (SDK) backend, the plan stage keeps reading for late sub-
 - Only pending steps get another spec-fidelity pre-pass and fix round.
 - `stallWindow` (default: 3) stops the loop when the number of pending steps stops going down.
 - The loop also stops when two assessed rounds in a row report identical findings; a failed audit round is not counted, so the rounds on either side of it are compared. Each audit round after a fix round sees the implementer's final reply from that round (up to 4000 characters), and must refute each claim with a reason and an inspected file or mark the step done. If that audit round fails, its retry sees the same reply.
-- `fidelityConcurrency` (default: 2) caps how many spec-fidelity AI calls run in parallel; `--fidelity-concurrency` overrides it.
+- `concurrency` (default: 2) caps how many spec-fidelity AI calls run in parallel; `--concurrency` overrides it.
 - Assessed and completed events include `unverifiable` counts.
 
 **Push or pull mode.** `mode` picks how the auditor gets its evidence. When it is left out, `wf` chooses:
@@ -411,7 +411,7 @@ export default defineConfig({
       },
       planStepVerification: {
         enabled: true,
-        fidelityConcurrency: 2,
+        concurrency: 2,
         provider: 'openai',
         model: 'gpt-5.6-terra',
         backend: 'cli',
@@ -676,7 +676,7 @@ stages:
       policyFile: verification.policy.json
     planStepVerification:
       enabled: true
-      fidelityConcurrency: 2
+      concurrency: 2
       provider: openai
       model: gpt-5.6-terra
       backend: cli

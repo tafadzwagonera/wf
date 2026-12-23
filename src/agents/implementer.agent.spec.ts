@@ -5766,8 +5766,8 @@ describe('ImplementerAgent', () => {
     });
 
     it.each([
-      ['uses --fidelity-concurrency over config', { fidelityConcurrency: 4 }, { fidelityConcurrency: 3 }, 4],
-      ['uses config fidelityConcurrency over the default', {}, { fidelityConcurrency: 3 }, 3],
+      ['uses --concurrency over config', { concurrency: 4 }, { concurrency: 3 }, 4],
+      ['uses config concurrency over the default', {}, { concurrency: 3 }, 3],
     ])('%s', async (_name, extraOptions, cfg, expected) => {
       setupWithChanges();
       (configService.get as jest.Mock).mockImplementation((key: string, fallback?: unknown) => {

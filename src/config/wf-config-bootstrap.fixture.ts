@@ -194,7 +194,7 @@ const stageExtraCases: FieldCase[] = [
   stageExtra('implement', 'planStepVerification.provider', 'anthropic'),
   stageExtra('implement', 'planStepVerification.model', 'claude-verify-sentinel'),
   stageExtra('implement', 'planStepVerification.backend', 'standard'),
-  stageExtra('implement', 'planStepVerification.fidelityConcurrency', 3),
+  stageExtra('implement', 'planStepVerification.concurrency', 3),
   stageExtra('implement', 'styleCheck.enabled', true),
   stageExtra('implement', 'styleCheck.maxFunctionLines', 60),
   stageExtra('implement', 'designConformance.enabled', true),
