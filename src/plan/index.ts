@@ -30,3 +30,4 @@ export {
 } from './risk-evidence-delegation';
 export { PlanStageService } from './plan-stage.service';
 export { PlannerAgent } from './planner.agent';
+export { IssuePlanCommand } from './issue-plan.command';

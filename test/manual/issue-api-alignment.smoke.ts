@@ -26,7 +26,7 @@ import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { IssueCommand } from '../../src/commands/issue.command';
-import { IssuePlanCommand } from '../../src/commands/issue-plan.command';
+import { IssuePlanCommand } from '../../src/plan';
 import { createReporter, summarise } from './support/reporter';
 import { seedPlanArtifact } from './support/plan-artifact-seed';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';

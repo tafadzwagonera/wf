@@ -30,7 +30,7 @@ import { resolveUiDesignScreenshots } from '../common/utils/resolve-ui-design-sc
 import { assertReposResolvable, resolveRepoBasePath, toRepoBasenames } from '../agents/utils';
 import { resolveArtifactDir, resolveCustomArtifactDir } from '../common/utils/wf-paths';
 import { resolveCustomSourcePath } from '../common/utils/custom-source';
-import { parseReposOption } from './utils/repos-option';
+import { parseReposOption } from '../commands/utils/repos-option';
 import {
   isStructuredFormat, parsePlanDetectKinds, resolveSavedDetectPath, runPlanDetection, validateDetectOutputOptions,
   writeDetectFile,
@@ -40,7 +40,8 @@ import { FetchStageService } from '../workflows/stages/fetch-stage.service';
 import { ensureWfHome } from '../common/utils/ensure-wf-home';
 import { detectTestInfra } from '../common/utils/detect-test-infra';
 import type { TestInfraContext, NodeInfra, PlanCorrelationResult } from '../common/types/detection.schema';
-import { PlanStageService, reportPlanQualityViolations, validatePlanQuality } from '../plan';
+import { PlanStageService } from './plan-stage.service';
+import { reportPlanQualityViolations, validatePlanQuality } from './plan-quality';
 import { detectRepoConventions, type PackageManager } from '../common/utils/detect-repo-conventions';
 import { parseRunnerInvocation } from '../common/utils/verification-commands';
 import { formatPlanCorrelationReport, gatherPlanCorrelation } from '../common/utils/detect-prior-plans';

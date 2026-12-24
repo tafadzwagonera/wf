@@ -3,7 +3,7 @@ import { ConfigCommand, ConfigGetCommand, ConfigSetCommand, ConfigListCommand } 
 import { ConfigCleanCommand } from './config-clean.command';
 import { IssueCreateCommand } from './issue-create.command';
 import { IssueFetchCommand } from './issue-fetch.command';
-import { IssuePlanCommand } from './issue-plan.command';
+import { IssuePlanCommand } from '../plan';
 import { IssueImplementCommand } from './issue-implement.command';
 import { IssueCommand } from './issue.command';
 import { IssueGenerateCommand } from './issue-generate.command';

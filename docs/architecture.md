@@ -41,7 +41,6 @@ wf/
 │   ├── commands/                  # CLI command handlers (one per issue:* stage)
 │   │   ├── issue.command.ts       #   orchestrator: chains fetch → plan → implement → review → commit
 │   │   ├── issue-fetch.command.ts
-│   │   ├── issue-plan.command.ts
 │   │   ├── issue-implement.command.ts
 │   │   ├── issue-commit.command.ts
 │   │   ├── issue-create.command.ts
@@ -97,6 +96,8 @@ wf/
 │   │       └── writing-plans/
 │   ├── plan/                      # Plan domain (planner agent, plan quality, risk evidence) behind the index.ts barrel
 │   │   ├── index.ts               #   public entry; other folders import plan code from here, except the leaf imports listed under Plan domain layout
+│   │   ├── issue-plan.command.ts  #   issue:plan CLI command
+│   │   ├── issue-plan-detect.ts   #   repo convention and prior-plan detection for issue:plan
 │   │   ├── planner.agent.ts       #   generates implementation plans via AI
 │   │   └── risk-evidence-delegation.ts
 │   │
@@ -124,7 +125,7 @@ wf/
 - **Config resolution.** `wf` resolves config from the target repository when `--repos` is supplied, not from the caller's cwd. This lets a single wf installation manage many repositories with different settings.
 - **Review sonar gating.** `stages.review.sonar` defaults to disabled when omitted. Set it to `true` to enable the SonarQube CLI during review; requires `sonar` on PATH and an authenticated `sonar auth status`. Findings are reported and review continues; a missing CLI or auth/project misconfiguration skips review for the affected target or repository with a warning, without aborting the rest of the run. Pass `--sonar` to force it on for a single review run, or `--sonar-only` to run the scan by itself for local repositories and exit before AI review.
 - **Review domain layout.** The review domain lives in `src/review/` behind the `src/review/index.ts` barrel; `src/common/types/review.schema.ts`, `src/common/utils/review-verification.types.ts` and `src/common/utils/resolve-review-summary.ts` stay in `src/common` because `src/integrations` (which may not import `**/review/**`) and other `src/common` files import them, and `src/common/preview/*` is dry-run preview, not review. `verify-review-evidence.ts` lives in `src/common/utils`. Common cannot import review, agents, commands, or workflows.
-- **Plan domain layout.** The plan domain lives in `src/plan/` behind the `src/plan/index.ts` barrel; `src/common/utils/planned-paths.ts` stays in `src/common` because `estimate-plan-complexity.ts` imports it, and plan step verification stays in `src/agents` until it no longer depends on implement code; `plan-stage.service.ts` lives in `src/plan/` and is exported from the barrel; it and `planner.agent.ts` import plan siblings by leaf path, not through the barrel; `src/review/review-stage.service.ts` and `src/agents/interfaces.ts` import plan leaf files instead of the barrel, because the barrel loads `planner.agent.ts` and `plan-stage.service.ts`, and an ESLint `no-restricted-imports` block enforces this.
+- **Plan domain layout.** The plan domain lives in `src/plan/` behind the `src/plan/index.ts` barrel; `src/common/utils/planned-paths.ts` stays in `src/common` because `estimate-plan-complexity.ts` imports it, and plan step verification stays in `src/agents` until it no longer depends on implement code; `plan-stage.service.ts` lives in `src/plan/` and is exported from the barrel; it and `planner.agent.ts` import plan siblings by leaf path, not through the barrel; `src/review/review-stage.service.ts` and `src/agents/interfaces.ts` import plan leaf files instead of the barrel, because the barrel loads `planner.agent.ts` and `plan-stage.service.ts`, and an ESLint `no-restricted-imports` block enforces this; `issue-plan.command.ts` and `issue-plan-detect.ts` live in `src/plan/`, the command is exported from the barrel, and it imports plan siblings by leaf path, enforced by the same ESLint block.
 - **Code-run investigation.** With `stages.implement.delegation: 'code'`, wf runs an identify → investigate → synthesize flow itself: one call turns the work into claims, one investigator call per claim returns an evidence-checked report, and the stage consumes the reports. The flow lives in `src/investigation/`: `investigation.service.ts` (the service), `profiles/` (one profile per stage), and `investigation.defaults.ts` (concurrency and limits). Only the implement stage consumes it today, as an assumption pre-check before the first phase; for plan and review, `code` only turns off model sub-agents.
 - **Session continuity.** `--session-id` enables conversation resumption across invocations. For `wf issue`, it also restores saved workflow metadata so `wf issue --session-id <uuid>` can resume without restating source flags. See [Session Continuity](session-continuity.md).
 
@@ -253,4 +254,4 @@ The following surfaces currently follow these rules or intentionally document th
 | `issue:generate` local sources | Variant — artifact directory first, then live checkout | `issue-generate.command.ts:871,977` |
 | `issue:commit --source` | Yes — probes the tracker directory first, then the custom directory; first existing review artifact wins | `issue-commit.command.ts:288-303` |
 | `--criteria` / `--replace-criteria` | Yes — resolved through the custom-source rules | `src/review/issue-review.command.ts:143-156,1060,1114`; `custom-source.ts:27-36` |
-| `--ui-design-screenshots` | Yes in no-arg mode — scans `~/.wf/<repo>/<ticketKey>/`; explicit paths remain repo-relative by design | `resolve-ui-design-screenshots.ts:7-18,42-47`; call sites `issue.command.ts:1254`, `issue-plan.command.ts:493` |
+| `--ui-design-screenshots` | Yes in no-arg mode — scans `~/.wf/<repo>/<ticketKey>/`; explicit paths remain repo-relative by design | `resolve-ui-design-screenshots.ts:7-18,42-47`; call sites `issue.command.ts:1254`, `issue-plan.command.ts:656` |

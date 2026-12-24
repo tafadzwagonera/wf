@@ -108,7 +108,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/review/review-stage.service.ts', 'src/agents/interfaces.ts'],
+    files: ['src/review/review-stage.service.ts', 'src/agents/interfaces.ts', 'src/plan/issue-plan.command.ts'],
     rules: {
       'no-restricted-imports': ['error', {
         paths: [{

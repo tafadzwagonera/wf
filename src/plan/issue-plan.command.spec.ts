@@ -46,7 +46,7 @@ import { LoggerService } from '../common/logger/logger.service';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
 import { FetchStageService } from '../workflows/stages/fetch-stage.service';
-import { PlanStageService } from '../plan';
+import { PlanStageService } from './plan-stage.service';
 import { hashPlanArtifactSources } from '../common/utils/plan-artifact';
 import * as priorPlansModule from '../common/utils/detect-prior-plans';
 import * as conventionsModule from '../common/utils/detect-repo-conventions';
@@ -1167,7 +1167,7 @@ describe('IssuePlanCommand', () => {
       },
     };
 
-    const { validatePlanQuality } = require('../plan');
+    const { validatePlanQuality } = require('./plan-quality');
     const violations = validatePlanQuality({ plan: generatedPlan as any });
     const verificationAllowlistViolation = violations.find(v => v.ruleId === 'verification-allowlist');
     const expectedRiskDescription = `[plan-quality] [${verificationAllowlistViolation?.ruleId}] ${verificationAllowlistViolation?.message}`;
