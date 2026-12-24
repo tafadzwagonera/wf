@@ -466,6 +466,64 @@ describe('AnthropicAgentAdapter', () => {
     });
   });
 
+  describe('stage time limits in generateAndVerify', () => {
+    const makeHangingQuery = () => jest.fn().mockImplementation(() => Object.assign(
+      (async function* () {
+        yield* [];
+        await new Promise<void>(() => undefined);
+      })(),
+      { close: jest.fn(), interrupt: jest.fn() },
+    ));
+
+    it('stops an implement run that outlives stages.implement.wallClockMs and aborts the SDK query', async () => {
+      const mockQuery = makeHangingQuery();
+      mockSdkModule({ query: mockQuery } as never);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const adapter = await createAdapter({ 'stages.implement.wallClockMs': 50, 'stages.implement.inactivityMs': 0 });
+
+      await expect(adapter.generateAndVerify(makeParams())).rejects.toMatchObject({
+        category: 'stall', details: expect.objectContaining({ subtype: 'timeout' }),
+      });
+
+      expect(mockQuery.mock.calls[0][0].options.abortController.signal.aborted).toBe(true);
+    });
+
+    it('stops an implement run that stays silent past stages.implement.inactivityMs', async () => {
+      mockSdkModule({ query: makeHangingQuery() } as never);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const adapter = await createAdapter({ 'stages.implement.wallClockMs': 0, 'stages.implement.inactivityMs': 50 });
+
+      await expect(adapter.generateAndVerify(makeParams())).rejects.toMatchObject({
+        category: 'stall', details: expect.objectContaining({ subtype: 'inactivity_timeout' }),
+      });
+    });
+
+    it('gives each continuation pass a fresh implement wall clock', async () => {
+      const repoDir = createManagedTempDir('claude-pass-clock');
+      const mockQuery = jest.fn().mockImplementation(() => Object.assign(
+        (async function* () {
+          await new Promise<void>(resolve => setTimeout(resolve, 300));
+          yield makeResultSuccess();
+        })(),
+        { close: jest.fn(), interrupt: jest.fn() },
+      ));
+      mockSdkModule({ query: mockQuery } as never);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const adapter = await createAdapter({ 'stages.implement.wallClockMs': 500, 'stages.implement.inactivityMs': 0 });
+
+      await expect(adapter.generateAndVerify({
+        ...makeParams(repoDir),
+        repoFiles: ['primary/src/foo.ts'],
+        trackedFilePaths: ['primary/src/foo.ts'],
+      })).resolves.toBeDefined();
+
+      expect(mockQuery.mock.calls.length).toBeGreaterThanOrEqual(2);
+      for (const call of mockQuery.mock.calls) {
+        expect(call[0].options.abortController.signal.aborted).toBe(false);
+      }
+    });
+  });
+
   describe('stale resume fallback in generateAndVerify', () => {
     it('retries the initial session without resume when the saved session is stale', async () => {
       const mockQuery = jest.fn()
@@ -738,16 +796,19 @@ describe('AnthropicAgentAdapter', () => {
         };
       };
       const settings = options.settings as { claudeMdExcludes: string[] };
-      const canUseTool = options.canUseTool as (
-        toolName: string,
-        input: Record<string, unknown>,
-        context: Record<string, unknown>
-      ) => Promise<Record<string, unknown>>;
+      const hooks = options.hooks as {
+        PreToolUse: {
+          hooks: ((input: unknown, toolUseId: string, context: { signal: AbortSignal }) => Promise<unknown>)[];
+        }[];
+      };
+      const bashHook = hooks.PreToolUse[0].hooks[0];
       const mockLog = jest.spyOn(console, 'log').mockImplementation(() => {});
 
       expect(options.cwd).toBe('/repo/primary');
       expect(options.model).toBe('claude-sonnet-5-5');
-      expect(options.permissionMode).toBe('acceptEdits');
+      expect(options.canUseTool).toBeUndefined();
+      expect(options.permissionMode).toBe('bypassPermissions');
+      expect(options.allowDangerouslySkipPermissions).toBe(true);
       expect(options.agentProgressSummaries).toBe(true);
       expect(options.tools).toEqual(
         expect.arrayContaining(['Read', 'Write', 'Edit', 'Bash', 'Glob', 'Grep', 'TodoWrite', 'Task', 'Agent'])
@@ -773,15 +834,16 @@ describe('AnthropicAgentAdapter', () => {
       expect(sandbox.filesystem.allowWrite).toEqual(['/repo/primary']);
 
       try {
+        const signal = new AbortController().signal;
         await expect(
-          canUseTool('Bash', { command: 'npm test' }, { signal: new AbortController().signal, toolUseID: 'tool-1' })
-        ).resolves.toMatchObject({ behavior: 'allow' });
+          bashHook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'npm test' }, tool_use_id: 'tool-1' }, 'tool-1', { signal })
+        ).resolves.toEqual({});
 
         await expect(
-          canUseTool('Bash', { command: 'rm -rf /' }, { signal: new AbortController().signal, toolUseID: 'tool-2' })
+          bashHook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, tool_use_id: 'tool-2' }, 'tool-2', { signal })
         ).resolves.toMatchObject({
-          behavior: 'deny',
-          interrupt: true,
+          continue: false,
+          hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny' },
         });
       } finally {
         expect(mockLog.mock.calls.some(([message]) => String(message).includes('Verification running: npm test'))).toBe(
@@ -799,6 +861,47 @@ describe('AnthropicAgentAdapter', () => {
         close: jest.Mock;
       };
       expect(firstSession.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('denies unallowed Bash commands through a PreToolUse hook', async () => {
+      const mockQuery = jest.fn().mockImplementation(() => makeSdkSession([makeResultSuccess()]));
+      mockSdkModule({ query: mockQuery } as never);
+      const mockHookPresenter = {
+        agentLine: jest.fn(), accent: jest.fn(), section: jest.fn(), note: jest.fn(),
+        progress: jest.fn(), printValue: jest.fn(), blank: jest.fn(), outcome: jest.fn(),
+      };
+
+      const adapter = new AnthropicAgentAdapter(makeConfigService(), mockHookPresenter as unknown as CliPresenter);
+      await adapter.generateAndVerify(
+        makeParams('/repo/primary', [
+          { id: 'v1', name: 'build', command: 'npm test', policy: 'enforced', aliases: [] },
+        ])
+      );
+
+      type HookMatcher = {
+        matcher: string;
+        hooks: ((input: Record<string, unknown>, id: string, ctx: { signal: AbortSignal }) => Promise<unknown>)[];
+      };
+      const options = mockQuery.mock.calls[0][0].options as { hooks: { PreToolUse: HookMatcher[] } };
+      const preToolUse = options.hooks.PreToolUse[0];
+      const ctx = { signal: new AbortController().signal };
+      const bashInput = (command: string) => ({
+        hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'tool-1', tool_input: { command },
+      });
+
+      expect(preToolUse.matcher).toBe('Bash');
+      await expect(preToolUse.hooks[0](bashInput('rm -rf /'), 'tool-1', ctx)).resolves.toMatchObject({
+        continue: false,
+        stopReason: expect.stringContaining('not in the verification whitelist'),
+        hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny' },
+      });
+      const allowed = await preToolUse.hooks[0](bashInput('npm test'), 'tool-2', ctx);
+      expect(allowed).not.toHaveProperty('hookSpecificOutput');
+      expect(allowed).not.toHaveProperty('continue');
+      expect(mockHookPresenter.agentLine).toHaveBeenCalled();
+      const printed = mockHookPresenter.agentLine.mock.calls.map(call => call.slice(0, 2));
+      expect(printed).toContainEqual(['claude-agent-sdk', 'Verification denied: rm -rf /']);
+      expect(printed).toContainEqual(['claude-agent-sdk', 'Verification running: npm test']);
     });
 
     it('sets autoCompactWindow in SDK settings', async () => {

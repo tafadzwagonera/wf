@@ -47,6 +47,7 @@ import {
   parseNoChangeDeclarations,
   acceptNoChangeDeclarations,
   collectPlanProblems,
+  buildAllowedCommands,
   type BuildPlanContextParams,
 } from './shared-routing';
 import {
@@ -71,7 +72,11 @@ const printLines = (lines: readonly string[], presenter: CliPresenter): void => 
 };
 
 const CLI_ADAPTER_LABEL = 'claude-cli';
-const implementTools = ['Read', 'Write', 'Edit', 'Bash', 'Glob', 'Grep', 'Skill'];
+const implementFileTools = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill'];
+const buildImplementToolPolicy = (verificationScripts: VerificationScript[]): string[] => [
+  ...implementFileTools,
+  ...[...buildAllowedCommands(verificationScripts)].map(command => `Bash(${command})`),
+];
 type ActivityState = {
   lastVerificationCommand?: string;
   verificationCommandsByToolUseId?: Map<string, string>;
@@ -172,6 +177,7 @@ type SinglePassParams = {
   totalPlanned?: number;
   taskBriefParams?: BuildPlanContextParams;
   screenshots?: UiDesignScreenshot[];
+  tools: string[];
 };
 
 type ToolBlockLogParams = {
@@ -336,6 +342,7 @@ const buildContinuationPassParams = (
   totalPlanned: p.repoFiles.filter(f => !isGlobPattern(f)).length,
   taskBriefParams: p.taskBriefParams,
   screenshots: p.uiDesignScreenshotPaths?.map(toScreenshot),
+  tools: buildImplementToolPolicy(p.verificationScripts),
 });
 
 const acceptPassDeclarations = (p: ContinuationLoopParams, resultText: string): number =>
@@ -533,8 +540,8 @@ const buildImplementCliArgs = (p: CliSessionParams) =>
     appendSystemPrompt: p.appendSystemPrompt,
     model: p.model,
     cwd: p.repoDir,
-    tools: implementTools,
-    permissionMode: 'acceptEdits',
+    tools: buildImplementToolPolicy(p.verificationScripts),
+    permissionMode: 'dontAsk',
     addDirs: p.additionalRepoDirs.length > 0 ? p.additionalRepoDirs : undefined,
     sessionId: p.options.resumeProviderSessionId,
     screenshots: p.uiDesignScreenshotPaths?.map(toScreenshot),
@@ -605,8 +612,8 @@ const buildPassCliArgs = (p: SinglePassParams, continuationPrompt: string) =>
     model: p.model,
     cwd: p.repoDir,
     sessionId: p.sessionId,
-    tools: implementTools,
-    permissionMode: 'acceptEdits',
+    tools: p.tools,
+    permissionMode: 'dontAsk',
     addDirs: p.additionalRepoDirs.length > 0 ? p.additionalRepoDirs : undefined,
     screenshots: p.screenshots,
   });
@@ -629,7 +636,7 @@ type VerificationPass = Pick<VerificationFixState, 'outcomes' | 'codeFailures' |
 
 /**
  * Claude CLI headless mode (`claude -p`) implementer backend.
- * Spawns the Claude CLI as a subprocess with `--permission-mode acceptEdits`
+ * Spawns the Claude CLI as a subprocess with `--permission-mode dontAsk` and a verification-only Bash allowlist
  * and streams NDJSON progress messages.
  */
 @Injectable()
@@ -779,6 +786,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
       appendSystemPrompt: undefined, model: p.model,
       repoDir: p.repoDir, additionalRepoDirs: p.additionalRepoDirs,
       touchedFiles: p.touchedFiles, activityState: p.activityState,
+      tools: buildImplementToolPolicy(p.verificationScripts),
     });
     collectPlanProblems(p.activityState.planProblems, result.resultText, {
       stepCount: p.planStepCount, present: line => this.presenter.printValue(line),

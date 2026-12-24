@@ -1,3 +1,4 @@
+import { ASSESSMENT_EXHAUSTED_PREFIX } from '../../common/constant';
 import { ExecutionError } from '../../common/errors/app.error';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { getEnforcedFailures } from '../../integrations/ai/adapters/verification-report';
@@ -17,6 +18,15 @@ const listUnfinishedSteps = (result: ImplementationResult): string[] => {
   return [];
 };
 
+const listUnverifiedSteps = (result: ImplementationResult): string[] => {
+  const unverified = result.stepVerification?.assessments.filter(
+    assessment => assessment.status === 'unverifiable' && assessment.missing?.startsWith(ASSESSMENT_EXHAUSTED_PREFIX),
+  ) ?? [];
+  if (unverified.length === 0) return [];
+  const steps = unverified.map(assessment => `step ${assessment.index + 1}: ${assessment.missing}`).join('; ');
+  return [`Implementation unverified: ${steps}`];
+};
+
 const listIncompleteChecks = (result: ImplementationResult): string[] => {
   const finalOutcomes = [...new Map(result.verificationOutcomes.map(outcome => [outcome.id, outcome])).values()];
   const failures = getEnforcedFailures(finalOutcomes);
@@ -26,7 +36,9 @@ const listIncompleteChecks = (result: ImplementationResult): string[] => {
 };
 
 const listIncompleteWork = (result: ImplementerResult | undefined): string[] =>
-  result?.type === 'implementation' ? [...listUnfinishedSteps(result), ...listIncompleteChecks(result)] : [];
+  result?.type === 'implementation'
+    ? [...listUnfinishedSteps(result), ...listUnverifiedSteps(result), ...listIncompleteChecks(result)]
+    : [];
 
 type CompletionGuardOptions = {
   result: ImplementerResult | undefined;

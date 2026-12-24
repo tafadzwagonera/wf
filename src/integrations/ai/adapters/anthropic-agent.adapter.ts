@@ -7,11 +7,14 @@ import { planStepDescriptions } from '../../../common/utils/plan-steps';
 import type { PlanProblem, ProviderSessionIdCallback } from '../../../common/types/agent.schema';
 import {
   type CanUseTool,
+  type PermissionResult,
+  type HookCallback,
   type SDKResultMessage,
   type Settings,
   type SettingSource,
   SDKMessage
 } from '@anthropic-ai/claude-agent-sdk';
+import { raceChatTurnBounds, resolveStageTurnTimeouts, withActivity } from '../turn-bounds';
 import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 import { colors } from '../../../common/presentation/theme';
 import * as fs from 'node:fs/promises';
@@ -107,6 +110,35 @@ export const buildCanUseTool = (
     presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Verification running: ${command}`, 'accent');
     return { behavior: 'allow' };
   };
+
+const buildDenyHookOutput = (decision: Extract<PermissionResult, { behavior: 'deny' }>) => ({
+  ...(decision.interrupt && { continue: false, stopReason: decision.message }),
+  hookSpecificOutput: {
+    hookEventName: 'PreToolUse' as const,
+    permissionDecision: 'deny' as const,
+    permissionDecisionReason: decision.message,
+  },
+});
+
+export const buildBashAllowlistHook = (
+  allowedCommands: Set<string>, activityState: ActivityState, presenter: CliPresenter,
+): HookCallback => {
+  const canUseTool = buildCanUseTool(allowedCommands, activityState, presenter);
+  return async (input, _toolUseId, { signal }) => {
+    if (input.hook_event_name !== 'PreToolUse') return {};
+    const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
+    const decision = await canUseTool(
+      input.tool_name, toolInput, { signal, toolUseID: input.tool_use_id } as Parameters<CanUseTool>[2]
+    );
+    return decision?.behavior === 'deny' ? buildDenyHookOutput(decision) : {};
+  };
+};
+
+const buildBashAllowlistHooks = (
+  allowedCommands: Set<string>, activityState: ActivityState, presenter: CliPresenter,
+) => ({
+  PreToolUse: [{ matcher: 'Bash', hooks: [buildBashAllowlistHook(allowedCommands, activityState, presenter)] }],
+});
 
 const resolveRepoPath = (repoDir: string, rawPath: string): string =>
   path.isAbsolute(rawPath) ? rawPath : path.resolve(repoDir, rawPath);
@@ -430,10 +462,11 @@ export const buildSdkOptions = (params: SdkOptionsParams, presenter: CliPresente
     cwd: repoDir, model,
     tools: [...claudeCodeTools], allowedTools: [...claudeCodeTools, DELETE_FILE_TOOL_NAME],
     mcpServers: { [DELETE_FILE_SERVER_NAME]: params.deleteFileServer },
-    permissionMode: 'acceptEdits' as const, agentProgressSummaries: true,
+    permissionMode: 'bypassPermissions' as const, allowDangerouslySkipPermissions: true,
+    agentProgressSummaries: true,
+    hooks: buildBashAllowlistHooks(params.allowedCommands, params.activityState, presenter),
     settingSources: ['project'] as SettingSource[], settings: buildClaudeCodeSettings(repoDir),
     systemPrompt: buildSdkSystemPrompt(priorStageSummary, claudeContext, systemPromptBody),
-    canUseTool: buildCanUseTool(params.allowedCommands, params.activityState, presenter),
     env: { ...process.env, ANTHROPIC_API_KEY: apiKey },
     ...(isSeaRuntime() && { pathToClaudeCodeExecutable: resolveSeaClaudeExecutable() }),
     sandbox: buildSandboxConfig(repoDir, additionalRepoDirs, params.uiDesignScreenshotPaths, presenter),
@@ -923,7 +956,7 @@ const runInitialSdkSessionOnce = async (
   const session = reportSdkSessionIds(p.query({ prompt, options: sessionOptions }), p.onProviderSessionId);
   const finalResult = await runSdkSession(session, p.repoDir, p.touchedFiles, p.activityState, presenter);
   // Supplement files_persisted tracking with git-based discovery since
-  // the SDK may not emit files_persisted for all writes in acceptEdits mode.
+  // the SDK may not emit files_persisted for all writes in bypassPermissions mode.
   await discoverChangedFiles(p.repoDir, p.touchedFiles, presenter);
   if (!finalResult) throw new AiProviderError('Claude Agent SDK finished without returning a result.');
   assertPassSuccess(finalResult, 'initial session');
@@ -976,6 +1009,14 @@ const buildSdkContinuationParams = (
   initialText: successResultText(finalResult),
   taskBriefParams, conventionsSection: s.params.conventionsSection,
 });
+
+const withQueryBounds = (
+  query: SdkQueryFn, bounds: { abortController: AbortController; touch: () => void; restartClock: () => void },
+): SdkQueryFn => opts => {
+  bounds.restartClock();
+  const session = query({ ...opts, options: { ...opts.options, abortController: bounds.abortController } });
+  return Object.assign(withActivity(session, bounds.touch), { close: () => session.close() });
+};
 
 const executeAgentSession = async (s: AgentSessionParams, presenter: CliPresenter): Promise<SessionOutcome> => {
   const skillFragment = s.params.skillNames?.length
@@ -1033,11 +1074,16 @@ export class AnthropicAgentAdapter implements ImplementerBackend {
   ): Promise<{ sessionId: string; activityState: ActivityState; model: string; lastText: string }> {
     const activityState = this.buildActivityState(params);
     const { model, repoDir, sdkOptions, query, touchedFiles } = await this.prepareSession(params, activityState);
-    const { sessionId, lastText } = await executeAgentSession({
-      query, sdkOptions: sdkOptions as Record<string, unknown>,
-      params, repoDir, touchedFiles, notApplicableFiles: new Set<string>(), activityState,
-      planStepCount: params.planArtifact.plan.steps.length,
-    }, this.presenter);
+    const { sessionId, lastText } = await raceChatTurnBounds({
+      logLabel: ANTHROPIC_AGENT_LABEL,
+      turnTimeouts: resolveStageTurnTimeouts(this.configService, 'implement'),
+      run: ({ abortController, touch, restartClock }) => executeAgentSession({
+        query: withQueryBounds(query, { abortController, touch, restartClock }),
+        sdkOptions: sdkOptions as Record<string, unknown>,
+        params, repoDir, touchedFiles, notApplicableFiles: new Set<string>(), activityState,
+        planStepCount: params.planArtifact.plan.steps.length,
+      }, this.presenter),
+    });
     return { sessionId, activityState, model, lastText };
   }
 

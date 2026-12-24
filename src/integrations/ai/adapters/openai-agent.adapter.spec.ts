@@ -956,7 +956,7 @@ describe('OpenAIAgentAdapter', () => {
         expect.anything(),
         expect.objectContaining({
           stream: true,
-          maxTurns: 500,
+          maxTurns: null,
           session: expect.anything(),
         })
       );
@@ -1668,7 +1668,7 @@ describe('OpenAIAgentAdapter', () => {
       expect(logCalls.some(message => message.includes('Context compaction triggered during run'))).toBe(true);
     });
 
-    it('uses a fixed maxTurns ceiling with progress-based stall detection', async () => {
+    it('leaves the turn ceiling to the stage time limits', async () => {
       const repoDir = createManagedTempDir('openai-maxturns-ceiling');
       fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
       fs.writeFileSync(path.join(repoDir, 'src', 'foo.ts'), 'original\n');
@@ -1699,8 +1699,106 @@ describe('OpenAIAgentAdapter', () => {
 
       const mockRunnerInstance = mockRunner.mock.results[0]?.value as Record<string, unknown> & { run?: jest.Mock };
       const runCall = mockRunnerInstance.run?.mock.calls[0];
-      const runOptions = runCall?.[2] as { maxTurns: number } | undefined;
-      expect(runOptions?.maxTurns).toBe(500);
+      const runOptions = runCall?.[2] as { maxTurns: number | null } | undefined;
+      expect(runOptions?.maxTurns).toBeNull();
+    });
+
+    describe('stage time limits', () => {
+      const makeHangingRun = () => ({
+        error: undefined, finalOutput: '', currentTurn: 1,
+        async* [Symbol.asyncIterator]() {
+          yield { type: 'raw_model_stream_event', data: {} };
+          await new Promise<void>(() => undefined);
+        },
+      });
+
+      const mockRunnerWith = (run: jest.Mock) => mockRunner.mockImplementation(() => ({ run, config: {} }));
+
+      it('stops an implement run that outlives stages.implement.wallClockMs', async () => {
+        const repoDir = createManagedTempDir('openai-wall-clock');
+        const run = jest.fn(async () => makeHangingRun());
+        mockRunnerWith(run);
+        const adapter = await createAdapter({ 'stages.implement.wallClockMs': 50, 'stages.implement.inactivityMs': 0 });
+        jest.spyOn(console, 'log').mockImplementation(() => {});
+
+        await expect(adapter.generateAndVerify(makeParams(repoDir))).rejects.toMatchObject({
+          category: 'stall', details: expect.objectContaining({ subtype: 'timeout' }),
+        });
+
+        const runOptions = run.mock.calls[0] as unknown as [unknown, unknown, { signal?: AbortSignal }];
+        expect(runOptions[2].signal?.aborted).toBe(true);
+      });
+
+      it('stops an implement run that stays silent past stages.implement.inactivityMs', async () => {
+        const repoDir = createManagedTempDir('openai-inactivity');
+        mockRunnerWith(jest.fn(async () => makeHangingRun()));
+        const adapter = await createAdapter({ 'stages.implement.wallClockMs': 0, 'stages.implement.inactivityMs': 50 });
+        jest.spyOn(console, 'log').mockImplementation(() => {});
+
+        await expect(adapter.generateAndVerify(makeParams(repoDir))).rejects.toMatchObject({
+          category: 'stall', details: expect.objectContaining({ subtype: 'inactivity_timeout' }),
+        });
+      });
+
+      it('keeps an implement run alive while a silent verification command outlasts stages.implement.inactivityMs', async () => {
+        const repoDir = createManagedTempDir('openai-silent-verify');
+        mockExec.mockImplementation(
+          (
+            _command: string,
+            optionsOrCallback: unknown,
+            callbackMaybe?: (error: Error | null, result?: { stdout: string; stderr: string }) => void
+          ) => {
+            const callback = typeof optionsOrCallback === 'function' ? optionsOrCallback : callbackMaybe;
+            setTimeout(() => callback?.(null, { stdout: 'ok', stderr: '' }), 400);
+            return {} as never;
+          }
+        );
+        mockRunnerWith(jest.fn(async (agent: Record<string, unknown>) => {
+          await getTool(agent, 'verify_command').execute(
+            { command: 'npm test' },
+            { context: { repoDir, allowedVerificationCommands: new Set(['npm test']) } },
+          );
+          return makeStreamedRun([], 'Done.');
+        }));
+        const adapter = await createAdapter({ 'stages.implement.wallClockMs': 0, 'stages.implement.inactivityMs': 100 });
+        jest.spyOn(console, 'log').mockImplementation(() => {});
+
+        const result = await adapter.generateAndVerify(makeParams(repoDir, [
+          { id: 'verify', name: 'test', command: 'npm test', policy: 'enforced', aliases: [] },
+        ]));
+
+        expect(result.verificationOutcomes).toBeDefined();
+        expect(mockExec).toHaveBeenCalled();
+        expect(mockExec.mock.calls[0][0]).toBe('npm test');
+      });
+
+      it('gives each continuation pass a fresh implement wall clock', async () => {
+        const repoDir = createManagedTempDir('openai-pass-clock');
+        fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+        fs.writeFileSync(path.join(repoDir, 'src', 'foo.ts'), 'original\n');
+        const run = jest.fn(async () => ({
+          error: undefined, finalOutput: 'Done.', currentTurn: 2,
+          async* [Symbol.asyncIterator]() {
+            await new Promise<void>(resolve => setTimeout(resolve, 300));
+            yield { type: 'raw_model_stream_event', data: {} };
+          },
+        }));
+        mockRunnerWith(run);
+        const adapter = await createAdapter({ 'stages.implement.wallClockMs': 500, 'stages.implement.inactivityMs': 0 });
+        jest.spyOn(console, 'log').mockImplementation(() => {});
+
+        await expect(adapter.generateAndVerify({
+          ...makeParams(repoDir),
+          repoFiles: ['primary/src/foo.ts'],
+          trackedFilePaths: ['primary/src/foo.ts'],
+        })).resolves.toBeDefined();
+
+        expect(run.mock.calls.length).toBeGreaterThanOrEqual(2);
+        for (const call of run.mock.calls) {
+          const runOptions = call as unknown as [unknown, unknown, { signal?: AbortSignal }];
+          expect(runOptions[2].signal?.aborted).toBe(false);
+        }
+      });
     });
 
     it('includes plan steps in initial user message, not system prompt', async () => {

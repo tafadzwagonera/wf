@@ -73,7 +73,7 @@ export interface CliRunnerParams {
   sessionId?: string;
   cwd: string;
   tools?: string[];
-  permissionMode?: 'plan' | 'acceptEdits';
+  permissionMode?: 'plan' | 'acceptEdits' | 'bypassPermissions' | 'dontAsk';
   addDirs?: string[];
   env?: Record<string, string>;
   jsonSchema?: string;
@@ -240,12 +240,17 @@ export const assertClaudeCliAvailable = (): void => {
 const disallowedCliTools = ['ScheduleWakeup'];
 
 const appendToolPolicyArgs = (args: string[], allowedTools: string[] | undefined): void => {
-  if (allowedTools?.length) args.push('--allowedTools', allowedTools.join(','));
+  if (allowedTools?.length) args.push('--allowedTools', ...allowedTools);
   args.push('--disallowedTools', disallowedCliTools.join(','));
 };
 
 const appendOptionalArg = (args: string[], flag: string, value: string | undefined): void => {
   if (value) args.push(flag, value);
+};
+
+const appendPermissionModeArgs = (args: string[], permissionMode: CliRunnerParams['permissionMode']): void => {
+  appendOptionalArg(args, '--permission-mode', permissionMode);
+  if (permissionMode === 'bypassPermissions') args.push('--allow-dangerously-skip-permissions');
 };
 
 const appendAddDirs = (args: string[], dirs: string[] | undefined): void => {
@@ -270,7 +275,7 @@ const resolveNoMcpConfigPath = (): string =>
 export const buildCliArgs = (params: CliRunnerParams): string[] => {
   const args: string[] = ['-p', '--verbose', '--output-format', 'stream-json'];
   args.push('--model', params.model);
-  appendOptionalArg(args, '--permission-mode', params.permissionMode);
+  appendPermissionModeArgs(args, params.permissionMode);
   appendOptionalArg(args, '--append-system-prompt', params.appendSystemPrompt);
   appendOptionalArg(args, '--resume', params.sessionId);
   if (params.forkSession && params.sessionId) args.push('--fork-session');

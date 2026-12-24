@@ -175,13 +175,15 @@ Similarly, `review.approval: {}` is rejected; at least one of `provider`, `model
 
 ## Timeouts
 
-`stages.generate`, `stages.plan`, `stages.review`, and `stages.implement` accept two time limits for CLI backend runs:
+`stages.generate`, `stages.plan`, `stages.review`, and `stages.implement` accept two time limits on every backend (Claude CLI, Codex CLI, Anthropic Agent SDK and OpenAI Agents SDK). The SDK backends have no turn cap, so these limits are their only bound; on the implement stage they apply to each SDK pass (the first session and every continuation pass), as they apply to each CLI subprocess; the clock stops once the SDK returns its result:
 
-- **`wallClockMs`** (default: 15 minutes) is the wall-clock limit. It counts from the moment the subprocess starts, whether or not it is producing output. It fires once and cannot be reset.
-- **`inactivityMs`** (default: 2 minutes) is the quiet-time limit. It resets each time the subprocess produces output.
+- **`wallClockMs`** (default: 15 minutes on the CLI backends, 30 minutes on the SDK backends) is the wall-clock limit. It counts from the moment the subprocess or SDK pass starts, whether or not it is producing output. It fires once and cannot be reset.
+- **`inactivityMs`** (default: 2 minutes) is the quiet-time limit. It resets each time the subprocess produces output. On the OpenAI Agents SDK backend, a running verification command also counts as activity, so a slow, silent test suite is stopped only by wallClockMs.
   - For the Claude CLI backend, background status messages (`rate_limit_event`, `system/status`, `system/api_retry`, `system/compact_boundary`) do not reset the timer. Only real progress does.
   - For the Codex CLI backend, only command runs, file changes, and tool calls reset the timer. Plain chat messages do not, so an agent that only talks is still stopped on time.
 - The plan-step assessor ignores these stage values and always uses a 15 minute run limit and a 2 minute inactivity limit, on CLI and agent backends alike; on the standard adapter fallback only the 15 minute run limit applies.
+
+On the SDK backends `wallClockMs` bounds each pass, not the whole stage: every pass gets a fresh clock. The implement stage on the Anthropic agent backend can run up to 15 continuation passes, so its total time can reach 15 × `wallClockMs`. Plan-step verification fix rounds are extra passes with their own clock.
 
 A model that works for 8 minutes in total is fine: the wall-clock limit has not fired, and the quiet-time limit keeps resetting. A model that thinks silently for 2 minutes is stopped by the quiet-time limit, even if wall-clock time remains. For models with extended thinking, raise `inactivityMs` (for example `600000` for 10 minutes). Set either value to `0` to remove that limit. `wallClockMs: 0` removes the wall-clock stop. `inactivityMs: 0` removes the quiet-time stop.
 
@@ -220,7 +222,7 @@ On the Anthropic agent (SDK) backend, the plan stage keeps reading for late sub-
 The agent must list the files it inspected in `inspectedPaths`.
 - A `done` or `not-applicable` step that names a checklist file missing from `inspectedPaths` is downgraded to `unverifiable` (`step-verify.pull.coverage-gap`).
 - An empty `inspectedPaths` for a non-empty checklist fails the attempt.
-- A pull provider other than anthropic or openai ends only the verification run (`step-verify.error`), not the implement workflow.
+- A pull provider other than anthropic or openai stops the implement workflow with a configuration error; an exhausted step assessment only warns (`step-verify.unexpected`), keeps the session and pass count of any fix rounds, keeps the steps settled in earlier rounds and the real round count, lists only the steps whose assessment exhausted in a final `Implementation unverified` warning (pull coverage-gap downgrades do not trigger it), and the run continues; when auto routing chose pull and the pull assessor times out (wall-clock or inactivity limit), wf retries once in push mode (`step-verify.mode.fallback`).
 
 **Provider, model, and backend.** See [Provider, Model, and Backend Rules](#provider-model-and-backend-rules). `provider` must be `anthropic` or `openai` when `mode` is `pull`. When `backend` is `'cli'`, `provider: 'anthropic'` selects Claude CLI and `provider: 'openai'` selects Codex CLI. This is the same rule as the implement stage.
 

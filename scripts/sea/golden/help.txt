@@ -317,9 +317,16 @@ Commands:
                          downgraded to unverifiable
                          (step-verify.pull.coverage-gap), and an empty
                          inspectedPaths for a non-empty checklist fails the
-                         attempt. A pull provider outside anthropic or openai
-                         ends only the verification run (step-verify.error), not
-                         the implement workflow.
+                         attempt. A pull provider outside anthropic or openai is
+                         a configuration error and stops the implement workflow.
+                         When the step assessor cannot finish (an exhausted
+                         assessment), the implement workflow continues
+                         unverified with a terminal warning and a
+                         step-verify.unexpected WARN log and keeps the session
+                         and pass count of any fix rounds that ran. When auto
+                         routing chose pull and the pull assessor times out, wf
+                         retries once in push mode and logs
+                         step-verify.mode.fallback.
                          stages.implement.planStepVerification.provider and
                          .model override the provider and model used by the
                          assessor; provider must be anthropic or openai when
@@ -407,11 +414,10 @@ Commands:
                          at most 20 per repo, 500 characters each) and passed to
                          the review stage as a labelled data block in its
                          prior-stage context; the auditor still judges whether
-                         the alternative is sound, and verification commands
-                         remain the hard gate. Only the spec-fidelity pre-pass
-                         reads intents; the step assessor sees step text alone.
-                         The pre-pass is skipped when the diff is empty and
-                         never throws; an internal error is logged as
+                         the alternative is sound. Only the spec-fidelity
+                         pre-pass reads intents; the step assessor sees step
+                         text alone. The pre-pass is skipped when the diff is
+                         empty and never throws; an internal error is logged as
                          step-fidelity.refresh-failed and the steps fall back to
                          their plain text, so the verification loop is
                          unaffected. Ordinary review-stage chat requests remain

@@ -21,6 +21,7 @@ import {
 } from '@openai/agents';
 import type { StreamedRunResult, RunState } from '@openai/agents';
 import { OpenAIResponsesCompactionSession } from '@openai/agents-openai';
+import { raceChatTurnBounds, resolveStageTurnTimeouts } from '../turn-bounds';
 import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 import { colors } from '../../../common/presentation/theme';
 import { estimateLlmCostUsd, formatLlmCostLine } from '../llm-cost';
@@ -116,6 +117,7 @@ type VerifyCommandState = {
   changedFiles: Set<string>;
   verificationScripts: VerificationScript[];
   verificationOutcomes: VerificationOutcome[];
+  keepAlive: <T>(work: Promise<T>) => Promise<T>;
 };
 
 export type OpenAiUsageSummary = {
@@ -141,6 +143,8 @@ type StreamLoopState = {
   consecutiveRateLimitAttempts: number;
   eventsInSegment: number;
   reportResponseId: (event: unknown) => void;
+  touch: () => void;
+  restartClock: () => void;
   readonly fileChangeEvents: number;
 };
 
@@ -148,7 +152,7 @@ type StreamRunConfig = {
   runner: Runner;
   agent: Agent<OpenAiImplementerContext>;
   context: OpenAiImplementerContext;
-  maxTurns: number;
+  signal?: AbortSignal;
   compaction: OpenAIResponsesCompactionSession;
 };
 
@@ -753,7 +757,9 @@ const runVerificationCommand = async (
   presenter.agentLine(OPENAI_AGENT_LABEL, `Verification running: ${command}`, 'accent');
   const idx = vs.verificationCommandOrder.get(command) ?? -1;
   try {
-    const { stdout, stderr } = await execAsync(command, { cwd: ctx.repoDir, maxBuffer: MAX_BUFFER_IN_BYTES });
+    const { stdout, stderr } = await vs.keepAlive(
+      execAsync(command, { cwd: ctx.repoDir, maxBuffer: MAX_BUFFER_IN_BYTES }),
+    );
     return handleVerifySuccess(command, idx, stdout, stderr, vs, presenter);
   } catch (error: unknown) {
     return handleVerifyFailure(command, idx, error as ExecError, vs, presenter);
@@ -1001,6 +1007,7 @@ const drainStreamEvents = async (
   for await (const event of run) {
     loop.eventsInSegment++;
     loop.reportResponseId(event);
+    loop.touch();
     processStreamEvent(event, run, loop, presenter);
   }
 };
@@ -1013,7 +1020,8 @@ const resumeAfterRateLimit = async (
   const delayMs = parseRetryDelayMs(error);
   await new Promise(resolve => setTimeout(resolve, delayMs));
   return config.runner.run(config.agent, run.state, {
-    stream: true, context: config.context, maxTurns: config.maxTurns, session: config.compaction,
+    stream: true, context: config.context, maxTurns: null, session: config.compaction,
+    ...(config.signal && { signal: config.signal }),
   });
 };
 
@@ -1186,7 +1194,10 @@ const startContinuationRun = async (
   config.runner.run(
     config.agent,
     (state ?? prompt) as string | RunState<OpenAiImplementerContext, OaiAgent>,
-    { stream: true, context: config.context, maxTurns: config.maxTurns, session: config.compaction }
+    {
+      stream: true, context: config.context, maxTurns: null, session: config.compaction,
+      ...(config.signal && { signal: config.signal }),
+    }
   );
 
 const logOaiIdleDiagnostic = (run: OaiStreamedRun, passNumber: number, presenter: CliPresenter): void => {
@@ -1198,6 +1209,7 @@ const logOaiIdleDiagnostic = (run: OaiStreamedRun, passNumber: number, presenter
 const runContinuationPass = async (
   passNumber: number, currentRun: OaiStreamedRun, prompt: string, config: StreamRunConfig, loop: StreamLoopState,
   presenter: CliPresenter): Promise<OaiStreamedRun> => {
+  loop.restartClock();
   appendContinuationMessage(currentRun.state, prompt);
   loop.consecutiveRateLimitAttempts = 0;
   const label = `Pass ${passNumber} `;
@@ -1473,8 +1485,16 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     params: GenerateAndVerifyParams & { options: ImplementerOptions }
   ): Promise<OpenAiRunResult> {
     const repoDir = params.options.repoDir ?? process.cwd();
-    const c = await this.buildRunComponents(params, repoDir, params.options);
-    return this.executeAgentRun(params, c);
+    return raceChatTurnBounds({
+      logLabel: OPENAI_AGENT_LABEL,
+      turnTimeouts: resolveStageTurnTimeouts(this.configService, 'implement'),
+      run: async ({ abortController, touch, restartClock, keepAlive }) => {
+        const c = await this.buildRunComponents(params, repoDir, params.options, {
+          signal: abortController.signal, touch, restartClock, keepAlive,
+        });
+        return this.executeAgentRun(params, c);
+      },
+    });
   }
 
   private buildRunResult(
@@ -1542,8 +1562,10 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
   private async streamInitialRun(
     c: Awaited<ReturnType<OpenAIAgentAdapter['buildRunComponents']>>, previousResponseId: string | undefined
   ): Promise<OaiStreamedRun> {
+    c.loop.restartClock();
     const started = await c.config.runner.run(c.agent, c.prompt, {
-      stream: true, context: c.context, maxTurns: c.config.maxTurns, session: c.config.compaction,
+      stream: true, context: c.context, maxTurns: null, session: c.config.compaction,
+      ...(c.config.signal && { signal: c.config.signal }),
       ...(previousResponseId && { previousResponseId }),
     });
     const run = await runStreamWithRetry(started, c.config, c.loop, '', this.presenter);
@@ -1560,7 +1582,7 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     return { apiKey, client, provider, model };
   }
 
-  private initMutableState(scripts: VerificationScript[]) {
+  private initMutableState(scripts: VerificationScript[], keepAlive: <T>(work: Promise<T>) => Promise<T>) {
     const mutable: ToolMutableState = {
       fileChangeStatus: new Map(), changedFilesSinceLastVerification: new Set(), validationFailures: [],
       fileChangeEvents: 0,
@@ -1568,20 +1590,25 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     const vs: VerifyCommandState = {
       verificationCommandOrder: buildVerificationCommandOrder(scripts),
       previousSnapshot: undefined, changedFiles: mutable.changedFilesSinceLastVerification,
-      verificationScripts: scripts, verificationOutcomes: [],
+      verificationScripts: scripts, verificationOutcomes: [], keepAlive,
     };
     return { mutable, vs };
   }
 
-  private async buildRunComponents(params: GenerateAndVerifyParams, repoDir: string, options: ImplementerOptions) {
+  private async buildRunComponents(
+    params: GenerateAndVerifyParams, repoDir: string, options: ImplementerOptions,
+    bounds: {
+      signal: AbortSignal; touch: () => void; restartClock: () => void; keepAlive: <T>(work: Promise<T>) => Promise<T>;
+    },
+  ) {
     const { client, provider, model } = this.initProvider(options, params.planArtifact.plan);
-    const { mutable, vs } = this.initMutableState(params.verificationScripts);
+    const { mutable, vs } = this.initMutableState(params.verificationScripts, bounds.keepAlive);
     const context = this.buildContext(repoDir, options.additionalRepoDirs ?? [], params.verificationScripts);
     const { agent, prompt } = await this.buildAgentAndPrompt(params, repoDir, model, mutable, vs, options);
-    const loop = this.buildLoopState(mutable, options);
+    const loop = this.buildLoopState(mutable, options, bounds);
     const compaction = buildCompactionSession(client, model, params.planArtifact.plan.steps.length, loop);
     const runner = new Runner({ modelProvider: provider });
-    const config: StreamRunConfig = { runner, agent, context, maxTurns: 500, compaction };
+    const config: StreamRunConfig = { runner, agent, context, signal: bounds.signal, compaction };
     return { model, config, loop, mutable, vs, agent, prompt, context };
   }
 
@@ -1641,8 +1668,13 @@ export class OpenAIAgentAdapter implements ImplementerBackend {
     return `${skillPart}${figmaPart}`;
   }
 
-  private buildLoopState(mutable: ToolMutableState, options: ImplementerOptions): StreamLoopState {
+  private buildLoopState(
+    mutable: ToolMutableState, options: ImplementerOptions,
+    { touch, restartClock }: { touch: () => void; restartClock: () => void },
+  ): StreamLoopState {
     return {
+      touch,
+      restartClock,
       reportResponseId: createResponseIdReporter(options.onProviderSessionId),
       usageSummary: { inputTokens: 0, outputTokens: 0, totalTokens: 0, cachedInputTokens: 0, compacted: false },
       fileChangeStatus: mutable.fileChangeStatus,

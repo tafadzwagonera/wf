@@ -361,6 +361,70 @@ describe('ClaudeCliAdapter', () => {
     });
   });
 
+  describe('implement permission mode', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    const allowlistedTools = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'Bash(yarn test src/a.spec.ts)'];
+    const unitScript = { id: 'unit', name: 'unit', command: ' yarn test src/a.spec.ts ', policy: 'enforced' };
+
+    const runImplement = async (verificationScripts: unknown[] = [unitScript]) => {
+      const mockStream = (sid?: string) =>
+        (async function* () {
+          yield { type: 'result', result: 'done', session_id: sid, num_turns: 1 };
+        })();
+      mockSpawnCli
+        .mockReturnValueOnce(mockStream('s1'))
+        .mockReturnValueOnce(mockStream('s1'))
+        .mockImplementation(() => mockStream(undefined));
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      const adapter = await createAdapter();
+      await adapter.generateAndVerify({
+        ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
+        planArtifact: {
+          plan: {
+            action: 'feature', summary: 'test', steps: [{ description: 'step 1' }], estimatedComplexity: 'low',
+            affectedFiles: [], affectedRepositories: [], risks: [],
+          },
+          action: 'feature', path: '/tmp/p.json',
+        },
+        options: { trackerName: 'jira', repoDir: '/repo' },
+        verificationScripts,
+        repoFiles: ['repo/src/app.ts'],
+        repoName: 'repo',
+        trackedFilePaths: ['repo/src/app.ts'],
+      } as never);
+    };
+
+    it('builds implement CLI args in dontAsk mode with the verification Bash allowlist', async () => {
+      await runImplement();
+
+      expect(mockBuildCliArgs).toHaveBeenCalled();
+      expect(mockBuildCliArgs.mock.calls[0][0].permissionMode).toBe('dontAsk');
+      expect(mockBuildCliArgs.mock.calls[0][0].tools).toEqual(allowlistedTools);
+    });
+
+    it('builds continuation pass CLI args in dontAsk mode with the verification Bash allowlist', async () => {
+      await runImplement();
+
+      expect(mockBuildCliArgs.mock.calls.length).toBeGreaterThanOrEqual(2);
+      for (const [args] of mockBuildCliArgs.mock.calls) {
+        expect(args.permissionMode).toBe('dontAsk');
+        expect(args.tools).toEqual(allowlistedTools);
+      }
+    });
+
+    it('allows no Bash command when no verification scripts are configured', async () => {
+      await runImplement([]);
+
+      expect(mockBuildCliArgs.mock.calls.length).toBeGreaterThanOrEqual(2);
+      for (const [args] of mockBuildCliArgs.mock.calls) {
+        expect(args.tools?.filter(tool => tool.startsWith('Bash'))).toEqual([]);
+      }
+    });
+  });
+
   describe('implement stage stall threshold', () => {
     const makeState = (readOnly: number, overrides: Record<string, unknown> = {}) => ({
       outcomes: [], codeFailures: [{}], sessionId: 's1',

@@ -97,6 +97,21 @@ describe('assertImplementationComplete', () => {
     expect(warnIfImplementationIncomplete(result)).toEqual(['Implementation unfinished: 2 pending steps']);
   });
 
+  it.each([
+    ['an exhausted assessment', 'Assessment exhausted: assessor failed', ['Implementation unverified: step 2: Assessment exhausted: assessor failed']],
+    ['a pull coverage-gap downgrade', 'Assessor did not inspect src/a.ts', []],
+  ])('handles unverifiable steps from %s', (_label, missing, expected) => {
+    const result = {
+      type: 'implementation' as const, hasChanges: true, branchName: null, verificationOutcomes: [],
+      stepVerification: {
+        rounds: 1, done: 0, pending: 0, unverifiable: 1, suppressed: 0,
+        assessments: [{ index: 1, status: 'unverifiable' as const, missing }],
+      },
+    };
+
+    expect(warnIfImplementationIncomplete(result)).toEqual(expected);
+  });
+
   it('accepts a final passing retry after an enforced failure', () => {
     const result = {
       type: 'implementation' as const, hasChanges: true, branchName: null,
@@ -172,6 +187,46 @@ describe('assertImplementationComplete', () => {
 
       expect(warnIfImplementationIncomplete(result)).toEqual([]);
       expect(mockAppend).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('warnIfImplementationIncomplete unverified steps', () => {
+    it('lists unverifiable steps as Implementation unverified', () => {
+      const mockAppend = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const result = {
+        type: 'implementation' as const, hasChanges: true, branchName: null, verificationOutcomes: [],
+        stepVerification: {
+          rounds: 0, done: 0, pending: 0, unverifiable: 1, suppressed: 0,
+          assessments: [{ index: 1, status: 'unverifiable' as const, missing: 'Assessment exhausted: bad reply' }],
+        },
+      };
+
+      const warnings = warnIfImplementationIncomplete(result);
+
+      expect(warnings).toEqual(['Implementation unverified: step 2: Assessment exhausted: bad reply']);
+      expect(mockAppend).toHaveBeenCalledTimes(1);
+      expect(mockAppend.mock.calls[0]).toEqual([
+        'WARN', 'Implementation unverified: step 2: Assessment exhausted: bad reply', 'implement-completion',
+      ]);
+    });
+
+    it('lists unfinished and unverified steps together', () => {
+      jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      const result = {
+        type: 'implementation' as const, hasChanges: true, branchName: null, verificationOutcomes: [],
+        stepVerification: {
+          rounds: 1, done: 0, pending: 1, unverifiable: 1, suppressed: 0,
+          assessments: [
+            { index: 0, status: 'not-done' as const, missing: 'not appended' },
+            { index: 1, status: 'unverifiable' as const, missing: 'Assessment exhausted: no reply' },
+          ],
+        },
+      };
+
+      expect(warnIfImplementationIncomplete(result)).toEqual([
+        'Implementation unfinished: step 1: not appended',
+        'Implementation unverified: step 2: Assessment exhausted: no reply',
+      ]);
     });
   });
 });

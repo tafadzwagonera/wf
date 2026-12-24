@@ -11,7 +11,10 @@ export type ScriptedFunctionCall = { kind: 'function_call'; callId: string; name
 export type ScriptedMessage = { kind: 'message'; text: string };
 export type ScriptedError = { kind: 'error'; status: number; message: string };
 export type ScriptedDrop = { kind: 'drop' };
-export type ScriptedOutput = ScriptedFunctionCall | ScriptedMessage | ScriptedError | ScriptedDrop;
+export type ScriptedHang = { kind: 'hang' };
+export type ScriptedPaced = { kind: 'paced'; ticks: number; intervalInMs: number; text: string };
+export type ScriptedOutput
+  = | ScriptedFunctionCall | ScriptedMessage | ScriptedError | ScriptedDrop | ScriptedHang | ScriptedPaced;
 
 export type RecordedTool = { type?: string; name?: string; parameters?: Record<string, unknown> };
 
@@ -95,10 +98,34 @@ const respondWithFailure = (output: ScriptedFailure | undefined, served: number,
   else respondWithError(res, 500, `stub script exhausted after ${served} responses`);
 };
 
+const inProgressShell = (index: number): Record<string, unknown> => (
+  { id: `resp_${index}`, object: 'response', created_at: 0, status: 'in_progress', model: 'stub', output: [] }
+);
+
+const respondAndHang = (res: http.ServerResponse, index: number): void => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+  writeSseEvent(res, 'response.created', { response: inProgressShell(index) });
+};
+
+const respondPaced = (res: http.ServerResponse, output: ScriptedPaced, index: number): void => {
+  respondAndHang(res, index);
+  let ticksLeft = output.ticks;
+  const timer = setInterval(() => {
+    ticksLeft -= 1;
+    if (ticksLeft > 0) return writeSseEvent(res, 'response.in_progress', { response: inProgressShell(index) });
+    clearInterval(timer);
+    writeSseEvent(res, 'response.completed', { response: buildResponse({ kind: 'message', text: output.text }, index) });
+    res.end();
+  }, output.intervalInMs);
+  res.on('close', () => clearInterval(timer));
+};
+
 const respond = (state: StubState, request: RecordedRequest, res: http.ServerResponse): void => {
   const output = state.script[state.served];
   const index = state.served;
   state.served += 1;
+  if (output?.kind === 'hang') return respondAndHang(res, index);
+  if (output?.kind === 'paced') return respondPaced(res, output, index);
   if (output?.kind !== 'function_call' && output?.kind !== 'message') return respondWithFailure(output, index, res);
   const response = buildResponse(output, index);
   if (request.stream) respondAsStream(res, response);

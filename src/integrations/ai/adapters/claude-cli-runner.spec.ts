@@ -172,6 +172,39 @@ describe('claude-cli-runner', () => {
       expect(args).toContain('plan');
     });
 
+    it('emits bypassPermissions with the dangerous-skip flag', () => {
+      const args = buildCliArgs({
+        prompt: 'test',
+        model: 'claude-sonnet-4-6',
+        cwd: '/repo',
+        permissionMode: 'bypassPermissions',
+      });
+
+      expect(args[args.indexOf('--permission-mode') + 1]).toBe('bypassPermissions');
+      expect(args).toContain('--allow-dangerously-skip-permissions');
+    });
+
+    it('emits dontAsk without the dangerous-skip flag', () => {
+      const args = buildCliArgs({
+        prompt: 'test',
+        model: 'claude-sonnet-4-6',
+        cwd: '/repo',
+        permissionMode: 'dontAsk',
+      });
+
+      expect(args[args.indexOf('--permission-mode') + 1]).toBe('dontAsk');
+      expect(args).not.toContain('--allow-dangerously-skip-permissions');
+    });
+
+    it('omits the dangerous-skip flag for acceptEdits and plan', () => {
+      for (const permissionMode of ['acceptEdits', 'plan'] as const) {
+        const args = buildCliArgs({ prompt: 'test', model: 'claude-sonnet-4-6', cwd: '/repo', permissionMode });
+
+        expect(args).toContain(permissionMode);
+        expect(args).not.toContain('--allow-dangerously-skip-permissions');
+      }
+    });
+
     it('includes append-system-prompt when specified', () => {
       const args = buildCliArgs({
         prompt: 'test',
@@ -244,7 +277,20 @@ describe('claude-cli-runner', () => {
       });
 
       expect(args).toContain('--allowedTools');
-      expect(args).toContain('Read,Glob,Grep');
+      expect(args.slice(args.indexOf('--allowedTools') + 1, args.indexOf('--disallowedTools')))
+        .toEqual(['Read', 'Glob', 'Grep']);
+    });
+
+    it('passes each scoped Bash rule as its own argument so commas inside a rule survive', () => {
+      const args = buildCliArgs({
+        prompt: 'test',
+        model: 'claude-sonnet-4-6',
+        cwd: '/repo',
+        tools: ['Read', 'Bash(yarn test src/a.spec.ts)', 'Bash(node -e "f(1,2)")'],
+      });
+
+      expect(args.slice(args.indexOf('--allowedTools') + 1, args.indexOf('--disallowedTools')))
+        .toEqual(['Read', 'Bash(yarn test src/a.spec.ts)', 'Bash(node -e "f(1,2)")']);
     });
 
     it('always disallows ScheduleWakeup so a one-shot run cannot schedule itself', () => {

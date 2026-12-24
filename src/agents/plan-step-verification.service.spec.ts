@@ -1,7 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { ExecutionError } from '../common/errors/app.error';
 import {
   EVIDENCE_CEILING_CHARS,
   PlanStepVerificationService,
+  StepAssessmentExhaustedError,
   applyPullCoverageDowngrades,
   buildStepAssessorPrompt,
   buildExecutionEvidenceSection,
@@ -698,6 +700,7 @@ describe('PlanStepVerificationService', () => {
       mockExecFile.mock.calls.filter(call => (call[1] as string[]).includes('--name-status')).length;
 
     beforeEach(() => {
+      getMockAppendToLogFile().mockClear();
       mockPullAssess.mockResolvedValue(pullResult([{ index: 0, status: 'done' }]));
       mockAiExecute.mockResolvedValue({ content: JSON.stringify({ statuses: [{ index: 0, status: 'done' }] }) });
     });
@@ -750,6 +753,122 @@ describe('PlanStepVerificationService', () => {
         'INFO', 'step-verify.mode=push (auto — pull assessor provider unsupported)', 'step-verification',
       );
       expect(mockPullAssess).not.toHaveBeenCalled();
+    });
+
+    const pullTimeout = (subtype: string) =>
+      new AiProviderError('Agent chat turn timed out after 900s.', { subtype }, true, 'stall');
+
+    it.each(['timeout', 'inactivity_timeout'])('falls back to push when auto-routed pull exhausts on a %s stall', async subtype => {
+      mockPullAssess.mockRejectedValue(pullTimeout(subtype));
+      mockAiExecute.mockResolvedValue({ content: JSON.stringify({ statuses: [{ index: 0, status: 'done' }] }) });
+      const outcome = await service.run(makeRunParams({
+        modeDirective: { source: 'auto', complexity: 'high', pullSupported: true },
+      }));
+      expect(outcome.summary?.assessments[0].status).toBe('done');
+      expect(mockPullAssess.mock.calls[0][0]).toEqual(expect.objectContaining({ repoDir: '/repo' }));
+      expect(mockAiExecute.mock.calls.length).toBeGreaterThanOrEqual(1);
+      const logCalls = getMockAppendToLogFile().mock.calls;
+      expect(logCalls).toContainEqual([
+        'WARN', expect.stringContaining('step-verify.mode.fallback from=pull to=push'), 'step-verification',
+      ]);
+      expect(logCalls.filter(call => call[0] === 'ERROR' && String(call[1]).includes('step-verify.error')))
+        .toHaveLength(0);
+    });
+
+    it('does not fall back when pull is an explicit user override', async () => {
+      mockPullAssess.mockRejectedValue(pullTimeout('timeout'));
+      const failure = await service.run(makeRunParams({ modeDirective: pullDirective }))
+        .catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(StepAssessmentExhaustedError);
+      expect((failure as StepAssessmentExhaustedError).timedOut).toBe(true);
+      expect(mockAiExecute.mock.calls).toHaveLength(0);
+    });
+
+    it('does not fall back when auto-routed pull exhausts on a non-timeout failure', async () => {
+      mockPullAssess.mockRejectedValue(new Error('Max turns (8) exceeded'));
+      const failure = await service.run(makeRunParams({
+        modeDirective: { source: 'auto', complexity: 'high', pullSupported: true },
+      })).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(StepAssessmentExhaustedError);
+      expect((failure as StepAssessmentExhaustedError).timedOut).toBe(false);
+      expect(mockAiExecute.mock.calls).toHaveLength(0);
+      const fallbackLogs = getMockAppendToLogFile().mock.calls
+        .filter(call => String(call[1]).includes('step-verify.mode.fallback'));
+      expect(fallbackLogs).toHaveLength(0);
+    });
+
+    it('rethrows the push exhaustion when the fallback push run also fails', async () => {
+      mockPullAssess.mockRejectedValue(pullTimeout('timeout'));
+      mockAiExecute.mockRejectedValue(new Error('push down'));
+      const failure = await service.run(makeRunParams({
+        modeDirective: { source: 'auto', complexity: 'high', pullSupported: true },
+      })).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(StepAssessmentExhaustedError);
+      expect((failure as StepAssessmentExhaustedError).message).toContain('push down');
+      const fallbackLogs = getMockAppendToLogFile().mock.calls
+        .filter(call => String(call[1]).includes('step-verify.mode.fallback'));
+      expect(fallbackLogs).toHaveLength(1);
+    });
+
+    const pullThenTimeoutParams = (mockFixRound: jest.Mock) => {
+      mockPullAssess
+        .mockResolvedValueOnce(pullResult([{ index: 0, status: 'not-done', missing: 'x' }]))
+        .mockRejectedValue(pullTimeout('timeout'));
+      return makeRunParams({
+        modeDirective: { source: 'auto', complexity: 'high', pullSupported: true },
+        stallWindow: 2,
+        runFixRound: mockFixRound,
+      });
+    };
+
+    it('keeps steps pull settled and assesses only the open steps in the push fallback', async () => {
+      mockPullAssess
+        .mockResolvedValueOnce(pullResult([
+          { index: 0, status: 'done' }, { index: 1, status: 'not-done', missing: 'x' },
+        ]))
+        .mockRejectedValue(pullTimeout('timeout'));
+      mockAiExecute.mockResolvedValue({ content: JSON.stringify({ statuses: [{ index: 1, status: 'done' }] }) });
+      const mockFixRound = jest.fn().mockResolvedValue({ sessionId: 'sess-fix', passCount: 1 });
+
+      const outcome = await service.run(makeRunParams({
+        steps: ['Step A', 'Step B'], planStepNumbers: [2, 4], stallWindow: 2, runFixRound: mockFixRound,
+        modeDirective: { source: 'auto', complexity: 'high', pullSupported: true },
+      }));
+
+      const pushPrompt = String(mockAiExecute.mock.calls[0][0].prompt);
+      expect(pushPrompt).toContain('Step B');
+      expect(pushPrompt).not.toContain('Step A');
+      expect(outcome.summary?.assessments).toEqual([
+        { index: 1, status: 'done' }, { index: 3, status: 'done' },
+      ]);
+      expect(outcome.summary?.done).toBe(2);
+    });
+
+    it('seeds the push fallback with the pull run session and pass count', async () => {
+      const mockFixRound = jest.fn().mockResolvedValue({ sessionId: 'sess-fix', passCount: 2 });
+      mockAiExecute.mockResolvedValue({ content: JSON.stringify({ statuses: [{ index: 0, status: 'done' }] }) });
+
+      const outcome = await service.run(pullThenTimeoutParams(mockFixRound));
+
+      expect(outcome.sessionId).toBe('sess-fix');
+      expect(outcome.extraPassCount).toBe(2);
+      expect(outcome.summary?.assessments[0].status).toBe('done');
+      expect(mockFixRound.mock.calls).toHaveLength(1);
+      expect(mockPullAssess.mock.calls).toHaveLength(3);
+      expect(mockAiExecute.mock.calls.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('carries the pull run progress into a failed fallback push run', async () => {
+      const mockFixRound = jest.fn().mockResolvedValue({ sessionId: 'sess-fix', passCount: 2 });
+      mockAiExecute.mockRejectedValue(pullTimeout('timeout'));
+
+      const failure = await service.run(pullThenTimeoutParams(mockFixRound)).catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(StepAssessmentExhaustedError);
+      const { outcome } = failure as StepAssessmentExhaustedError;
+      expect(outcome.sessionId).toBe('sess-fix');
+      expect(outcome.extraPassCount).toBe(2);
+      expect(mockAiExecute.mock.calls.length).toBeGreaterThanOrEqual(1);
     });
 
     it('logs a default reason when no directive is supplied', async () => {
@@ -1711,6 +1830,100 @@ describe('PlanStepVerificationService', () => {
     );
   });
 
+  const unfinishedSummary = (rounds: number) => ({
+    assessments: [{ index: 0, status: 'not-done', missing: 'x' }],
+    rounds, done: 0, pending: 1, unverifiable: 0, suppressed: 0,
+  });
+
+  it('logs step-verify.error as WARN when step assessment exhausts', async () => {
+    mockAiExecute.mockResolvedValue({ content: 'not json' });
+    const mockAppendToLogFile = jest.requireMock('../common/logger/log-file-writer').appendToLogFile;
+    mockAppendToLogFile.mockClear();
+
+    await service.run(makeRunParams({
+      stallWindow: 2,
+      refreshSteps: jest.fn().mockResolvedValue(new Map([[0, 'Step A']])),
+      runFixRound: jest.fn(),
+    })).catch((error: unknown) => error);
+
+    expect(mockAppendToLogFile).toHaveBeenCalledWith(
+      'WARN',
+      expect.stringContaining('step-verify.error cause=Step assessment failed for unfinished steps: 1'),
+      'step-verification',
+    );
+    const errorLines = mockAppendToLogFile.mock.calls.filter(
+      ([level, message]: [string, string]) => level === 'ERROR' && message.includes('step-verify.error'),
+    );
+    expect(errorLines).toHaveLength(0);
+  });
+
+  it('maps unverified steps to original plan step numbers', async () => {
+    mockAiExecute.mockResolvedValue({ content: 'not json' });
+
+    const failure = await service.run(makeRunParams({
+      stallWindow: 2,
+      planStepNumbers: [3],
+      refreshSteps: jest.fn().mockResolvedValue(new Map([[0, 'Step A']])),
+      runFixRound: jest.fn(),
+    })).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(StepAssessmentExhaustedError);
+    const exhausted = failure as StepAssessmentExhaustedError;
+    expect(exhausted.outcome.summary.assessments[0].index).toBe(2);
+    expect(exhausted.message).toContain('unfinished steps: 3');
+  });
+
+  it('keeps steps settled in earlier rounds and their last unfinished verdicts when a later assessment exhausts', async () => {
+    const statuses = [{ index: 0, status: 'done' }, { index: 1, status: 'not-done', missing: 'x' }];
+    mockAiExecute
+      .mockResolvedValueOnce({ content: JSON.stringify({ statuses }) })
+      .mockResolvedValueOnce({ content: 'not json' });
+
+    const failure = await service.run(makeRunParams({ steps: ['Step A', 'Step B'], stallWindow: 2 }))
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(StepAssessmentExhaustedError);
+    const { summary } = (failure as StepAssessmentExhaustedError).outcome;
+    expect(summary).toEqual({
+      assessments: [
+        { index: 0, status: 'done' },
+        { index: 1, status: 'not-done', missing: 'x' },
+      ],
+      rounds: 2, done: 1, pending: 1, unverifiable: 0, suppressed: 0,
+    });
+  });
+
+  it('labels only never-assessed steps unverifiable when a later assessment exhausts', async () => {
+    mockAiExecute.mockResolvedValue({ content: 'not json' });
+
+    const failure = await service.run(makeRunParams({ steps: ['Step A', 'Step B'], stallWindow: 2 }))
+      .catch((error: unknown) => error);
+
+    const { summary } = (failure as StepAssessmentExhaustedError).outcome;
+    expect(summary.assessments.map(({ status }) => status)).toEqual(['unverifiable', 'unverifiable']);
+    expect(summary.pending).toBe(0);
+  });
+
+  it('reports settled and exhausted steps in plan step numbers', async () => {
+    const statuses = [{ index: 0, status: 'done' }, { index: 1, status: 'not-done', missing: 'x' }];
+    mockAiExecute
+      .mockResolvedValueOnce({ content: JSON.stringify({ statuses }) })
+      .mockResolvedValueOnce({ content: 'not json' });
+
+    const failure = await service.run(makeRunParams({
+      steps: ['Step A', 'Step B'], planStepNumbers: [2, 4], stallWindow: 2,
+    })).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(StepAssessmentExhaustedError);
+    const exhausted = failure as StepAssessmentExhaustedError;
+    expect(exhausted.outcome.summary.assessments).toEqual([
+      { index: 1, status: 'done' },
+      { index: 3, status: 'not-done', missing: 'x' },
+    ]);
+    expect(exhausted.message).toContain('unfinished steps: 4');
+    expect(mockAiExecute.mock.calls).toHaveLength(3);
+  });
+
   it('terminates when refreshSteps is set and assessor consistently returns invalid JSON', async () => {
     mockAiExecute.mockResolvedValue({ content: 'not json' });
     const mockRefreshSteps = jest.fn().mockResolvedValue(new Map([[0, 'Step A enriched']]));
@@ -1733,6 +1946,45 @@ describe('PlanStepVerificationService', () => {
     const outcome = await service.run(makeRunParams({ runFixRound: mockFixRound }));
 
     expect(outcome.extraPassCount).toBe(2);
+  });
+
+  it('carries fix-round session and pass count on a final-round exhausted assessment', async () => {
+    mockAiExecute
+      .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing: 'x' }] }) })
+      .mockResolvedValueOnce({ content: 'not json' });
+    const mockFixRound = jest.fn().mockResolvedValue({ sessionId: 'sess-2', passCount: 2 });
+
+    const failure = await service.run(makeRunParams({ stallWindow: 2, runFixRound: mockFixRound }))
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(StepAssessmentExhaustedError);
+    const { outcome } = failure as StepAssessmentExhaustedError;
+    expect(outcome.sessionId).toBe('sess-2');
+    expect(outcome.extraPassCount).toBe(2);
+    expect(outcome.summary).toEqual(unfinishedSummary(2));
+    expect(mockFixRound).toHaveBeenCalledTimes(1);
+    expect(typeof mockFixRound.mock.calls[0][0]).toBe('string');
+  });
+
+  it('carries fix-round session and pass count when consecutive assessment failures exhaust', async () => {
+    mockAiExecute
+      .mockResolvedValueOnce({ content: JSON.stringify({ statuses: [{ index: 0, status: 'not-done', missing: 'x' }] }) })
+      .mockResolvedValueOnce({ content: 'not json' })
+      .mockResolvedValueOnce({ content: 'not json' });
+    const mockFixRound = jest.fn().mockResolvedValue({ sessionId: 'sess-3', passCount: 1 });
+    const mockRefreshSteps = jest.fn().mockResolvedValue(new Map([[0, 'Step A']]));
+
+    const failure = await service.run(makeRunParams({
+      stallWindow: 2, refreshSteps: mockRefreshSteps, runFixRound: mockFixRound,
+    })).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(StepAssessmentExhaustedError);
+    const { outcome } = failure as StepAssessmentExhaustedError;
+    expect(outcome.sessionId).toBe('sess-3');
+    expect(outcome.extraPassCount).toBe(1);
+    expect(outcome.summary).toEqual(unfinishedSummary(3));
+    expect(mockFixRound).toHaveBeenCalledTimes(1);
+    expect(typeof mockFixRound.mock.calls[0][0]).toBe('string');
   });
 
   it('terminates as stalled when refreshSteps is set and pending count plateaus over stallWindow rounds', async () => {

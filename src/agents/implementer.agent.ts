@@ -59,6 +59,7 @@ import { appendToLogFile } from '../common/logger/log-file-writer';
 import {
   PlanStepVerificationService,
   stripRepoNamePrefix,
+  StepAssessmentExhaustedError,
   type PlanStepVerificationRunParams,
   type StepVerificationModeDirective,
 } from './plan-step-verification.service';
@@ -1033,8 +1034,16 @@ export class ImplementerAgent {
       return await this.runPlanStepVerification(args);
     } catch (error) {
       const cause = error instanceof Error ? error.message : String(error);
-      appendToLogFile('ERROR', `step-verify.unexpected cause=${cause}`, 'step-verification');
-      throw error;
+      if (!(error instanceof StepAssessmentExhaustedError)) {
+        appendToLogFile('ERROR', `step-verify.unexpected cause=${cause}`, 'step-verification');
+        throw error;
+      }
+      appendToLogFile('WARN', `step-verify.unexpected cause=${cause}`, 'step-verification');
+      this.presenter.agentLine('step-verify', `assessment unavailable, continuing unverified: ${cause}`, 'warning');
+      if (args.result.type === 'implementation') {
+        return this.mergeVerificationOutcome(args.result, error.outcome);
+      }
+      return args.result;
     }
   }
 

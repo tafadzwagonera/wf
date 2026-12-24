@@ -119,6 +119,12 @@ describe('StageAgentService', () => {
       });
     });
 
+    it('keeps acceptEdits for shared stage and chat options', () => {
+      const options = buildAnthropicBaseOptions({ ...baseOpts, allowEdits: true }, '');
+      expect(options.permissionMode).toBe('acceptEdits');
+      expect(options).not.toHaveProperty('allowDangerouslySkipPermissions');
+    });
+
     it('ignores allowEdits when repoDir is empty', () => {
       const options = buildAnthropicBaseOptions({ ...baseOpts, repoDir: '', allowEdits: true }, 'sys');
       expect(options.canUseTool).toBeDefined();
@@ -3358,7 +3364,7 @@ describe('StageAgentService', () => {
         expect(mockQuery.mock.calls[0][0].options.abortController.signal.aborted).toBe(true);
       });
 
-      it('leaves the run unbounded when no override is passed', async () => {
+      it('applies the stage limits when no override is passed', async () => {
         const mockQuery = createHangingQuery();
         mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
         const settled = jest.fn();
@@ -3539,7 +3545,73 @@ describe('StageAgentService', () => {
           expect(mockRunner.run.mock.calls[0][2].signal?.aborted).toBe(false);
         });
 
-        it('case (c): leaves the run unbounded when no turnTimeouts override', async () => {
+        const makeResolvingRunner = () => ({
+          run: jest.fn().mockImplementation(() => {
+            async function* events() {
+              yield { type: 'message', content: 'msg' };
+            }
+            return Promise.resolve(
+              Object.assign(events(), { finalOutput: 'ok', error: undefined, lastResponseId: 'resp_chat_1' })
+            );
+          }),
+        });
+
+        it('passes a null turn ceiling when turnTimeouts bound the chat run', async () => {
+          const mockRunner = makeResolvingRunner();
+          const service = createStageAgentService(createConfigService());
+
+          await service.chatTurn({
+            stage: 'implement',
+            systemPrompt: 'sys',
+            userMessage: 'hello',
+            backendOverride: 'agent',
+            providerOverride: 'openai',
+            session: { agent: {}, runner: mockRunner, sessionId: 'test', provider: 'openai' },
+            turnTimeouts: { wallClockMs: 900000, inactivityMs: 120000 },
+          });
+
+          expect(mockRunner.run).toHaveBeenCalledTimes(1);
+          expect(mockRunner.run.mock.calls[0][2].maxTurns).toBeNull();
+        });
+
+        it('passes a null turn ceiling when the stage limits bound the chat run', async () => {
+          const mockRunner = makeResolvingRunner();
+          const service = createStageAgentService(createConfigService());
+
+          await service.chatTurn({
+            stage: 'implement',
+            systemPrompt: 'sys',
+            userMessage: 'hello',
+            backendOverride: 'agent',
+            providerOverride: 'openai',
+            session: { agent: {}, runner: mockRunner, sessionId: 'test', provider: 'openai' },
+          });
+
+          expect(mockRunner.run).toHaveBeenCalledTimes(1);
+          expect(mockRunner.run.mock.calls[0][2].maxTurns).toBeNull();
+        });
+
+        it('prints Provider session and Result extracted via for OpenAI chat turns', async () => {
+          const mockRunner = makeResolvingRunner();
+          const mockPresenter = { agentLine: jest.fn(), accent: jest.fn(), note: jest.fn() };
+          const service = createStageAgentService(createConfigService(), mockPresenter as unknown as CliPresenter);
+
+          await service.chatTurn({
+            stage: 'implement',
+            systemPrompt: 'sys',
+            userMessage: 'hello',
+            backendOverride: 'agent',
+            providerOverride: 'openai',
+            session: { agent: {}, runner: mockRunner, sessionId: 'test', provider: 'openai' },
+          });
+
+          const lines = mockPresenter.agentLine.mock.calls.map(([, line]) => line);
+          expect(mockPresenter.agentLine).toHaveBeenCalled();
+          expect(lines).toContain('Result extracted via final_output (pass 1)');
+          expect(lines).toContain('Provider session: resp_chat_1');
+        });
+
+        it('case (c): bounds the run with the stage limits when no turnTimeouts override', async () => {
           const mockRunner = {
             run: jest.fn().mockImplementation((_agent: unknown, _input: unknown, _options: unknown) => {
               async function* events() {
@@ -3561,7 +3633,7 @@ describe('StageAgentService', () => {
 
           expect(result.content).toBe('ok');
           expect(mockRunner.run).toHaveBeenCalledTimes(1);
-          expect(mockRunner.run.mock.calls[0][2].signal).toBeUndefined();
+          expect(mockRunner.run.mock.calls[0][2].signal).toBeInstanceOf(AbortSignal);
         });
       });
     });
@@ -7614,6 +7686,28 @@ describe('StageAgentService', () => {
       expect(result.costUsd).toBe(0.03);
     });
 
+    it('prints Provider session and Result extracted via for Anthropic chat turns', async () => {
+      const mockPresenter = { agentLine: jest.fn(), accent: jest.fn(), note: jest.fn() };
+      const service = createStageAgentService(
+        createAnthropicAgentConfigService(), mockPresenter as unknown as CliPresenter
+      );
+      const fakeSession = Object.assign(
+        (async function* () {
+          yield {
+            type: 'result', subtype: 'success', is_error: false, result: 'hello', session_id: 'sess-chat-1',
+          };
+        })(),
+        { close: jest.fn() }
+      );
+
+      await (service as any).processAnthropicChatResult(fakeSession);
+
+      const lines = mockPresenter.agentLine.mock.calls.map(([, line]) => line);
+      expect(mockPresenter.agentLine).toHaveBeenCalled();
+      expect(lines).toContainEqual(expect.stringContaining('Result extracted via'));
+      expect(lines).toContain('Provider session: sess-chat-1');
+    });
+
     it('normalizes Anthropic structured_output into chat content', async () => {
       const service = createStageAgentService(createAnthropicAgentConfigService());
       const fakeSession = Object.assign(
@@ -8239,5 +8333,135 @@ describe('buildRipgrepCommand', () => {
     expect(command).toContain('--hidden');
     expect(command).toContain("-g '!.git'");
     expect(command).not.toMatch(/\s-u\b/);
+  });
+});
+
+describe('StageAgentService agent backend limits', () => {
+  describe('stage prompt bounds on agent backends', () => {
+    const wallClockMs = 1000;
+    const inactivityMs = 5000;
+
+    const createBoundedConfigService = (stageLimits: Record<string, number> = {}): ConfigService => {
+      const values: Record<string, unknown> = {
+        'ai.anthropicApiKey': 'test-key',
+        'ai.openaiApiKey': 'test-key',
+        'stages.implement.wallClockMs': wallClockMs,
+        'stages.implement.inactivityMs': inactivityMs,
+        ...stageLimits,
+      };
+      const get = jest.fn((key: string, defaultValue?: unknown) => values[key] ?? defaultValue);
+      return { get } as unknown as ConfigService;
+    };
+
+    const waitForCall = async (mock: jest.Mock): Promise<void> => {
+      for (let attempt = 0; attempt < 200 && mock.mock.calls.length === 0; attempt += 1) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+      }
+    };
+
+    const runStagePrompt = (service: StageAgentService, provider: 'anthropic' | 'openai') =>
+      (service as unknown as {
+        runStagePrompt: (params: Record<string, unknown>) => Promise<{ content: string }>;
+      }).runStagePrompt(stagePrompt(provider));
+
+    const stagePrompt = (provider: 'anthropic' | 'openai') => ({
+      stage: 'implement' as const, prompt: 'p', systemPrompt: 'sys',
+      backendOverride: 'agent' as const, providerOverride: provider,
+    });
+
+    beforeEach(() => {
+      mockLoadAnthropicAgentSdk.mockReset();
+      jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    });
+
+    describe('anthropic', () => {
+      const createHangingQuery = () =>
+        jest.fn().mockImplementation(({ options }: { options: { abortController?: AbortController } }) =>
+          Object.assign(
+            (async function* () {
+              yield* [];
+              await new Promise<void>(resolve => {
+                options.abortController?.signal.addEventListener('abort', () => resolve());
+              });
+            })(),
+            { close: jest.fn() }
+          ));
+
+      it('stops a stage prompt that outlives the configured wall-clock limit', async () => {
+        const mockQuery = createHangingQuery();
+        mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+
+        const outcome = runStagePrompt(createStageAgentService(createBoundedConfigService()), 'anthropic');
+        const assertion = expect(outcome).rejects.toMatchObject({
+          category: 'stall', details: expect.objectContaining({ subtype: 'timeout' }),
+        });
+        await waitForCall(mockQuery);
+        await jest.advanceTimersByTimeAsync(wallClockMs);
+
+        await assertion;
+        expect(mockQuery.mock.calls[0][0].options.abortController.signal.aborted).toBe(true);
+      });
+
+      it('leaves a stage prompt unbounded when both limits are set to 0', async () => {
+        const mockQuery = createHangingQuery();
+        mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+        const settled = jest.fn();
+        const zeroed = createBoundedConfigService({ 'stages.implement.wallClockMs': 0, 'stages.implement.inactivityMs': 0 });
+
+        runStagePrompt(createStageAgentService(zeroed), 'anthropic').then(settled, settled);
+        await waitForCall(mockQuery);
+        await jest.advanceTimersByTimeAsync(wallClockMs * 1000);
+
+        expect(settled).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('openai', () => {
+      const runStageWith = (service: StageAgentService, mockRunner: { run: jest.Mock }) => {
+        jest.spyOn(service as any, 'buildOpenAiStageAgent').mockResolvedValue({ agent: {}, runner: mockRunner, context: {} });
+        return runStagePrompt(service, 'openai');
+      };
+
+      const createHangingRunner = () => ({
+        run: jest.fn().mockImplementation((_agent: unknown, _input: unknown, options: { signal?: AbortSignal }) => {
+          async function* stream() {
+            yield* [];
+            await new Promise<void>(resolve => options.signal?.addEventListener('abort', () => resolve()));
+          }
+          return Promise.resolve(Object.assign(stream(), { finalOutput: '', error: undefined }));
+        }),
+      });
+
+      it('stops a stage prompt that outlives the configured wall-clock limit', async () => {
+        const mockRunner = createHangingRunner();
+
+        const outcome = runStageWith(createStageAgentService(createBoundedConfigService()), mockRunner);
+        const assertion = expect(outcome).rejects.toMatchObject({
+          category: 'stall', details: expect.objectContaining({ subtype: 'timeout' }),
+        });
+        await waitForCall(mockRunner.run);
+        await jest.advanceTimersByTimeAsync(wallClockMs);
+
+        await assertion;
+        expect(mockRunner.run.mock.calls[0][2].signal.aborted).toBe(true);
+      });
+
+      it('passes no turn ceiling because the stage limits bound the run', async () => {
+        const mockRunner = {
+          run: jest.fn().mockResolvedValue(Object.assign((async function* () { yield { type: 'message' }; })(), {
+            finalOutput: 'ok', error: undefined,
+          })),
+        };
+
+        await runStageWith(createStageAgentService(createBoundedConfigService()), mockRunner);
+
+        expect(mockRunner.run.mock.calls[0][2].maxTurns).toBeNull();
+      });
+    });
   });
 });

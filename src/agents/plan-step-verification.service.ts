@@ -8,7 +8,7 @@ import { noPlanBeforeToolCallInstruction, planProblemInstruction } from '../inte
 import { GitService } from '../integrations/git/git.service';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { appendToLogFile } from '../common/logger/log-file-writer';
-import { ASSESSOR_TURN_TIMEOUTS } from '../common/constant';
+import { ASSESSMENT_EXHAUSTED_PREFIX, ASSESSOR_TURN_TIMEOUTS } from '../common/constant';
 import {
   stepAssessmentResponseJsonSchema,
   stepAssessmentResponseSchema,
@@ -58,6 +58,9 @@ const logAssessmentTimeout = (subtype: string, elapsedMs: number): void =>
 
 const isTimeoutStall = (error: unknown): error is AiProviderError =>
   isAiProviderErrorLike(error) && error.category === 'stall' && timeoutSubtypes.has(error.details?.subtype);
+
+const isTimedOutExhaustion = (error: unknown): error is StepAssessmentExhaustedError =>
+  error instanceof StepAssessmentExhaustedError && error.timedOut;
 
 const countStatuses = (statuses: Iterable<StepAssessment>): Record<StepAssessment['status'], number> => {
   const counts = { done: 0, 'not-applicable': 0, 'partially-done': 0, 'not-done': 0, unverifiable: 0 };
@@ -288,7 +291,7 @@ type RoundResult = {
   sessionId?: string;
   extraPassCount: number;
   assessmentFailed?: boolean;
-  assessmentFailureCause?: string;
+  assessmentFailure?: AssessmentFailure;
   pendingIndices?: number[];
   implementerReply?: string;
 };
@@ -297,12 +300,38 @@ type VerificationLoopState = {
   sessionId?: string;
   extraPassCount: number;
   consecutiveFailures: number;
-  lastFailureCause?: string;
+  lastFailure?: AssessmentFailure;
   implementerReply?: string;
 };
 
 type RoundState = {
   activeStepTexts: Map<number, string>; stallTracker: StallTracker; settled: Map<number, StepAssessment>;
+  unfinished: Map<number, StepAssessment>;
+};
+
+type AssessmentState = {
+  stallTracker: StallTracker;
+  pendingIndices: number[];
+  settled: Map<number, StepAssessment>;
+  unfinished: Map<number, StepAssessment>;
+};
+
+type AssessmentFailure = { cause: string; timedOut: boolean };
+
+type ExhaustionDetails = {
+  pendingIndices: number[];
+  failure?: AssessmentFailure;
+  progress: StepVerificationProgress;
+  settled: Map<number, StepAssessment>;
+  unfinished: Map<number, StepAssessment>;
+  round: number;
+};
+
+type FailureLimitCheck = {
+  state: VerificationLoopState;
+  params: ResolvedRunParams;
+  round: number;
+  verificationState: Pick<AssessmentState, 'pendingIndices' | 'settled' | 'unfinished'>;
 };
 
 type AssessmentContext = { executionEvidence?: ExecutionEvidence; implementerReply?: string };
@@ -369,6 +398,77 @@ export interface PlanStepVerificationOutcome {
   sessionId?: string;
   summary?: StepVerificationSummary;
   extraPassCount: number;
+}
+
+export type StepVerificationProgress = Pick<PlanStepVerificationOutcome, 'sessionId' | 'extraPassCount'>;
+
+type ExhaustedSummaryOptions = {
+  pendingIndices: number[]; settled: Map<number, StepAssessment>; unfinished: Map<number, StepAssessment>;
+  rounds: number; failureCause?: string; planStepNumbers?: number[];
+};
+
+const initialProgress = (params: Pick<PlanStepVerificationRunParams, 'sessionId'>): StepVerificationProgress => ({
+  sessionId: params.sessionId, extraPassCount: 0,
+});
+
+const fallbackProgress = (
+  { outcome }: StepAssessmentExhaustedError, params: Pick<PlanStepVerificationRunParams, 'sessionId'>,
+): StepVerificationProgress => ({
+  sessionId: outcome.sessionId ?? params.sessionId, extraPassCount: outcome.extraPassCount,
+});
+
+const toPlanStepAssessments = (
+  assessments: StepAssessment[], planStepNumbers: number[] | undefined,
+): StepAssessment[] => planStepNumbers
+  ? assessments.map(assessment => ({
+      ...assessment,
+      index: (planStepNumbers[assessment.index] ?? assessment.index + 1) - 1,
+    }))
+  : assessments;
+
+const toStepNumbers = (indices: number[], planStepNumbers: number[] | undefined): string =>
+  indices.map(index => planStepNumbers?.[index] ?? index + 1).join(', ');
+
+const buildExhaustionMessage = (
+  pendingIndices: number[], planStepNumbers: number[] | undefined, failure: AssessmentFailure | undefined,
+): string => {
+  const causeTag = failure ? ` (assessor reply rejected: ${failure.cause})` : '';
+  return `Step assessment failed for unfinished steps: ${toStepNumbers(pendingIndices, planStepNumbers)}${causeTag}`;
+};
+
+const buildExhaustedSummary = (
+  { pendingIndices, settled, unfinished, rounds, failureCause, planStepNumbers }: ExhaustedSummaryOptions,
+): StepVerificationSummary => {
+  const exhausted = pendingIndices.map((index): StepAssessment => unfinished.get(index) ?? {
+    index,
+    status: 'unverifiable',
+    missing: `${ASSESSMENT_EXHAUSTED_PREFIX}: ${failureCause ?? 'assessor failed'}`,
+  });
+  const assessments = toPlanStepAssessments([...settled.values(), ...exhausted], planStepNumbers);
+  const counts = countStatuses(assessments);
+  return {
+    assessments, rounds, done: counts.done + counts['not-applicable'],
+    pending: counts['not-done'] + counts['partially-done'], unverifiable: counts.unverifiable, suppressed: 0,
+  };
+};
+
+export type ExhaustedVerificationOutcome = PlanStepVerificationOutcome & { summary: StepVerificationSummary };
+
+export class StepAssessmentExhaustedError extends ExecutionError {
+  readonly outcome: ExhaustedVerificationOutcome;
+  readonly timedOut: boolean;
+  readonly settled: Map<number, StepAssessment>;
+
+  constructor(
+    message: string, outcome: ExhaustedVerificationOutcome, timedOut = false,
+    settled = new Map<number, StepAssessment>(),
+  ) {
+    super(message, outcome);
+    this.outcome = outcome;
+    this.timedOut = timedOut;
+    this.settled = settled;
+    this.name = 'StepAssessmentExhaustedError';
+  }
 }
 
 /**
@@ -577,6 +677,12 @@ const buildPushAssessmentRequest = (params: ResolvedRunParams, prompt: string): 
   ...(params.assessorBackend && { backend: params.assessorBackend }),
 });
 
+const toPushParams = (params: PlanStepVerificationRunParams): ResolvedRunParams => ({
+  ...params, mode: 'push', evidenceSeed: { evidence: undefined },
+});
+
+const errorCause = (error: unknown): string => error instanceof Error ? error.message : String(error);
+
 @Injectable()
 export class PlanStepVerificationService {
   constructor(
@@ -594,10 +700,33 @@ export class PlanStepVerificationService {
       const outcome = await this.runVerificationLoop(resolved);
       return this.mapOriginalStepNumbers(outcome, params);
     } catch (error) {
-      const cause = error instanceof Error ? error.message : String(error);
-      this.logEventAndAppendToLogFile('ERROR', `step-verify.error cause=${cause}`, params.silent);
+      if (params.modeDirective?.source === 'auto' && mode === 'pull' && isTimedOutExhaustion(error)) {
+        return this.runPushFallback(params, error);
+      }
+      this.logVerificationError(error, params);
       throw error;
     }
+  }
+
+  private async runPushFallback(
+    params: PlanStepVerificationRunParams, exhausted: StepAssessmentExhaustedError,
+  ): Promise<PlanStepVerificationOutcome> {
+    const cause = errorCause(exhausted);
+    this.logEventAndAppendToLogFile('WARN', `step-verify.mode.fallback from=pull to=push cause=${cause}`, params.silent);
+    try {
+      const outcome = await this.runVerificationLoop(
+        toPushParams(params), fallbackProgress(exhausted, params), exhausted.settled,
+      );
+      return this.mapOriginalStepNumbers(outcome, params);
+    } catch (error) {
+      this.logVerificationError(error, params);
+      throw error;
+    }
+  }
+
+  private logVerificationError(error: unknown, params: PlanStepVerificationRunParams): void {
+    const level = error instanceof StepAssessmentExhaustedError ? 'WARN' : 'ERROR';
+    this.logEventAndAppendToLogFile(level, `step-verify.error cause=${errorCause(error)}`, params.silent);
   }
 
   private mapOriginalStepNumbers(
@@ -606,10 +735,7 @@ export class PlanStepVerificationService {
     if (!outcome?.summary || !params.planStepNumbers) return outcome ?? {
       sessionId: params.sessionId, summary: undefined, extraPassCount: 0,
     };
-    const assessments = outcome.summary.assessments.map(assessment => ({
-      ...assessment,
-      index: (params.planStepNumbers?.[assessment.index] ?? assessment.index + 1) - 1,
-    }));
+    const assessments = toPlanStepAssessments(outcome.summary.assessments, params.planStepNumbers);
     return { ...outcome, summary: { ...outcome.summary, assessments } };
   }
 
@@ -638,41 +764,45 @@ export class PlanStepVerificationService {
       : { mode: 'push', reason: 'auto — medium complexity, evidence fits push budget', measuredEvidence: evidence };
   }
 
-  private async runVerificationLoop(params: ResolvedRunParams): Promise<PlanStepVerificationOutcome> {
-    let state = this.createVerificationLoopState(params.sessionId);
-    const verificationState = this.createAssessmentState(params.steps, params.stallWindow);
+  private async runVerificationLoop(
+    params: ResolvedRunParams, progress = initialProgress(params), seededSettled?: Map<number, StepAssessment>,
+  ) {
+    let state = this.createVerificationLoopState(progress);
+    const verificationState = this.createAssessmentState(params.steps, params.stallWindow, seededSettled);
     for (let round = 1; ; round += 1) {
-      const result = await this.runOneRound(
-        params, round, state, verificationState.stallTracker, verificationState.settled,
-        verificationState.pendingIndices,
-      );
+      const result = await this.runOneRound(params, round, state, verificationState);
       if (result.outcome) return result.outcome;
       verificationState.pendingIndices = result.pendingIndices ?? verificationState.pendingIndices;
       state = this.resolveNextLoopState(state, result);
-      const stalled = this.checkFailureLimit(state, params, verificationState.pendingIndices);
-      if (stalled) return stalled;
+      this.checkFailureLimit({ state, params, round, verificationState });
     }
   }
 
-  private createVerificationLoopState(sessionId?: string): VerificationLoopState {
-    return { sessionId, extraPassCount: 0, consecutiveFailures: 0 };
+  private createVerificationLoopState(progress: StepVerificationProgress): VerificationLoopState {
+    return { ...progress, consecutiveFailures: 0 };
   }
 
-  private createAssessmentState(steps: string[], stallWindow: number): {
-    stallTracker: StallTracker;
-    pendingIndices: number[];
-    settled: Map<number, StepAssessment>;
-  } {
-    const pendingIndices = steps.map((_, index) => index);
-    return { stallTracker: createStallTracker({ window: stallWindow }), pendingIndices, settled: new Map() };
+  private createAssessmentState(
+    steps: string[], stallWindow: number, seededSettled?: Map<number, StepAssessment>,
+  ): AssessmentState {
+    const pendingIndices = steps.map((_, index) => index).filter(index => !seededSettled?.has(index));
+    return {
+      stallTracker: createStallTracker({ window: stallWindow }), pendingIndices,
+      settled: new Map(seededSettled), unfinished: new Map(),
+    };
   }
 
-  private checkFailureLimit(
-    state: VerificationLoopState, params: ResolvedRunParams, pendingIndices: number[],
-  ): PlanStepVerificationOutcome | null {
-    return this.checkConsecutiveFailureLimit(
-      state.consecutiveFailures, params, pendingIndices, state.lastFailureCause,
+  private checkFailureLimit({ state, params, round, verificationState }: FailureLimitCheck): void {
+    const { consecutiveFailures, lastFailure, sessionId, extraPassCount } = state;
+    if (!params.refreshSteps || consecutiveFailures < params.stallWindow) return;
+    const causeTag = lastFailure ? ` cause=${lastFailure.cause}` : '';
+    const reason = `assessor-failed-${consecutiveFailures}-rounds-in-a-row`;
+    this.logEventAndAppendToLogFile(
+      'WARN', `step-verify.exhausted reason=${reason}${causeTag} stallWindow=${params.stallWindow}`, params.silent,
     );
+    throw this.assessmentExhausted(params, {
+      ...verificationState, failure: lastFailure, progress: { sessionId, extraPassCount }, round,
+    });
   }
 
   private resolveNextLoopState(state: VerificationLoopState, result: RoundResult): VerificationLoopState {
@@ -686,32 +816,21 @@ export class PlanStepVerificationService {
       sessionId: result.sessionId,
       extraPassCount: result.extraPassCount,
       consecutiveFailures: state.consecutiveFailures + 1,
-      lastFailureCause: result.assessmentFailureCause ?? state.lastFailureCause,
+      lastFailure: result.assessmentFailure ?? state.lastFailure,
       implementerReply: state.implementerReply,
     };
   }
 
-  private checkConsecutiveFailureLimit(
-    count: number, params: ResolvedRunParams, pendingIndices: number[], failureCause?: string,
-  ): PlanStepVerificationOutcome | null {
-    if (!params.refreshSteps || count < params.stallWindow) return null;
-    const causeTag = failureCause ? ` cause=${failureCause}` : '';
-    const reason = `assessor-failed-${count}-rounds-in-a-row`;
-    this.logEventAndAppendToLogFile(
-      'WARN', `step-verify.exhausted reason=${reason}${causeTag} stallWindow=${params.stallWindow}`, params.silent,
-    );
-    throw this.assessmentExhausted(params, pendingIndices, failureCause);
-  }
-
   private async runOneRound(
-    params: ResolvedRunParams, round: number, state: VerificationLoopState, stallTracker: StallTracker,
-    settled: Map<number, StepAssessment>, pendingIndices: number[],
+    params: ResolvedRunParams, round: number, state: VerificationLoopState,
+    { stallTracker, settled, pendingIndices, unfinished }: AssessmentState,
   ): Promise<RoundResult> {
     const refreshed = params.refreshSteps ? await params.refreshSteps(pendingIndices) : undefined;
     const activeStepTexts = this.selectPendingStepTexts(pendingIndices, refreshed, params.steps);
     const { sessionId, extraPassCount, implementerReply } = state;
     return this.executeRound(
-      params, round, { sessionId, extraPassCount, implementerReply }, { activeStepTexts, stallTracker, settled },
+      params, round, { sessionId, extraPassCount, implementerReply },
+      { activeStepTexts, stallTracker, settled, unfinished },
     );
   }
 
@@ -728,19 +847,23 @@ export class PlanStepVerificationService {
   ): Promise<RoundResult> {
     this.logRoundStart(params, round);
     const activeSteps = [...roundState.activeStepTexts].map(([index, text]) => ({ index, text }));
-    const { steps: roundResults, failureCause } = await this.assessSteps(params, activeSteps, loop.implementerReply);
-    if (!roundResults) return this.handleAssessmentFailure(
-      round, params, loop.sessionId, loop.extraPassCount, [...roundState.activeStepTexts.keys()], failureCause);
+    const { steps: roundResults, failure } = await this.assessSteps(params, activeSteps, loop.implementerReply);
+    if (!roundResults) return this.handleAssessmentFailure({
+      round, params, progress: { sessionId: loop.sessionId, extraPassCount: loop.extraPassCount },
+      pendingIndices: [...roundState.activeStepTexts.keys()], settled: roundState.settled,
+      unfinished: roundState.unfinished, failure,
+    });
     return this.advanceAssessedRound(params, round, roundResults, loop, roundState);
   }
 
   private advanceAssessedRound(
     params: ResolvedRunParams, round: number, roundResults: Map<number, StepAssessment>,
     { sessionId, extraPassCount }: Pick<VerificationLoopState, 'sessionId' | 'extraPassCount'>,
-    { activeStepTexts, stallTracker, settled }: RoundState,
+    { activeStepTexts, stallTracker, settled, unfinished }: RoundState,
   ): Promise<RoundResult> | RoundResult {
     this.settleTerminalAssessments(roundResults, settled);
     const { statusMap, pending } = this.mergeAndLogAssessments(roundResults, settled, params.silent);
+    this.recordUnfinishedAssessments(pending, unfinished);
     const outcome = this.resolveRound(statusMap, pending, round, params, sessionId, extraPassCount, stallTracker);
     if (outcome || !sessionId) return this.finalizeRound(outcome, sessionId, extraPassCount);
     return this.runFixRound(params, pending, round, sessionId, extraPassCount, activeStepTexts);
@@ -773,6 +896,10 @@ export class PlanStepVerificationService {
         settled.set(assessment.index, assessment);
       }
     }
+  }
+
+  private recordUnfinishedAssessments(pending: StepAssessment[], unfinished: Map<number, StepAssessment>): void {
+    for (const assessment of pending) unfinished.set(assessment.index, assessment);
   }
 
   private async runFixRound(
@@ -827,25 +954,29 @@ export class PlanStepVerificationService {
   }
 
   private handleAssessmentFailure(
-    round: number, params: ResolvedRunParams, sessionId: string | undefined, extraPassCount: number,
-    pendingIndices: number[], failureCause?: string,
+    { params, ...details }: ExhaustionDetails & { params: ResolvedRunParams },
   ): RoundResult {
+    const { round, progress: { sessionId, extraPassCount }, failure: assessmentFailure } = details;
     if (params.refreshSteps || round < params.stallWindow) {
-      return { sessionId, extraPassCount, assessmentFailed: true, assessmentFailureCause: failureCause };
+      return { sessionId, extraPassCount, assessmentFailed: true, assessmentFailure };
     }
-    const causeTag = failureCause ? ` cause=${failureCause}` : '';
+    const causeTag = assessmentFailure ? ` cause=${assessmentFailure.cause}` : '';
     const failure = `reason=assessment-failed-on-final-round round=${round} stallWindow=${params.stallWindow}`;
     const reason = `step-verify.exhausted${causeTag} ${failure}`;
     this.logEventAndAppendToLogFile('WARN', reason, params.silent);
-    throw this.assessmentExhausted(params, pendingIndices, failureCause);
+    throw this.assessmentExhausted(params, details);
   }
 
   private assessmentExhausted(
-    params: ResolvedRunParams, pendingIndices: number[], failureCause?: string,
-  ): ExecutionError {
-    const steps = pendingIndices.map(index => params.planStepNumbers?.[index] ?? index + 1).join(', ');
-    const causeTag = failureCause ? ` (assessor reply rejected: ${failureCause})` : '';
-    return new ExecutionError(`Step assessment failed for unfinished steps: ${steps}${causeTag}`);
+    params: ResolvedRunParams,
+    { pendingIndices, failure, progress, settled, unfinished, round }: ExhaustionDetails,
+  ): StepAssessmentExhaustedError {
+    const { planStepNumbers } = params;
+    const summary = buildExhaustedSummary({
+      pendingIndices, settled, unfinished, rounds: round, failureCause: failure?.cause, planStepNumbers,
+    });
+    const message = buildExhaustionMessage(pendingIndices, planStepNumbers, failure);
+    return new StepAssessmentExhaustedError(message, { ...progress, summary }, failure?.timedOut ?? false, settled);
   }
 
   private resolveRoundOutcome(
@@ -912,18 +1043,18 @@ export class PlanStepVerificationService {
 
   private async assessSteps(
     params: ResolvedRunParams, steps: AssessableStep[], implementerReply?: string,
-  ): Promise<{ steps: Map<number, StepAssessment> | undefined; failureCause?: string }> {
+  ): Promise<{ steps: Map<number, StepAssessment> | undefined; failure?: AssessmentFailure }> {
     const strippedSteps = stripRepoNamePrefix(steps, params.repoDir);
     const measure = this.createRoundMeasurer(params, strippedSteps);
-    let failureCause: string | undefined;
+    let failure: AssessmentFailure | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const result = await this.attemptAssessment(params, { strippedSteps, implementerReply }, measure, c => {
-        failureCause = c;
+      const result = await this.attemptAssessment(params, { strippedSteps, implementerReply }, measure, f => {
+        failure = f;
       });
       if (result) return { steps: result };
     }
     appendToLogFile('ERROR', 'step-verify.assess.invalid', 'step-verification');
-    return { steps: undefined, failureCause };
+    return { steps: undefined, failure };
   }
 
   private createRoundMeasurer(
@@ -940,30 +1071,31 @@ export class PlanStepVerificationService {
   }
 
   private handleAssessmentAttemptError(
-    error: unknown, attemptStartedAt: number, onFailureCause?: (cause: string) => void,
+    error: unknown, attemptStartedAt: number, onFailure?: (failure: AssessmentFailure) => void,
   ): undefined {
     if (isAiProviderErrorLike(error) && error.category === 'auth') throw error;
     if (error instanceof ConfigurationError) throw error;
-    if (isTimeoutStall(error)) {
+    const timedOut = isTimeoutStall(error);
+    if (timedOut) {
       logAssessmentTimeout(error.details.subtype, Date.now() - attemptStartedAt);
     }
     const cause = error instanceof Error ? error.message : String(error);
-    onFailureCause?.(cause);
+    onFailure?.({ cause, timedOut });
     appendToLogFile('ERROR', `step-verify.assess.attempt-failed cause=${cause}`, 'step-verification');
     return undefined;
   }
 
   private async attemptAssessment(
     params: ResolvedRunParams, round: { strippedSteps: AssessableStep[]; implementerReply?: string },
-    measure: () => Promise<MeasuredEvidence>, onFailureCause?: (cause: string) => void,
+    measure: () => Promise<MeasuredEvidence>, onFailure?: (failure: AssessmentFailure) => void,
   ): Promise<Map<number, StepAssessment> | undefined> {
     return measure()
       .then(measured => {
         const attemptStartedAt = Date.now();
         return this.runSingleAssessmentAttempt(params, { ...round, ...measured })
-          .catch(error => this.handleAssessmentAttemptError(error, attemptStartedAt, onFailureCause));
+          .catch(error => this.handleAssessmentAttemptError(error, attemptStartedAt, onFailure));
       })
-      .catch(error => this.handleAssessmentAttemptError(error, Date.now(), onFailureCause));
+      .catch(error => this.handleAssessmentAttemptError(error, Date.now(), onFailure));
   }
 
   private async runSingleAssessmentAttempt(

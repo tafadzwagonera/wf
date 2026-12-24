@@ -3,14 +3,16 @@ import { ConfigService } from '@nestjs/config';
 import { ImplementerAgent } from './implementer.agent';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { GitService } from '../integrations/git/git.service';
-import { AiProviderError, ExecutionError, GitError, InvalidBranchNameError } from '../common/errors/app.error';
+import { AiProviderError, ConfigurationError, ExecutionError, GitError, InvalidBranchNameError } from '../common/errors/app.error';
 import type { StepVerificationSummary } from '../plan';
 import { autopilotConfigSchema } from '../autopilot/autopilot.types';
 import { warnIfImplementationIncomplete } from './implementation-completion/completion-guard';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { AiService } from '../integrations/ai/ai.service';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
-import { PlanStepVerificationService, buildPlanStepVerificationPrompt } from './plan-step-verification.service';
+import {
+  PlanStepVerificationService, StepAssessmentExhaustedError, buildPlanStepVerificationPrompt,
+} from './plan-step-verification.service';
 import { StepSpecFidelityService } from './step-spec-fidelity.service';
 import { FigmaStageService, UiDesignScreenshotsStageService } from '../review';
 import { AnthropicAgentAdapter } from '../integrations/ai/adapters/anthropic-agent.adapter';
@@ -5349,7 +5351,12 @@ describe('ImplementerAgent', () => {
       );
     });
 
-    it.each([new Error('network failure'), new AiProviderError('authentication failed', undefined, false, 'auth')])(
+    it.each([
+      new Error('network failure'),
+      new AiProviderError('authentication failed', undefined, false, 'auth'),
+      new ConfigurationError('unsupported provider'),
+      new ExecutionError('Failed to spawn claude: ENOENT'),
+    ])(
       'propagates verification error %s', async failure => {
         setupWithChanges();
         const mockBackend = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({
@@ -5366,24 +5373,73 @@ describe('ImplementerAgent', () => {
         expect(mockBackend.mock.calls[0]).toBeDefined();
         expect(planStepVerificationService.run).toHaveBeenCalled();
         expect(planStepVerificationService.run.mock.calls[0][0]).toEqual(expect.objectContaining({ sessionId: 'sess-1' }));
+        expect((appendToLogFile as jest.Mock).mock.calls).not.toContainEqual(expect.arrayContaining(
+          [expect.stringContaining('WARN'), expect.stringContaining('step-verify.unexpected')],
+        ));
+        expect(presenter.agentLine.mock.calls.map(call => call[2])).not.toContain('warning');
       });
 
-    it('propagates exhausted step assessment errors', async () => {
+    const exhaustedSummary = {
+      assessments: [{ index: 0, status: 'unverifiable' as const, missing: 'Assessment exhausted: x' }],
+      rounds: 0, done: 0, pending: 0, unverifiable: 1, suppressed: 0,
+    };
+
+    it('warns and returns the unverified result when step assessment fails', async () => {
       setupWithChanges();
       const mockBackend = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({
         sessionId: 'sess-1', verificationOutcomes: [],
       });
-      const failure = new ExecutionError('Step assessment failed for unfinished steps: 1');
+      const failure = new StepAssessmentExhaustedError(
+        'Step assessment failed for unfinished steps: 1',
+        { sessionId: 'sess-1', extraPassCount: 0, summary: exhaustedSummary },
+      );
       planStepVerificationService.run.mockRejectedValue(failure);
 
-      await expect(agent.execute(
+      const result = await agent.execute(
         ticketArtifact,
         buildPlan({ affectedFiles: ['repo-a/src/example.ts'], steps: [{ description: 'repo-a/src/example.ts: update' }] }),
         { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true },
-      )).rejects.toBe(failure);
+      );
 
+      expect(result).toMatchObject({ type: 'implementation', sessionId: 'sess-1' });
       expect(mockBackend).toHaveBeenCalled();
-      expect(planStepVerificationService.run).toHaveBeenCalled();
+      expect(planStepVerificationService.run).toHaveBeenCalledTimes(1);
+      expect(presenter.agentLine.mock.calls.map(call => call[2])).toContain('warning');
+      expect((appendToLogFile as jest.Mock).mock.calls).toContainEqual([
+        'WARN', 'step-verify.unexpected cause=Step assessment failed for unfinished steps: 1', 'step-verification',
+      ]);
+    });
+
+    it('keeps fix-round session and pass count when step assessment exhausts', async () => {
+      setupWithChanges();
+      jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify').mockResolvedValue({
+        sessionId: 'sess-1', verificationOutcomes: [],
+      });
+      const plan = buildPlan({
+        affectedFiles: ['repo-a/src/example.ts'], steps: [{ description: 'repo-a/src/example.ts: update' }],
+      });
+      const options = { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true };
+      planStepVerificationService.run.mockResolvedValueOnce({
+        sessionId: 'sess-1', summary: undefined, extraPassCount: 0,
+      });
+      const baseline = await agent.execute(ticketArtifact, plan, options);
+      const baselinePassCount = (baseline as { passCount?: number }).passCount ?? 0;
+      planStepVerificationService.run.mockRejectedValueOnce(new StepAssessmentExhaustedError(
+        'Step assessment failed for unfinished steps: 1',
+        { sessionId: 'sess-2', extraPassCount: 3, summary: exhaustedSummary },
+      ));
+
+      const result = await agent.execute(ticketArtifact, plan, options);
+
+      expect(result).toMatchObject({ type: 'implementation', sessionId: 'sess-2' });
+      expect((result as { passCount?: number }).passCount).toBe(baselinePassCount + 3);
+      expect(result).toMatchObject({ stepVerification: exhaustedSummary });
+      expect(planStepVerificationService.run).toHaveBeenCalledTimes(2);
+      expect(planStepVerificationService.run.mock.calls[1][0]).toEqual(expect.objectContaining({ sessionId: 'sess-1' }));
+      expect(presenter.agentLine.mock.calls.map(call => call[2])).toContain('warning');
+      expect((appendToLogFile as jest.Mock).mock.calls).toContainEqual([
+        'WARN', 'step-verify.unexpected cause=Step assessment failed for unfinished steps: 1', 'step-verification',
+      ]);
     });
   });
 

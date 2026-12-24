@@ -28,3 +28,5 @@ and whether guards, gating or config make it rare or unreachable`;
  */
 export const WF_TOOLING_PATH_PATTERN
   = /^\.wf[/\\]|^wf\.config\.(js|mjs|ts|mts|yaml|yml)$|^verification\.policy\.json$|^dist[/\\]|^\.gitignore$/;
+
+export const ASSESSMENT_EXHAUSTED_PREFIX = 'Assessment exhausted';
