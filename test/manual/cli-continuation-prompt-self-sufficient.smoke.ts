@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: CLI continuation prompt self-sufficient fields
  *
- * Run: nr test:manual cli-continuation-prompt-self-sufficient.smoke.ts
+ * Run: nr test:manual cli-continuation-prompt-self-sufficient.smoke
  *
  * Verifies:
  *   1. The CLI adapter's buildContinuationPrompt uses taskBriefParams and calls buildTaskBrief.

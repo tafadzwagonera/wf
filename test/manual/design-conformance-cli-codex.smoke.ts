@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: designConformance backend cli with provider openai runs Codex CLI per screenshot
  *
- * Run: nr test:manual design-conformance-cli-codex.smoke.ts
+ * Run: nr test:manual design-conformance-cli-codex.smoke
  *
  * Scenario: issue:implement runs with designConformance { enabled, backend: 'cli', provider: 'openai',
  * model: 'gpt-5.6-luna' } while the implement stage itself stays on the Claude CLI.

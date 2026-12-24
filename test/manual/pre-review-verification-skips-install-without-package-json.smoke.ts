@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: review-stage verification reports a clean not-run, not a raw npm error, for non-Node repos
  *
- * Run: nr test:manual pre-review-verification-skips-install-without-package-json.smoke.ts
+ * Run: nr test:manual pre-review-verification-skips-install-without-package-json.smoke
  *
  * Scenario: `runPreReviewVerification` renders `ReviewVerification` text into the
  * review output shown to the user/PR comment. In a Terraform repo, the raw

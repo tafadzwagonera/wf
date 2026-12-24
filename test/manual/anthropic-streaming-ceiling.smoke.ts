@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: AnthropicAdapter uses streaming when max_tokens exceeds 21333
  *
- * Run: nr test:manual anthropic-streaming-ceiling.smoke.ts
+ * Run: nr test:manual anthropic-streaming-ceiling.smoke
  *
  * Scenarios:
  *   1. maxTokens: 128000 (above ceiling) → request body has stream: true

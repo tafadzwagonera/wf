@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue:generate repo-scoped wf.config.js loading in ESM repos
  *
- * Run: nr test:manual issue-generate-repo-config-loader.smoke.ts
+ * Run: nr test:manual issue-generate-repo-config-loader.smoke
  *
  * Verifies that:
  *   1. CLI bootstrap can target a local repo passed via `--repos`

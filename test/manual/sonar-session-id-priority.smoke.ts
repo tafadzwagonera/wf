@@ -11,7 +11,7 @@
  *   3. The merge-base scan uses that session's sourceBranch, against a real
  *      `git merge-base` computation.
  *
- * Run: nr test:manual sonar-session-id-priority.smoke.ts
+ * Run: nr test:manual sonar-session-id-priority.smoke
  */
 
 import * as fs from 'node:fs';

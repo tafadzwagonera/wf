@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: coding-style skill registers and resolves for implement stage
  *
- * Run: nr test:manual coding-style-skill-registration.smoke.ts
+ * Run: nr test:manual coding-style-skill-registration.smoke
  *
  * Verifies:
  *   1. AppModule bootstraps without error

@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: an unresolved deviation stops fix rounds after stallWindow rounds and is reported once
  *
- * Run: nr test:manual design-conformance-stall-window.smoke.ts
+ * Run: nr test:manual design-conformance-stall-window.smoke
  *
  * Scenario: issue:implement runs with designConformance
  * { enabled, backend: 'cli', provider: 'anthropic', stallWindow: 2 }.

@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: wf issue --ui-design-screenshots enables the design conformance check (implement-stage fallbacks)
  *
- * Run: nr test:manual design-conformance-issue-auto-enable.smoke.ts
+ * Run: nr test:manual design-conformance-issue-auto-enable.smoke
  *
  * Scenario: `wf issue -k PROJ-901 --action fix --from plan --to implement --ui-design-screenshots <hero> <card>` runs
  * against a repo whose stages.implement uses the Claude CLI backend with an explicit model. The plan stage stores the

@@ -9,7 +9,7 @@
  * 5. utils.ts: slugify strips leading/trailing hyphens with grouped alternation
  * 6. utils.ts: tryResolvePath and tryResolveSegmentFallback are callable (declared before use)
  *
- * Run: nr test:manual agent-decomposition-fixes.smoke.ts
+ * Run: nr test:manual agent-decomposition-fixes.smoke
  */
 
 import * as fs from 'node:fs';

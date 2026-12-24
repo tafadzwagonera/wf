@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue:generate oversized source summarisation and interactive review
  *
- * Run: nr test:manual issue-generate-oversized-source-summarisation.smoke.ts
+ * Run: nr test:manual issue-generate-oversized-source-summarisation.smoke
  *
  * Verifies:
  * 1. Sources under MAX_SOURCE_CONTENT_LENGTH pass through without summarisation

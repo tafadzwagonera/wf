@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: BuildTaskBriefParams Zod schema round-trip with buildTaskBrief
  *
- * Run: nr test:manual task-brief-schema-round-trip.smoke.ts
+ * Run: nr test:manual task-brief-schema-round-trip.smoke
  *
  * Verifies:
  *   1. buildTaskBriefParamsSchema.parse succeeds for valid input.

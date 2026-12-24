@@ -1,7 +1,7 @@
 /**
  * Manual Test: stageAll survives a concurrent process deleting-and-committing a file mid-run
  *
- * Run: nr test:manual stage-all-concurrent-delete-commit-race.smoke.ts
+ * Run: nr test:manual stage-all-concurrent-delete-commit-race.smoke
  *
  * This is the original reported bug: two real, independent processes mutating
  * the same git working tree can race — one process's `git status()` observes

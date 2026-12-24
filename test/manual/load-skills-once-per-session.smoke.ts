@@ -9,7 +9,7 @@
  *   5. A fresh implement session (different provider) inherits no loaded skills
  *   6. The real ImplementerAgent drops the plan-loaded skill, keeps tddConfigured, and logs the skip line
  *
- * Run: nr test:manual load-skills-once-per-session.smoke.ts
+ * Run: nr test:manual load-skills-once-per-session.smoke
  */
 
 import * as fs from 'node:fs';

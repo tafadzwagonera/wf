@@ -2,7 +2,7 @@
  * Manual smoke test: concurrent investigation turns each print an opening and a closing llm.adapter
  * line sharing one call id.
  *
- * Run: nr test:manual chat-turn-closing-log.smoke.ts
+ * Run: nr test:manual chat-turn-closing-log.smoke
  *
  * Drives a real InvestigationService over a real StageAgentService whose private anthropicChatTurn
  * is monkey-patched (no network). Identify returns two claims; each investigator turn answers after

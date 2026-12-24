@@ -1,7 +1,7 @@
 /**
  * Manual Test: repo lock auto-recovers from a lock left by a dead process
  *
- * Run: nr test:manual repo-lock-stale-recovery.smoke.ts
+ * Run: nr test:manual repo-lock-stale-recovery.smoke
  *
  * Verifies that:
  *   1. A lock file whose pid is no longer running is removed before the

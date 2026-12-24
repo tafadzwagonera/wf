@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: issue:review criteria resolves bare filenames from the artifact namespace
  *
- * Run: nr test:manual issue-review-criteria-artifact-resolution.smoke.ts
+ * Run: nr test:manual issue-review-criteria-artifact-resolution.smoke
  *
  * Scenario: The user passes `--criteria review-guidelines.md` from a repository
  * that also contains a cwd decoy file with the same name. wf must resolve the

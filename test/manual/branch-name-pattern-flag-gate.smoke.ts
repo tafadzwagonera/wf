@@ -9,7 +9,7 @@
  *   4. A valid pattern passes the flag gate
  *   5. The pre-existing --no-branch mutual-exclusion guard still fires first
  *
- * Run: nr test:manual branch-name-pattern-flag-gate.smoke.ts
+ * Run: nr test:manual branch-name-pattern-flag-gate.smoke
  */
 
 import { execSync } from 'node:child_process';

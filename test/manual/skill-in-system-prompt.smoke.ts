@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: Skill tool listed in buildSystemPrompt
  *
- * Run: nr test:manual skill-in-system-prompt.smoke.ts
+ * Run: nr test:manual skill-in-system-prompt.smoke
  *
  * Verifies:
  *   1. buildSystemPrompt output contains the Skill tool entry

@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: scaffoldNewRepo creates a usable git repository
  *
- * Run: nr test:manual scaffold-new-repo.smoke.ts
+ * Run: nr test:manual scaffold-new-repo.smoke
  *
  * Verifies:
  *   1. scaffoldNewRepo returns the correct sibling path

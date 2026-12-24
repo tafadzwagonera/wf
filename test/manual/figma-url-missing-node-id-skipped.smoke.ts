@@ -5,7 +5,7 @@
  * a WARN to the console. Also confirms mixed-batch sequencing: the no-node-id URL is
  * guarded out before any HTTP request while the node-id URL is attempted.
  *
- * Run: nr test:manual figma-url-missing-node-id-skipped.smoke.ts
+ * Run: nr test:manual figma-url-missing-node-id-skipped.smoke
  */
 
 import { colors } from './support/colors';

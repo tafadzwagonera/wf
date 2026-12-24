@@ -2,7 +2,7 @@
  * Manual smoke test: --dry-run with a mismatched ticket key warns but does
  * not throw or commit
  *
- * Run: nr test:manual issue-commit-dry-run-ticket-key-mismatch.smoke.ts
+ * Run: nr test:manual issue-commit-dry-run-ticket-key-mismatch.smoke
  */
 
 import { execSync } from 'node:child_process';

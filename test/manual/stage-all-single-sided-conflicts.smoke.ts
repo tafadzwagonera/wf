@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: stageAll correctly stages single-sided merge conflicts (add/add, modify/delete)
  *
- * Run: nr test:manual stage-all-single-sided-conflicts.smoke.ts
+ * Run: nr test:manual stage-all-single-sided-conflicts.smoke
  *
  * Verifies:
  *   1. An "AA" (both added, no common ancestor) conflict is staged successfully

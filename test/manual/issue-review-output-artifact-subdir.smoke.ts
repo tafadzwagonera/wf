@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: issue:review --output subdirectory paths write under the repo artifact namespace
  *
- * Run: nr test:manual issue-review-output-artifact-subdir.smoke.ts
+ * Run: nr test:manual issue-review-output-artifact-subdir.smoke
  *
  * Scenario: The user passes a relative output path with a directory
  * component, such as `--output reports/review.md`. wf must write the review

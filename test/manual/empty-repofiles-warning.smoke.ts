@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: empty repoFiles warning and ⚠ icon standardization
  *
- * Run: nr test:manual empty-repofiles-warning.smoke.ts
+ * Run: nr test:manual empty-repofiles-warning.smoke
  *
  * Verifies:
  *   1. buildPlanContext renders "(none listed)" for empty repoFiles.

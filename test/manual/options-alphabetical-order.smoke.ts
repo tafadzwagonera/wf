@@ -1,7 +1,7 @@
 /**
  * Manual Test: CLI options alphabetical order smoke test
  *
- * Run: nr test:manual options-alphabetical-order.smoke.ts
+ * Run: nr test:manual options-alphabetical-order.smoke
  *
  * Verifies:
  *   1. Help catalog options for every command are in alphabetical order by long flag name.

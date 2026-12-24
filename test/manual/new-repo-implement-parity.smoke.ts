@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: standalone issue:implement new-repo parity
  *
- * Run: nr test:manual new-repo-implement-parity.smoke.ts
+ * Run: nr test:manual new-repo-implement-parity.smoke
  *
  * Verifies:
  *   1. isNewRepo propagates through buildImplementOpts in standalone implement

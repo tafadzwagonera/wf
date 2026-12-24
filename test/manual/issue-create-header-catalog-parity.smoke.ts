@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue:create's runtime header and -h Examples section stay in sync with dist/
  *
- * Run: nr test:manual issue-create-header-catalog-parity.smoke.ts
+ * Run: nr test:manual issue-create-header-catalog-parity.smoke
  *
  * Verifies that:
  *   1. `wf issue:create --help`'s Examples: section and `wf issue:create --dry-run`'s

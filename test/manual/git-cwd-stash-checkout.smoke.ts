@@ -4,7 +4,7 @@
  * Verifies that stashChanges, stashPop, and checkoutBranch operate on the
  * target directory (cwd) rather than process.cwd().
  *
- * Run: nr test:manual git-cwd-stash-checkout.smoke.ts
+ * Run: nr test:manual git-cwd-stash-checkout.smoke
  */
 
 import { NestFactory } from '@nestjs/core';

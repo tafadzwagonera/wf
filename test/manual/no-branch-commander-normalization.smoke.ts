@@ -1,7 +1,7 @@
 /**
  * Smoke test: --no-branch commander flag normalization
  *
- * Run: nr test:manual no-branch-commander-normalization.smoke.ts
+ * Run: nr test:manual no-branch-commander-normalization.smoke
  *
  * Verifies:
  *   1. Commander maps --no-branch to { branch: false }, not { noBranch: true }

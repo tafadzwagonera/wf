@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue's runtime header prints before the --session-id/plan-token conflict error
  *
- * Run: nr test:manual issue-header-before-validation-error.smoke.ts
+ * Run: nr test:manual issue-header-before-validation-error.smoke
  *
  * Verifies that:
  *   1. `printCommandHeader('issue')` is called inside `validateAndResolveInputs`,

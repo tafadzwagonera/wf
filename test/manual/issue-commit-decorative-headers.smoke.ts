@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue:commit decorative headers align with the ticket workflow options API
  *
- * Run: nr test:manual issue-commit-decorative-headers.smoke.ts
+ * Run: nr test:manual issue-commit-decorative-headers.smoke
  *
  * Verifies:
  *   1. Decorative header prints "Commit" title (not the old "Creating Git Commit")

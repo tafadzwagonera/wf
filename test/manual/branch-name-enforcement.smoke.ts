@@ -12,7 +12,7 @@
  *   6. An invalid configured pattern warns and falls back to built-in patterns
  *   7. Rejections are recoverable InvalidBranchNameError instances
  *
- * Run: nr test:manual branch-name-enforcement.smoke.ts
+ * Run: nr test:manual branch-name-enforcement.smoke
  */
 
 import * as fs from 'node:fs';

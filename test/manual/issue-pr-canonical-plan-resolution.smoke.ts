@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue:pr resolves canonical plan artifacts via manifests
  *
- * Run: nr test:manual issue-pr-canonical-plan-resolution.smoke.ts
+ * Run: nr test:manual issue-pr-canonical-plan-resolution.smoke
  *
  * issue:pr used to probe the legacy `<ticketKey>-plan-<action>.json` filename,
  * which the plan stage stopped writing when canonical

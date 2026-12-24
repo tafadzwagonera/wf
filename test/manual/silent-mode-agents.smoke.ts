@@ -1,7 +1,7 @@
 /**
  * Manual Test: --silent mode for FetcherAgent, PlannerAgent, ReviewerAgent, CommitterAgent
  *
- * Run: nr test:manual silent-mode-agents.smoke.ts
+ * Run: nr test:manual silent-mode-agents.smoke
  *
  * Verifies:
  * 1. FetcherAgent.execute() suppresses decorative output when silent

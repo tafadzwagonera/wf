@@ -9,7 +9,7 @@
  * formatRepoConventionsPromptSection includes the "Element class conventions"
  * heading and the per-element lines in the expected format.
  *
- * Run: nr test:manual element-class-convention-miner.smoke.ts
+ * Run: nr test:manual element-class-convention-miner.smoke
  */
 
 import * as fs from 'node:fs';

@@ -1,7 +1,7 @@
 /**
  * Manual Test: custom plan manifest stamped with sourceKind 'custom' at creation time
  *
- * Run: nr test:manual custom-plan-source-kind-manifest.smoke.ts
+ * Run: nr test:manual custom-plan-source-kind-manifest.smoke
  *
  * Verifies:
  *   1. createPlanArtifact with sourceKind 'custom' writes a manifest with sourceKind: 'custom'

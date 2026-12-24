@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: GitService.resetSoftToCommit leaves source staged, unstages excluded paths
  *
- * Run: nr test:manual git-reset-soft-to-commit.smoke.ts
+ * Run: nr test:manual git-reset-soft-to-commit.smoke
  *
  * Verifies:
  *   1. HEAD moves back to the target ref

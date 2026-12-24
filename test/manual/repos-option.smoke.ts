@@ -1,7 +1,7 @@
 /**
  * Manual Test Script for the consolidated --repos option
  *
- * Run: nr test:manual repos-option.smoke.ts
+ * Run: nr test:manual repos-option.smoke
  *
  * Verifies that:
  *   1. issue:fetch --help shows -r, --repos <repos...> and NOT --repo or --affected-repos

@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue:implement custom plan path resolution
  *
- * Run: nr test:manual issue-implement-plan-resolution.smoke.ts
+ * Run: nr test:manual issue-implement-plan-resolution.smoke
  *
  * Verifies:
  *   1. Bare filename (e.g. plan.json) resolves to ~/.wf/<app>/plan.json (custom artifact dir)

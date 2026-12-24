@@ -11,7 +11,7 @@
  *      session recorded for the manifest's own identifier wins over the
  *      manifest's own (different) sourceBranch field.
  *
- * Run: nr test:manual sonar-session-source-branch-priority.smoke.ts
+ * Run: nr test:manual sonar-session-source-branch-priority.smoke
  */
 
 import * as fs from 'node:fs';

@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue:generate:lookup --silent suppresses its new runtime header
  *
- * Run: nr test:manual issue-generate-lookup-silent-header.smoke.ts
+ * Run: nr test:manual issue-generate-lookup-silent-header.smoke
  *
  * Verifies that:
  *   1. `wf issue:generate:lookup <token>` prints the command summary line

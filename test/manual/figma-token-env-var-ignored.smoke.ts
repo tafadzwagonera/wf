@@ -5,7 +5,7 @@
  * fallback was removed. Also confirms the config path still passes the token as the
  * X-Figma-Token header.
  *
- * Run: nr test:manual figma-token-env-var-ignored.smoke.ts
+ * Run: nr test:manual figma-token-env-var-ignored.smoke
  */
 
 import { colors } from './support/colors';

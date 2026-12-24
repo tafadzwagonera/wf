@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: CLI exits with ConfigurationError when -r repo is unresolvable
  *
- * Run: nr test:manual resolve-config-cwd-fail-fast.smoke.ts
+ * Run: nr test:manual resolve-config-cwd-fail-fast.smoke
  *
  * Verifies that:
  *   1. `-r nonexistent-repo` from a temp dir exits 1 with "not found" message

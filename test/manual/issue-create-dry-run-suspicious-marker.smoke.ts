@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: suspicious Jira marker flagged in --dry-run preview (C4 dry-run path)
  *
- * Run: nr test:manual issue-create-dry-run-suspicious-marker.smoke.ts
+ * Run: nr test:manual issue-create-dry-run-suspicious-marker.smoke
  *
  * Verifies that analyzeJiraPayload is exercised on the --dry-run path — i.e.,
  * that C4 sharing is in effect for dry-runs.

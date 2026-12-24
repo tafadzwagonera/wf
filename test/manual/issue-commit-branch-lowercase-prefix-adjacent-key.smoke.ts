@@ -2,7 +2,7 @@
  * Manual smoke test: issue:commit does not raise a false mismatch when the
  * branch has a lowercase prefix directly adjacent to the uppercase ticket key
  *
- * Run: nr test:manual issue-commit-branch-lowercase-prefix-adjacent-key.smoke.ts
+ * Run: nr test:manual issue-commit-branch-lowercase-prefix-adjacent-key.smoke
  */
 
 import { execSync } from 'node:child_process';

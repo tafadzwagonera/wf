@@ -9,7 +9,7 @@
  *   4. A valid pattern passes the config gate (any later failure is not the
  *      config-validation error)
  *
- * Run: nr test:manual branch-name-pattern-config-gate.smoke.ts
+ * Run: nr test:manual branch-name-pattern-config-gate.smoke
  */
 
 import { execSync } from 'node:child_process';

@@ -10,7 +10,7 @@
  *      real git reflog read, which resolves the source branch.
  *   3. No interactive prompt is needed since reflog resolves it first.
  *
- * Run: nr test:manual sonar-session-id-fallthrough.smoke.ts
+ * Run: nr test:manual sonar-session-id-fallthrough.smoke
  */
 
 import * as fs from 'node:fs';

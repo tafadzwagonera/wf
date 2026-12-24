@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: CLI timer leak fix
  *
- * Run: nr test:manual help-alignment-and-cli-timer-leak.smoke.ts
+ * Run: nr test:manual help-alignment-and-cli-timer-leak.smoke
  *
  * Verifies:
  *   1. spawnCli SIGKILL grace timer calls .unref() (no open handle leak)

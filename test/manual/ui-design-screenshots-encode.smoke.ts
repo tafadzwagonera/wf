@@ -6,7 +6,7 @@
  * all seven supported types. A missing file must be skipped with a WARN (not thrown).
  * An empty input must return empty arrays.
  *
- * Run: nr test:manual ui-design-screenshots-encode.smoke.ts
+ * Run: nr test:manual ui-design-screenshots-encode.smoke
  */
 
 import * as fs from 'node:fs';

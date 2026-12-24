@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: GitService.listCommitsInRange reads real git history
  *
- * Run: nr test:manual git-list-commits-in-range.smoke.ts
+ * Run: nr test:manual git-list-commits-in-range.smoke
  *
  * Verifies:
  *   1. Returns correct hash/subject pairs for commits in a range

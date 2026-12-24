@@ -14,7 +14,7 @@
  *      equal the full staged list *after* that stage-all, including files that
  *      started out untracked.
  *
- * Run: nr test:manual sonar-secret-paths-wiring.smoke.ts
+ * Run: nr test:manual sonar-secret-paths-wiring.smoke
  */
 
 import * as fs from 'node:fs';

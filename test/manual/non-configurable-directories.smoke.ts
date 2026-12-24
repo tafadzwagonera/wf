@@ -1,7 +1,7 @@
 /**
  * Manual Test: default log/state directories smoke test
  *
- * Run: nr test:manual non-configurable-directories.smoke.ts
+ * Run: nr test:manual non-configurable-directories.smoke
  *
  * Verifies:
  *   1. `normalizeWfConfig` leaves `state.directory` unset by default.

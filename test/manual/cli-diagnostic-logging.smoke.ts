@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: CLI adapter diagnostic logging from NDJSON messages
  *
- * Run: nr test:manual cli-diagnostic-logging.smoke.ts
+ * Run: nr test:manual cli-diagnostic-logging.smoke
  *
  * Verifies:
  *   1. Assistant messages with Write tool_use log "File created"

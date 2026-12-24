@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: a design conformance deviation triggers one fix round that resumes the implement session
  *
- * Run: nr test:manual design-conformance-fix-round.smoke.ts
+ * Run: nr test:manual design-conformance-fix-round.smoke
  *
  * Scenario: issue:implement runs with designConformance { enabled, backend: 'cli', provider: 'anthropic' }.
  * The fake claude reports the hero.png deviation on the first check and nothing on the second.

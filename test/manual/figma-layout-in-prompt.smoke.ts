@@ -5,7 +5,7 @@
  * followed by a "Layout:" block with indented property annotations for fills, padding,
  * gap, cornerRadius, typography, and text. Multiple frames are separated by "---".
  *
- * Run: nr test:manual figma-layout-in-prompt.smoke.ts
+ * Run: nr test:manual figma-layout-in-prompt.smoke
  */
 
 import { colors } from './support/colors';

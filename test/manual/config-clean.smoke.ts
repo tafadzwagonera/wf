@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: wf config clean
  *
- * Run: nr test:manual config-clean.smoke.ts
+ * Run: nr test:manual config-clean.smoke
  *
  * Prerequisites: yarn build  (the CLI runs from dist/)
  *

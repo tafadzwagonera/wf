@@ -1,7 +1,7 @@
 /**
  * Manual Test: --ticket-key flag migration
  *
- * Run: nr test:manual ticket-key-flag-migration.smoke.ts
+ * Run: nr test:manual ticket-key-flag-migration.smoke
  *
  * Verifies:
  *   1. issue:implement rejects a ticket-key-shaped positional with a migration hint

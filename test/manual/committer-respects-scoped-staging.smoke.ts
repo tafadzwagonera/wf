@@ -14,7 +14,7 @@
  *   2. The unrelated untracked file is NOT included in the commit
  *   3. The unrelated untracked file remains untracked in the working tree afterward
  *
- * Run: nr test:manual committer-respects-scoped-staging.smoke.ts
+ * Run: nr test:manual committer-respects-scoped-staging.smoke
  */
 
 import * as fs from 'node:fs';

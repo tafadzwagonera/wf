@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue command plan token resolution fallback
  *
- * Run: nr test:manual issue-plan-token-fallback.smoke.ts
+ * Run: nr test:manual issue-plan-token-fallback.smoke
  *
  * Verifies:
  *   1. Plan token in trackerDir resolves via manifest-based resolution

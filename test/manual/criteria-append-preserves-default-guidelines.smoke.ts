@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: --criteria appends to the default rubric instead of replacing it
  *
- * Run: nr test:manual criteria-append-preserves-default-guidelines.smoke.ts
+ * Run: nr test:manual criteria-append-preserves-default-guidelines.smoke
  *
  * Scenario: The user supplies `--criteria <file>` (not `--replace-criteria`).
  * The review prompt must contain both a built-in default guideline category

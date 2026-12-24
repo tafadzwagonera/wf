@@ -6,7 +6,7 @@
  * returns undefined, wrong directory roots return undefined, and the formatter
  * truncates at a newline boundary rather than mid-path.
  *
- * Run: nr test:manual detect-reuse-candidates.smoke.ts
+ * Run: nr test:manual detect-reuse-candidates.smoke
  */
 
 import * as fs from 'node:fs';

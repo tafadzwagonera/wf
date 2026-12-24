@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: verification scripts skip when binary is missing from PATH.
  *
- * Run: nr test:manual verification-binary-check.smoke.ts
+ * Run: nr test:manual verification-binary-check.smoke
  *
  * Verifies:
  *   1. runProgrammaticVerification returns 'skipped' status when binary does not exist

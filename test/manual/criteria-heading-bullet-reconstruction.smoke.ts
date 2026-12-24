@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: criteria markdown parsing reconstructs headed, unfragmented bullets
  *
- * Run: nr test:manual criteria-heading-bullet-reconstruction.smoke.ts
+ * Run: nr test:manual criteria-heading-bullet-reconstruction.smoke
  *
  * Scenario: The user supplies a `--criteria` markdown file written in the
  * common style of `## Section` headers followed by bullets that wrap across

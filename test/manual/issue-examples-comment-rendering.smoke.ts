@@ -1,7 +1,7 @@
 /**
  * Manual Test: authored example comments render as wrapped "# ..." lines in real CLI output
  *
- * Run: nr test:manual issue-examples-comment-rendering.smoke.ts
+ * Run: nr test:manual issue-examples-comment-rendering.smoke
  *
  * Verifies that:
  *   1. `wf issue:fetch --help` prints "  # Fetch ticket from primary tracker"

@@ -8,7 +8,7 @@
  *   4. When all repos have no changes the final hasChanges is false
  *   5. An undefined result passes through finalizeImplementResult unchanged
  *
- * Run: nr test:manual implement-result-accumulation.smoke.ts
+ * Run: nr test:manual implement-result-accumulation.smoke
  */
 
 import { colors } from './support/colors';

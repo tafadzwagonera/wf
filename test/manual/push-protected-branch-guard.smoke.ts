@@ -10,7 +10,7 @@
  *
  * No AI / API keys required — exercises GitService.push() directly.
  *
- * Run: nr test:manual push-protected-branch-guard.smoke.ts
+ * Run: nr test:manual push-protected-branch-guard.smoke
  */
 
 import { NestFactory } from '@nestjs/core';

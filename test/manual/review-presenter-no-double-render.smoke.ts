@@ -11,7 +11,7 @@
  *   3. Silent mode prints only the artifact path
  *
  * Run:
- *   nr test:manual review-presenter-no-double-render.smoke.ts
+ *   nr test:manual review-presenter-no-double-render.smoke
  */
 
 import { NestFactory } from '@nestjs/core';

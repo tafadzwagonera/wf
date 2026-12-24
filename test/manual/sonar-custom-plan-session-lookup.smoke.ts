@@ -13,7 +13,7 @@
  *      deliberately different, sourceBranch field (develop).
  *   4. git reflog is never reached, since the session hit short-circuits first.
  *
- * Run: nr test:manual sonar-custom-plan-session-lookup.smoke.ts
+ * Run: nr test:manual sonar-custom-plan-session-lookup.smoke
  */
 
 import * as fs from 'node:fs';

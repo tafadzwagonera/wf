@@ -5,7 +5,7 @@
  * when overrideLinks are provided but every frame fetch returns empty. Also checks
  * the negative: when at least one frame succeeds, no WARN is written.
  *
- * Run: nr test:manual figma-stage-all-frames-fail-warn.smoke.ts
+ * Run: nr test:manual figma-stage-all-frames-fail-warn.smoke
  */
 
 import * as fs from 'node:fs';

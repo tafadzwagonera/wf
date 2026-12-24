@@ -2,7 +2,7 @@
  * Manual smoke test: commit type reflects full file list, not just
  * alphabetically-first files
  *
- * Run: nr test:manual commit-type-reflects-full-file-list.smoke.ts
+ * Run: nr test:manual commit-type-reflects-full-file-list.smoke
  */
 
 import { NestFactory } from '@nestjs/core';

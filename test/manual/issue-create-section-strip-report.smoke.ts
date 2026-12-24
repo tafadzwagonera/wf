@@ -2,7 +2,7 @@
  * Manual smoke test: stripped-section names are reported in non-silent output
  * and ### Risks & Assumptions is preserved through the dry-run preview
  *
- * Run: nr test:manual issue-create-section-strip-report.smoke.ts
+ * Run: nr test:manual issue-create-section-strip-report.smoke
  *
  * Verifies:
  *   1. Non-silent dry-run output contains "Removed internal-only sections:"

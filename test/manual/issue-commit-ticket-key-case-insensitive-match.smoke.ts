@@ -2,7 +2,7 @@
  * Manual smoke test: ticket key comparison against the branch name is
  * case-insensitive
  *
- * Run: nr test:manual issue-commit-ticket-key-case-insensitive-match.smoke.ts
+ * Run: nr test:manual issue-commit-ticket-key-case-insensitive-match.smoke
  */
 
 import { execSync } from 'node:child_process';

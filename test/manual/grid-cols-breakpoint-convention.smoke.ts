@@ -7,7 +7,7 @@
  * classConventions with modalClasses sorted in breakpoint order, and that
  * fewer than 3 tokens or fewer than 3 matching files suppress the entry.
  *
- * Run: nr test:manual grid-cols-breakpoint-convention.smoke.ts
+ * Run: nr test:manual grid-cols-breakpoint-convention.smoke
  */
 
 import * as fs from 'node:fs';

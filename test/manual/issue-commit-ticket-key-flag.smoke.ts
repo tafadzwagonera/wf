@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue:commit --ticket-key flag migration
  *
- * Run: nr test:manual issue-commit-ticket-key-flag.smoke.ts
+ * Run: nr test:manual issue-commit-ticket-key-flag.smoke
  *
  * Verifies:
  *   1. issue:commit --help shows -k, --ticket-key

@@ -6,7 +6,7 @@
  * 2. captured section uses '   ' (not '│  ') when it is the last section
  *
  * Run:
- *   nr test:manual review-trace-state-transition-rendering.smoke.ts
+ *   nr test:manual review-trace-state-transition-rendering.smoke
  */
 
 import { formatReviewStateTransition } from '../../src/integrations/ai/review-trace';

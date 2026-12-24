@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: new-repo interactive confirmation and silent auto-scaffold
  *
- * Run: nr test:manual new-repo-confirmation-and-scaffold.smoke.ts
+ * Run: nr test:manual new-repo-confirmation-and-scaffold.smoke
  *
  * Verifies:
  *   1. Silent mode auto-scaffolds new repos via the full IssueCommand pipeline

@@ -1,7 +1,7 @@
 /**
  * Manual Test: plan-artifact resolver matches by exact identifier, not prefix
  *
- * Run: nr test:manual plan-artifact-exact-match-resolves-prefix-collision.smoke.ts
+ * Run: nr test:manual plan-artifact-exact-match-resolves-prefix-collision.smoke
  *
  * Reproduces the reported production bug: two custom plan artifacts whose
  * sourceName values are prefix/suffix pairs ('range-rename' and

@@ -1,7 +1,7 @@
 /**
  * Smoke test: resolveStageModel returns stages.implement.models.default when set
  *
- * Run: nr test:manual implement-stage-model-default.smoke.ts
+ * Run: nr test:manual implement-stage-model-default.smoke
  *
  * Verifies:
  *   1. resolveStageModel('implement') returns stages.implement.models.default, not the global provider model

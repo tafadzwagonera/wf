@@ -13,7 +13,7 @@
  *   3. runSonarScan is called exactly once with the bare `{ kind: 'branch' }`
  *      scope.
  *
- * Run: nr test:manual sonar-ticket-key-empty-sessions-bare-analyze.smoke.ts
+ * Run: nr test:manual sonar-ticket-key-empty-sessions-bare-analyze.smoke
  */
 
 import * as fs from 'node:fs';

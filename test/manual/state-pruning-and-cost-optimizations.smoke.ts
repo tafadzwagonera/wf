@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: State pruning and cost optimization levers
  *
- * Run: nr test:manual state-pruning-and-cost-optimizations.smoke.ts
+ * Run: nr test:manual state-pruning-and-cost-optimizations.smoke
  *
  * Verifies:
  *   1. pruneStateIfNeeded is defined and callable

@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: without designConformance.enabled, issue:implement makes no screenshot check calls
  *
- * Run: nr test:manual design-conformance-disabled-by-default.smoke.ts
+ * Run: nr test:manual design-conformance-disabled-by-default.smoke
  *
  * Scenario: issue:implement runs against a plan listing screenshots, once with the key absent and once with
  * enabled: false plus backend, provider and model set.

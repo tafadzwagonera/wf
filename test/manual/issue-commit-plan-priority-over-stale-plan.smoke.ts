@@ -2,7 +2,7 @@
  * Manual smoke test: full workflow commit stage prefers its own plan artifact
  * over a stale on-disk plan for the same ticket
  *
- * Run: nr test:manual issue-commit-plan-priority-over-stale-plan.smoke.ts
+ * Run: nr test:manual issue-commit-plan-priority-over-stale-plan.smoke
  *
  * Spins up the real NestJS app context and drives IssueCommand's actual
  * executeCommitStage against a real git repo and a real WF_HOME artifact

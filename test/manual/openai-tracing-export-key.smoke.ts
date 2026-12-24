@@ -6,7 +6,7 @@
 //   3. The stage-agent.service and openai-agent.adapter source files
 //      contain the setTracingExportApiKey call before OpenAIProvider instantiation
 //
-// Run: nr test:manual openai-tracing-export-key.smoke.ts
+// Run: nr test:manual openai-tracing-export-key.smoke
 
 import { colors } from './support/colors';
 import * as fs from 'node:fs';

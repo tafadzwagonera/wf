@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue:implement prints a runtime header where none existed before
  *
- * Run: nr test:manual issue-implement-runtime-header.smoke.ts
+ * Run: nr test:manual issue-implement-runtime-header.smoke
  *
  * Verifies that:
  *   1. `wf issue:implement --dry-run -k <key>` prints the command summary line

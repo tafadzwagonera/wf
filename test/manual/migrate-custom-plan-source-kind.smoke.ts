@@ -1,7 +1,7 @@
 /**
  * Manual Test: migration script corrects mis-stamped custom plan manifests
  *
- * Run: nr test:manual migrate-custom-plan-source-kind.smoke.ts
+ * Run: nr test:manual migrate-custom-plan-source-kind.smoke
  *
  * Verifies:
  *   1. Mis-stamped custom manifests (sourceKind 'ticket') are corrected to 'custom'

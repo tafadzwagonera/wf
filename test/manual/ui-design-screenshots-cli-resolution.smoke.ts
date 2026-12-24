@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: --ui-design-screenshots CLI scan and explicit modes resolve through live planning
  *
- * Run: nr test:manual ui-design-screenshots-cli-resolution.smoke.ts
+ * Run: nr test:manual ui-design-screenshots-cli-resolution.smoke
  *
  * Scenario: The user runs `issue:plan` with `--ui-design-screenshots`. A bare
  * flag must trigger scan mode under `$WF_HOME/<repo>/<ticketKey>/`, while

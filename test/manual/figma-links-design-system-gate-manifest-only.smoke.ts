@@ -9,7 +9,7 @@
  * the links must appear in the persisted manifest but not in the figmaLinks
  * argument passed to the AI call.
  *
- * Run: nr test:manual figma-links-design-system-gate-manifest-only.smoke.ts
+ * Run: nr test:manual figma-links-design-system-gate-manifest-only.smoke
  */
 
 import * as fs from 'node:fs';

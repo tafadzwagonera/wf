@@ -8,7 +8,7 @@
  *   3. The old message fragment "not in plan's affected repositories" (without
  *      "or new") never appears
  *
- * Run: nr test:manual multi-repo-skip-message.smoke.ts
+ * Run: nr test:manual multi-repo-skip-message.smoke
  */
 
 import { colors } from './support/colors';

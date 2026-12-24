@@ -7,7 +7,7 @@
  * the F-phase changes. Exercises buildReviewGuidelines via prototype access so
  * no real AI call is made.
  *
- * Run: nr test:manual review-rubric-accessibility-scope.smoke.ts
+ * Run: nr test:manual review-rubric-accessibility-scope.smoke
  */
 
 import { colors } from './support/colors';

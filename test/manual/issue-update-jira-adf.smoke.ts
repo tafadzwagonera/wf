@@ -2,7 +2,7 @@
  * Manual Test: issue:update Jira ADF payload smoke test
  *
  * Run:
- * nr test:manual issue-update-jira-adf.smoke.ts PROJ-3092 \
+ * nr test:manual issue-update-jira-adf.smoke PROJ-3092 \
  *   --description-file .wf/service-b/jira/ticket-description.md
  *
  * With no arguments, previews a built-in sample description for PROJ-0000

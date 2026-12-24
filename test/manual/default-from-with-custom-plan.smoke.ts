@@ -1,7 +1,7 @@
 /**
  * Manual Test: --from defaults to plan when --custom-plan is provided
  *
- * Run: nr test:manual default-from-with-custom-plan.smoke.ts
+ * Run: nr test:manual default-from-with-custom-plan.smoke
  *
  * Verifies:
  *   1. --custom-plan without --from defaults to plan (no "--from option is required" error)

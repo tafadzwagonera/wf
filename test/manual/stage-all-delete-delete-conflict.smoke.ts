@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: stageAll surfaces a clear failure on an unresolved delete/delete merge conflict
  *
- * Run: nr test:manual stage-all-delete-delete-conflict.smoke.ts
+ * Run: nr test:manual stage-all-delete-delete-conflict.smoke
  *
  * Verifies:
  *   1. A synthetic "both deleted" (DD) unmerged conflict — stage 1 (ancestor) only,

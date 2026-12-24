@@ -13,7 +13,7 @@
  *   3. The second run still resolves to the same feature branch and still
  *      reports a "Source branch" status line via CliPresenter.
  *
- * Run: nr test:manual implement-source-branch-write-once.smoke.ts
+ * Run: nr test:manual implement-source-branch-write-once.smoke
  */
 
 import * as fs from 'node:fs';

@@ -10,7 +10,7 @@
  *      resolution uses that instead of the heuristic, and the resolved ref
  *      equals the real `git merge-base release/2026 feature/PROJ-1-thing` sha.
  *
- * Run: nr test:manual sonar-merge-base-source-priority.smoke.ts
+ * Run: nr test:manual sonar-merge-base-source-priority.smoke
  */
 
 import * as fs from 'node:fs';

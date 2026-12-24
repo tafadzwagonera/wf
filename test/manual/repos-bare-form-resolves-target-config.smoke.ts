@@ -2,7 +2,7 @@
  * Manual smoke test: bare --repos <value> form actually resolves config to
  * the target repo, not just a silent cwd fallback
  *
- * Run: nr test:manual repos-bare-form-resolves-target-config.smoke.ts
+ * Run: nr test:manual repos-bare-form-resolves-target-config.smoke
  */
 
 import { execSync } from 'node:child_process';

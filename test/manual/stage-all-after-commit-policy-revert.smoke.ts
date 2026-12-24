@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: GitService.stageAll does not throw after resetSoftToCommit unwinds a deletion commit
  *
- * Run: nr test:manual stage-all-after-commit-policy-revert.smoke.ts
+ * Run: nr test:manual stage-all-after-commit-policy-revert.smoke
  *
  * Verifies:
  *   1. stageAll resolves without throwing when the index contains a fully-staged

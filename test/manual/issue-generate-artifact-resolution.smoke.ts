@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue:generate cwd-inferred artifact resolution without --repos
  *
- * Run: nr test:manual issue-generate-artifact-resolution.smoke.ts
+ * Run: nr test:manual issue-generate-artifact-resolution.smoke
  *
  * Verifies:
  *   1. Bare filename resolves to ~/.wf/<basename(cwd)>/<filename>, not <cwd>/<filename>

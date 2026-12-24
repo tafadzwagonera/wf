@@ -11,7 +11,7 @@
  *   4. A later hand-edit to the manifest is NOT reverted by a second call —
  *      write-once holds even when reflog would suggest a different answer.
  *
- * Run: nr test:manual sonar-reflog-source-recovery.smoke.ts
+ * Run: nr test:manual sonar-reflog-source-recovery.smoke
  */
 
 import * as fs from 'node:fs';

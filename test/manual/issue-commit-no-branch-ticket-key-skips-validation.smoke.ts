@@ -2,7 +2,7 @@
  * Manual smoke test: no validation attempted when the branch has no
  * parseable ticket key
  *
- * Run: nr test:manual issue-commit-no-branch-ticket-key-skips-validation.smoke.ts
+ * Run: nr test:manual issue-commit-no-branch-ticket-key-skips-validation.smoke
  */
 
 import { execSync } from 'node:child_process';

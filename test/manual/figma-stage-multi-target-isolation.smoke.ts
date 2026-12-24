@@ -4,7 +4,7 @@
  * Each distinct repoDir must produce exactly one WARN; the idempotency guard must not
  * bleed across targets. A duplicate call for the same target must produce no extra WARN.
  *
- * Run: nr test:manual figma-stage-multi-target-isolation.smoke.ts
+ * Run: nr test:manual figma-stage-multi-target-isolation.smoke
  */
 
 import * as fs from 'node:fs';

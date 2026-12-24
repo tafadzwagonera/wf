@@ -8,7 +8,7 @@
  * buildConventionsSection prints the new wording for every complexity tier, and
  * that the printed value always matches what resolveCommitPolicy actually returns.
  *
- * Run: nr test:manual commit-policy-log-format.smoke.ts
+ * Run: nr test:manual commit-policy-log-format.smoke
  */
 
 import { NestFactory } from '@nestjs/core';

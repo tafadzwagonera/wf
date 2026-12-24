@@ -1,7 +1,7 @@
 /**
  * Manual test: issue API alignment
  *
- * Run: nr test:manual issue-api-alignment.smoke.ts
+ * Run: nr test:manual issue-api-alignment.smoke
  *
  * Verifies:
  *   1. --silent flag is accepted (dry-run exits 0)

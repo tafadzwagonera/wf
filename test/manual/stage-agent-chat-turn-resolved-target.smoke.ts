@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: chatTurn emits resolved-provider terminal line after any dispatch branch
  *
- * Run: nr test:manual stage-agent-chat-turn-resolved-target.smoke.ts
+ * Run: nr test:manual stage-agent-chat-turn-resolved-target.smoke
  *
  * Verifies that after the chatTurn refactor, the resolved-provider line appears on the terminal
  * for the anthropic-agent and openai-agent dispatch branches. Private dispatch methods are

@@ -11,7 +11,7 @@
  *   3. resolveSonarOutputForTarget's merge-base path forwards that exact
  *      file list as secretPaths into runSonarScan.
  *
- * Run: nr test:manual sonar-changed-files-since-scope.smoke.ts
+ * Run: nr test:manual sonar-changed-files-since-scope.smoke
  */
 
 import * as fs from 'node:fs';

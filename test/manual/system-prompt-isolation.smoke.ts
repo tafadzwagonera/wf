@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: system prompt contains no task-specific content after behavioral split
  *
- * Run: nr test:manual system-prompt-isolation.smoke.ts
+ * Run: nr test:manual system-prompt-isolation.smoke
  *
  * Verifies:
  *   1. buildSystemPrompt output contains role identity and repo directory.

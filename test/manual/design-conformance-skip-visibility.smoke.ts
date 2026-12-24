@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: an enabled design check says why it did not run, and missing screenshot files are reported
  *
- * Run: nr test:manual design-conformance-skip-visibility.smoke.ts
+ * Run: nr test:manual design-conformance-skip-visibility.smoke
  *
  * Scenario: issue:implement runs with designConformance enabled in three situations: a plan that lists no
  * screenshots, a plan whose second screenshot file was deleted, and a disabled check on a plan without screenshots.

@@ -13,7 +13,7 @@
  *   4. The reopened prompt validates input inline against the configured pattern
  *   5. In non-interactive mode the same failure propagates and creates no branch
  *
- * Run: nr test:manual invalid-branch-name-reprompt-recovery.smoke.ts
+ * Run: nr test:manual invalid-branch-name-reprompt-recovery.smoke
  */
 
 import * as fs from 'node:fs';

@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: a cached review artifact short-circuits before criteria reaches the AI, and --force restores it
  *
- * Run: nr test:manual review-artifact-cache-skips-criteria-application.smoke.ts
+ * Run: nr test:manual review-artifact-cache-skips-criteria-application.smoke
  *
  * Scenario: The user runs `wf issue:review -k <ticket> --criteria <file>`
  * twice against the same ticket key. The first run has no cached artifact and

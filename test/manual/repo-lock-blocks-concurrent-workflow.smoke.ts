@@ -1,7 +1,7 @@
 /**
  * Manual Test: repo lock blocks a second wf workflow while a live process holds it
  *
- * Run: nr test:manual repo-lock-blocks-concurrent-workflow.smoke.ts
+ * Run: nr test:manual repo-lock-blocks-concurrent-workflow.smoke
  *
  * Verifies that:
  *   1. A live, long-running process holding the repo lock causes a second

@@ -1,7 +1,7 @@
 /**
  * Manual Test: GitService.commit() excludes tooling artifacts and rejects staged .gitignore
  *
- * Run: nr test:manual git-commit-exclusions.smoke.ts
+ * Run: nr test:manual git-commit-exclusions.smoke
  *
  * Verifies:
  *   1. commit() auto-stages only real source files when nothing is pre-staged

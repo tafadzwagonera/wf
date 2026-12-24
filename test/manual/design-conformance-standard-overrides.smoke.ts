@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: designConformance provider and model overrides send inline images through the provider API
  *
- * Run: nr test:manual design-conformance-standard-overrides.smoke.ts
+ * Run: nr test:manual design-conformance-standard-overrides.smoke
  *
  * Scenario: issue:implement runs with designConformance { enabled, backend: 'standard', provider: 'anthropic',
  * model: <sentinel> } while stages.implement uses the CLI backend. Each screenshot becomes one inline-image API

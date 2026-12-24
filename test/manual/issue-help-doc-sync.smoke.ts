@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue help/doc sync smoke test
  *
- * Run: nr test:manual issue-help-doc-sync.smoke.ts
+ * Run: nr test:manual issue-help-doc-sync.smoke
  *
  * Verifies:
  *   1. `issue:generate -h` includes short and long flags.

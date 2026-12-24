@@ -2,7 +2,7 @@
  * Manual smoke test: wf issue:commit without --conventional produces an
  * unscoped, type-free description
  *
- * Run: nr test:manual issue-commit-freeform-vs-conventional.smoke.ts
+ * Run: nr test:manual issue-commit-freeform-vs-conventional.smoke
  */
 
 import { NestFactory } from '@nestjs/core';

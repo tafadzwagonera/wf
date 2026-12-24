@@ -11,7 +11,7 @@
  * detect-repo-conventions-tailwind-dark-mode covers @config and @theme detection;
  * this test focuses only on the false-positive case that was removed.
  *
- * Run: nr test:manual tailwind-css-variables-only-no-config-not-ui.smoke.ts
+ * Run: nr test:manual tailwind-css-variables-only-no-config-not-ui.smoke
  */
 
 import * as fs from 'node:fs';

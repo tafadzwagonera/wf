@@ -1,7 +1,7 @@
 /**
  * Manual Test: CommitterAgent generates accurate commit messages and executes commits
  *
- * Run: nr test:manual committer-diff.smoke.ts
+ * Run: nr test:manual committer-diff.smoke
  *
  * Verifies:
  *   1. CommitterAgent.execute() generates a meaningful commit message from the unstaged diff

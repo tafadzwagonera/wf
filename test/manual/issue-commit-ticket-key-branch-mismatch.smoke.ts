@@ -2,7 +2,7 @@
  * Manual smoke test: wf issue:commit -k <key> validates against the
  * branch-embedded ticket key
  *
- * Run: nr test:manual issue-commit-ticket-key-branch-mismatch.smoke.ts
+ * Run: nr test:manual issue-commit-ticket-key-branch-mismatch.smoke
  */
 
 import { execSync } from 'node:child_process';

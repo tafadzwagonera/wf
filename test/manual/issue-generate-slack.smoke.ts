@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue:generate with Slack thread permalink source
  *
- * Run: nr test:manual issue-generate-slack.smoke.ts
+ * Run: nr test:manual issue-generate-slack.smoke
  *
  * Verifies that:
  *   1. SlackService.fetchThread is called with the correct channelId and threadTs

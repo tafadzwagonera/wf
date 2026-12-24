@@ -1,7 +1,7 @@
 /**
  * Manual Test Script for issue:review command
  *
- * Run: nr test:manual issue-review.smoke.ts
+ * Run: nr test:manual issue-review.smoke
  *
  * Prerequisites:
  *   ANTHROPIC_API_KEY — required only for Test 11 (live AI call).

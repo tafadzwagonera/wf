@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: designConformance config is validated at load time
  *
- * Run: nr test:manual design-conformance-config-validation.smoke.ts
+ * Run: nr test:manual design-conformance-config-validation.smoke
  *
  * Scenario: issue:implement is started with wf.config.js variants. A provider without a model, an unknown backend,
  * an unknown key and a non-positive-integer stallWindow must each fail loudly before any CLI runs;

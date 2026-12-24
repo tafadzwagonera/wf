@@ -12,7 +12,7 @@
  *   C. Global CSS with [data-theme attribute → css-variables + data-theme-attr
  *   D. No Tailwind at all → both fields null
  *
- * Run: nr test:manual detect-repo-conventions-tailwind-dark-mode.smoke.ts
+ * Run: nr test:manual detect-repo-conventions-tailwind-dark-mode.smoke
  */
 
 import * as fs from 'node:fs';

@@ -6,7 +6,7 @@
  * records a real `git commit` so the outcome is read from git history. The real committer agent and
  * the compiled CLI are not exercised, because they need a live AI provider.
  *
- * Run: nr test:manual enforce-commit-policy-after-last-stage.smoke.ts
+ * Run: nr test:manual enforce-commit-policy-after-last-stage.smoke
  */
 
 import { execFileSync } from 'node:child_process';

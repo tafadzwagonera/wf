@@ -1,7 +1,7 @@
 /**
  * Manual Test: repo lock is scoped per-repository, not global
  *
- * Run: nr test:manual repo-lock-scoped-per-repo.smoke.ts
+ * Run: nr test:manual repo-lock-scoped-per-repo.smoke
  *
  * Verifies that:
  *   1. While a live process holds the lock for repo A, a real CLI invocation

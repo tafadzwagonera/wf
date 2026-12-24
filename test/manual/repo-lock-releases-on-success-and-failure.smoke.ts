@@ -1,7 +1,7 @@
 /**
  * Manual Test: repo lock releases after both a successful and a failed run
  *
- * Run: nr test:manual repo-lock-releases-on-success-and-failure.smoke.ts
+ * Run: nr test:manual repo-lock-releases-on-success-and-failure.smoke
  *
  * Verifies that:
  *   1. Against a repo with a staged change, the commit succeeds and no lock

@@ -1,7 +1,7 @@
 /**
  * ADF Request Format Validator
  *
- * Run: echo '{"fields":{"description":{...}}}' | nr test:manual verify-request-format.smoke.ts
+ * Run: echo '{"fields":{"description":{...}}}' | nr test:manual verify-request-format.smoke
  *
  * Reads a serialized Jira REST payload (or bare ADF doc) from stdin,
  * walks the node tree, and outputs structured JSON diagnostics.

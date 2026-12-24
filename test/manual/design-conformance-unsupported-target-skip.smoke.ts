@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: designConformance skips with a named warning when the backend or provider cannot read images
  *
- * Run: nr test:manual design-conformance-unsupported-target-skip.smoke.ts
+ * Run: nr test:manual design-conformance-unsupported-target-skip.smoke
  *
  * Scenario: issue:implement runs twice, once with designConformance { backend: 'agent', provider: 'openai' } and
  * once with provider 'google'. Neither can show the screenshots to a model.

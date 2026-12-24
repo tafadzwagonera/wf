@@ -18,7 +18,7 @@
  *      and fitDiffToBudget reduces a diff beyond 120 000 chars to at most
  *      120 000 chars
  *
- * Run: nr test:manual git-service-diff-from-ref.smoke.ts
+ * Run: nr test:manual git-service-diff-from-ref.smoke
  */
 
 import * as fs from 'node:fs';

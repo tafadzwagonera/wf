@@ -1,7 +1,7 @@
 /**
  * Manual Test Script for issue --repos feature
  *
- * Run: nr test:manual issue-affected-repos.smoke.ts
+ * Run: nr test:manual issue-affected-repos.smoke
  *
  * Tests repository resolution logic: explicit CLI flag, AI-inferred fallback,
  * and deduplication.

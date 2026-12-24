@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: PromptService prompts must not show inquirer's default `?` prefix
  *
- * Run: nr test:manual inquirer-no-trailing-question-mark.smoke.ts
+ * Run: nr test:manual inquirer-no-trailing-question-mark.smoke
  *
  * Verifies:
  *   Inquirer prefixes every prompt with a green `?` by default. This collides

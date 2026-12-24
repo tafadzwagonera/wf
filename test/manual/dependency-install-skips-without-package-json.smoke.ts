@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: dependency install skips silently in a repo with no package.json
  *
- * Run: nr test:manual dependency-install-skips-without-package-json.smoke.ts
+ * Run: nr test:manual dependency-install-skips-without-package-json.smoke
  *
  * Scenario: Terraform-only (or any non-Node) repos have no package.json. Before this
  * change, `installDependencies` and `runDependencyInstallForVerification` ran

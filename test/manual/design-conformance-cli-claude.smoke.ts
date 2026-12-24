@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: designConformance backend cli with provider anthropic runs the Claude CLI per screenshot
  *
- * Run: nr test:manual design-conformance-cli-claude.smoke.ts
+ * Run: nr test:manual design-conformance-cli-claude.smoke
  *
  * Scenario: issue:implement runs with designConformance { enabled, backend: 'cli', provider: 'anthropic',
  * model: 'claude-haiku-4-5-20251001' }. The check must go through the Claude CLI, not the inline-image API.

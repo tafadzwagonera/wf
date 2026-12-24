@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: PlanStageService.createPlanArtifact gates Figma link extraction on the figma flag.
  *
- * Run: nr test:manual figma-plan-flag-gate.smoke.ts
+ * Run: nr test:manual figma-plan-flag-gate.smoke
  */
 
 import { NestFactory } from '@nestjs/core';

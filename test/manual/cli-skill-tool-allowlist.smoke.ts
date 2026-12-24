@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: Skill tool in CLI allowedTools
  *
- * Run: nr test:manual cli-skill-tool-allowlist.smoke.ts
+ * Run: nr test:manual cli-skill-tool-allowlist.smoke
  *
  * Verifies:
  *   1. implementFileTools constant includes 'Skill'

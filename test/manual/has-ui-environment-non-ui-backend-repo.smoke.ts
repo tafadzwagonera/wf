@@ -8,7 +8,7 @@
  * member regardless of found: true/false), so hasUiEnvironment was true for any
  * repo with src/. The fix uses patterns.some(p => p.found) instead.
  *
- * Run: nr test:manual has-ui-environment-non-ui-backend-repo.smoke.ts
+ * Run: nr test:manual has-ui-environment-non-ui-backend-repo.smoke
  */
 
 import * as fs from 'node:fs';

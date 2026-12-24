@@ -1,7 +1,7 @@
 /**
  * Manual Test: issue:generate formal writing conventions smoke test
  *
- * Run: nr test:manual issue-generate-formal-writing.smoke.ts
+ * Run: nr test:manual issue-generate-formal-writing.smoke
  *
  * Verifies:
  *   1. AI-synthesized `issue:generate` output expands contractions.

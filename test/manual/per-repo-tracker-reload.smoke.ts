@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: per-repo config reload updates tracker and nested config per repo
  *
- * Run: nr test:manual per-repo-tracker-reload.smoke.ts
+ * Run: nr test:manual per-repo-tracker-reload.smoke
  *
  * Scenario: In a multi-repo wf run each repo may carry its own `wf.config.js`.
  * `initializeWfConfig` must reload and merge the config in-place so that

@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: --silent mode branch prompt behavior
  *
- * Run: nr test:manual silent-mode-branch-prompts.smoke.ts
+ * Run: nr test:manual silent-mode-branch-prompts.smoke
  *
  * Verifies:
  *   1. handleBranchWorkflow derives stashInteractive=false and branchInteractive=true

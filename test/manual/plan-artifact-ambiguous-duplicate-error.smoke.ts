@@ -1,7 +1,7 @@
 /**
  * Manual Test: genuine plan-artifact ambiguity surfaces as a typed error, not a guessed action
  *
- * Run: nr test:manual plan-artifact-ambiguous-duplicate-error.smoke.ts
+ * Run: nr test:manual plan-artifact-ambiguous-duplicate-error.smoke
  *
  * Two manifests share the identical hash and sourceName but differ only by
  * date prefix — a genuine duplicate, not a prefix-collision false positive.

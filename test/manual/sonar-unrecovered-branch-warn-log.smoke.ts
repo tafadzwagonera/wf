@@ -13,7 +13,7 @@
  *      WF_HOME/logs/agent-<date>.log — read back with fs, not spied on.
  *   3. The same message also reaches the onProgress callback.
  *
- * Run: nr test:manual sonar-unrecovered-branch-warn-log.smoke.ts
+ * Run: nr test:manual sonar-unrecovered-branch-warn-log.smoke
  */
 
 import * as fs from 'node:fs';

@@ -6,7 +6,7 @@
  * current branch. This is the fix for the stale-manifest bug: the branch-name lookup finds
  * older manifests whose figmaLinks lack `?node-id=` query strings.
  *
- * Run: nr test:manual figma-manifest-by-artifact-path.smoke.ts
+ * Run: nr test:manual figma-manifest-by-artifact-path.smoke
  */
 
 import * as fs from 'node:fs';

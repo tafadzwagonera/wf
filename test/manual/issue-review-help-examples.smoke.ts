@@ -1,7 +1,7 @@
 /**
  * Manual smoke test: issue:review help examples are consistent.
  *
- * Run: nr test:manual issue-review-help-examples.smoke.ts
+ * Run: nr test:manual issue-review-help-examples.smoke
  *
  * Verifies:
  *   1. No example command uses `yarn start` — all must use `wf`

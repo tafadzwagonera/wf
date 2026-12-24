@@ -1,7 +1,7 @@
 /**
  * Manual Test: config-wording migration smoke test
  *
- * Run: nr test:manual config-wording-migration.smoke.ts
+ * Run: nr test:manual config-wording-migration.smoke
  *
  * Verifies:
  *   1. `issue:generate -h` says "default from config" (not "from env").
