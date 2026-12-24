@@ -4485,6 +4485,27 @@ describe('ImplementerAgent', () => {
       expect(appendSpy).toHaveBeenCalledWith(expect.stringContaining('implement-verification'), [reportOne, second]);
     });
 
+    it('prints only the first sentence of a long report and logs the full text', async () => {
+      setupWithChanges();
+      const longReport = {
+        step: 1,
+        reason: `Claim C3 is partly wrong. ${'Detail about line numbers. '.repeat(20)}`,
+        instead: `Followed the evidence. ${'More detail. '.repeat(20)}`,
+      };
+      mockAdapter([longReport]);
+      jest.spyOn(implementVerification, 'appendPlanProblemsToRunFile').mockImplementation(() => ({}) as never);
+
+      await executeWith(['repo-a/src/example.ts: one']);
+
+      const notice = printedMessages(presenter).find(line => line.includes('Plan problem reported for step 1'));
+      expect(notice).toBe('  Plan problem reported for step 1: Claim C3 is partly wrong. (instead: Followed the evidence.)');
+      expect(appendToLogFile).toHaveBeenCalledWith(
+        'INFO',
+        expect.stringContaining('Detail about line numbers.'),
+        'plan-problem',
+      );
+    });
+
     it('prints nothing and writes no artifact update when there are no reports', async () => {
       setupWithChanges();
       mockAdapter(undefined);

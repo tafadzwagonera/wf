@@ -55,6 +55,7 @@ import { runPostPullDependencyInstall } from '../common/utils/post-pull-install'
 import { updatePlanArtifactManifestSourceBranch } from '../common/utils/plan-artifact';
 import { isRemoteBranch, promptForSourceBranch } from '../common/utils/source-branch-prompt';
 import { appendToLogFile } from '../common/logger/log-file-writer';
+import { truncateLogText } from '../integrations/ai/log-text';
 import {
   PlanStepVerificationService,
   stripRepoNamePrefix,
@@ -156,6 +157,18 @@ interface AssessorTarget {
 }
 
 type PlannedStep = { text: string; intent?: string | null };
+
+/** Longest plan-problem text printed to the terminal; unmeasured default. */
+const planProblemNoticeMax = 160;
+
+/** Plan-problem text is capped at 500 characters upstream, so the log keeps all of it. */
+const planProblemLogMax = 500;
+
+const summariseNoticeText = (text: string): string => {
+  const trimmed = text.trim();
+  const firstSentence = /^.*?[.!?](?=\s|$)/s.exec(trimmed)?.[0] ?? trimmed;
+  return truncateLogText(firstSentence, planProblemNoticeMax);
+};
 
 const toAssessableStep = (index: number, { text, intent }: PlannedStep, report?: PlanProblem): AssessableStep => ({
   index,
@@ -854,8 +867,12 @@ export class ImplementerAgent {
 
   private printPlanProblemNotices(planProblems: PlanProblem[]): void {
     for (const problem of planProblems) {
-      this.presenter.note('warning', `  Plan problem reported for step ${problem.step}: ${problem.reason} (instead: ${problem.instead})`, 0);
-      appendToLogFile('INFO', `plan-problem.reported step=${problem.step}`, 'plan-problem');
+      this.presenter.note('warning', `  Plan problem reported for step ${problem.step}: ${summariseNoticeText(problem.reason)} (instead: ${summariseNoticeText(problem.instead)})`, 0);
+      appendToLogFile(
+        'INFO',
+        `plan-problem.reported step=${problem.step} reason=${truncateLogText(problem.reason, planProblemLogMax)} instead=${truncateLogText(problem.instead, planProblemLogMax)}`,
+        'plan-problem',
+      );
     }
   }
 
