@@ -190,7 +190,7 @@ const extractScriptName = (command: string): string | undefined => {
     'Plan ticket implementation from a local artifact or repo-scoped custom artifact. '
     + 'If a local artifact is not found, the command will attempt to fetch it from the primary tracker. '
     + 'Use --force to fetch and recreate artifacts. '
-    + 'Repo-scoped planning inspects prior plan artifacts anywhere under ~/.wf/<repo>/**/* and correlates them by keyword similarity so planning prompts can reuse earlier implementation context. '
+    + 'Repo-scoped planning inspects prior plan artifacts anywhere under ~/.wf/<repo>/**/* (from a git worktree, also ~/.wf/<source-repo>/**/*) and correlates them by keyword similarity so planning prompts can reuse earlier implementation context. '
     + 'Planning prompts include detected repository test conventions and ecosystem-specific verification guidance so generated steps match local test patterns and only reference allowed command forms. '
     + 'Node verification commands use the detected package manager: npm uses `npm run <script> -- <args>`, yarn uses `yarn <script> <args>`, pnpm uses `pnpm run <script> <args>`, bun uses `bun run <script> <args>`, and deno uses `deno task <script> <args>`; the same syntax is used by validation and retry guidance. '
     + 'When a design system is detected, observed element class conventions (e.g. h1–h6 heading classes, grid-gap token choices, responsive grid-cols breakpoint tiers mined from real .vue/.tsx files) are included in the plan prompt; the design-system block is omitted for non-UI tickets so the prompt stays focused. '

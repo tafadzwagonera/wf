@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as priorPlansModule from './detect-prior-plans';
+import * as sourceRepoModule from './resolve-worktree-source-repo';
 import {
   detectPriorPlans,
   extractPlanKeywords,
@@ -205,6 +206,30 @@ describe('detectPriorPlans', () => {
         artifactPath: expect.any(String),
       })
     );
+  });
+
+  it('also reads plans stored under the extra repo names', () => {
+    const sourceRepoDir = '/fake/.wf/source-repo';
+    mockExistsSync.mockReturnValue(true);
+    mockReaddirSync.mockImplementation((dir: fs.PathLike) => {
+      const value = String(dir);
+      if (value === REPO_DIR) return [createMockDirent('2026-07-01-aaa111-fix-plan.json', false)];
+      if (value === sourceRepoDir) return [createMockDirent('2026-06-01-bbb222-fix-plan.json', false)];
+      return [];
+    });
+    mockStatSync.mockImplementation((filePath: fs.PathLike) =>
+      createMockStat(String(filePath).includes('aaa111') ? 2000 : 1000));
+    mockReadFileSync.mockReturnValue(JSON.stringify(createMockPlanJson()));
+    mockParsePlanArtifact.mockReturnValue(createMockPlanJson() as any);
+    mockReadPlanArtifactManifest.mockReturnValue(null);
+
+    const result = detectPriorPlans(REPO_NAME, { alsoRepoNames: ['source-repo'] });
+
+    expect(result.repoName).toBe(REPO_NAME);
+    expect(result.plans.map(plan => plan.artifactPath)).toEqual([
+      path.join(REPO_DIR, '2026-07-01-aaa111-fix-plan.json'),
+      path.join(sourceRepoDir, '2026-06-01-bbb222-fix-plan.json'),
+    ]);
   });
 
   it('sorts plans by mtime descending and respects limit', () => {
@@ -889,5 +914,16 @@ describe('gatherPlanCorrelation', () => {
     expect(detectSpy.mock.calls[0][0]).toBe(path.basename(repoDir));
     expect(result.priorPlans).toBe(detectedPlans);
     expect(result.planCorrelation).toEqual({ matches: [], repoName: 'my-repo' });
+  });
+
+  it('also detects prior plans of the repo a worktree was cut from', () => {
+    const worktreeDir = '/work/my-repo-feature';
+    jest.spyOn(sourceRepoModule, 'resolveWorktreeSourceRepoName').mockReturnValue('my-repo');
+    const detectSpy = jest.spyOn(priorPlansModule, 'detectPriorPlans')
+      .mockReturnValue({ plans: [], repoName: 'my-repo-feature' });
+
+    gatherPlanCorrelation('some content', worktreeDir);
+
+    expect(detectSpy).toHaveBeenCalledWith('my-repo-feature', { alsoRepoNames: ['my-repo'] });
   });
 });

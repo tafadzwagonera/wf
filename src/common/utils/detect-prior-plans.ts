@@ -16,6 +16,7 @@ import {
   buildPlanArtifactManifestPath,
 } from './plan-artifact';
 import { getWfHomeDir } from './wf-paths';
+import { resolveWorktreeSourceRepoName } from './resolve-worktree-source-repo';
 import { planStepDescriptions } from './plan-steps';
 import { collectWfArtifactFiles } from './collect-wf-artifact-files';
 
@@ -208,24 +209,29 @@ const buildPlanSummaries = (
     return summary ? [summary] : [];
   });
 
+const collectRepoPlanPaths = (repoName: string): string[] => {
+  const repoDir = path.join(getWfHomeDir(), repoName);
+  if (!fs.existsSync(repoDir)) return [];
+  return collectWfArtifactFiles(repoDir, (_filePath, fileName) => {
+    const stem = fileName.replace(/\.[^.]+$/, '');
+    return CANONICAL_PLAN_STEM.test(stem);
+  });
+};
+
 /**
- * Detect prior plan artifacts from anywhere under `~/.wf/<repoName>/`.
+ * Detect prior plan artifacts from anywhere under `~/.wf/<repoName>/` and each `~/.wf/<alsoRepoNames>/` folder.
  *
  * @param repoName - Repository name under the wf home directory
  * @param opts - Optional detection settings
  * @param opts.limit - Maximum number of plans to return
- * @returns Prior plan context; never throws
+ * @param opts.alsoRepoNames - Further repository names whose plans are merged in, newest first
+ * @returns Prior plan context named after repoName; never throws
  */
-export const detectPriorPlans = (repoName: string, opts?: { limit?: number }): PriorPlanContext => {
+export const detectPriorPlans = (
+  repoName: string, opts?: { limit?: number; alsoRepoNames?: string[] }
+): PriorPlanContext => {
   const limit = opts?.limit ?? DEFAULT_LIMIT;
-  const repoDir = path.join(getWfHomeDir(), repoName);
-
-  if (!fs.existsSync(repoDir)) return { plans: [], repoName };
-
-  const planPaths = collectWfArtifactFiles(repoDir, (_filePath, fileName) => {
-    const stem = fileName.replace(/\.[^.]+$/, '');
-    return CANONICAL_PLAN_STEM.test(stem);
-  });
+  const planPaths = [...new Set([repoName, ...(opts?.alsoRepoNames ?? [])])].flatMap(collectRepoPlanPaths);
   const planFiles = collectPlanFilesWithStats(planPaths);
   planFiles.sort((a, b) => b.mtime - a.mtime);
   return { plans: buildPlanSummaries(planFiles, limit), repoName };
@@ -483,7 +489,9 @@ export interface PlanCorrelationDiscovery {
 }
 
 export const gatherPlanCorrelation = (content: string, repoDir: string): PlanCorrelationDiscovery => {
-  const priorPlans = detectPriorPlans(path.basename(repoDir));
+  const sourceRepoName = resolveWorktreeSourceRepoName(repoDir);
+  const alsoRepoNames = sourceRepoName ? [sourceRepoName] : [];
+  const priorPlans = detectPriorPlans(path.basename(repoDir), { alsoRepoNames });
   return { priorPlans, planCorrelation: correlatePlans(content, priorPlans, repoDir) };
 };
 

@@ -95,18 +95,25 @@ export const setupPlanHarness = (
   return harness;
 };
 
-export const runWfCli = (harness: PlanHarness, args: string[], timeoutMs = 90_000): PlanRunResult => {
+export type WfCliRunOptions = { cwd?: string; env?: Record<string, string>; timeoutMs?: number };
+
+export const runWfCliWith = (harness: PlanHarness, args: string[], options: WfCliRunOptions = {}): PlanRunResult => {
   const env = {
     ...process.env,
     HOME: harness.homeDir,
     PATH: `${harness.binDir}${path.delimiter}${process.env['PATH'] ?? ''}`,
     WF_SKIP_CLI_VERSION_CHECK: '1',
+    ...options.env,
   };
   const result = spawnSync('node', [distMainPath, ...args], {
-    cwd: harness.repoDir, env, encoding: 'utf-8', maxBuffer: 1024 * 1024 * 10, timeout: timeoutMs,
+    cwd: options.cwd ?? harness.repoDir, env, encoding: 'utf-8', maxBuffer: 1024 * 1024 * 10,
+    timeout: options.timeoutMs ?? 90_000,
   });
   return { exitCode: result.status, output: `${result.stdout ?? ''}\n${result.stderr ?? ''}` };
 };
+
+export const runWfCli = (harness: PlanHarness, args: string[], timeoutMs = 90_000): PlanRunResult =>
+  runWfCliWith(harness, args, { timeoutMs });
 
 export const runPlanCli = (harness: PlanHarness, args: string[], timeoutMs = 90_000): PlanRunResult =>
   runWfCli(harness, ['issue:plan', ...args], timeoutMs);
