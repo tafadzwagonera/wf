@@ -7699,6 +7699,19 @@ describe('StageAgentService', () => {
         expect(readAdapterLines(appendSpy).at(-1)).toBe(`${openingLine} status=ok cost=n/a`);
       });
 
+      it('does not log status=failed when writing the status=ok line throws after a successful turn', async () => {
+        const { appendSpy, svc, codexSpy } = arrangeService();
+        const turnResult = { content: 'ok', costUsd: 0.05 };
+        codexSpy.mockResolvedValue(turnResult);
+        appendSpy.mockImplementation((_level, line) => {
+          if (String(line).includes('status=ok')) throw new Error('log write failed');
+        });
+
+        await expect(svc.chatTurn(chatParams)).rejects.toThrow('log write failed');
+
+        expect(readAdapterLines(appendSpy).filter(line => line.includes('status=failed'))).toHaveLength(0);
+      });
+
       it('prints status=failed with the error cause at warning level and rethrows the same error', async () => {
         const { appendSpy, consoleSpy, svc, codexSpy } = arrangeService();
         const boom = new Error('boom');

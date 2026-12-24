@@ -2646,15 +2646,13 @@ export class StageAgentService {
 
   private async chatTurnOnce(params: ChatTurnParams): Promise<AgentChatTurnResult> {
     const line = this.openChatTurnLine(params);
-    try {
-      const result = await this.dispatchChatTurn(params);
-      const cost = result.costUsd == null ? 'n/a' : `$${result.costUsd.toFixed(4)}`;
-      this.writeLlmAdapterLine(`${line} status=ok cost=${cost}`);
-      return result;
-    } catch (error) {
+    const result = await this.dispatchChatTurn(params).catch((error: unknown) => {
       this.writeLlmAdapterLine(`${line} status=failed error=${this.formatErrorCause(error)}`, 'warning');
       throw error;
-    }
+    });
+    const cost = result.costUsd == null ? 'n/a' : `$${result.costUsd.toFixed(4)}`;
+    this.writeLlmAdapterLine(`${line} status=ok cost=${cost}`);
+    return result;
   }
 
   private async dispatchChatTurn(params: ChatTurnParams): Promise<AgentChatTurnResult> {
