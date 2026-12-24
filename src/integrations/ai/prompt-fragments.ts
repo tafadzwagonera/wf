@@ -2,11 +2,17 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { ResolutionHistory } from '../../common/types/agent.schema';
 import type { CodeIssue } from '../../common/types/review.schema';
-import { MAX_PLAN_TOTAL_WRITE_TARGETS, MAX_PLAN_WRITE_TARGETS, REVIEW_RISK_EXPOSURE } from '../../common/constant';
+import {
+  AGENT_CONFIG_DIRS, MAX_PLAN_TOTAL_WRITE_TARGETS, MAX_PLAN_WRITE_TARGETS, REVIEW_RISK_EXPOSURE,
+} from '../../common/constant';
 import { JSON_OUTPUT_RULES } from './json-output-rules';
 import { formatRunnerInvocation } from '../../common/utils/verification-commands';
 import type { PackageManager } from '../../common/utils/detect-repo-conventions';
 import { FigmaFrameContext, FigmaNodeLayout } from '../figma/figma-rest.client';
+
+const quotedAgentConfigDirs = AGENT_CONFIG_DIRS.map(dir => `\`${dir}/\``);
+
+export const agentConfigDirList = `${quotedAgentConfigDirs.slice(0, -1).join(', ')} and ${quotedAgentConfigDirs.at(-1)}`;
 
 export const reviewScopeRule = `Review application source code only. Skip JSON and Markdown files under \`.wf/\` and the
   tracker directories (jira/, bitbucket/, github/), because they record the work and are not part of the change.`;
@@ -102,6 +108,10 @@ export const planStepPrinciples = `   Plan step principles — apply judgment, n
      registered checks remain enforced during implementation.
    - Plan a pure relocation as one scripted step: plain \`mv\` for the files, then
      a TypeScript-compiler script that rewrites import paths, and the agent fixes only what the script reports.
+   - The headless implementer cannot write under ${agentConfigDirList}, because the CLI protects them and the run
+     stops at the first denied edit. Keep an edit there out of \`steps\` and report it as a risk that starts with
+     \`Manual edit:\`, giving the path and the exact change, so the person applies it before the run. List such a
+     path in \`affectedFiles\` only when a negated search matches it, so the search check still passes.
    - Pair every create or relocate step with an enforced \`test -f <path>\` / \`! test -e <old path>\` check in
      \`verification.targeted\` (\`test -d\` for a directory), so the tool can prove the path exists or moved; a step
      that cannot comply waives it with \`existence-check-required\`.

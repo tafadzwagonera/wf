@@ -869,6 +869,12 @@ describe('planStepPrinciples', () => {
     expect(planStepPrinciples).toContain(ruleId);
   });
 
+  it.each(['.claude', '.codex', '.gemini'])('keeps edits under %s/ out of steps and reports them as manual edits', dir => {
+    expect(planStepPrinciples).toContain(`\`${dir}/\``);
+    expect(planStepPrinciples).toContain('Keep an edit there out of `steps`');
+    expect(planStepPrinciples).toContain('`Manual edit:`');
+  });
+
   it('requires phase ownership and enforced checkpoints', () => {
     expect(planStepPrinciples).toContain('filePaths');
     expect(planStepPrinciples).toContain('require writable `filePaths`');

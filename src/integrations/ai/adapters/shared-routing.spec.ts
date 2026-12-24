@@ -952,6 +952,11 @@ describe('plan problem reports', () => {
       expect(planProblemInstruction).toContain('try the action and quote its exact error');
     });
 
+    it.each(['.claude', '.codex', '.gemini'])('tells the agent to stop after one denied edit under %s/', dir => {
+      expect(planProblemInstruction).toContain(`\`${dir}/\``);
+      expect(planProblemInstruction).toContain('stop after the first denial');
+    });
+
     it('is carried by the continuation tail', () => {
       expect(continuationTail).toContain(planProblemInstruction);
     });

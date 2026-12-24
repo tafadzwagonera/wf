@@ -1,6 +1,5 @@
 import { Injectable, Inject, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DEFAULT_FIDELITY_CONCURRENCY } from '../common/constant';
 import { colors } from '../common/presentation/theme';
 import { DEFAULT_STALL_WINDOW, createStallTracker } from '../common/stall/stall-tracker';
 import { createVerificationSkipCache, type VerificationSkipCache } from '../integrations/ai/adapters/verification-skip/verification-skip';
@@ -121,6 +120,8 @@ const defaultPrefixMapping: Record<ResolutionAction, string> = {
   fix: 'bugfix',
   investigate: 'chore',
 };
+
+export const DEFAULT_FIDELITY_CONCURRENCY = 2;
 
 const REPO_RELATIVE_PATH_PATTERN = /\b(?:src|test|lib|app)\//i;
 

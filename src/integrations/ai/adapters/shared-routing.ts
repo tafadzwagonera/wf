@@ -9,8 +9,8 @@ import {
   buildSkillPromptFragmentQuietly, buildSkillReminder, fragmentIncludesSkill, TDD_SKILL_ID,
 } from '../../../skills/skill-content';
 import {
-  consolidateStateGuidance, generatedNamingGuidance, headlessPipelineInstruction, implementerDeleteOrphanRule,
-  implementerSearchRule,
+  agentConfigDirList, consolidateStateGuidance, generatedNamingGuidance, headlessPipelineInstruction,
+  implementerDeleteOrphanRule, implementerSearchRule,
 } from '../prompt-fragments';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
@@ -245,7 +245,8 @@ export const planProblemInstruction
   = 'Only when a plan step cannot or should not be implemented as written, include a final-message line '
     + '`PLAN-PROBLEM: <step number from the Plan steps list> | <reason> | <what you did instead>` '
     + 'with a non-empty reason and alternative. '
-    + 'Before reporting a step as blocked by a tool, sandbox or permission limit, try the action and quote its exact error, so a guessed limit does not stop the run.';
+    + 'Before reporting a step as blocked by a tool, sandbox or permission limit, try the action and quote its exact error, so a guessed limit does not stop the run. '
+    + `The CLI denies every edit under ${agentConfigDirList} in headless runs, so for a path there stop after the first denial and report it; a retry cannot succeed.`;
 
 export const headlessOperationInstruction
   = headlessPipelineInstruction

@@ -4,9 +4,9 @@ export const DEFAULT_OPENAI_MODEL = 'gpt-5.6-terra' as const;
 export const DEFAULT_OPENAI_MECHANICAL_MODEL = 'gpt-5.6-luna' as const;
 export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-pro' as const;
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-reasoner' as const;
-export const DEFAULT_FIDELITY_CONCURRENCY = 2;
 export const MAX_PLAN_WRITE_TARGETS = 15;
 export const MAX_PLAN_TOTAL_WRITE_TARGETS = 45;
+export const AGENT_CONFIG_DIRS = ['.claude', '.codex', '.gemini'] as const;
 export const ASSESSOR_TURN_TIMEOUTS = {
   wallClockMs: 15 * 60 * 1000,
   inactivityMs: 2 * 60 * 1000,

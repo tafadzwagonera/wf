@@ -24,6 +24,10 @@ Write the approved plan as a self-contained markdown file named `YYYY-MM-DD-<slu
 
 `ExitPlanMode`'s own result always says something like "You can now start coding" — that is generic tool boilerplate, not a signal specific to this workflow, and it does not override the instruction above. Treat it as noise; still write the dated plan file and stop.
 
+## Manual edits to agent folders
+
+`wf issue` runs the implementer headless, and the CLI denies every write under `.claude/`, `.codex/` and `.gemini/`, so a step that writes there stops the run. Put each such edit in a `Manual edits (before the run)` section, outside `Steps`, as the path plus the exact change, so the person applies it before `wf issue -c`. Still count the path in `Critical files`, and keep enforced searches repo-wide: they pass once the edits land.
+
 ## Size the changeset first
 
 Before drafting, count the write targets. List the entry points, then send one low-cost read-only sub-agent per flow, using the same model rule as above. Each brief must ask for four items:
