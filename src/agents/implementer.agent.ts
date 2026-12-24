@@ -82,6 +82,7 @@ import {
 } from './implementation-phases/phase-plan';
 import { isPhaseSatisfied } from './implementation-phases/phase-satisfaction';
 import { listChangedFilesSince } from '../integrations/ai/adapters/shared-routing';
+import { readHeadContent } from '../integrations/ai/adapters/bash-file-changes';
 import { AnthropicAgentAdapter } from '../integrations/ai/adapters/anthropic-agent.adapter';
 import { OpenAIAgentAdapter } from '../integrations/ai/adapters/openai-agent.adapter';
 import { ClaudeCliAdapter } from '../integrations/ai/adapters/claude-cli.adapter';
@@ -1733,14 +1734,22 @@ export class ImplementerAgent {
       return this.existsOnDisk(filePath, repoName, repoDir, phantomPaths);
     });
 
-    this.logPhantomPaths(phantomPaths, 'path(s) from repoFiles (planner hallucination)');
+    const isTrackedInHead = (filePath: string): boolean =>
+      readHeadContent(repoDir, this.toRepoRelativePath(filePath, repoName)) !== null;
+    const deletedPaths = phantomPaths.filter(isTrackedInHead);
+    const hallucinatedPaths = phantomPaths.filter(filePath => !deletedPaths.includes(filePath));
+
+    this.logPhantomPaths(hallucinatedPaths, 'path(s) from repoFiles (planner hallucination)');
+    this.logPhantomPaths(deletedPaths, 'path(s) deleted in the working tree (still tracked in HEAD)');
     return filtered;
   }
 
+  private toRepoRelativePath(filePath: string, repoName: string): string {
+    return repoName && filePath.startsWith(`${repoName}/`) ? filePath.slice(repoName.length + 1) : filePath;
+  }
+
   private existsOnDisk(filePath: string, repoName: string, repoDir: string, collector: string[]): boolean {
-    const relativePath = repoName && filePath.startsWith(`${repoName}/`)
-      ? filePath.slice(repoName.length + 1)
-      : filePath;
+    const relativePath = this.toRepoRelativePath(filePath, repoName);
     if (fs.existsSync(path.join(repoDir, relativePath))) return true;
     collector.push(filePath);
     return false;

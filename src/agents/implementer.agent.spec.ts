@@ -20,6 +20,7 @@ import { OpenAIAgentAdapter } from '../integrations/ai/adapters/openai-agent.ada
 import type { ImplementBackendSelection, ImplementRunArtifact, PlanArtifact, TicketArtifact } from './interfaces';
 import { isPhaseSatisfied } from './implementation-phases/phase-satisfaction';
 import * as routing from '../integrations/ai/adapters/shared-routing';
+import * as bashFileChanges from '../integrations/ai/adapters/bash-file-changes';
 import { knownSkills, registerSkill } from '../skills/skill-registry';
 import { isRepoResolvable } from './utils';
 import { normalizeWfConfig } from '../config/wf-config-loader';
@@ -3143,6 +3144,34 @@ describe('ImplementerAgent', () => {
       const logCalls = printedMessages(presenter);
       expect(logCalls.some(msg => msg.includes('nonexistent path'))).toBe(true);
       expect(logCalls.some(msg => msg.includes('phantom.ts'))).toBe(true);
+    });
+
+    it('names a planned file deleted in the working tree separately from hallucinated paths', async () => {
+      jest.spyOn(require('fs'), 'existsSync').mockImplementation((p: string) => String(p).includes('real-file.ts'));
+      const headSpy = jest.spyOn(bashFileChanges, 'readHeadContent')
+        .mockImplementation((_repoDir, relativePath) => (relativePath === 'src/moved.ts' ? 'old content' : null));
+      const adapterSpy = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify');
+
+      await agent.execute(
+        ticketArtifact,
+        buildPlan({
+          affectedFiles: [
+            { filePath: 'repo-a/src/real-file.ts', status: 'found' },
+            { filePath: 'repo-a/src/moved.ts', status: 'found' },
+            { filePath: 'repo-a/src/phantom.ts', status: 'found' },
+          ],
+        }),
+        { trackerName: 'jira', repoDir: '/tmp/repo-a', silent: true }
+      );
+
+      const call = adapterSpy.mock.calls[0][0];
+      const logCalls = printedMessages(presenter);
+      expect(headSpy).toHaveBeenCalledWith('/tmp/repo-a', 'src/moved.ts');
+      expect(call.repoFiles).toEqual(['repo-a/src/real-file.ts']);
+      expect(logCalls.filter(msg => msg.includes('deleted in the working tree'))).toHaveLength(1);
+      expect(logCalls.filter(msg => msg.includes('Removed 1 nonexistent path(s) from repoFiles'))).toHaveLength(1);
+      expect(logCalls.filter(msg => msg.includes('moved.ts'))).toHaveLength(1);
+      expect(logCalls.filter(msg => msg.includes('phantom.ts'))).toHaveLength(1);
     });
 
     it('keeps to-create entries even when file does not exist', async () => {

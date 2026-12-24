@@ -19,6 +19,8 @@ import { getWfHomeDir } from './wf-paths';
 import { resolveWorktreeSourceRepoName } from './resolve-worktree-source-repo';
 import { planStepDescriptions } from './plan-steps';
 import { collectWfArtifactFiles } from './collect-wf-artifact-files';
+import { appendToLogFile } from '../logger/log-file-writer';
+import { readHeadContent } from '../../integrations/ai/adapters/bash-file-changes';
 
 export type { PriorPlanContext, PriorPlanSummary, PlanCorrelationMatch, PlanCorrelationResult };
 
@@ -266,11 +268,21 @@ const stripWorktreePrefix = (filePath: string, repoName: string): string => {
   return hasPrefix && rest.length > 0 ? rest.join('/') : filePath;
 };
 
-const readSnippetContent = (resolved: string, opts: LoadPlanOpts): string | null => {
-  const raw = fs.readFileSync(resolved, 'utf-8');
+const truncateSnippet = (raw: string, opts: LoadPlanOpts): string | null => {
   if (raw.slice(0, 512).includes('\0')) return null;
   const lines = raw.split('\n').slice(0, opts.maxLinesPerFile).join('\n');
   return lines.slice(0, opts.maxTotalChars - opts.currentTotalChars);
+};
+
+const readSnippetContent = (resolved: string, opts: LoadPlanOpts): string | null =>
+  truncateSnippet(fs.readFileSync(resolved, 'utf-8'), opts);
+
+const readCommittedSnippet = (relativePath: string, repoDir: string, opts: LoadPlanOpts): SourceSnippet | null => {
+  const raw = readHeadContent(repoDir, relativePath);
+  if (!raw) return null;
+  appendToLogFile('INFO', `prior-plans.snippet.read-from-head repoDir=${repoDir} path=${relativePath}`, 'detect-prior-plans');
+  const content = truncateSnippet(raw, opts);
+  return content === null ? null : { filePath: relativePath, content };
 };
 
 const findReadableCandidate = (candidates: string[], repoDir: string): string | undefined => {
@@ -286,7 +298,7 @@ const readSourceFile = (
 ): SourceSnippet | null => {
   const candidates = [...new Set([filePath, stripWorktreePrefix(filePath, repoName)])];
   const candidate = findReadableCandidate(candidates, repoDir);
-  if (!candidate) return null;
+  if (!candidate) return readCommittedSnippet(stripWorktreePrefix(filePath, repoName), repoDir, opts);
   try {
     const content = readSnippetContent(path.resolve(repoDir, candidate), opts);
     return content === null ? null : { filePath: candidate, content };

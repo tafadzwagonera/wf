@@ -17,10 +17,15 @@ import {
   type PlanCorrelationResult,
 } from './detect-prior-plans';
 import { parsePlanArtifact, readPlanArtifactManifest } from './plan-artifact';
+import { readHeadContent } from '../../integrations/ai/adapters/bash-file-changes';
 
 jest.mock('fs');
 jest.mock('./wf-paths', () => ({
   getWfHomeDir: () => '/fake/.wf',
+}));
+jest.mock('../logger/log-file-writer');
+jest.mock('../../integrations/ai/adapters/bash-file-changes', () => ({
+  readHeadContent: jest.fn(),
 }));
 jest.mock('./plan-artifact', () => {
   const actual = jest.requireActual('./plan-artifact');
@@ -37,6 +42,7 @@ const JIRA_DIR = path.join(REPO_DIR, 'jira');
 const ARCHIVE_DIR = path.join(REPO_DIR, 'history');
 const NESTED_ARCHIVE_DIR = path.join(ARCHIVE_DIR, '2026');
 
+const mockReadHeadContent = readHeadContent as jest.MockedFunction<typeof readHeadContent>;
 const mockExistsSync = fs.existsSync as jest.MockedFunction<typeof fs.existsSync>;
 const mockReadFileSync = fs.readFileSync as jest.MockedFunction<typeof fs.readFileSync>;
 const mockReaddirSync = fs.readdirSync as jest.Mock;
@@ -474,7 +480,10 @@ describe('correlatePlans worktree-prefixed affected paths', () => {
   const ARTIFACT_PATH = '/fake/plan.json';
   const SOURCE_CONTENT = 'export const a = 1;';
 
-  const correlateWithAffectedFile = (affectedFile: string, repoDir: string, existingPaths: string[]) => {
+  const correlateWithAffectedFile = (
+    affectedFile: string, repoDir: string, existingPaths: string[], headContent: string | null = null
+  ) => {
+    mockReadHeadContent.mockReturnValue(headContent);
     const plans = createMockPriorPlanContext({
       plans: [createMockPriorPlanSummary({ keywords: ['PricingService'], artifactPath: ARTIFACT_PATH })],
     });
@@ -524,6 +533,16 @@ describe('correlatePlans worktree-prefixed affected paths', () => {
 
     expect(result.matches[0].sourceSnippets).toEqual([{ filePath: 'wf-tools/x.ts', content: SOURCE_CONTENT }]);
     expect(readCalls()).toContain('/repos/wf/wf-tools/x.ts');
+  });
+
+  it('reads the committed HEAD content when the worktree deleted a planned file from disk', () => {
+    const result = correlateWithAffectedFile(
+      'wf-2026-12-04-abc/src/a.ts', '/repos/wf-2026-12-04-abc', [], SOURCE_CONTENT
+    );
+
+    expect(mockReadHeadContent).toHaveBeenCalledWith('/repos/wf-2026-12-04-abc', 'src/a.ts');
+    expect(result.matches[0].sourceSnippets).toEqual([{ filePath: 'src/a.ts', content: SOURCE_CONTENT }]);
+    expect(result.matches[0].unreadablePaths).toEqual([]);
   });
 
   it('reports a path that exists in neither form as unreadable and prints it in the report', () => {
