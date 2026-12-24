@@ -69,6 +69,30 @@ describe('CommitterAgent', () => {
     expect(gitService.stageAll).toHaveBeenCalled();
   });
 
+  it('warns and skips message generation and commit when the working tree is clean', async () => {
+    const presenter = { stageHeader: jest.fn(), separator: jest.fn(), progress: jest.fn(), outcome: jest.fn() };
+    const gitService = {
+      getStatus: jest.fn().mockResolvedValue({ files: [], staged: [] }),
+      stageAll: jest.fn(), getDiff: jest.fn(), getRecentCommits: jest.fn(), commit: jest.fn(),
+    };
+    const commitStageService = { generateCommitMessage: jest.fn() };
+    const module = await Test.createTestingModule({
+      providers: [
+        { provide: PromptService, useValue: mockPromptService },
+        CommitterAgent,
+        { provide: CliPresenter, useValue: presenter },
+        { provide: GitService, useValue: gitService },
+        { provide: CommitStageService, useValue: commitStageService },
+      ],
+    }).compile();
+
+    await module.get(CommitterAgent).execute({ repoDir: '/tmp/repo', ticketKey: 'PROJ-123' });
+
+    expect(presenter.outcome).toHaveBeenCalledWith('warning', 'No changes to commit');
+    expect(commitStageService.generateCommitMessage).not.toHaveBeenCalled();
+    expect(gitService.commit).not.toHaveBeenCalled();
+  });
+
   it('does not widen an already-scoped stage by calling stageAll when files are already staged', async () => {
     const module = await Test.createTestingModule({
       providers: [

@@ -2628,7 +2628,7 @@ describe('IssueCommand', () => {
       expect(logCalls.some(msg => msg.includes('Skipping review'))).toBe(true);
     });
 
-    it('fails the run when implementation made no changes and reported plan problems', async () => {
+    it('warns instead of failing when implementation made no changes and reported plan problems', async () => {
       const mockOrchestrator = {
         fetcher: {
           loadFromDisk: jest.fn().mockReturnValue({
@@ -2654,8 +2654,8 @@ describe('IssueCommand', () => {
 
       await command.run([planFilename], { from: 'implement', to: 'review' });
 
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(consoleErrorSpy.mock.calls.map(call => call.join(' ')).join('\n')).toContain('git mv is blocked');
+      expect(exitSpy).not.toHaveBeenCalledWith(1);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
     });
 
     it('warns and still starts review when implementation leaves a step unfinished', async () => {

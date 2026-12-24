@@ -144,13 +144,16 @@ describe('assertImplementationComplete', () => {
     expect(() => assertImplementationAccepted(options)).toThrow('repo-a');
   });
 
-  it('rejects a no-change result that reports plan problems', () => {
+  it('warns instead of throwing for a no-change result that reports plan problems', () => {
     const result = {
       type: 'implementation' as const, hasChanges: false, branchName: null, verificationOutcomes: [],
       planProblems: [{ step: 3, reason: 'file is protected', instead: 'left unchanged' }],
     };
 
-    expect(() => assertImplementationAccepted({ result })).toThrow('step 3: file is protected');
+    expect(() => assertImplementationAccepted({ result })).not.toThrow();
+    expect(warnIfImplementationIncomplete(result)).toEqual([
+      'Implementation made no changes and reported plan problems — step 3: file is protected',
+    ]);
   });
 
   describe('warnIfImplementationIncomplete', () => {

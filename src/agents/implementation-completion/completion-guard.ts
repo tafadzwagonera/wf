@@ -35,9 +35,18 @@ const listIncompleteChecks = (result: ImplementationResult): string[] => {
   return checks ? [`Implementation verification incomplete: ${checks}`] : [];
 };
 
+const listUnappliedPlanProblems = (result: ImplementationResult): string[] => {
+  if (result.hasChanges || !result.planProblems?.length) return [];
+  const reasons = result.planProblems.map(problem => `step ${problem.step}: ${problem.reason}`).join('; ');
+  return [`Implementation made no changes and reported plan problems — ${reasons}`];
+};
+
 const listIncompleteWork = (result: ImplementerResult | undefined): string[] =>
   result?.type === 'implementation'
-    ? [...listUnfinishedSteps(result), ...listUnverifiedSteps(result), ...listIncompleteChecks(result)]
+    ? [
+        ...listUnappliedPlanProblems(result), ...listUnfinishedSteps(result),
+        ...listUnverifiedSteps(result), ...listIncompleteChecks(result),
+      ]
     : [];
 
 type CompletionGuardOptions = {
@@ -60,8 +69,4 @@ export const assertImplementationAccepted = ({
     const location = `${repository ?? 'current repository'}: ${artifactPath ?? 'plan'}`;
     throw new ExecutionError(`Implementation returned no result for ${location}`);
   }
-  if (result?.type !== 'implementation') return;
-  if (result.hasChanges || !result.planProblems?.length) return;
-  const reasons = result.planProblems.map(problem => `step ${problem.step}: ${problem.reason}`).join('; ');
-  throw new ExecutionError(`Implementation made no changes and reported plan problems — ${reasons}`);
 };
