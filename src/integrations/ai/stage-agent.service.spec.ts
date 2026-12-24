@@ -7635,7 +7635,7 @@ describe('StageAgentService', () => {
       await svc.chatTurn({ stage: 'generate', systemPrompt: 'sys', userMessage: 'hi', modelOverride: 'gpt-x' });
 
       const printed = consoleSpy.mock.calls.map(call => String(call[0]));
-      expect(printed.some(line => line.includes('llm.adapter resolved-provider=openai resolved-model=gpt-x')))
+      expect(printed.some(line => /llm\.adapter call=\d+ resolved-provider=openai resolved-model=gpt-x$/.test(line)))
         .toBe(true);
     });
 
@@ -7649,8 +7649,186 @@ describe('StageAgentService', () => {
       await svc.chatTurn({ stage: 'generate', systemPrompt: 'sys', userMessage: 'hi', providerOverride: 'openai' });
 
       const printed = consoleSpy.mock.calls.map(call => String(call[0]));
-      expect(printed.some(line => line.includes('llm.adapter resolved-provider=openai resolved-model=stage-model')))
-        .toBe(true);
+      expect(printed.some(
+        line => /llm\.adapter call=\d+ resolved-provider=openai resolved-model=stage-model$/.test(line)
+      )).toBe(true);
+    });
+
+    describe('closing line pairs with the opening line', () => {
+      const openingLine = 'llm.adapter call=1 resolved-provider=openai resolved-model=stage-model';
+      const chatParams = { stage: 'generate', systemPrompt: 'sys', userMessage: 'hi' } as const;
+
+      const readAdapterLines = (appendSpy: jest.SpyInstance): string[] =>
+        appendSpy.mock.calls.filter(call => call[2] === 'llm-adapter').map(call => String(call[1]));
+
+      const readAdapterLevels = (appendSpy: jest.SpyInstance): string[] =>
+        appendSpy.mock.calls.filter(call => call[2] === 'llm-adapter').map(call => String(call[0]));
+
+      const arrangeService = (config: ConfigService = createGenerateCliConfigService('openai')) => {
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+        const svc = createStageAgentService(config);
+        const codexSpy = jest.spyOn(svc as any, 'codexCliChatTurn');
+        return { appendSpy, consoleSpy, svc, codexSpy };
+      };
+
+      it('prints an opening and closing line sharing one call id', async () => {
+        const { appendSpy, consoleSpy, svc, codexSpy } = arrangeService();
+        codexSpy.mockResolvedValue({ content: 'ok', costUsd: 0.05 });
+
+        await svc.chatTurn(chatParams);
+
+        expect(codexSpy).toHaveBeenCalledTimes(1);
+        expect((codexSpy.mock.calls[0][0] as { stage: string }).stage).toBe('generate');
+        const closingLine = `${openingLine} status=ok cost=$0.0500`;
+        expect(readAdapterLines(appendSpy)).toEqual([openingLine, closingLine]);
+        expect(readAdapterLevels(appendSpy)).toEqual(['INFO', 'INFO']);
+        const printed = consoleSpy.mock.calls.map(call => String(call[0]));
+        expect(printed.some(line => line.includes(`ℹ ${openingLine}`) && !line.includes('status='))).toBe(true);
+        expect(printed.some(line => line.includes(`ℹ ${closingLine}`))).toBe(true);
+      });
+
+      it('prints cost=n/a when the backend reports no cost', async () => {
+        const { appendSpy, svc, codexSpy } = arrangeService();
+        codexSpy.mockResolvedValue({ content: 'ok' });
+
+        await svc.chatTurn(chatParams);
+
+        expect(codexSpy).toHaveBeenCalledTimes(1);
+        expect((codexSpy.mock.calls[0][0] as { stage: string }).stage).toBe('generate');
+        expect(readAdapterLines(appendSpy).at(-1)).toBe(`${openingLine} status=ok cost=n/a`);
+      });
+
+      it('prints status=failed with the error cause at warning level and rethrows the same error', async () => {
+        const { appendSpy, consoleSpy, svc, codexSpy } = arrangeService();
+        const boom = new Error('boom');
+        codexSpy.mockRejectedValue(boom);
+
+        await expect(svc.chatTurn(chatParams)).rejects.toBe(boom);
+
+        expect(codexSpy).toHaveBeenCalledTimes(1);
+        expect((codexSpy.mock.calls[0][0] as { stage: string }).stage).toBe('generate');
+        const closingLine = `${openingLine} status=failed error=boom`;
+        expect(readAdapterLines(appendSpy)).toEqual([openingLine, closingLine]);
+        expect(readAdapterLevels(appendSpy)).toEqual(['INFO', 'WARN']);
+        const printed = consoleSpy.mock.calls.map(call => String(call[0]));
+        expect(printed.some(line => line.includes(`⚠ ${closingLine}`))).toBe(true);
+        expect(printed.some(line => line.includes(`ℹ ${closingLine}`))).toBe(false);
+      });
+
+      it('collapses whitespace and caps the error cause at 300 characters', async () => {
+        const { appendSpy, svc, codexSpy } = arrangeService();
+        const longError = new Error(`line one\n   line two ${'x'.repeat(400)}`);
+        codexSpy.mockRejectedValue(longError);
+
+        await expect(svc.chatTurn(chatParams)).rejects.toBe(longError);
+
+        expect(codexSpy).toHaveBeenCalledTimes(1);
+        expect((codexSpy.mock.calls[0][0] as { stage: string }).stage).toBe('generate');
+        const collapsedMessage = `line one line two ${'x'.repeat(400)}`.slice(0, 300);
+        const closingLine = `${openingLine} status=failed error=${collapsedMessage}`;
+        expect(readAdapterLines(appendSpy)).toEqual([openingLine, closingLine]);
+      });
+
+      it('gives each retry attempt its own call id', async () => {
+        const { appendSpy, svc, codexSpy } = arrangeService();
+        const staleError = new Error('No conversation found with session ID: stale-sid');
+        codexSpy
+          .mockRejectedValueOnce(staleError)
+          .mockResolvedValueOnce({ content: 'fresh', costUsd: 0.01 });
+
+        await svc.chatTurn({ ...chatParams, session: { provider: 'openai', sessionId: 'stale-sid' } } as never);
+
+        expect(codexSpy).toHaveBeenCalledTimes(2);
+        expect((codexSpy.mock.calls[1][0] as { stage: string }).stage).toBe('generate');
+        const secondOpening = openingLine.replace('call=1', 'call=2');
+        expect(readAdapterLines(appendSpy)).toEqual([
+          openingLine,
+          `${openingLine} status=failed error=${staleError.message}`,
+          secondOpening,
+          `${secondOpening} status=ok cost=$0.0100`,
+        ]);
+        expect(readAdapterLevels(appendSpy)).toEqual(['INFO', 'WARN', 'INFO', 'INFO']);
+      });
+
+      it('gives each retry attempt its own call id on the unavailable-model fallback path', async () => {
+        const fallbackConfig = {
+          get: jest.fn((key: string, defaultValue?: unknown) => {
+            const values: Record<string, unknown> = {
+              'stages.generate.backend': 'cli',
+              'stages.generate.provider': 'openai',
+              'stages.generate.model': 'gpt-4-turbo',
+              'ai.provider': 'openai',
+              'ai.model': 'gpt-5.4-mini',
+              'ai.providers': [{ provider: 'openai', model: 'gpt-5.4-mini' }],
+            };
+            return key in values ? values[key] : defaultValue;
+          }),
+        } as unknown as ConfigService;
+        const { appendSpy, svc, codexSpy } = arrangeService(fallbackConfig);
+        const providerError = new AiProviderError('model gpt-4-turbo not found', undefined, true, 'api');
+        codexSpy
+          .mockRejectedValueOnce(providerError)
+          .mockResolvedValueOnce({ content: 'ok', costUsd: 0.02 });
+
+        await svc.chatTurn(chatParams);
+
+        expect(codexSpy).toHaveBeenCalledTimes(2);
+        expect((codexSpy.mock.calls[1][0] as { stage: string }).stage).toBe('generate');
+        const firstOpening = 'llm.adapter call=1 resolved-provider=openai resolved-model=gpt-4-turbo';
+        const secondOpening = 'llm.adapter call=2 resolved-provider=openai resolved-model=gpt-5.4-mini';
+        expect(readAdapterLines(appendSpy)).toEqual([
+          firstOpening,
+          `${firstOpening} status=failed error=${providerError.message}`,
+          secondOpening,
+          `${secondOpening} status=ok cost=$0.0200`,
+        ]);
+        expect(readAdapterLevels(appendSpy)).toEqual(['INFO', 'WARN', 'INFO', 'INFO']);
+      });
+
+      it('gives concurrent chatTurn calls different ids', async () => {
+        const { appendSpy, svc, codexSpy } = arrangeService();
+        const resolvers: Array<(value: { content: string }) => void> = [];
+        codexSpy.mockImplementation(() => new Promise(resolve => resolvers.push(resolve)));
+
+        const first = svc.chatTurn(chatParams);
+        const second = svc.chatTurn(chatParams);
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(codexSpy).toHaveBeenCalledTimes(2);
+        expect(resolvers).toHaveLength(2);
+        for (const resolve of resolvers) resolve({ content: 'ok' });
+        await Promise.all([first, second]);
+
+        expect(codexSpy).toHaveBeenCalledTimes(2);
+        expect((codexSpy.mock.calls[1][0] as { stage: string }).stage).toBe('generate');
+        const lines = readAdapterLines(appendSpy);
+        expect(lines.filter(line => line.startsWith('llm.adapter call=1 '))).toHaveLength(2);
+        expect(lines.filter(line => line.startsWith('llm.adapter call=2 '))).toHaveLength(2);
+      });
+
+      it('prints the closing line for the anthropic agent backend', async () => {
+        const anthropicConfig = {
+          get: jest.fn((key: string, defaultValue?: unknown) => {
+            const values: Record<string, unknown> = {
+              'stages.generate.backend': 'agent',
+              'stages.generate.provider': 'anthropic',
+              'stages.generate.model': 'claude-sonnet-4-6',
+            };
+            return key in values ? values[key] : defaultValue;
+          }),
+        } as unknown as ConfigService;
+        const { appendSpy, svc, codexSpy } = arrangeService(anthropicConfig);
+        const anthropicSpy = jest.spyOn(svc as any, 'anthropicChatTurn').mockResolvedValue({ content: 'ok', costUsd: 0.12 });
+
+        await svc.chatTurn(chatParams);
+
+        expect(anthropicSpy).toHaveBeenCalledTimes(1);
+        expect((anthropicSpy.mock.calls[0][0] as { stage: string }).stage).toBe('generate');
+        expect(codexSpy).not.toHaveBeenCalled();
+        const anthropicOpeningLine = 'llm.adapter call=1 resolved-provider=anthropic resolved-model=claude-sonnet-4-6';
+        const anthropicClosingLine = 'llm.adapter call=1 resolved-provider=anthropic resolved-model=claude-sonnet-4-6 status=ok cost=$0.1200';
+        expect(readAdapterLines(appendSpy)).toEqual([anthropicOpeningLine, anthropicClosingLine]);
+      });
     });
   });
 

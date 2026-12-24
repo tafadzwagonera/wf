@@ -1079,10 +1079,7 @@ export class AiService {
 
   private async executeOnce(request: AIRequest): Promise<AIResponse> {
     const routed = await this.tryStageBackendExecute(request);
-    if (routed) {
-      this.logResolvedAdapterTarget(routed);
-      return this.applyStructuredOutputDenormalization(request, routed);
-    }
+    if (routed) return this.applyStructuredOutputDenormalization(request, routed);
     const target = this.resolveAiTarget(request.stage, request.provider, request.model);
     this.logDeadlineOnlyTurnTimeouts(request, target);
     const response = await this.executeAdapterWithinDeadline({ ...request, ...target });

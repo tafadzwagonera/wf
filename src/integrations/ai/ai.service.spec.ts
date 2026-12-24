@@ -2589,23 +2589,21 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
       });
     });
 
-    it('writes routed adapter target to the terminal and log file', async () => {
+    it('leaves the routed llm.adapter line to the stage agent', async () => {
       const { appendToLogFile: mockAppendToLogFile } = jest.requireMock('../../common/logger/log-file-writer');
       const infoSpy = jest.spyOn(mockLogger, 'info');
       infoSpy.mockClear();
       mockAppendToLogFile.mockClear();
 
-      await service.execute({ prompt: 'hello', stage: 'implement' });
+      const response = await service.execute({ prompt: 'hello', stage: 'implement' });
 
-      expect(infoSpy).toHaveBeenCalledWith(
-        expect.stringContaining('llm.adapter resolved-provider=anthropic resolved-model=claude-sonnet-4-6'),
-        'llm-adapter',
-      );
-      expect(mockAppendToLogFile).toHaveBeenCalledWith(
-        'INFO',
-        expect.stringContaining('llm.adapter resolved-provider=anthropic resolved-model=claude-sonnet-4-6 cost=$0.0500'),
-        'llm-adapter',
-      );
+      expect(response.costUsd).toBe(0.05);
+      const routedLine = (call: unknown[]): boolean =>
+        call.some(arg => typeof arg === 'string' && arg.includes('llm.adapter resolved-provider='));
+      expect(infoSpy.mock.calls.filter(routedLine)).toHaveLength(0);
+      expect(mockAppendToLogFile.mock.calls.filter(routedLine)).toHaveLength(0);
+      expect(mockStageAgent.chatTurn).toHaveBeenCalledTimes(1);
+      expect(mockStageAgent.chatTurn.mock.calls[0][0].stage).toBe('implement');
     });
 
     it('writes estimated cost for raw-adapter call with known model to the log file', async () => {

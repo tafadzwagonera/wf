@@ -11,7 +11,7 @@ import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import { CliPresenter } from '../../common/presentation/cli-presenter.service';
 import { formatStageTag } from '../../common/presentation/stage-tag';
-import { colors } from '../../common/presentation/theme';
+import { colors, outcomeStyles } from '../../common/presentation/theme';
 import dayjs from 'dayjs';
 import {
   ANTHROPIC_AGENT_LABEL,
@@ -2011,6 +2011,8 @@ const withInvestigatorLaunchSuffix = (
 
 @Injectable()
 export class StageAgentService {
+  private chatTurnCallCount = 0;
+
   constructor(
     private readonly configService: ConfigService,
     @Inject(CODE_REVIEW_POST_PROCESSOR) private readonly postProcessCodeReview: CodeReviewPostProcessor,
@@ -2324,13 +2326,22 @@ export class StageAgentService {
     return stageResponseSchemas[stage];
   }
 
-  logResolvedStageTarget(stage: AgentStageName, overrides?: { provider?: string; model?: string }): void {
+  private resolveLoggedStageTarget(
+    stage: AgentStageName, overrides?: { provider?: string; model?: string }
+  ): { provider: string; model: string } {
     const target = this.resolveTargetForStage(stage);
-    const provider = overrides?.provider ?? target.provider;
-    const model = overrides?.model ?? target.model;
-    const message = `llm.adapter resolved-provider=${provider} resolved-model=${model}`;
-    this.presenter.note('info', `ℹ ${message}`, { indent: 0, logToFile: false });
-    appendToLogFile('INFO', message, 'llm-adapter');
+    return { provider: overrides?.provider ?? target.provider, model: overrides?.model ?? target.model };
+  }
+
+  private writeLlmAdapterLine(message: string, outcome: 'info' | 'warning' = 'info'): void {
+    const style = outcomeStyles[outcome];
+    this.presenter.note(outcome, `${style.icon} ${message}`, { indent: 0, logToFile: false });
+    appendToLogFile(style.level, message, 'llm-adapter');
+  }
+
+  logResolvedStageTarget(stage: AgentStageName, overrides?: { provider?: string; model?: string }): void {
+    const { provider, model } = this.resolveLoggedStageTarget(stage, overrides);
+    this.writeLlmAdapterLine(`llm.adapter resolved-provider=${provider} resolved-model=${model}`);
   }
 
   private async runStagePromptOnce(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {
@@ -2395,7 +2406,7 @@ export class StageAgentService {
   private async runStagePromptWithFallback(
     params: StagePromptParams, error: unknown, fallbackModel: string
   ): Promise<StagePromptResult> {
-    const cause = (error instanceof Error ? error.message.replaceAll(/\s+/g, ' ') : String(error)).slice(0, 300);
+    const cause = this.formatErrorCause(error);
     this.logModelFallback(params.stage, fallbackModel, cause, params.resumeProviderSessionId);
     const result = await this.runStagePromptOnce({
       ...params, modelOverride: fallbackModel, resumeProviderSessionId: undefined,
@@ -2428,7 +2439,7 @@ export class StageAgentService {
   }
 
   private logResumeFallback(stage: AgentStageName, error: unknown, resumeProviderSessionId: string): void {
-    const cause = this.extractErrorMessage(error).replaceAll(/\s+/g, ' ').slice(0, 300);
+    const cause = this.formatErrorCause(error);
     const message = `issue.session.resume-fallback stage=${stage} provider=${this.resolveStageProvider(stage)} backend=${this.resolveStageBackend(stage)} cause=${cause} dropped-session=${resumeProviderSessionId}`;
     this.presenter.agentLine('stage-agent', message, 'warning', { logToFile: false });
     appendToLogFile('WARN', message, 'stage-agent');
@@ -2440,6 +2451,10 @@ export class StageAgentService {
 
   private extractErrorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
+  }
+
+  private formatErrorCause(error: unknown): string {
+    return this.extractErrorMessage(error).replaceAll(/\s+/g, ' ').slice(0, 300);
   }
 
   private async dispatchToBackend(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {
@@ -2617,13 +2632,34 @@ export class StageAgentService {
     return { content, costUsd, responseId: streamedRun.lastResponseId };
   }
 
-  private async chatTurnOnce(params: ChatTurnParams): Promise<AgentChatTurnResult> {
-    const backend = params.backendOverride ?? this.resolveStageBackend(params.stage);
-    const provider = params.providerOverride ?? this.resolveStageProvider(params.stage);
-    this.logResolvedStageTarget(params.stage, {
+  private openChatTurnLine(params: ChatTurnParams): string {
+    this.chatTurnCallCount += 1;
+    const call = this.chatTurnCallCount;
+    const { provider, model } = this.resolveLoggedStageTarget(params.stage, {
       ...(params.providerOverride && { provider: params.providerOverride }),
       ...(params.modelOverride && { model: params.modelOverride }),
     });
+    const line = `llm.adapter call=${call} resolved-provider=${provider} resolved-model=${model}`;
+    this.writeLlmAdapterLine(line);
+    return line;
+  }
+
+  private async chatTurnOnce(params: ChatTurnParams): Promise<AgentChatTurnResult> {
+    const line = this.openChatTurnLine(params);
+    try {
+      const result = await this.dispatchChatTurn(params);
+      const cost = result.costUsd == null ? 'n/a' : `$${result.costUsd.toFixed(4)}`;
+      this.writeLlmAdapterLine(`${line} status=ok cost=${cost}`);
+      return result;
+    } catch (error) {
+      this.writeLlmAdapterLine(`${line} status=failed error=${this.formatErrorCause(error)}`, 'warning');
+      throw error;
+    }
+  }
+
+  private async dispatchChatTurn(params: ChatTurnParams): Promise<AgentChatTurnResult> {
+    const backend = params.backendOverride ?? this.resolveStageBackend(params.stage);
+    const provider = params.providerOverride ?? this.resolveStageProvider(params.stage);
     if (backend === 'cli') {
       return provider === 'openai' ? this.codexCliChatTurn(params) : this.cliChatTurn(params);
     }
@@ -2653,7 +2689,7 @@ export class StageAgentService {
   private async chatTurnWithFallback(
     params: ChatTurnParams, error: unknown, fallbackModel: string
   ): Promise<AgentChatTurnResult> {
-    const cause = (error instanceof Error ? error.message.replaceAll(/\s+/g, ' ') : String(error)).slice(0, 300);
+    const cause = this.formatErrorCause(error);
     this.logModelFallback(params.stage, fallbackModel, cause, params.session?.sessionId);
     return this.chatTurnOnce({ ...params, modelOverride: fallbackModel, session: undefined });
   }
