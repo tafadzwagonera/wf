@@ -6,6 +6,7 @@ export interface DeriveRepoReviewScopeOptions {
   siblingDirs: string[];
 }
 
+/** Length of the path-hash suffix in a repo review scope name. Unmeasured default: no reason was recorded for 8. */
 const PATH_HASH_LENGTH = 8;
 
 /**

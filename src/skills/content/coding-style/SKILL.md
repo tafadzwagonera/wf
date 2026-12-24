@@ -57,8 +57,9 @@ Goal: a reader follows the happy path top to bottom without tracking nested bran
 Goal: code explains itself through names, structure, and types.
 - Preserve existing comments. Revise one only when your change makes it stale or wrong.
 - Treat Zod schemas as the source of truth and keep `swagger.yml` and `README.md` aligned with them.
-- Use JSDoc only for unavoidable complexity that cannot be expressed clearly through structure, naming, or types, such as an ordering requirement, a unit, or a hidden side effect. Directives such as `@ts-expect-error` are not comments and stay allowed. ESLint directives follow the `lint` skill, which forbids adding them.
+- Use JSDoc only for unavoidable complexity that cannot be expressed clearly through structure, naming, or types, such as an ordering requirement, a unit, a hidden side effect, or the rationale for a constant's value (see the next rule). Directives such as `@ts-expect-error` are not comments and stay allowed. ESLint directives follow the `lint` skill, which forbids adding them.
 - Write no new comments of any form: inline, trailing, block, commented-out code, or section dividers such as `// ===== Helpers =====` and `// #region`. Rename, extract, or type the code instead. JSDoc is the only exception.
+- Give every constant that caps, limits or tunes behaviour (a size, count, timeout, retry limit or threshold) a JSDoc stating why it has that value, so a later reader can tell whether it is safe to change. When the reason is unknown, say the value is an unmeasured default, so nobody mistakes it for a measured one.
 
 ## Functional Programming
 Goal: a reader sees every change to data at the line that makes it, because inputs are never altered behind their back.

@@ -11,6 +11,6 @@
 - Check inputs at the top of a function and return or throw early, so the main path stays flat. Let errors reach the caller, so failures stay visible. Catch one only when you can add context or recover.
 - Calling a function twice with the same input must give the same result. Put every default in one visible place, so callers can predict behaviour.
 - When fields only make sense together, model them as one union type or schema, so the compiler rejects invalid combinations.
-- Add no new comments, because a comment means the code is not clear yet. Refactor until it explains itself. Keep existing comments, and edit one only when your change makes it stale. Use JSDoc only for an ordering requirement, a unit, or a hidden side effect.
+- Add no new comments, because a comment means the code is not clear yet. Refactor until it explains itself. Keep existing comments, and edit one only when your change makes it stale. Use JSDoc only for an ordering requirement, a unit, a hidden side effect, or why a cap, limit or threshold constant has its value (say "unmeasured default" when the reason is unknown), so a later reader knows whether it is safe to change.
 - Group files by domain concept, not by technical layer. All files for one feature should sit in one folder.
 - Use an options object when a function takes more than three parameters, so call sites stay readable.

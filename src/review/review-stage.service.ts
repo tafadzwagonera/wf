@@ -78,7 +78,8 @@ const defaultReviewGuidelines = [
   author. Flag a name narrower than its call sites, such as a page-scoped component used on two pages. Pattern
   grounding does not gate narrow names.`,
   `Comments: Flag every newly added comment as a [warning], so a human approves each one. JSDoc is exempt when it
-  states a unit, call order or hidden side effect. Preexisting comments may stay.`,
+  states a unit, call order, hidden side effect or the reason for a cap, limit or threshold value. Preexisting
+  comments may stay. Flag a new cap, limit or threshold constant that has no such JSDoc as a [warning].`,
   `Contracts & ripple effects: Flag a changed signature, return type, event payload or public API that breaks a caller
   or test, so consumers do not fail silently. Name the broken caller. Flag a behaviour change only when a named
   consumer depends on the old behaviour.`,
