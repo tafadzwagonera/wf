@@ -5,6 +5,8 @@ import { Injectable, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AiService, normalizeFileEntries } from '../integrations/ai/ai.service';
 import { LoggerService } from '../common/logger/logger.service';
+import { appendToLogFile } from '../common/logger/log-file-writer';
+import { readHeadContent } from '../integrations/ai/adapters/bash-file-changes';
 import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
@@ -1061,10 +1063,22 @@ export class IssuePlanCommand extends CommandRunner {
       this.presenter.note('warning', `⚠ ${entry.filePath}: status "to-create" but file already exists — correcting to "found"`);
       entry.status = 'found';
     }
+    if (!exists && entry.status === 'to-delete' && this.isTrackedInHead(path.join(repoBaseDir, repoPrefix), rest)) {
+      return;
+    }
     if (!exists && (entry.status === 'found' || entry.status === 'to-delete')) {
       this.presenter.note('warning', `⚠ ${entry.filePath}: status "${entry.status}" but file does not exist — correcting to "not-found"`);
       entry.status = 'not-found';
     }
+  }
+
+  private isTrackedInHead(repoDir: string, pathSegments: string[]): boolean {
+    const relativePath = pathSegments.join('/');
+    const tracked = readHeadContent(repoDir, relativePath) !== null;
+    appendToLogFile(
+      'INFO', `issue-plan.file-status.head-lookup repoDir=${repoDir} path=${relativePath} tracked=${tracked}`, 'issue-plan'
+    );
+    return tracked;
   }
 
   private warnIfManyUnresolvable(entries: any[]): void {

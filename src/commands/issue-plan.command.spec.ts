@@ -64,6 +64,8 @@ import { ErrorHandler } from '../common/utils/error-handler';
 import { restoreEnv, withEnv } from '../common/testing/env';
 import { PromptService } from '../common/presentation/prompt.service';
 import { createMockPromptService } from '../common/testing/prompt-service';
+import * as bashFileChanges from '../integrations/ai/adapters/bash-file-changes';
+import * as logFileWriter from '../common/logger/log-file-writer';
 
 const mockPromptService = createMockPromptService();
 
@@ -224,6 +226,38 @@ describe('IssuePlanCommand', () => {
       expect(() => (command as any).validatePlanInputs({ ticketKey: '5', tracker: 'github' })).toThrow(
         'github.defaultRepo'
       );
+    });
+  });
+
+  describe('verifyFileStatuses for files deleted in the working tree', () => {
+    const REPO_DIR = '/repos/wf-2026-12-17-abc';
+    const DELETED_ENTRY = 'wf-2026-12-17-abc/src/commands/old.ts';
+
+    const verifyDeletedEntry = async (committedContent: string | null) => {
+      const { command, presenter } = await buildCommand();
+      const headSpy = jest.spyOn(bashFileChanges, 'readHeadContent').mockReturnValue(committedContent);
+      jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+      jest.spyOn(require('fs'), 'existsSync').mockReturnValue(false);
+      const affected = [{ filePath: DELETED_ENTRY, status: 'to-delete' }];
+
+      (command as any).verifyFileStatuses(affected, [], REPO_DIR);
+
+      return { affected, presenter, headSpy };
+    };
+
+    it('keeps the to-delete status when git still tracks the file that is missing on disk', async () => {
+      const { affected, presenter, headSpy } = await verifyDeletedEntry('export const old = 1;\n');
+
+      expect(headSpy).toHaveBeenCalledWith(REPO_DIR, 'src/commands/old.ts');
+      expect(affected[0].status).toBe('to-delete');
+      expect(presenter.note).not.toHaveBeenCalledWith('warning', expect.stringContaining('correcting to "not-found"'));
+    });
+
+    it('corrects to-delete to not-found when the file is missing on disk and unknown to git', async () => {
+      const { affected, presenter } = await verifyDeletedEntry(null);
+
+      expect(affected[0].status).toBe('not-found');
+      expect(presenter.note).toHaveBeenCalledWith('warning', expect.stringContaining('correcting to "not-found"'));
     });
   });
 
