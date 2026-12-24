@@ -1,6 +1,6 @@
 FROM node:22.17-alpine
 
-RUN apk add --no-cache git bash ripgrep
+RUN apk add --no-cache bash git ripgrep
 
 ENV USE_BUILTIN_RIPGREP=0
 
