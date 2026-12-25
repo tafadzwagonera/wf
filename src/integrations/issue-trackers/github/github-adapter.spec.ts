@@ -291,6 +291,18 @@ describe('GitHubAdapter', () => {
     });
   });
 
+  describe('getPullRequestTicketKey', () => {
+    it('returns the ticket key found in the pull request title or branch', async () => {
+      const adapter = await createAdapter(defaultConfig);
+      mockOctokit.pulls.get.mockResolvedValue({ data: { title: 'PROJ-1 Fix', head: { ref: 'PROJ-1__fix' } } });
+
+      const ticketKey = await adapter.getPullRequestTicketKey('https://github.com/acme/widgets/pull/9');
+
+      expect(mockOctokit.pulls.get).toHaveBeenCalledWith({ owner: 'acme', repo: 'widgets', pull_number: 9 });
+      expect(ticketKey).toBe('PROJ-1');
+    });
+  });
+
   describe('getPullRequestDiff', () => {
     it('requests the diff media type', async () => {
       const adapter = await createAdapter(defaultConfig);

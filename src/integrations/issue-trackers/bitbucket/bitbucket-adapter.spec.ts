@@ -7,9 +7,13 @@ import { IssueTrackerConfigService } from '../issue-tracker-config.service';
 describe('BitBucketAdapter', () => {
   let adapter: BitBucketAdapter;
   let mockPullrequestsCreateComment: jest.Mock;
+  let mockPullrequestsGet: jest.Mock;
 
   beforeEach(async () => {
     mockPullrequestsCreateComment = jest.fn().mockResolvedValue({ data: {} });
+    mockPullrequestsGet = jest.fn().mockResolvedValue({
+      data: { title: 'PROJ-7 Fix', source: { branch: { name: 'PROJ-7__fix' } } },
+    });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -40,8 +44,23 @@ describe('BitBucketAdapter', () => {
 
     // Replace the Bitbucket client after construction so all SDK calls go through mocks
     (adapter as any).bitbucket = {
-      pullrequests: { createComment: mockPullrequestsCreateComment },
+      pullrequests: { createComment: mockPullrequestsCreateComment, get: mockPullrequestsGet },
     };
+  });
+
+  describe('getPullRequestTicketKey', () => {
+    it('returns the ticket key found in the pull request title or branch', async () => {
+      const ticketKey = await adapter.getPullRequestTicketKey(
+        'https://bitbucket.org/testworkspace/testrepo/pull-requests/42'
+      );
+
+      expect(mockPullrequestsGet).toHaveBeenCalledWith({
+        workspace: 'testworkspace',
+        repo_slug: 'testrepo',
+        pull_request_id: 42,
+      });
+      expect(ticketKey).toBe('PROJ-7');
+    });
   });
 
   describe('createComment', () => {

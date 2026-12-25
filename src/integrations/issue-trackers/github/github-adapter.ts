@@ -10,6 +10,7 @@ import {
   TicketPriority,
 } from '../../../common/dto/universal-ticket.dto';
 import { LoggerService } from '../../../common/logger/logger.service';
+import { extractTicketKey } from '../extract-ticket-key';
 import { IssueTrackerConfigService } from '../issue-tracker-config.service';
 import { isGitHubHost } from './github-host';
 
@@ -138,6 +139,12 @@ export class GitHubAdapter implements IssueTrackerAdapter {
     });
 
     return response.data as unknown as string;
+  }
+
+  async getPullRequestTicketKey(url: string): Promise<string | undefined> {
+    const { owner, repo, prNumber } = this.parsePullRequestUrl(url);
+    const { data } = await this.octokit.pulls.get({ owner, repo, pull_number: prNumber });
+    return extractTicketKey([data.title, data.head.ref]);
   }
 
   async createComment(reference: string, body: string): Promise<void> {

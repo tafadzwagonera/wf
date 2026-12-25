@@ -152,6 +152,10 @@ export const COMMAND_DOCS = {
         command: 'wf issue:review',
       },
       {
+        comment: 'Review current repo changes and save the review to the repo artifact directory',
+        command: 'wf issue:review --save -r repo-a',
+      },
+      {
         comment: 'Replace the default review guidelines while keeping ticket context and Sonar findings',
         command: 'wf issue:review --ticket-key PROJ-2971 --replace-criteria review-guidelines.md --sonar',
       },

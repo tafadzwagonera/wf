@@ -10,6 +10,7 @@ import {
   TicketPriority,
 } from '../../../common/dto/universal-ticket.dto';
 import { LoggerService } from '../../../common/logger/logger.service';
+import { extractTicketKey } from '../extract-ticket-key';
 import { IssueTrackerConfigService } from '../issue-tracker-config.service';
 
 @Injectable()
@@ -158,6 +159,16 @@ export class BitBucketAdapter implements IssueTrackerAdapter {
     });
 
     return response.data as unknown as string;
+  }
+
+  async getPullRequestTicketKey(url: string): Promise<string | undefined> {
+    const { workspace, repo, prId } = this.parsePullRequestUrl(url);
+    const { data } = await this.bitbucket.pullrequests.get({
+      workspace,
+      repo_slug: repo,
+      pull_request_id: prId,
+    });
+    return extractTicketKey([data.title, data.source?.branch?.name]);
   }
 
   private buildBitbucketCreateBody(ticket: UniversalTicket): Record<string, unknown> {

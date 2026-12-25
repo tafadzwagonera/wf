@@ -68,6 +68,7 @@ interface IssueReviewOptions {
   format?: OutputFormat;
   force?: boolean;
   output?: string;
+  save?: boolean | string;
   dryRun?: boolean;
   comment?: boolean;
   ticketKey?: string;
@@ -202,6 +203,7 @@ const reviewEstimatedResponse = '{\n  "summary": "<review summary>",\n  "approve
   description:
     'AI-powered code review of local changes, ticket-associated pull requests, or PR diffs. '
     + 'Each review includes nested trace provenance, issue-local suggestions, and diff-aligned inline comment anchors. Ticket-keyed reviews are cached to `<ticket>-review.<format>`, where the format comes from `-f/--format` or `stages.review.outputFormat` (default md); a cached artifact is served regardless of the format it was written in, and regenerating with `--force` under a different format replaces the stale variant so each ticket keeps exactly one review artifact. In `wf issue` multi-repo runs the artifact gains a repo-scope suffix — `<ticket>-<repo-basename>-review.<ext>`, one file per repository — so each repo\'s cached result is stored independently and the first repository\'s cached review is never served to subsequent repositories in the same run; standalone `issue:review` never adds the suffix, and mono-repo runs stay unscoped so the artifact shares its stem with the commit-description sidecar. '
+    + 'Local reviews are saved to the anchor repo artifact directory only with `--save [custom-plan-stem]`; PR URL reviews are always saved and cached like ticket reviews, under the ticket key the platform API reports in the PR title or source branch (or `pr-<number>` when none is found), so `--save` is a no-op there; `-o/--output` writes an extra copy. '
     + 'The review rubric includes Accessibility (roles, focus states, screen-reader operability), Scope & necessity (replaces the former separate Scope and Necessity criteria), and Pattern grounding (checks flagged patterns against actual codebase conventions before raising an issue) among its default criteria. Approval requires no model veto (the reason is recorded in `approvalReason`) and no non-documentation warning or error with `risk` of 0.2 or above (a missing risk counts as 1, and unverified issues still count); risk-adjusted severity is shown inline but does not decide the verdict. '
     + 'Reviews are enriched with detected repo conventions (linter, formatter, language, TypeScript config) and structured verification results; for eligible PR and single-repository reviews, lint, typecheck, and test run live in an invocation-scoped disposable git worktree after the exact reviewed diff is applied, leaving the target repository untouched. Verification records passed, failed, or not-run status and are persisted beside the review in Markdown, JSON, and YAML output. Use `--skip-verification` to bypass it. '
     + 'Blank or blocked AI review responses fail fast with provider-aware diagnostics instead of generic parse errors; Codex CLI schema/configuration rejections preserve the provider detail and are not reported as rate-limit failures. '
@@ -328,7 +330,7 @@ export class IssueReviewCommand extends CommandRunner {
     this.previewReviewSourceApis(source, repoDirs, ctx, options);
     if (ctx.shouldPreview) this.previewAiReviewCall(options);
     if (ctx.willPostComment && ctx.shouldPreview) this.previewCommentPost();
-    const fileCount = this.previewReviewOutputFiles(ctx, repoInputs, options);
+    const fileCount = this.previewReviewOutputFiles(source, ctx, repoInputs, options);
     this.showReviewDryRunSummary(source, ctx, fileCount, options);
   }
 
@@ -482,7 +484,7 @@ export class IssueReviewCommand extends CommandRunner {
   }
 
   private previewReviewOutputFiles(
-    ctx: ReturnType<IssueReviewCommand['resolveReviewDryRunContext']>,
+    source: string | undefined, ctx: ReturnType<IssueReviewCommand['resolveReviewDryRunContext']>,
     repoInputs: string[], options?: IssueReviewOptions
   ): number {
     let count = 0;
@@ -494,11 +496,25 @@ export class IssueReviewCommand extends CommandRunner {
       });
       count++;
     }
+    count += this.previewSavedReviewFile(source, ctx.outputFormat, repoInputs, options);
     if (options?.output) {
       this.previewCustomOutputFile(options.output, ctx.outputFormat, repoInputs, !!options?.ticketKey);
       count++;
     }
     return count;
+  }
+
+  private previewSavedReviewFile(
+    source: string | undefined, format: OutputFormat, repoInputs: string[], options?: IssueReviewOptions
+  ): number {
+    if (!options?.save || source || options.ticketKey) return 0;
+    const artifactDir = resolveCustomArtifactDir(this.resolveOutputBaseDir(false, repoInputs));
+    this.dryRunPreview.previewFileWrite({
+      filePath: path.join(artifactDir, this.buildSavedReviewFilename(format, options.save)),
+      operation: 'create', sizeEstimate: '2–5 KB', format,
+      contentPreview: 'Code Review Report\nContext: <source>\n\n## Summary\n<AI review summary>',
+    });
+    return 1;
   }
 
   private previewCustomOutputFile(
@@ -554,7 +570,7 @@ export class IssueReviewCommand extends CommandRunner {
     await this.persistCommitDescription(result.reviewPath, reviewed, options);
     await this.offerInteractiveChat(reviewed, options);
     if (!options?.silent) this.presenter.note('success', '✔ Code review complete\n', 0);
-    this.saveReviewOutput(reviewed, repoInputs, options);
+    this.saveReviewOutput(result.reviewPath, reviewed, repoInputs, options);
   }
 
   private async persistCommitDescription(
@@ -599,7 +615,7 @@ export class IssueReviewCommand extends CommandRunner {
       return { targets: [await this.buildLocalRepoTarget(repoInputs, options)] };
     }
     if (source && this.isUrl(source)) {
-      return { targets: [await this.buildPrUrlTarget(source, repoInputs, options)] };
+      return this.buildPrUrlReviewTargets(source, repoInputs, options);
     }
     if (options?.ticketKey) {
       return this.buildTicketReviewTargets(repoInputs, options);
@@ -642,6 +658,46 @@ export class IssueReviewCommand extends CommandRunner {
       commentRef: source,
       repoCount: 1,
     };
+  }
+
+  private async buildPrUrlReviewTargets(
+    source: string, repoInputs: string[], options?: IssueReviewOptions
+  ): Promise<{ targets: ReviewTarget[]; reviewPath: string; earlyExit?: boolean }> {
+    const reviewPath = await this.resolvePullRequestReviewArtifactPath(source, repoInputs, options);
+    if (this.serveCachedReview(reviewPath, repoInputs, options ?? {})) {
+      return { targets: [], reviewPath, earlyExit: true };
+    }
+    return { targets: [await this.buildPrUrlTarget(source, repoInputs, options)], reviewPath };
+  }
+
+  private async resolvePullRequestReviewArtifactPath(
+    source: string, repoInputs: string[], options?: IssueReviewOptions
+  ): Promise<string> {
+    const format = this.resolveOutputFormat(options);
+    const ticketKey = await this.resolvePullRequestTicketKey(source);
+    const trackerName = this.resolveTrackerNameSafely(options?.tracker);
+    if (ticketKey && trackerName) {
+      return this.resolveTicketReviewArtifactPath(ticketKey, repoInputs, trackerName, format);
+    }
+    const artifactDir = resolveCustomArtifactDir(this.resolveLocalRepoDirForReview(repoInputs) ?? process.cwd());
+    const pullRequestPath = path.join(artifactDir, `pr-${this.extractPullRequestNumber(source)}.md`);
+    return deriveReviewArtifactPath(pullRequestPath, undefined, format);
+  }
+
+  private async resolvePullRequestTicketKey(url: string): Promise<string | undefined> {
+    const adapterName = this.resolveAdapterNameForPullRequestUrl(url);
+    if (!adapterName) return undefined;
+    const adapter = this.issueTrackerService.getAdapter(adapterName);
+    if (!adapter.getPullRequestTicketKey) return undefined;
+    try {
+      appendToLogFile('INFO', 'review.pr-ticket-key.lookup url=' + url, 'issue-review');
+      const ticketKey = await adapter.getPullRequestTicketKey(url);
+      appendToLogFile('INFO', 'review.pr-ticket-key.result key=' + (ticketKey ?? 'none'), 'issue-review');
+      return ticketKey;
+    } catch (error) {
+      appendToLogFile('WARN', 'review.pr-ticket-key.failed url=' + url + ' error=' + String(error), 'issue-review');
+      return undefined;
+    }
   }
 
   private async buildTicketReviewTargets(
@@ -1004,7 +1060,7 @@ export class IssueReviewCommand extends CommandRunner {
   private cacheReviewArtifact(
     reviewPath: string | undefined, reviewed: ReviewedTarget[], options?: IssueReviewOptions
   ): void {
-    if (!options?.ticketKey || !reviewPath || reviewed.length === 0) return;
+    if (!reviewPath || reviewed.length === 0) return;
     fs.mkdirSync(path.dirname(reviewPath), { recursive: true });
     this.removeStaleReviewVariants(reviewPath);
     fs.writeFileSync(reviewPath, this.formatReviewOutput(reviewed, this.resolveOutputFormat(options)));
@@ -1052,9 +1108,33 @@ export class IssueReviewCommand extends CommandRunner {
       : { conversationKey: 'review', artifactDir: resolveCustomArtifactDir(repoDir) };
   }
 
-  private saveReviewOutput(
+  private saveReviewArtifact(
     reviewed: ReviewedTarget[], repoInputs: string[], options?: IssueReviewOptions
   ): void {
+    if (!options?.save) return;
+    const format = this.resolveOutputFormat(options);
+    const artifactDir = resolveCustomArtifactDir(this.resolveOutputBaseDir(false, repoInputs));
+    const artifactPath = path.join(artifactDir, this.buildSavedReviewFilename(format, options.save));
+    fs.mkdirSync(artifactDir, { recursive: true });
+    fs.writeFileSync(artifactPath, this.formatReviewOutput(reviewed, format));
+    appendToLogFile('INFO', 'review.save path=' + artifactPath, 'issue-review');
+    const msg = options.silent ? artifactPath : colors.green('\n✔ Review saved to: ' + artifactPath + '\n');
+    this.presenter.printValue(msg);
+  }
+
+  private buildSavedReviewFilename(format: OutputFormat, save: boolean | string): string {
+    if (typeof save === 'string') {
+      const stem = path.basename(save, '.md');
+      return `${new Date().toISOString().slice(0, 10)}-${stem}-review.${format}`;
+    }
+    const timestamp = `${new Date().toISOString().slice(0, 19).replaceAll(':', '')}Z`;
+    return `${timestamp}-local-review.${format}`;
+  }
+
+  private saveReviewOutput(
+    reviewPath: string | undefined, reviewed: ReviewedTarget[], repoInputs: string[], options?: IssueReviewOptions
+  ): void {
+    if (!reviewPath) this.saveReviewArtifact(reviewed, repoInputs, options);
     if (!options?.output) return;
     const format = this.resolveOutputFormat(options);
     const baseDir = this.resolveOutputBaseDir(!!options?.ticketKey, repoInputs);
@@ -1116,7 +1196,7 @@ export class IssueReviewCommand extends CommandRunner {
   @Option({
     flags: '-f, --format <format>',
     description:
-      'Output format for --output and the cached ticket review artifact (json|md|yaml|yml) - '
+      'Output format for --output, --save and the cached ticket review artifact (json|md|yaml|yml) - '
       + 'default: stages.review.outputFormat, then md',
   })
   parseFormat(format: string): OutputFormat {
@@ -1129,7 +1209,7 @@ export class IssueReviewCommand extends CommandRunner {
 
   @Option({
     flags: '-o, --output <path>',
-    description: 'Save review to file',
+    description: 'Save review to file; a relative path resolves inside the anchor repo artifact directory',
   })
   parseOutput(val: string): string {
     return val;
@@ -1151,6 +1231,17 @@ export class IssueReviewCommand extends CommandRunner {
   })
   parseRepos(val: string | string[], previous: string[] = []): string[] {
     return parseReposOption(val, previous);
+  }
+
+  @Option({
+    flags: '--save [custom-plan-stem]',
+    description:
+      'Save the review to the anchor repo artifact directory (~/.wf/<repo>/) with a generated filename. '
+      + 'A custom plan stem names it YYYY-MM-DD-<stem>-review.<format> instead of <timestamp>-local-review.<format>. '
+      + 'Ticket and PR URL reviews are always cached there, so --save is a no-op for them',
+  })
+  parseSave(val?: string): boolean | string {
+    return val ?? true;
   }
 
   @Option({
@@ -1234,6 +1325,7 @@ export class IssueReviewCommand extends CommandRunner {
     const conflicts: string[] = [];
     if (options.comment) conflicts.push('--comment');
     if (options.figma !== undefined) conflicts.push('--figma');
+    if (options.save) conflicts.push('--save');
     if (options.criteria) conflicts.push('--criteria');
     if (options.replaceCriteria) conflicts.push('--replace-criteria');
     if (options.commentPolicy) conflicts.push('--comment-policy');

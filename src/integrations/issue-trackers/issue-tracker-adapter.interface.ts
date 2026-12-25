@@ -69,6 +69,14 @@ export interface IssueTrackerAdapter {
   getPullRequestDiff?(url: string): Promise<string>;
 
   /**
+   * Get the ticket key a pull request belongs to, read from its title or source branch via the platform API.
+   * Optional - only for trackers that support PRs
+   * @param url Pull request URL
+   * @returns Ticket key (e.g. "PROJ-2955"), or undefined when the PR carries none
+   */
+  getPullRequestTicketKey?(url: string): Promise<string | undefined>;
+
+  /**
    * Search for tickets on the tracker
    * Optional - only for trackers that support search
    * @param query Tracker-specific query string

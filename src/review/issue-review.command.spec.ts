@@ -216,6 +216,7 @@ const buildAdapter = (name: string, defaults: Record<string, any> = {}) => ({
   getTicket: jest.fn(),
   findPullRequestsByTicketKey: jest.fn().mockResolvedValue([]),
   getPullRequestDiff: jest.fn().mockResolvedValue(''),
+  getPullRequestTicketKey: jest.fn().mockResolvedValue(undefined),
   createComment: jest.fn().mockResolvedValue(undefined),
   createInlineComment: jest.fn().mockResolvedValue(undefined),
   ...defaults,
@@ -1553,6 +1554,133 @@ describe('IssueReviewCommand', () => {
       expect(output).toContain('Suggestion: Add a regression test');
       expect(output.indexOf('STATE TRANSITION:')).toBeLessThan(output.indexOf('APPROVAL STATUS'));
       expect(output).not.toContain('SUGGESTIONS (1):');
+    });
+
+    describe('--save', () => {
+      beforeEach(() => {
+        jest.useFakeTimers({ now: new Date('2026-12-25T10:30:45Z') });
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it('saves a local review into the repo artifact directory with a generated filename', async () => {
+        const { command } = await buildCommand();
+        jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
+        const mkdirSyncSpy = jest.spyOn(require('fs'), 'mkdirSync').mockImplementation(() => undefined);
+        const writeFileSyncSpy = jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => {});
+        jest.spyOn(console, 'log').mockImplementation();
+
+        await command.run([], { save: true, silent: true });
+
+        const savedPath = path.join(wfHome, cwdBase, '2026-12-25T103045Z-local-review.md');
+        expect(mkdirSyncSpy).toHaveBeenCalledWith(path.dirname(savedPath), { recursive: true });
+        expect(writeFileSyncSpy).toHaveBeenCalledWith(savedPath, expect.stringContaining('APPROVAL STATUS'));
+        expect(console.log).toHaveBeenCalledWith(savedPath);
+      });
+
+      it.each([
+        ['my-plan', '2026-12-25-my-plan-review.md'],
+        ['docs/my-plan.md', '2026-12-25-my-plan-review.md'],
+      ])('names the review after the custom plan stem when --save is given %s', async (stem, filename) => {
+        const { command } = await buildCommand();
+        jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
+        jest.spyOn(require('fs'), 'mkdirSync').mockImplementation(() => undefined);
+        const writeFileSyncSpy = jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => {});
+        jest.spyOn(console, 'log').mockImplementation();
+
+        await command.run([], { save: stem, silent: true });
+
+        expect(writeFileSyncSpy).toHaveBeenCalledWith(path.join(wfHome, cwdBase, filename), expect.any(String));
+      });
+
+      it('parses a bare --save as true and --save <stem> as the stem', async () => {
+        const { command } = await buildCommand();
+
+        expect([command.parseSave(), command.parseSave('my-plan')]).toEqual([true, 'my-plan']);
+      });
+
+      it.each(['json', 'md', 'yaml', 'yml'] as const)(
+        'uses the %s extension for a custom plan stem save with --format',
+        async format => {
+          const { command } = await buildCommand();
+          jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
+          jest.spyOn(require('fs'), 'mkdirSync').mockImplementation(() => undefined);
+          const writeFileSyncSpy = jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => {});
+          jest.spyOn(console, 'log').mockImplementation();
+
+          await command.run([], { save: 'my-plan', format, silent: true });
+
+          const savedPath = path.join(wfHome, cwdBase, `2026-12-25-my-plan-review.${format}`);
+          expect(writeFileSyncSpy).toHaveBeenCalledWith(savedPath, expect.any(String));
+        }
+      );
+
+      it('uses the --format extension for a bare --save', async () => {
+        const { command } = await buildCommand();
+        jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
+        jest.spyOn(require('fs'), 'mkdirSync').mockImplementation(() => undefined);
+        const writeFileSyncSpy = jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => {});
+        jest.spyOn(console, 'log').mockImplementation();
+
+        await command.run([], { save: true, format: 'json', silent: true });
+
+        const savedPath = path.join(wfHome, cwdBase, '2026-12-25T103045Z-local-review.json');
+        expect(writeFileSyncSpy).toHaveBeenCalledWith(savedPath, expect.any(String));
+      });
+
+      it('treats --save as a no-op for a PR URL review, which is saved by default', async () => {
+        const { command, adapters } = await buildCommand();
+        adapters.githubAdapter.getPullRequestDiff.mockResolvedValue('diff 42');
+        adapters.githubAdapter.getPullRequestTicketKey.mockResolvedValue('PROJ-123');
+        jest.spyOn(require('fs'), 'mkdirSync').mockImplementation(() => undefined);
+        const writeFileSyncSpy = jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => {});
+        jest.spyOn(console, 'log').mockImplementation();
+
+        await command.run(['https://github.com/acme/repo/pull/42'], { save: true, silent: true });
+
+        const writtenPaths = writeFileSyncSpy.mock.calls.map(([target]) => String(target));
+        expect(writtenPaths.filter(target => target.includes('local-review'))).toHaveLength(0);
+        expect(writtenPaths.filter(target => target.endsWith('PROJ-123-review.md'))).toHaveLength(1);
+      });
+
+      it('saves a PR URL review as pr-<number> when no ticket key is found', async () => {
+        const { command, adapters } = await buildCommand();
+        adapters.githubAdapter.getPullRequestDiff.mockResolvedValue('diff 42');
+        jest.spyOn(require('fs'), 'mkdirSync').mockImplementation(() => undefined);
+        const writeFileSyncSpy = jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => {});
+        jest.spyOn(console, 'log').mockImplementation();
+
+        await command.run(['https://github.com/acme/repo/pull/42'], { silent: true });
+
+        const writtenPaths = writeFileSyncSpy.mock.calls.map(([target]) => String(target));
+        expect(writtenPaths.filter(target => target.endsWith('pr-42-review.md'))).toHaveLength(1);
+      });
+
+      it('writes both the saved artifact and the --output file when both are given', async () => {
+        const { command } = await buildCommand();
+        jest.spyOn(command as any, 'reviewAnchorRepo').mockResolvedValue('diff content');
+        jest.spyOn(require('fs'), 'mkdirSync').mockImplementation(() => undefined);
+        const writeFileSyncSpy = jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => {});
+        jest.spyOn(console, 'log').mockImplementation();
+
+        await command.run([], { save: true, output: 'review.txt', silent: true });
+
+        const writtenPaths = writeFileSyncSpy.mock.calls.map(([target]) => target);
+        expect(writtenPaths).toEqual(expect.arrayContaining([
+          path.join(wfHome, cwdBase, '2026-12-25T103045Z-local-review.md'),
+          path.join(wfHome, cwdBase, 'review.txt'),
+        ]));
+      });
+
+      it('rejects --save combined with --sonar-only', async () => {
+        const { command } = await buildCommand();
+
+        expect(() =>
+          (command as any).validateReviewInputs(undefined, { sonarOnly: true, save: true })
+        ).toThrow('--save');
+      });
     });
 
     it('writes the changes-requested verdict for unapproved reviews', async () => {
