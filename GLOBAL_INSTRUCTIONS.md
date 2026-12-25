@@ -13,4 +13,4 @@
 - Calling a function twice with the same input must give the same result. Put every default in one visible place, so callers can predict behaviour.
 - When fields only make sense together, model them as one union type or schema, so the compiler rejects invalid combinations.
 - Add no new comments, because a comment means the code is not clear yet. Refactor until it explains itself. Keep existing comments, and edit one only when your change makes it stale. Use JSDoc only for an ordering requirement, a unit, a hidden side effect, or why a cap, limit or threshold constant has its value (say "unmeasured default" when the reason is unknown), so a later reader knows whether it is safe to change.
-- Group files by domain concept, not by technical layer. All files for one feature should sit in one folder.
+- Group files by domain concept, not by technical layer.
