@@ -727,7 +727,9 @@ const pickOpenAiStageAgentOptions = (
 });
 
 type AgentChatTurnResult = { content: string; costUsd?: number; session: AgentChatSession };
-type StagePromptResult = { content: string; sessionId?: string; modelUsed?: string };
+type StageDispatchResult = { content: string; sessionId?: string; costUsd?: number };
+type StagePromptResult = StageDispatchResult & { modelUsed?: string };
+type LlmCallTarget = Pick<StagePromptParams, 'stage' | 'providerOverride' | 'modelOverride'>;
 
 type ResponseValidator = {
   label: string;
@@ -1349,12 +1351,15 @@ const emitCliProgress = (
     onProgress
   );
 
+const readAnthropicCostUsd = (message: { total_cost_usd?: unknown }): number | undefined =>
+  typeof message.total_cost_usd === 'number' ? message.total_cost_usd : undefined;
+
 const accumulateCliMessage = (
   acc: CliPassAccumulator, message: ClaudeCliMessage, onProgress?: StageProgressCallback,
   onProviderSessionId?: ProviderSessionIdCallback
 ): void => {
   acc.sessionId = observeProviderSessionId(message.session_id, acc.sessionId, onProviderSessionId);
-  acc.costUsd = (message as { total_cost_usd?: number }).total_cost_usd ?? acc.costUsd;
+  acc.costUsd = readAnthropicCostUsd(message) ?? acc.costUsd;
   emitCliProgress(message, acc, onProgress);
   acc.subAgentDispatches += countSubAgentDispatches(message);
   const assistantText = extractAssistantText(message);
@@ -1620,7 +1625,7 @@ const buildOpenAiStageToolset = (opts: { stage: AgentStageName; repoDir?: string
 };
 
 type AnthropicSession = AsyncIterable<Record<string, unknown>> & { close: () => void };
-type AnthropicStageResult = { content: string; source?: string };
+type AnthropicStageResult = { content: string; source?: string; costUsd?: number };
 
 type AnthropicResultHandler = (msg: Record<string, unknown>) => AnthropicStageResult | undefined;
 
@@ -1633,12 +1638,12 @@ const observeAnthropicSessionId = (
 
 const finalizeAnthropicSessionResult = (
   result: AnthropicStageResult, sessionId: string | undefined, logResult: boolean, presenter: CliPresenter,
-): { content: string; sessionId?: string } => {
+): StageDispatchResult => {
   if (result.source && logResult) {
     presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Result extracted via ${result.source} (pass 1)`, 'accent');
   }
   if (sessionId && logResult) presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Provider session: ${sessionId}`, 'muted');
-  return { content: result.content, sessionId };
+  return { content: result.content, sessionId, costUsd: result.costUsd };
 };
 
 type AnthropicDrainAfterResult = {
@@ -1713,6 +1718,7 @@ const recordAnthropicMessage = (
   const { handler, onProviderSessionId, drainAfterResult } = options;
   read.sessionId = observeAnthropicSessionId(message, read.sessionId, onProviderSessionId);
   if (read.firstResult) {
+    read.firstResult = { ...read.firstResult, costUsd: readAnthropicCostUsd(message) ?? read.firstResult.costUsd };
     drainAfterResult?.onMessage(message);
     return;
   }
@@ -1736,7 +1742,7 @@ const readAnthropicSession = async (options: DrainAnthropicSessionOptions): Prom
 
 const drainAnthropicSession = async (
   options: DrainAnthropicSessionOptions
-): Promise<{ content: string; sessionId?: string }> => {
+): Promise<StageDispatchResult> => {
   const { firstResult, sessionId } = await readAnthropicSession(options);
   if (!firstResult) throw new AiProviderError('Claude Agent SDK finished without returning a result.');
   options.onEnd?.();
@@ -1784,7 +1790,8 @@ const buildAnthropicStageResultHandler = (
   recordDispatches(msg);
   const outcome = extractAnthropicResultMessage(msg, callbacks.onProgress, subAgentBriefs);
   const source = 'structured_output' in msg ? 'structured_output' : 'result';
-  return outcome ? { content: outcome.trim(), source } : undefined;
+  if (!outcome) return undefined;
+  return { content: outcome.trim(), source, costUsd: readAnthropicCostUsd(msg) };
 };
 
 const createDispatchRecorder = (callbacks: AnthropicStageCallbacks) => (message: Record<string, unknown>): void => {
@@ -2011,7 +2018,7 @@ const withInvestigatorLaunchSuffix = (
 
 @Injectable()
 export class StageAgentService {
-  private chatTurnCallCount = 0;
+  private llmCallCount = 0;
 
   constructor(
     private readonly configService: ConfigService,
@@ -2344,13 +2351,9 @@ export class StageAgentService {
     this.writeLlmAdapterLine(`llm.adapter resolved-provider=${provider} resolved-model=${model}`);
   }
 
-  private async runStagePromptOnce(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {
-    this.logResolvedStageTarget(params.stage, {
-      ...(params.providerOverride && { provider: params.providerOverride }),
-      ...(params.modelOverride && { model: params.modelOverride }),
-    });
+  private async runStagePromptOnce(params: StagePromptParams): Promise<StageDispatchResult> {
     try {
-      return await this.dispatchToBackend(params);
+      return await this.dispatchStagePrompt(params);
     } catch (error) {
       if (!params.resumeProviderSessionId || !isStaleResumeError(error)) throw error;
       this.logResumeFallback(params.stage, error, params.resumeProviderSessionId);
@@ -2426,9 +2429,9 @@ export class StageAgentService {
   private async retryStagePromptFresh(
     params: StagePromptParams,
     originalError: unknown
-  ): Promise<{ content: string; sessionId?: string }> {
+  ): Promise<StageDispatchResult> {
     try {
-      return await this.dispatchToBackend({ ...params, resumeProviderSessionId: undefined });
+      return await this.dispatchStagePrompt({ ...params, resumeProviderSessionId: undefined });
     } catch (retryError) {
       throw new ExecutionError(this.buildStaleResumeFallbackErrorMessage(params.stage, retryError), {
         stage: params.stage,
@@ -2457,7 +2460,7 @@ export class StageAgentService {
     return this.extractErrorMessage(error).replaceAll(/\s+/g, ' ').slice(0, 300);
   }
 
-  private async dispatchToBackend(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {
+  private async dispatchToBackend(params: StagePromptParams): Promise<StageDispatchResult> {
     const backend = params.backendOverride ?? this.resolveStageBackend(params.stage);
     const provider = params.providerOverride ?? this.resolveStageProvider(params.stage);
     const reminded = withResumedReviewReminder(
@@ -2478,7 +2481,7 @@ export class StageAgentService {
     return query(this.buildAnthropicStagePromptOptions(params, apiKey, anthropicContext, abortController));
   }
 
-  private runAnthropicStagePrompt(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {
+  private runAnthropicStagePrompt(params: StagePromptParams): Promise<StageDispatchResult> {
     return raceChatTurnBounds({
       logLabel: ANTHROPIC_AGENT_LABEL,
       turnTimeouts: this.resolveStageTurnTimeouts(params.stage),
@@ -2528,7 +2531,7 @@ export class StageAgentService {
     session: AsyncIterable<Record<string, unknown>> & { close: () => void },
     callbacks: AnthropicStageCallbacks,
     stage: AgentStageName
-  ): Promise<{ content: string; sessionId?: string }> {
+  ): Promise<StageDispatchResult> {
     callbacks.onSubAgentDispatches?.(0);
     const drain = createAnthropicStageDrain(callbacks, this.resolvePostResultBudgetMs(stage));
     const { handler, drainAfterResult, onEnd } = drain;
@@ -2546,9 +2549,9 @@ export class StageAgentService {
     return { ...built, model };
   }
 
-  private async runOpenAiStagePrompt(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {
+  private async runOpenAiStagePrompt(params: StagePromptParams): Promise<StageDispatchResult> {
     const { agent, runner, context, model } = await this.prepareOpenAiStage(params);
-    const { content, responseId } = await runStageWithOptionalBounds(
+    const { content, costUsd, responseId } = await runStageWithOptionalBounds(
       this.resolveStageTurnTimeouts(params.stage),
       run => this.processOpenAiStageResult(
         agent, runner, context, params.prompt, null, params.onProgress,
@@ -2556,7 +2559,7 @@ export class StageAgentService {
       )
     );
     this.logOpenAiStageResult(responseId);
-    return { content, sessionId: responseId };
+    return { content, sessionId: responseId, costUsd };
   }
 
   private logOpenAiStageResult(responseId: string | undefined): void {
@@ -2632,27 +2635,37 @@ export class StageAgentService {
     return { content, costUsd, responseId: streamedRun.lastResponseId };
   }
 
-  private openChatTurnLine(params: ChatTurnParams): string {
-    this.chatTurnCallCount += 1;
-    const call = this.chatTurnCallCount;
-    const { provider, model } = this.resolveLoggedStageTarget(params.stage, {
-      ...(params.providerOverride && { provider: params.providerOverride }),
-      ...(params.modelOverride && { model: params.modelOverride }),
+  private openLlmCallLine(target: LlmCallTarget): string {
+    this.llmCallCount += 1;
+    const { provider, model } = this.resolveLoggedStageTarget(target.stage, {
+      ...(target.providerOverride && { provider: target.providerOverride }),
+      ...(target.modelOverride && { model: target.modelOverride }),
     });
-    const line = `llm.adapter call=${call} resolved-provider=${provider} resolved-model=${model}`;
+    const line = `llm.adapter call=${this.llmCallCount} resolved-provider=${provider} resolved-model=${model}`;
     this.writeLlmAdapterLine(line);
     return line;
   }
 
-  private async chatTurnOnce(params: ChatTurnParams): Promise<AgentChatTurnResult> {
-    const line = this.openChatTurnLine(params);
-    const result = await this.dispatchChatTurn(params).catch((error: unknown) => {
+  private async traceLlmCall<T extends { costUsd?: number }>(
+    target: LlmCallTarget,
+    dispatch: () => Promise<T>
+  ): Promise<T> {
+    const line = this.openLlmCallLine(target);
+    const result = await dispatch().catch((error: unknown) => {
       this.writeLlmAdapterLine(`${line} status=failed error=${this.formatErrorCause(error)}`, 'warning');
       throw error;
     });
     const cost = result.costUsd == null ? 'n/a' : `$${result.costUsd.toFixed(4)}`;
     this.writeLlmAdapterLine(`${line} status=ok cost=${cost}`);
     return result;
+  }
+
+  private chatTurnOnce(params: ChatTurnParams): Promise<AgentChatTurnResult> {
+    return this.traceLlmCall(params, () => this.dispatchChatTurn(params));
+  }
+
+  private dispatchStagePrompt(params: StagePromptParams): Promise<StageDispatchResult> {
+    return this.traceLlmCall(params, () => this.dispatchToBackend(params));
   }
 
   private async dispatchChatTurn(params: ChatTurnParams): Promise<AgentChatTurnResult> {
@@ -2733,8 +2746,7 @@ export class StageAgentService {
     const handler: AnthropicResultHandler = msg => {
       const outcome = extractAnthropicResultMessage(msg);
       if (!outcome) return undefined;
-      const rawCost = (msg as { total_cost_usd?: unknown }).total_cost_usd;
-      if (typeof rawCost === 'number') costUsd = rawCost;
+      costUsd = readAnthropicCostUsd(msg) ?? costUsd;
       return { content: outcome.trim(), source: 'result' };
     };
     const result = await drainAnthropicSession({ session, handler, logResult: true, presenter: this.presenter });
@@ -2783,7 +2795,7 @@ export class StageAgentService {
     return { content, costUsd, session: { provider: 'openai' as const, agent, runner } };
   }
 
-  private async runCliStagePrompt(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {
+  private async runCliStagePrompt(params: StagePromptParams): Promise<StageDispatchResult> {
     assertClaudeCliAvailable();
     return this.runCliRetryLoop(this.buildCliStagePassOpts(params), params.stage, params.resumeProviderSessionId);
   }
@@ -3018,7 +3030,7 @@ export class StageAgentService {
     return serialized;
   }
 
-  private async runCodexCliStagePrompt(params: StagePromptParams): Promise<{ content: string; sessionId?: string }> {
+  private async runCodexCliStagePrompt(params: StagePromptParams): Promise<StageDispatchResult> {
     assertCodexCliAvailable();
     const model = this.resolveModelForStage(params.stage, params.modelOverride);
     const repoDir = params.repoDir ?? process.cwd();

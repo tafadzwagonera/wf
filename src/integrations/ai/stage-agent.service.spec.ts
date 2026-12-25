@@ -4116,6 +4116,24 @@ describe('StageAgentService', () => {
         expect(result.outstandingSubAgents).toBe(1);
       });
 
+      it('prints the latest SDK cost from a message drained after the first result on the plan closing line', async () => {
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => {});
+
+        const result = await runPlanWithStream(
+          [
+            { ...successResult('Fix it'), total_cost_usd: 0.01 },
+            { type: 'result', subtype: 'success', session_id: 'plan-session', total_cost_usd: 0.045 },
+          ],
+          'Cost after result'
+        );
+
+        expect(result.plan.summary).toBe('Fix it');
+        const adapterLines = appendSpy.mock.calls.filter(call => call[2] === 'llm-adapter').map(call => String(call[1]));
+        expect(adapterLines.at(-1)).toMatch(
+          /^llm\.adapter call=\d+ resolved-provider=anthropic resolved-model=\S+ status=ok cost=\$0\.0450$/
+        );
+      });
+
       it('stops draining after the stage inactivity timeout once the result has arrived', async () => {
         const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => {});
         const stalledStream = (async function* () {
@@ -6541,14 +6559,14 @@ describe('StageAgentService', () => {
       jest.spyOn(console, 'log').mockImplementation(() => {});
       jest.spyOn(service as any, 'buildOpenAiStageAgent').mockResolvedValue({ agent: {}, runner: {}, context: {} });
       const processSpy = jest.spyOn(service as any, 'processOpenAiStageResult')
-        .mockResolvedValue({ content: 'ok', responseId: 'resp_new' });
+        .mockResolvedValue({ content: 'ok', responseId: 'resp_new', costUsd: 0.02 });
       const onProviderSessionId = jest.fn();
 
       const result = await (service as any).runOpenAiStagePrompt({
         stage: 'plan', prompt: 'p', systemPrompt: 'sys', resumeProviderSessionId: 'resp_old', onProviderSessionId,
       });
 
-      expect(result).toEqual({ content: 'ok', sessionId: 'resp_new' });
+      expect(result).toEqual({ content: 'ok', sessionId: 'resp_new', costUsd: 0.02 });
       const runOptions = processSpy.mock.calls[0][6] as { previousResponseId?: string; onProviderSessionId?: unknown };
       expect(runOptions.previousResponseId).toBe('resp_old');
       expect(runOptions.onProviderSessionId).toBe(onProviderSessionId);
@@ -6929,7 +6947,7 @@ describe('StageAgentService', () => {
       expect(rawCalls[0][1]).toContain('callStack=0 stateTransition=absent traceProvenance=best-effort');
       expect(rawCalls[1][1]).toContain('callStack=1 stateTransition=present traceProvenance=best-effort');
       expect(rawCalls[2][1]).toContain('callStack=1 stateTransition=present traceProvenance=best-effort');
-      expect(mockLog).toHaveBeenCalledTimes(7);
+      expect(mockLog).toHaveBeenCalledTimes(8);
       expect(mockLog.mock.calls.map(call => call[1])).toContain(
         'review.trace.sanitize missingAnchors=false reviewerAnalysis=false cleared=false',
       );
@@ -6954,7 +6972,7 @@ describe('StageAgentService', () => {
       expect(rawCalls).toHaveLength(2);
       expect(rawCalls[0][1]).toContain('callStack=0 stateTransition=absent traceProvenance=best-effort');
       expect(rawCalls[1][1]).toContain('callStack=0 stateTransition=absent traceProvenance=best-effort');
-      expect(mockLog).toHaveBeenCalledTimes(5);
+      expect(mockLog).toHaveBeenCalledTimes(6);
     });
 
     it('accepts an unavailable empty trace without retry', async () => {
@@ -6974,7 +6992,7 @@ describe('StageAgentService', () => {
       expect(result.review.stateTransition).toEqual({});
       expect(spawnCli).toHaveBeenCalledTimes(1);
       expect(buildCliArgs.mock.calls[0][0]).toEqual(expect.objectContaining({ jsonSchema: expect.any(String) }));
-      expect(mockLog).toHaveBeenCalledTimes(5);
+      expect(mockLog).toHaveBeenCalledTimes(6);
       const messages = mockLog.mock.calls.map(call => call[1]);
       expect(messages.filter(message => String(message).includes('review.trace.raw'))).toEqual([
         'review.trace.raw callStack=0 stateTransition=present traceProvenance=unavailable',
@@ -7843,6 +7861,324 @@ describe('StageAgentService', () => {
         expect(readAdapterLines(appendSpy)).toEqual([anthropicOpeningLine, anthropicClosingLine]);
       });
     });
+
+    describe('stage prompt closing line pairs with the opening line', () => {
+      const openingLine = 'llm.adapter call=1 resolved-provider=openai resolved-model=stage-model';
+
+      const readAdapterLines = (appendSpy: jest.SpyInstance): string[] =>
+        appendSpy.mock.calls.filter(call => call[2] === 'llm-adapter').map(call => String(call[1]));
+
+      const readAdapterLevels = (appendSpy: jest.SpyInstance): string[] =>
+        appendSpy.mock.calls.filter(call => call[2] === 'llm-adapter').map(call => String(call[0]));
+
+      const createFallbackStageConfigService = (): ConfigService =>
+        ({
+          get: jest.fn((key: string, defaultValue?: unknown) => {
+            const values: Record<string, unknown> = {
+              'stages.generate.backend': 'cli',
+              'stages.generate.provider': 'openai',
+              'stages.generate.model': 'gpt-4-turbo',
+              'ai.provider': 'openai',
+              'ai.model': 'gpt-5.4-mini',
+              'ai.providers': [{ provider: 'openai', model: 'gpt-5.4-mini' }],
+            };
+            return key in values ? values[key] : defaultValue;
+          }),
+        }) as unknown as ConfigService;
+
+      const arrangeService = (config: ConfigService = createGenerateCliConfigService('openai')) => {
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+        const svc = createStageAgentService(config);
+        const dispatchSpy = jest.spyOn(svc as any, 'dispatchToBackend');
+        return { appendSpy, consoleSpy, svc, dispatchSpy };
+      };
+
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it('prints an opening and closing line sharing one call id for a stage prompt', async () => {
+        const { appendSpy, consoleSpy, svc, dispatchSpy } = arrangeService();
+        dispatchSpy.mockResolvedValue({ content: 'ok', costUsd: 0.05 });
+
+        await svc.generateFromPrompt('Summarise this');
+
+        expect(dispatchSpy).toHaveBeenCalledTimes(1);
+        expect((dispatchSpy.mock.calls[0][0] as { stage: string }).stage).toBe('generate');
+        const closingLine = `${openingLine} status=ok cost=$0.0500`;
+        expect(readAdapterLines(appendSpy)).toEqual([openingLine, closingLine]);
+        expect(readAdapterLevels(appendSpy)).toEqual(['INFO', 'INFO']);
+        const printed = consoleSpy.mock.calls.map(call => String(call[0]));
+        expect(printed.some(line => line.includes(`ℹ ${openingLine}`) && !line.includes('status='))).toBe(true);
+      });
+
+      it('prints the SDK cost on the closing line for the anthropic agent stage backend', async () => {
+        const appendSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
+        jest.spyOn(console, 'log').mockImplementation(() => {});
+        const messages = [{ type: 'result', subtype: 'success', result: 'done', session_id: 'sess-a', total_cost_usd: 0.0731 }];
+        const stream = (async function* () {
+          yield* messages;
+        })();
+        const mockQuery = jest.fn().mockReturnValue(Object.assign(stream, { close: jest.fn() }));
+        mockLoadAnthropicAgentSdk.mockReset();
+        mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
+        const config = {
+          get: jest.fn((key: string, defaultValue?: unknown) => {
+            const values: Record<string, unknown> = {
+              'stages.generate.backend': 'agent',
+              'stages.generate.provider': 'anthropic',
+              'stages.generate.model': 'claude-sonnet-4-6',
+              'ai.anthropicApiKey': 'test-key',
+            };
+            return key in values ? values[key] : defaultValue;
+          }),
+        } as unknown as ConfigService;
+
+        const result = await createStageAgentService(config).generateFromPrompt('Summarise this');
+
+        expect(result.content).toBe('done');
+        const closing = readAdapterLines(appendSpy).at(-1);
+        expect(closing).toBe(
+          'llm.adapter call=1 resolved-provider=anthropic resolved-model=claude-sonnet-4-6 status=ok cost=$0.0731'
+        );
+      });
+
+      const anthropicOpeningLine = 'llm.adapter call=1 resolved-provider=anthropic resolved-model=stage-model';
+
+      const mockCliResult = (totalCostUsd: unknown): void => {
+        spawnCli.mockReset();
+        spawnCli.mockReturnValue(
+          (async function* () {
+            yield {
+              type: 'result', subtype: 'success', structured_output: { answer: 'done' }, session_id: 'sess-c',
+              total_cost_usd: totalCostUsd,
+            };
+          })()
+        );
+      };
+
+      it('prints the CLI cost on the closing line for the anthropic CLI stage backend', async () => {
+        const { appendSpy, svc } = arrangeService(createGenerateCliConfigService('anthropic'));
+        mockCliResult(0.0731);
+
+        const result = await svc.generateFromPrompt('Summarise this');
+
+        expect(result.content).toBe('{"answer":"done"}');
+        expect(spawnCli).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(spawnCli.mock.calls[0])).toContain('Summarise this');
+        expect(readAdapterLines(appendSpy).at(-1)).toBe(`${anthropicOpeningLine} status=ok cost=$0.0731`);
+      });
+
+      it('prints the Codex token cost on the closing line for the codex CLI stage backend', async () => {
+        const config = {
+          get: jest.fn((key: string, defaultValue?: unknown) => {
+            const values: Record<string, unknown> = {
+              'stages.generate.backend': 'cli',
+              'stages.generate.provider': 'openai',
+              'stages.generate.model': 'gpt-4o',
+            };
+            return key in values ? values[key] : defaultValue;
+          }),
+        } as unknown as ConfigService;
+        const { appendSpy, svc, dispatchSpy } = arrangeService(config);
+        const validTicket = JSON.stringify({ title: 'T', type: 'task', priority: 'medium', description: 'D' });
+        spawnCodex.mockReset();
+        buildCodexCliArgs.mockReset();
+        buildCodexCliArgs.mockReturnValue([]);
+        spawnCodex.mockImplementationOnce(async function* () {
+          yield { type: 'thread.started', thread_id: 'thread-c' };
+          yield { type: 'item.completed', item: { type: 'agent_message', text: validTicket } };
+          yield { type: 'turn.completed', usage: { input_tokens: 1_000_000, output_tokens: 1_000_000 } };
+        });
+
+        const result = await svc.generateFromPrompt('Summarise this');
+
+        expect(result.content).toBe(validTicket);
+        expect(spawnCodex).toHaveBeenCalledTimes(1);
+        expect(String(spawnCodex.mock.calls[0][2])).toContain('Summarise this');
+        expect(dispatchSpy).toHaveBeenCalledTimes(1);
+        expect((dispatchSpy.mock.calls[0][0] as { stage: string }).stage).toBe('generate');
+        const codexOpeningLine = 'llm.adapter call=1 resolved-provider=openai resolved-model=gpt-4o';
+        expect(readAdapterLines(appendSpy)).toEqual([codexOpeningLine, `${codexOpeningLine} status=ok cost=$12.5000`]);
+        expect(readAdapterLevels(appendSpy)).toEqual(['INFO', 'INFO']);
+      });
+
+      it('prints the summed cost of Claude CLI schema-retry passes on one closing line', async () => {
+        const { appendSpy, svc } = arrangeService(createGenerateCliConfigService('anthropic'));
+        const validTicket = JSON.stringify({ title: 'T', type: 'task', priority: 'medium', description: 'D' });
+        spawnCli.mockReset();
+        spawnCli.mockImplementationOnce(async function* () {
+          yield {
+            type: 'result', subtype: 'success', result: JSON.stringify({ title: 'T' }), session_id: 'sess-r',
+            total_cost_usd: 0.01,
+          };
+        });
+        spawnCli.mockImplementationOnce(async function* () {
+          yield { type: 'result', subtype: 'success', result: validTicket, session_id: 'sess-r', total_cost_usd: 0.02 };
+        });
+
+        const result = await svc.generateFromPrompt('Summarise this');
+
+        expect(result.content).toBe(validTicket);
+        expect(spawnCli).toHaveBeenCalledTimes(2);
+        expect(JSON.stringify(spawnCli.mock.calls[0])).toContain('Summarise this');
+        expect(readAdapterLines(appendSpy)).toEqual([
+          anthropicOpeningLine,
+          `${anthropicOpeningLine} status=ok cost=$0.0300`,
+        ]);
+      });
+
+      it('prints cost=n/a when the CLI result reports a non-number cost', async () => {
+        const { appendSpy, svc } = arrangeService(createGenerateCliConfigService('anthropic'));
+        mockCliResult('0.0731');
+
+        const result = await svc.generateFromPrompt('Summarise this');
+
+        expect(result.content).toBe('{"answer":"done"}');
+        expect(spawnCli).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(spawnCli.mock.calls[0])).toContain('Summarise this');
+        expect(readAdapterLines(appendSpy)).toEqual([
+          anthropicOpeningLine,
+          `${anthropicOpeningLine} status=ok cost=n/a`,
+        ]);
+        expect(readAdapterLevels(appendSpy)).toEqual(['INFO', 'INFO']);
+      });
+
+      it('prints the OpenAI agent cost on the closing line for the openai agent stage backend', async () => {
+        const config = {
+          get: jest.fn((key: string, defaultValue?: unknown) => {
+            const values: Record<string, unknown> = {
+              'stages.generate.backend': 'agent',
+              'stages.generate.provider': 'openai',
+              'stages.generate.model': 'stage-model',
+              'ai.openaiApiKey': 'test-key',
+            };
+            return key in values ? values[key] : defaultValue;
+          }),
+        } as unknown as ConfigService;
+        const { appendSpy, svc, dispatchSpy } = arrangeService(config);
+        jest.spyOn(svc as any, 'buildOpenAiStageAgent').mockResolvedValue({ agent: {}, runner: {}, context: {} });
+        const processSpy = jest
+          .spyOn(svc as any, 'processOpenAiStageResult')
+          .mockResolvedValue({ content: 'ok', costUsd: 0.05, responseId: 'resp_1' });
+
+        const result = await svc.generateFromPrompt('Summarise this');
+
+        expect(result).toMatchObject({ content: 'ok', sessionId: 'resp_1' });
+        expect(processSpy).toHaveBeenCalledTimes(1);
+        expect(dispatchSpy).toHaveBeenCalledTimes(1);
+        expect((dispatchSpy.mock.calls[0][0] as { stage: string }).stage).toBe('generate');
+        expect(JSON.stringify(processSpy.mock.calls[0])).toContain('Summarise this');
+        expect(readAdapterLines(appendSpy)).toEqual([
+          'llm.adapter call=1 resolved-provider=openai resolved-model=stage-model',
+          'llm.adapter call=1 resolved-provider=openai resolved-model=stage-model status=ok cost=$0.0500',
+        ]);
+      });
+
+      it('prints cost=n/a when the stage backend reports no cost', async () => {
+        const { appendSpy, svc, dispatchSpy } = arrangeService();
+        dispatchSpy.mockResolvedValue({ content: 'ok' });
+
+        await svc.generateFromPrompt('Summarise this');
+
+        expect(dispatchSpy).toHaveBeenCalledTimes(1);
+        expect((dispatchSpy.mock.calls[0][0] as { stage: string }).stage).toBe('generate');
+        expect(readAdapterLines(appendSpy).at(-1)).toBe(`${openingLine} status=ok cost=n/a`);
+      });
+
+      it('prints status=failed with the error cause at warning level and rethrows the same stage-prompt error', async () => {
+        const { appendSpy, consoleSpy, svc, dispatchSpy } = arrangeService();
+        const boom = new Error('boom');
+        dispatchSpy.mockRejectedValue(boom);
+
+        await expect(svc.generateFromPrompt('Summarise this')).rejects.toBe(boom);
+
+        expect(dispatchSpy).toHaveBeenCalledTimes(1);
+        expect((dispatchSpy.mock.calls[0][0] as { stage: string }).stage).toBe('generate');
+        expect(readAdapterLines(appendSpy)).toEqual([openingLine, `${openingLine} status=failed error=boom`]);
+        expect(readAdapterLevels(appendSpy)).toEqual(['INFO', 'WARN']);
+        const printed = consoleSpy.mock.calls.map(call => String(call[0]));
+        expect(printed.some(line => line.includes('⚠ ') && line.includes('status=failed'))).toBe(true);
+      });
+
+      it('gives each stale-resume attempt its own call id', async () => {
+        const { appendSpy, svc, dispatchSpy } = arrangeService();
+        dispatchSpy
+          .mockRejectedValueOnce(new Error('session_id not found'))
+          .mockResolvedValueOnce({ content: 'ok' });
+
+        await svc.generateFromPrompt('x', undefined, 'sess-1');
+
+        expect(dispatchSpy).toHaveBeenCalledTimes(2);
+        expect((dispatchSpy.mock.calls[1][0] as { stage: string }).stage).toBe('generate');
+        expect(readAdapterLines(appendSpy)).toEqual([
+          openingLine,
+          `${openingLine} status=failed error=session_id not found`,
+          openingLine.replace('call=1', 'call=2'),
+          `${openingLine.replace('call=1', 'call=2')} status=ok cost=n/a`,
+        ]);
+      });
+
+      it('gives each model-fallback attempt its own call id', async () => {
+        const { appendSpy, svc, dispatchSpy } = arrangeService(createFallbackStageConfigService());
+        dispatchSpy
+          .mockRejectedValueOnce(new AiProviderError('model gpt-4-turbo not found', undefined, true, 'api'))
+          .mockResolvedValueOnce({ content: 'ok' });
+
+        await svc.generateFromPrompt('Summarise this');
+
+        expect(dispatchSpy).toHaveBeenCalledTimes(2);
+        expect((dispatchSpy.mock.calls[1][0] as { stage: string }).stage).toBe('generate');
+        const lines = readAdapterLines(appendSpy);
+        const first = 'llm.adapter call=1 resolved-provider=openai resolved-model=gpt-4-turbo';
+        const second = 'llm.adapter call=2 resolved-provider=openai resolved-model=gpt-5.4-mini';
+        expect(lines.filter(line => !line.includes('status='))).toEqual([first, second]);
+        expect(lines.filter(line => line.startsWith(first) && line.includes('status='))).toHaveLength(1);
+        expect(lines.filter(line => line.startsWith(second) && line.includes('status='))).toHaveLength(1);
+      });
+
+      it('shares one call counter across chat turns and stage prompts', async () => {
+        const { appendSpy, svc, dispatchSpy } = arrangeService();
+        jest.spyOn(svc as any, 'codexCliChatTurn').mockResolvedValue({ content: 'ok' });
+        dispatchSpy.mockResolvedValue({ content: 'ok' });
+
+        await svc.chatTurn({ stage: 'generate', systemPrompt: 'sys', userMessage: 'hi' });
+        await svc.generateFromPrompt('x');
+
+        expect(dispatchSpy).toHaveBeenCalledTimes(1);
+        expect((dispatchSpy.mock.calls[0][0] as { stage: string }).stage).toBe('generate');
+        expect(readAdapterLines(appendSpy).slice(-2)).toEqual([
+          openingLine.replace('call=1', 'call=2'),
+          `${openingLine.replace('call=1', 'call=2')} status=ok cost=n/a`,
+        ]);
+      });
+
+      it('gives concurrent stage prompts different ids', async () => {
+        const { appendSpy, svc, dispatchSpy } = arrangeService();
+        const resolvers: Array<(value: { content: string }) => void> = [];
+        dispatchSpy.mockImplementation(
+          () => new Promise<{ content: string }>(resolve => { resolvers.push(resolve); })
+        );
+
+        const first = svc.generateFromPrompt('a');
+        const second = svc.generateFromPrompt('b');
+        await new Promise(resolve => setImmediate(resolve));
+
+        expect(dispatchSpy).toHaveBeenCalledTimes(2);
+        expect((dispatchSpy.mock.calls[1][0] as { stage: string }).stage).toBe('generate');
+        for (const resolve of resolvers) resolve({ content: 'ok' });
+        await Promise.all([first, second]);
+
+        const lines = readAdapterLines(appendSpy);
+        expect(lines.filter(line => !line.includes('status='))).toEqual([
+          openingLine,
+          openingLine.replace('call=1', 'call=2'),
+        ]);
+        expect(lines.filter(line => line.includes('call=1 ') && line.endsWith('status=ok cost=n/a'))).toHaveLength(1);
+        expect(lines.filter(line => line.includes('call=2 ') && line.endsWith('status=ok cost=n/a'))).toHaveLength(1);
+      });
+    });
   });
 
   describe('anthropicChatTurn cost plumbing', () => {
@@ -8050,17 +8386,20 @@ describe('StageAgentService', () => {
       jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
       const consoleSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
       const svc = createStageAgentService(createFallbackConfigService());
-      jest.spyOn(svc as any, 'dispatchToBackend')
+      const dispatchSpy = jest.spyOn(svc as any, 'dispatchToBackend')
         .mockRejectedValueOnce(mockModelUnavailableError)
         .mockResolvedValueOnce({ content: 'ok' });
 
       await svc.generateFromPrompt('Summarise this');
 
+      expect(dispatchSpy).toHaveBeenCalledTimes(2);
       const printed = consoleSpy.mock.calls.map(call => String(call[0]));
-      expect(printed.some(line => line.includes('llm.adapter resolved-provider=openai resolved-model=gpt-4-turbo')))
-        .toBe(true);
-      expect(printed.some(line => line.includes('llm.adapter resolved-provider=openai resolved-model=gpt-5.4-mini')))
-        .toBe(true);
+      expect(printed.some(
+        line => line.includes('llm.adapter call=1 resolved-provider=openai resolved-model=gpt-4-turbo')
+      )).toBe(true);
+      expect(printed.some(
+        line => line.includes('llm.adapter call=2 resolved-provider=openai resolved-model=gpt-5.4-mini')
+      )).toBe(true);
     });
 
     it('re-throws when no same-backend alternative model is available', async () => {

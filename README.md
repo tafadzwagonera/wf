@@ -9,7 +9,7 @@ A **NestJS-based CLI** that orchestrates the `issue:*` pipeline — fetch, plan,
 - 🌳 **Git Automation** - Branch management, conventional commits, and more
 - 🤖 **AI-Powered** - Claude integration for intelligent planning and code generation
 - 🩺 **Provider-Aware Diagnostics** - Blank or blocked AI stage responses fail fast with provider/model context instead of generic parse errors
-- 🔍 **Resolved Provider Transparency** - Every AI call prints `ℹ llm.adapter resolved-provider=<provider> resolved-model=<model>`; stage chat turns add `call=<n>` and a closing line with the same id, `status=ok cost=<$X.XXXX|n/a>` or `status=failed error=<message>`, so the active provider and model are visible for each stage
+- 🔍 **Resolved Provider Transparency** - Each stage chat turn and stage prompt prints `ℹ llm.adapter call=<n> resolved-provider=<provider> resolved-model=<model>`, followed by a closing line with the same id, `status=ok cost=<$X.XXXX|n/a>` or `status=failed error=<message>`; the review and implement "target resolved" notes keep the `llm.adapter resolved-provider=... resolved-model=...` line and carry no call id, so the active provider and model are visible for each stage
 - 🧭 **Unified CLI Presentation** - Stage headers, progress updates, and workflow outcomes now use a consistent terminal presenter
 - 🪵 **Persisted Fatal Errors** - Fatal errors are written to the daily `~/.wf/logs/agent-YYYY-MM-DD.log` file for post-mortem review
 - 🔁 **Review Resolution History** - Each review resolution round passes the previous plan, previous diff and repeated issues to the plan agent as advice only
