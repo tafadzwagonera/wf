@@ -49,6 +49,7 @@ Goal: a reader follows the happy path top to bottom without tracking nested bran
   x ? b : a                      !x ? a : b
   ```
 - Split a method that takes a boolean flag into two clearly named methods, so each call site says what it does.
+- Use an options object when a function takes more than three parameters, so call sites stay readable.
 - Treat `if`/`else` as a signal to flatten. Reach for guard clauses and early returns first, so the rest reads at top level: when the `if` branch returns, throws, or continues, drop the `else`. Keep an `else` only where the two-way split genuinely reads better. Then use ternaries for expressions and `switch` (always with a `default`) for three or more branches. This holds for code snippets in plans too.
 - When a branch carries its own logic, extract it into a helper that does one thing. For a first-call versus already-initialised split, use one ternary and delegate the per-item work to a flat helper.
 - Wrap a ready value as `Promise.resolve(value)` or `Promise.reject(error)`, not `new Promise((resolve) => resolve(value))`. When a call can throw synchronously and that throw must become a rejection, use `Promise.try(fn)` where the runtime provides it; `Promise.resolve(fn())` lets the throw escape.
