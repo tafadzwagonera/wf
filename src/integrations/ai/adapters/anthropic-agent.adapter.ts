@@ -88,6 +88,29 @@ const isAlwaysAllowedTool = (toolName: string): boolean => toolName !== 'Bash';
 const isAllowedCommand = (command: string, allowedCommands: Set<string>): boolean =>
   allowedCommands.has(command);
 
+const shellMetaCharacters = new Set([...';&|<>$`()*?!\\"\'{}[]~#\n']);
+
+const isPlainPath = (value: string): boolean =>
+  value.length > 0 && !value.startsWith('-') && ![...value].some(char => shellMetaCharacters.has(char));
+
+const isPlainMoveSegment = (segment: string): boolean => {
+  const [executable, ...paths] = segment.split(' ');
+  return executable === 'mv' && paths.length === 2 && paths.every(isPlainPath);
+};
+
+const isPlainMakeDirectorySegment = (segment: string): boolean => {
+  const [executable, flag, ...paths] = segment.split(' ');
+  return executable === 'mkdir' && flag === '-p' && paths.length === 1 && paths.every(isPlainPath);
+};
+
+/**
+ * Accepts only `mv <source> <destination>` and `mkdir -p <path>`, optionally joined by ` && `, the shape plans use
+ * for relocations. Other shell syntax is rejected here because the hook sees the raw command string; the sandbox in
+ * `buildSandboxConfig` is what keeps the move inside the repository.
+ */
+const isPlainMoveCommand = (command: string): boolean =>
+  command.split(' && ').every(segment => isPlainMoveSegment(segment) || isPlainMakeDirectorySegment(segment));
+
 const denyUnallowedCommand = (command: string, allowedCommands: Set<string>, presenter: CliPresenter) => {
   presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Verification denied: ${command}`, 'error');
   const allowed = [...allowedCommands].join(', ') || '(none configured)';
@@ -105,6 +128,7 @@ export const buildCanUseTool = (
     if (isAlwaysAllowedTool(toolName)) return { behavior: 'allow' };
     const command = normalizeCommand(input['command']);
     if (!command) return { behavior: 'deny', message: 'Bash command missing a command string.', interrupt: true };
+    if (isPlainMoveCommand(command)) return { behavior: 'allow' };
     if (!isAllowedCommand(command, allowedCommands)) return denyUnallowedCommand(command, allowedCommands, presenter);
     activityState.lastVerificationCommand = command;
     presenter.agentLine(ANTHROPIC_AGENT_LABEL, `Verification running: ${command}`, 'accent');
@@ -316,7 +340,7 @@ const anthropicToolsBlock = `Available tools:
 - Edit(file_path, old_string, new_string): surgically replace a unique string in a file
 - Glob(pattern, path?): find files by glob pattern
 - Grep(pattern, path?, glob?): search file contents by regex
-- Bash(command): run a verification command only if it is on the whitelist
+- Bash(command): run a verification command only if it is on the whitelist, or a plain \`mv source destination\` / \`mkdir -p path\` (joined by &&)
 - ${DELETE_FILE_TOOL_NAME}(path): delete one file inside the primary repository (use for orphaned files)
 - Skill(skill, args?): invoke a specialized skill (e.g. plan-quality, executing-plans) when one applies to the current task`;
 

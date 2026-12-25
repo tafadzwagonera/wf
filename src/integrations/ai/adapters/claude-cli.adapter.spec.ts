@@ -14,9 +14,11 @@ import { GitError } from '../../../common/errors/app.error';
 import { createStallTracker, DEFAULT_STALL_WINDOW } from '../../../common/stall/stall-tracker';
 import { createVerificationSkipCache } from './verification-skip/verification-skip';
 import type { VerificationOutcome } from '../../../common/types/agent.schema';
+import { appendToLogFile } from '../../../common/logger/log-file-writer';
 
 jest.mock('@anthropic-ai/claude-agent-sdk', () => ({ __esModule: true }));
 jest.mock('./claude-cli-runner');
+jest.mock('../../../common/logger/log-file-writer');
 jest.mock('./verification-report', () => ({
   ...jest.requireActual<typeof import('./verification-report')>('./verification-report'),
   runProgrammaticVerification: jest.fn(),
@@ -366,7 +368,8 @@ describe('ClaudeCliAdapter', () => {
       jest.restoreAllMocks();
     });
 
-    const allowlistedTools = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'Bash(yarn test src/a.spec.ts)'];
+    const allowlistedTools = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', 'Bash(mkdir *)', 'Bash(mv *)',
+      'Bash(yarn test src/a.spec.ts)'];
     const unitScript = { id: 'unit', name: 'unit', command: ' yarn test src/a.spec.ts ', policy: 'enforced' };
 
     const runImplement = async (verificationScripts: unknown[] = [unitScript]) => {
@@ -415,12 +418,12 @@ describe('ClaudeCliAdapter', () => {
       }
     });
 
-    it('allows no Bash command when no verification scripts are configured', async () => {
+    it('allows only mkdir and mv as Bash commands when no verification scripts are configured', async () => {
       await runImplement([]);
 
       expect(mockBuildCliArgs.mock.calls.length).toBeGreaterThanOrEqual(2);
       for (const [args] of mockBuildCliArgs.mock.calls) {
-        expect(args.tools?.filter(tool => tool.startsWith('Bash'))).toEqual([]);
+        expect(args.tools?.filter(tool => tool.startsWith('Bash'))).toEqual(['Bash(mkdir *)', 'Bash(mv *)']);
       }
     });
   });
@@ -1127,6 +1130,54 @@ describe('ClaudeCliAdapter', () => {
       fs.rmSync(notARepo, { recursive: true, force: true });
 
       expect(logCalls.filter(l => l.includes('Diff for shell edits unavailable'))).toHaveLength(1);
+    });
+  });
+
+  describe('denied Bash commands', () => {
+    const permissionDenial = 'Permission to use Bash has been denied because Claude Code is running in don\'t ask mode.';
+
+    const runBashResult = async (command: string, content: string, isError: boolean) => {
+      jest.spyOn(console, 'log').mockImplementation();
+      mockSpawnCli.mockReturnValue(
+        (async function* () {
+          yield { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'd1', name: 'Bash', input: { command } }] } };
+          yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'd1', content, is_error: isError }] } };
+          yield { type: 'result', result: 'done', session_id: 's1', num_turns: 2 };
+        })()
+      );
+      await (await createAdapter()).generateAndVerify({
+        ticket: { ticketKey: 'TEST-1', content: 'test', path: '/tmp/t.md' },
+        planArtifact: {
+          plan: {
+            action: 'feature', summary: 'test', steps: [{ description: 'step 1' }], estimatedComplexity: 'low',
+            affectedFiles: [], affectedRepositories: [], risks: [],
+          },
+          action: 'feature', path: '/tmp/p.json',
+        },
+        options: { trackerName: 'jira', repoDir: '/repo' },
+        verificationScripts: [], repoFiles: [], repoName: 'repo', trackedFilePaths: [],
+      });
+    };
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('records the denied command and the denial reason in the log file', async () => {
+      await runBashResult("sed -i '' s/a/b/ f.ts", permissionDenial, true);
+
+      expect(appendToLogFile).toHaveBeenCalledWith(
+        'WARN', expect.stringContaining("bash.denied command=sed -i '' s/a/b/ f.ts"), 'claude-cli',
+      );
+      expect(appendToLogFile).toHaveBeenCalledWith(
+        'WARN', expect.stringContaining('reason=Permission to use Bash has been denied'), 'claude-cli',
+      );
+    });
+
+    it('does not record an ordinary failing command as a denial', async () => {
+      await runBashResult('bash -c "broken"', 'syntax error', true);
+
+      expect(appendToLogFile).not.toHaveBeenCalledWith('WARN', expect.stringContaining('bash.denied'), 'claude-cli');
     });
   });
 

@@ -355,6 +355,8 @@ const buildStreamContext = async (
   wallClockMs: number, inactivityMs: number,
 ): Promise<StreamContext> => {
   const implementPrompt = params.options.initialPromptOverride ?? await buildCodexImplementPrompt(params, repoDir);
+  // TODO: live-test that the `--sandbox workspace-write` sandbox behind 'full-auto' allows `mkdir -p` and `mv`
+  // inside the repo, as the Codex docs state. Untested: the Codex usage limit blocked the check on 2026-12-25.
   const cliArgs = buildCodexCliArgs({
     prompt: implementPrompt, model, cwd: repoDir, permissionMode: 'full-auto',
     sessionId: params.options.resumeProviderSessionId,

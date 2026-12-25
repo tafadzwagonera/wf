@@ -1837,6 +1837,52 @@ describe('orphan deletion support', () => {
   });
 });
 
+describe('plain mv in canUseTool', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  const decide = (command: string, allowed: string[] = []) =>
+    buildCanUseTool(new Set(allowed), {}, mockPresenter)('Bash', { command }, {} as never);
+
+  it.each([
+    'mv a.txt b.txt',
+    'mv src/a.ts src/domain/a.ts',
+    '  mv a.txt b.txt  ',
+    'mkdir -p src/implement',
+    'mkdir -p src/implement && mv a.ts src/implement/a.ts && mv b.ts src/implement/b.ts',
+  ])('allows the plain move "%s"', async command => {
+    expect((await decide(command))?.behavior).toBe('allow');
+  });
+
+  it.each([
+    'mv a.txt b.txt; touch c.txt',
+    'mv a.txt b.txt && rm -rf x',
+    'mv a.txt $(whoami)',
+    'mv a.txt b.txt > log',
+    'mv -f a.txt b.txt',
+    'mv a.txt',
+    'mv a.txt b.txt c.txt',
+    'mv *.ts dir',
+    'mvx a.txt b.txt',
+    'mkdir src/implement',
+    'mkdir -p a && rm -rf b',
+    'mkdir -p a; mv b c',
+    'mkdir -p a b',
+    'mv a b &&',
+  ])('denies "%s"', async command => {
+    expect((await decide(command))?.behavior).toBe('deny');
+  });
+
+  it('does not record a move as the last verification command', async () => {
+    const activityState: { lastVerificationCommand?: string } = {};
+    await buildCanUseTool(new Set(['yarn test']), activityState, mockPresenter)(
+      'Bash', { command: 'mv a.txt b.txt' }, {} as never,
+    );
+    expect(activityState.lastVerificationCommand).toBeUndefined();
+  });
+});
+
 describe('buildSdkOptions executable resolution', () => {
   const mockIsSeaRuntime = isSeaRuntime as jest.Mock;
   const mockLocateClaude = locateClaudeExecutable as jest.Mock;

@@ -1051,6 +1051,94 @@ describe('OpenAIAgentAdapter', () => {
         expect(logCalls[index + 2]).toContain('2 - two');
       });
 
+      describe('move_file', () => {
+        const runMove = async (repoDir: string, input: Record<string, unknown>): Promise<string[]> => {
+          const outputs: string[] = [];
+          mockRunner.mockImplementation(() => ({
+            run: jest.fn(async (agent: Record<string, unknown>) => {
+              outputs.push(await getTool(agent, 'move_file').execute(input, {
+                context: { repoDir, readRoots: [{ name: path.basename(repoDir), root: repoDir }] },
+              }));
+              return makeStreamedRun([], 'Done.');
+            }),
+          }));
+          jest.spyOn(console, 'log').mockImplementation(() => {});
+          await (await createAdapter()).generateAndVerify(makeParams(repoDir, []));
+          return outputs;
+        };
+
+        afterEach(() => {
+          jest.restoreAllMocks();
+        });
+
+        it('moves a file and creates missing destination folders', async () => {
+          const repoDir = createManagedTempDir('openai-agent-move');
+          fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });
+          fs.writeFileSync(path.join(repoDir, 'src', 'a.ts'), 'content');
+
+          const [output] = await runMove(repoDir, { from: 'src/a.ts', to: 'src/domain/a.ts' });
+
+          expect(JSON.parse(output)).toEqual({ from: 'src/a.ts', to: 'src/domain/a.ts', status: 'moved' });
+          expect(fs.existsSync(path.join(repoDir, 'src', 'a.ts'))).toBe(false);
+          expect(fs.readFileSync(path.join(repoDir, 'src', 'domain', 'a.ts'), 'utf-8')).toBe('content');
+        });
+
+        it('reports a missing source and changes nothing', async () => {
+          const repoDir = createManagedTempDir('openai-agent-move-missing');
+
+          const [output] = await runMove(repoDir, { from: 'nope.ts', to: 'b.ts' });
+
+          expect(JSON.parse(output)).toEqual({ path: 'nope.ts', status: 'missing', message: 'File does not exist.' });
+          expect(fs.existsSync(path.join(repoDir, 'b.ts'))).toBe(false);
+        });
+
+        it('refuses to overwrite an existing destination', async () => {
+          const repoDir = createManagedTempDir('openai-agent-move-exists');
+          fs.writeFileSync(path.join(repoDir, 'a.ts'), 'new');
+          fs.writeFileSync(path.join(repoDir, 'b.ts'), 'old');
+
+          const [output] = await runMove(repoDir, { from: 'a.ts', to: 'b.ts' });
+
+          expect(JSON.parse(output)).toMatchObject({ from: 'a.ts', to: 'b.ts', status: 'exists' });
+          expect(fs.readFileSync(path.join(repoDir, 'b.ts'), 'utf-8')).toBe('old');
+          expect(fs.existsSync(path.join(repoDir, 'a.ts'))).toBe(true);
+        });
+
+        it('refuses a destination reached through a symlink out of the repository', async () => {
+          const repoDir = createManagedTempDir('openai-agent-move-symlink');
+          const outsideDir = createManagedTempDir('openai-agent-move-symlink-target');
+          fs.writeFileSync(path.join(repoDir, 'a.ts'), 'x');
+          fs.symlinkSync(outsideDir, path.join(repoDir, 'link'));
+
+          await expect(runMove(repoDir, { from: 'a.ts', to: 'link/a.ts' })).rejects.toThrow('outside the primary repository');
+
+          expect(fs.existsSync(path.join(repoDir, 'a.ts'))).toBe(true);
+          expect(fs.existsSync(path.join(outsideDir, 'a.ts'))).toBe(false);
+        });
+
+        it('refuses a source reached through a symlink out of the repository', async () => {
+          const repoDir = createManagedTempDir('openai-agent-move-symlink-src');
+          const outsideDir = createManagedTempDir('openai-agent-move-symlink-src-target');
+          fs.writeFileSync(path.join(outsideDir, 'secret.ts'), 'x');
+          fs.symlinkSync(outsideDir, path.join(repoDir, 'link'));
+
+          await expect(runMove(repoDir, { from: 'link/secret.ts', to: 'stolen.ts' })).rejects.toThrow('outside the primary repository');
+
+          expect(fs.existsSync(path.join(outsideDir, 'secret.ts'))).toBe(true);
+          expect(fs.existsSync(path.join(repoDir, 'stolen.ts'))).toBe(false);
+        });
+
+        it('refuses a destination outside the repository', async () => {
+          const repoDir = createManagedTempDir('openai-agent-move-escape');
+          fs.writeFileSync(path.join(repoDir, 'a.ts'), 'x');
+
+          await expect(runMove(repoDir, { from: 'a.ts', to: '../escaped.ts' })).rejects.toThrow('outside the primary repository');
+
+          expect(fs.existsSync(path.join(repoDir, 'a.ts'))).toBe(true);
+          expect(fs.existsSync(path.join(path.dirname(repoDir), 'escaped.ts'))).toBe(false);
+        });
+      });
+
       it('shows only added lines and reads no old content for write_file on a new file', async () => {
         const repoDir = createManagedTempDir('openai-agent-diff-create');
         fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true });

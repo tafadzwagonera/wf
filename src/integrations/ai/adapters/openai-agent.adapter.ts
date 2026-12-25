@@ -443,6 +443,7 @@ const availableToolsBlock = `Available tools:
 - write_file(path, content): write a full file into the primary repository only
 - edit_file(path, old_string, new_string): surgically replace a unique string in a file
 - delete_file(path): delete a file from the primary repository only
+- move_file(from, to): move or rename a file inside the primary repository; plain mv is unavailable
 - search_files(pattern, path?, file_glob?, max_results?): search file contents by regex
 - find_files(pattern, path?, max_results?): find files by glob pattern
 - verify_command(command): run a verification command only if it is on the whitelist`;
@@ -699,6 +700,25 @@ const executeDeleteFile = async (
   return JSON.stringify({ path: rel, status: 'deleted' });
 };
 
+const executeMoveFile = async (
+  input: { from: string; to: string }, runContext: RunContext<unknown> | undefined, mutable: ToolMutableState,
+  presenter: CliPresenter): Promise<string> => {
+  const ctx = getToolContext(runContext);
+  const source = resolveWritablePath(input.from, ctx);
+  const destination = resolveWritablePath(input.to, ctx);
+  if (!(await fileExists(source))) return buildMissingFileResult(ctx.repoDir, source);
+  const from = path.relative(ctx.repoDir, source);
+  const to = path.relative(ctx.repoDir, destination);
+  if (await fileExists(destination)) {
+    return JSON.stringify({ from, to, status: 'exists', message: 'Destination already exists.' });
+  }
+  await fs.mkdir(path.dirname(destination), { recursive: true });
+  await fs.rename(source, destination);
+  recordFileChange({ rel: from, status: 'deleted', mutable }, presenter);
+  recordFileChange({ rel: to, status: 'created', mutable }, presenter);
+  return JSON.stringify({ from, to, status: 'moved' });
+};
+
 const createVerificationSnapshot = (
   command: string, idx: number, exitCode: number, stdout: string, stderr: string
 ): ImplementProgressVerificationSnapshot => ({
@@ -953,6 +973,13 @@ const createDeleteFileTool = (m: ToolMutableState, presenter: CliPresenter) => t
   description: 'Delete a file from the primary repository workspace.',
   parameters: z.object({ path: z.string().min(1) }),
   execute: (input, ctx) => executeDeleteFile(input, ctx, m, presenter),
+});
+
+const createMoveFileTool = (m: ToolMutableState, presenter: CliPresenter) => tool({
+  name: 'move_file',
+  description: 'Move or rename a file inside the primary repository workspace. Fails if the destination exists.',
+  parameters: z.object({ from: z.string().min(1), to: z.string().min(1) }),
+  execute: (input, ctx) => executeMoveFile(input, ctx, m, presenter),
 });
 
 const createVerifyCommandTool = (vs: VerifyCommandState, presenter: CliPresenter) => tool({
@@ -1410,8 +1437,8 @@ const buildSystemPromptFromParams = (p: GenerateAndVerifyParams, repoDir: string
 
 const createAllTools = (mutable: ToolMutableState, vs: VerifyCommandState, presenter: CliPresenter) => [
   createReadFileTool(), createWriteFileTool(mutable, presenter), createEditFileTool(mutable, presenter),
-  createDeleteFileTool(mutable, presenter), createSearchFilesTool(presenter), createFindFilesTool(presenter),
-  createVerifyCommandTool(vs, presenter),
+  createDeleteFileTool(mutable, presenter), createMoveFileTool(mutable, presenter),
+  createSearchFilesTool(presenter), createFindFilesTool(presenter), createVerifyCommandTool(vs, presenter),
 ];
 
 const resolveModel = (

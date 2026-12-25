@@ -66,6 +66,7 @@ import {
 import { estimateAnthropicModelUsageCost, formatLlmCostLine } from '../llm-cost';
 import { buildSkillPromptFragment } from '../../../skills';
 import { truncateLogText, LOG_TEXT_MAX } from '../log-text';
+import { appendToLogFile } from '../../../common/logger/log-file-writer';
 
 const printLines = (lines: readonly string[], presenter: CliPresenter): void => {
   for (const line of lines) presenter.printValue(line, { logToFile: false });
@@ -75,6 +76,8 @@ const CLI_ADAPTER_LABEL = 'claude-cli';
 const implementFileTools = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill'];
 const buildImplementToolPolicy = (verificationScripts: VerificationScript[]): string[] => [
   ...implementFileTools,
+  'Bash(mkdir *)',
+  'Bash(mv *)',
   ...[...buildAllowedCommands(verificationScripts)].map(command => `Bash(${command})`),
 ];
 type ActivityState = {
@@ -497,6 +500,14 @@ const resolveResultCommand = (block: ResultBlock, activityState: ActivityState):
   return fallback;
 };
 
+const BASH_DENIAL_MARKER = 'has been denied because Claude Code is running in';
+
+const logBashDenial = (command: string, content: string): void => {
+  if (!content.includes(BASH_DENIAL_MARKER)) return;
+  const reason = truncateLogText(content, LOG_TEXT_MAX);
+  appendToLogFile('WARN', `bash.denied command=${truncateLogText(command, LOG_TEXT_MAX)} reason=${reason}`, CLI_ADAPTER_LABEL);
+};
+
 const logToolResultVerification = (
   block: ResultBlock,
   activityState: ActivityState,
@@ -507,6 +518,7 @@ const logToolResultVerification = (
   if (!status) return;
   const command = resolveResultCommand(block, activityState);
   if (!command) return;
+  logBashDenial(command, content);
   const color = status === 'failed' ? colors.red : colors.green;
   presenter.printValue(color(`  [${CLI_ADAPTER_LABEL}] Verification ${status}: ${command}`));
 };
