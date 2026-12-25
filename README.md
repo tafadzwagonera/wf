@@ -90,6 +90,7 @@ declare global {
 
 **Design decisions**
 
+- [AI Tool Permissions](docs/ai-tool-permissions.md) — which shell commands and file tools each implement backend allows, and what bounds them
 - [Architecture](docs/architecture.md) — high-level overview, data flow, project structure, anchor repository and artifact resolution rules
 - [Continuation Prompt Architecture](docs/continuation-prompt-architecture.md) — what the implementer carries into every continuation pass and how the loop ends
 - [Design Conformance Check](docs/design-conformance-check.md) — the advisory screenshot comparison after plan-step verification
