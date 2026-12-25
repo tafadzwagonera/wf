@@ -69,7 +69,7 @@ function checkNonSilentFlagDerivations(): void {
 function loadImplementerSource(): string {
   const fs = require('fs');
   const p = require('path');
-  return fs.readFileSync(p.join(__dirname, '../../src/agents/implementer.agent.ts'), 'utf-8');
+  return fs.readFileSync(p.join(__dirname, '../../src/implement/implementer.agent.ts'), 'utf-8');
 }
 
 function checkFlagDerivationSource(source: string): void {

@@ -3,8 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { colors } from '../common/presentation/theme';
 import { DEFAULT_STALL_WINDOW, createStallTracker } from '../common/stall/stall-tracker';
 import { createVerificationSkipCache, type VerificationSkipCache } from '../integrations/ai/adapters/verification-skip/verification-skip';
-import { createFidelityPrefetch, type FidelityPrefetch } from './fidelity-prefetch/fidelity-prefetch';
-import { mergeFidelityRerun } from './fidelity-prefetch/merge-fidelity-results';
+import { createFidelityPrefetch, type FidelityPrefetch } from '../agents/fidelity-prefetch/fidelity-prefetch';
+import { mergeFidelityRerun } from '../agents/fidelity-prefetch/merge-fidelity-results';
 import { violatesUppercaseDescription } from '../common/utils/commit-subject-case';
 import { GitService } from '../integrations/git/git.service';
 import { safeBranchNamePattern, sanitizeBranchNameInput, validateBranchNameInput } from '../integrations/git/branch-name';
@@ -27,9 +27,9 @@ import {
   ImplementerResult,
   VerificationOutcome,
   VerificationScript,
-} from './interfaces';
+} from '../agents/interfaces';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
-import { extractSummary, isRepoResolvable, slugify, truncateSlug, MAX_BRANCH_NAME_LENGTH } from './utils';
+import { extractSummary, isRepoResolvable, slugify, truncateSlug, MAX_BRANCH_NAME_LENGTH } from '../agents/utils';
 import {
   ConfigurationError, ExecutionError, GitError, InvalidBranchNameError, isAiProviderErrorLike, ValidationError,
 } from '../common/utils/errors';
@@ -47,7 +47,7 @@ import {
   buildDesignConformanceFixPrompt,
   diffPendingFindings,
   mergeDesignConformanceConfig,
-} from './ui-design-screenshot-conformance.service';
+} from '../agents/ui-design-screenshot-conformance.service';
 import { getWfStateDir } from '../common/utils/wf-paths';
 import { detectRepoConventions, formatRepoConventionsPromptSection } from '../common/utils/detect-repo-conventions';
 import { resolveCommitPolicy, formatCommitPolicyPromptSection, type CommitPolicy } from '../common/utils/implement-commit-policy';
@@ -62,8 +62,8 @@ import {
   StepAssessmentExhaustedError,
   type PlanStepVerificationRunParams,
   type StepVerificationModeDirective,
-} from './plan-step-verification.service';
-import { StepSpecFidelityService, type AssessableStep } from './step-spec-fidelity.service';
+} from '../agents/plan-step-verification.service';
+import { StepSpecFidelityService, type AssessableStep } from '../agents/step-spec-fidelity.service';
 import type { StepFidelityFailure, StepFidelityFinding, StepFidelityVerificationResult } from '../common/types/step-spec-fidelity.schema';
 import { FigmaStageService, UiDesignScreenshotsStageService, type FigmaResolveResult } from '../review';
 import { buildFigmaContextSection } from '../integrations/ai/prompt-fragments';
@@ -76,13 +76,13 @@ import type {
   WfAiProviderConfig, WfAiProviderName, WfBackendMode, WfImplementStageConfig, WfPlanStepVerificationConfig,
 } from '../common/types/config.schema';
 import { filterVerificationStepsForRepo, loadVerificationManifest, mergeVerificationSteps, normalizeTargetedStepCommand, type VerificationStep } from '../common/utils/verification-manifest';
-import { dropBashDenialReports } from './implementation-completion/bash-denial-report';
-import { warnIfImplementationIncomplete } from './implementation-completion/completion-guard';
+import { dropBashDenialReports } from '../agents/implementation-completion/bash-denial-report';
+import { warnIfImplementationIncomplete } from '../agents/implementation-completion/completion-guard';
 import {
   buildSkippedPhaseResult, formatPhaseFailure, mergePhaseResults, narrowPlanToPhase, resolvePhaseScopes,
   type PhaseScope, type PhaseStep,
-} from './implementation-phases/phase-plan';
-import { isPhaseSatisfied } from './implementation-phases/phase-satisfaction';
+} from '../agents/implementation-phases/phase-plan';
+import { isPhaseSatisfied } from '../agents/implementation-phases/phase-satisfaction';
 import { listChangedFilesSince } from '../integrations/ai/adapters/shared-routing';
 import { readHeadContent } from '../integrations/ai/adapters/bash-file-changes';
 import { AnthropicAgentAdapter } from '../integrations/ai/adapters/anthropic-agent.adapter';

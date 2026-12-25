@@ -18,7 +18,7 @@ import * as path from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from '../../src/app.module';
-import { ImplementerAgent } from '../../src/agents/implementer.agent';
+import { ImplementerAgent } from '../../src/implement';
 import type { TicketArtifact } from '../../src/agents/interfaces';
 import { SessionService } from '../../src/common/session/session.service';
 import type { SessionState, StageConfigFingerprint } from '../../src/common/types/session.schema';

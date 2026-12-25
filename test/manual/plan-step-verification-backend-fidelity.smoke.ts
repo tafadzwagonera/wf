@@ -58,7 +58,7 @@ import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
 import { StepSpecFidelityService } from '../../src/agents/step-spec-fidelity.service';
-import { DEFAULT_FIDELITY_CONCURRENCY } from '../../src/agents/implementer.agent';
+import { DEFAULT_FIDELITY_CONCURRENCY } from '../../src/implement';
 import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();

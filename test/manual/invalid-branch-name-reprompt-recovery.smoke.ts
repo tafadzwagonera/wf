@@ -23,7 +23,7 @@ import { execFileSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from '../../src/app.module';
-import { ImplementerAgent } from '../../src/agents/implementer.agent';
+import { ImplementerAgent } from '../../src/implement';
 import { PromptService } from '../../src/common/presentation/prompt.service';
 import { getWfLogDir } from '../../src/common/utils/wf-paths';
 import type { PlanArtifact, TicketArtifact } from '../../src/agents/interfaces';

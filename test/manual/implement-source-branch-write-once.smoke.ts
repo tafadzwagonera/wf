@@ -23,7 +23,7 @@ import { execFileSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
 import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
-import { ImplementerAgent } from '../../src/agents/implementer.agent';
+import { ImplementerAgent } from '../../src/implement';
 import { GitService, type CreateBranchOptions } from '../../src/integrations/git/git.service';
 import { CliPresenter } from '../../src/common/presentation/cli-presenter.service';
 import type { PlanArtifact, TicketArtifact } from '../../src/agents/interfaces';

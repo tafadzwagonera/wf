@@ -6,23 +6,23 @@ import { GitService } from '../integrations/git/git.service';
 import { AiProviderError, ConfigurationError, ExecutionError, GitError, InvalidBranchNameError } from '../common/errors/app.error';
 import type { StepVerificationSummary } from '../plan';
 import { autopilotConfigSchema } from '../autopilot/autopilot.types';
-import { warnIfImplementationIncomplete } from './implementation-completion/completion-guard';
+import { warnIfImplementationIncomplete } from '../agents/implementation-completion/completion-guard';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { AiService } from '../integrations/ai/ai.service';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
 import {
   PlanStepVerificationService, StepAssessmentExhaustedError, buildPlanStepVerificationPrompt,
-} from './plan-step-verification.service';
-import { StepSpecFidelityService } from './step-spec-fidelity.service';
+} from '../agents/plan-step-verification.service';
+import { StepSpecFidelityService } from '../agents/step-spec-fidelity.service';
 import { FigmaStageService, UiDesignScreenshotsStageService } from '../review';
 import { AnthropicAgentAdapter } from '../integrations/ai/adapters/anthropic-agent.adapter';
 import { OpenAIAgentAdapter } from '../integrations/ai/adapters/openai-agent.adapter';
-import type { ImplementBackendSelection, ImplementRunArtifact, PlanArtifact, TicketArtifact } from './interfaces';
-import { isPhaseSatisfied } from './implementation-phases/phase-satisfaction';
+import type { ImplementBackendSelection, ImplementRunArtifact, PlanArtifact, TicketArtifact } from '../agents/interfaces';
+import { isPhaseSatisfied } from '../agents/implementation-phases/phase-satisfaction';
 import * as routing from '../integrations/ai/adapters/shared-routing';
 import * as bashFileChanges from '../integrations/ai/adapters/bash-file-changes';
 import { knownSkills, registerSkill } from '../skills/skill-registry';
-import { isRepoResolvable } from './utils';
+import { isRepoResolvable } from '../agents/utils';
 import { normalizeWfConfig } from '../config/wf-config-loader';
 import * as detectRepoConventionsModule from '../common/utils/detect-repo-conventions';
 import * as implementVerification from '../common/utils/implement-verification';
@@ -44,15 +44,15 @@ const createMockChangeSignature = () => {
 };
 
 jest.mock('../common/logger/log-file-writer');
-jest.mock('./implementation-phases/phase-satisfaction');
+jest.mock('../agents/implementation-phases/phase-satisfaction');
 
 jest.mock('../common/utils/plan-artifact', () => {
   const actual = jest.requireActual('../common/utils/plan-artifact');
   return { ...actual, updatePlanArtifactManifestSourceBranch: jest.fn() };
 });
 
-jest.mock('./utils', () => {
-  const actual = jest.requireActual('./utils');
+jest.mock('../agents/utils', () => {
+  const actual = jest.requireActual('../agents/utils');
   return { ...actual, isRepoResolvable: jest.fn(() => true) };
 });
 

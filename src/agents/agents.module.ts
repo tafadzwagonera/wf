@@ -4,7 +4,7 @@ import { IssueTrackerModule } from '../integrations/issue-trackers/issue-tracker
 import { GitModule } from '../integrations/git/git.module';
 import { FetcherAgent } from './fetcher.agent';
 import { PlannerAgent } from '../plan';
-import { ImplementerAgent } from './implementer.agent';
+import { ImplementerAgent } from '../implement';
 import { CommitterAgent } from './committer.agent';
 import { AgentOrchestrator } from './agent-orchestrator.service';
 import { WorkflowStagesModule } from '../workflows/stages/workflow-stages.module';
