@@ -5,7 +5,7 @@ import { GitModule } from '../integrations/git/git.module';
 import { FetcherAgent } from './fetcher.agent';
 import { PlannerAgent } from '../plan';
 import { ImplementerAgent } from '../implement';
-import { CommitterAgent } from './committer.agent';
+import { CommitterAgent } from '../commit';
 import { AgentOrchestrator } from './agent-orchestrator.service';
 import { WorkflowStagesModule } from '../workflows/stages/workflow-stages.module';
 import { ReviewerAgent, ReviewModule } from '../review';

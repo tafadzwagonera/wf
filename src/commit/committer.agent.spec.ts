@@ -3,13 +3,13 @@ import { CommitterAgent } from './committer.agent';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { GitService } from '../integrations/git/git.service';
 import { CommitStageService } from '../workflows/stages/commit-stage.service';
-import { reviewCommitMessage } from '../common/utils/commit-message-prompt';
+import { reviewCommitMessage } from './commit-message-prompt';
 import { PromptService } from '../common/presentation/prompt.service';
 import { createMockPromptService } from '../common/testing/prompt-service';
 
 const mockPromptService = createMockPromptService();
 
-jest.mock('../common/utils/commit-message-prompt');
+jest.mock('./commit-message-prompt');
 
 describe('CommitterAgent', () => {
   beforeEach(() => {

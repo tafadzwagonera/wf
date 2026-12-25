@@ -11,7 +11,7 @@
 
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
-import { CommitterAgent } from '../../src/agents/committer.agent';
+import { CommitterAgent } from '../../src/commit';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';

@@ -1,4 +1,4 @@
-import type { PromptService } from '../presentation/prompt.service';
+import type { PromptService } from '../common/presentation/prompt.service';
 
 type CommitMessageReviewOptions = {
   message: string;

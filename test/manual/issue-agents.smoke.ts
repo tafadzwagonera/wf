@@ -6,7 +6,7 @@ import { FetcherAgent } from '../../src/agents/fetcher.agent';
 import { PlannerAgent } from '../../src/plan';
 import { ImplementerAgent } from '../../src/implement';
 import { ReviewerAgent } from '../../src/review';
-import { CommitterAgent } from '../../src/agents/committer.agent';
+import { CommitterAgent } from '../../src/commit';
 import { colors } from './support/colors';
 import { execSync } from 'node:child_process';
 import { createReporter, summarise } from './support/reporter';

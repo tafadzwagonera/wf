@@ -50,7 +50,6 @@ wf/
 │   │
 │   ├── agents/                    # Domain agents (business logic per stage)
 │   │   ├── fetcher.agent.ts       #   fetches ticket data from tracker adapters
-│   │   ├── committer.agent.ts     #   generates commit messages from staged diffs
 │   │   └── agent-orchestrator.service.ts
 │   │
 │   ├── integrations/
@@ -93,6 +92,11 @@ wf/
 │   │       ├── typescript/
 │   │       ├── ux/
 │   │       └── writing-plans/
+│   ├── commit/                    # Commit domain (committer agent, commit-message prompt) behind the index.ts barrel
+│   │   ├── index.ts               #   public entry
+│   │   ├── committer.agent.ts     #   generates commit messages from staged diffs
+│   │   └── commit-message-prompt.ts #   interactive commit-message review
+│   │
 │   ├── plan/                      # Plan domain (planner agent, plan quality, risk evidence) behind the index.ts barrel
 │   │   ├── index.ts               #   public entry; other folders import plan code from here, except the leaf imports listed under Plan domain layout
 │   │   ├── issue-plan.command.ts  #   issue:plan CLI command
@@ -130,6 +134,7 @@ wf/
 - **Review domain layout.** The review domain lives in `src/review/` behind the `src/review/index.ts` barrel; `src/common/types/review.schema.ts`, `src/common/utils/review-verification.types.ts` and `src/common/utils/resolve-review-summary.ts` stay in `src/common` because `src/integrations` (which may not import `**/review/**`) and other `src/common` files import them, and `src/common/preview/*` is dry-run preview, not review. `verify-review-evidence.ts` lives in `src/common/utils`. Common cannot import review, agents, commands, or workflows.
 - **Plan domain layout.** The plan domain lives in `src/plan/` behind the `src/plan/index.ts` barrel; `src/common/utils/planned-paths.ts` stays in `src/common` because `estimate-plan-complexity.ts` imports it, and plan step verification stays in `src/agents` until it no longer depends on implement code; `plan-stage.service.ts` lives in `src/plan/` and is exported from the barrel; it and `planner.agent.ts` import plan siblings by leaf path, not through the barrel; `src/review/review-stage.service.ts` and `src/agents/interfaces.ts` import plan leaf files instead of the barrel, because the barrel loads `planner.agent.ts` and `plan-stage.service.ts`, and an ESLint `no-restricted-imports` block enforces this; `issue-plan.command.ts` and `issue-plan-detect.ts` live in `src/plan/`, the command is exported from the barrel, and it imports plan siblings by leaf path, enforced by the same ESLint block.
 - **Implement domain layout.** The implement domain lives in `src/implement/` behind the `src/implement/index.ts` barrel; `implementer.agent.ts` imports its helpers (plan step verification, phase planner, completion guard, fidelity prefetch, interfaces, utils) by leaf path from `src/agents`, where they stay until phase 5 decides their home.
+- **Commit domain layout.** The commit domain lives in `src/commit/` behind the `src/commit/index.ts` barrel; `committer.agent.ts` and `commit-message-prompt.ts` live there and import each other by leaf path; `commit-stage.service.ts` stays in `src/workflows/stages` for now, and commit may import no domain except plan.
 - **Code-run investigation.** With `stages.implement.delegation: 'code'`, wf runs an identify → investigate → synthesize flow itself: one call turns the work into claims, one investigator call per claim returns an evidence-checked report, and the stage consumes the reports. The flow lives in `src/investigation/`: `investigation.service.ts` (the service), `profiles/` (one profile per stage), and `investigation.defaults.ts` (concurrency and limits). Only the implement stage consumes it today, as an assumption pre-check before the first phase; for plan and review, `code` only turns off model sub-agents.
 - **Session continuity.** `--session-id` enables conversation resumption across invocations. For `wf issue`, it also restores saved workflow metadata so `wf issue --session-id <uuid>` can resume without restating source flags. See [Session Continuity](session-continuity.md).
 

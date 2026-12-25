@@ -20,7 +20,7 @@ import { AppModule } from '../../src/app.module';
 import { FetcherAgent } from '../../src/agents/fetcher.agent';
 import { PlannerAgent } from '../../src/plan';
 import { ReviewerAgent, ReviewStageService } from '../../src/review';
-import { CommitterAgent } from '../../src/agents/committer.agent';
+import { CommitterAgent } from '../../src/commit';
 import { FetchStageService } from '../../src/workflows/stages/fetch-stage.service';
 import { PlanStageService } from '../../src/plan';
 import { CommitStageService } from '../../src/workflows/stages/commit-stage.service';

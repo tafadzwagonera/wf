@@ -1,5 +1,5 @@
 import { reviewCommitMessage } from './commit-message-prompt';
-import { asPromptService, createMockPromptService, resetMockPromptService } from '../testing/prompt-service';
+import { asPromptService, createMockPromptService, resetMockPromptService } from '../common/testing/prompt-service';
 
 describe('reviewCommitMessage', () => {
   const mockPromptService = createMockPromptService();

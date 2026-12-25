@@ -17,7 +17,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
-import { CommitterAgent } from '../../src/agents/committer.agent';
+import { CommitterAgent } from '../../src/commit';
 import { ReviewerAgent } from '../../src/review';
 import { GitService } from '../../src/integrations/git/git.service';
 import { CommitStageService } from '../../src/workflows/stages/commit-stage.service';

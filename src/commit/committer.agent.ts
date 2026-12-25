@@ -3,7 +3,7 @@ import { GitError } from '../common/utils/errors';
 import { GitService } from '../integrations/git/git.service';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { CommitStageService, type CommitFormat } from '../workflows/stages/commit-stage.service';
-import { reviewCommitMessage } from '../common/utils/commit-message-prompt';
+import { reviewCommitMessage } from './commit-message-prompt';
 import { PromptService } from '../common/presentation/prompt.service';
 
 export type CommitterExecuteOptions = {

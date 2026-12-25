@@ -24,7 +24,7 @@ import { execFileSync } from 'node:child_process';
 import { NestFactory } from '@nestjs/core';
 import { colors } from './support/colors';
 import { AppModule } from '../../src/app.module';
-import { CommitterAgent } from '../../src/agents/committer.agent';
+import { CommitterAgent } from '../../src/commit';
 import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();

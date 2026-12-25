@@ -186,4 +186,4 @@ The `wf` CLI creates `.wf/state/` and `.wf/logs/` directories inside target repo
 
 **Workaround**: Add `.wf/` to the target repo's `.gitignore`.
 
-**Files**: `src/agents/committer.agent.ts`
+**Files**: `src/commit/committer.agent.ts`

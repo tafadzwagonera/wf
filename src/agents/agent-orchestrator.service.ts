@@ -3,7 +3,7 @@ import { FetcherAgent } from './fetcher.agent';
 import { PlannerAgent } from '../plan';
 import { ImplementerAgent } from '../implement';
 import { ReviewerAgent } from '../review';
-import { CommitterAgent } from './committer.agent';
+import { CommitterAgent } from '../commit';
 
 @Injectable()
 export class AgentOrchestrator {
