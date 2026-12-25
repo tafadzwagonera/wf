@@ -41,7 +41,6 @@ wf/
 │   ├── commands/                  # CLI command handlers (one per issue:* stage)
 │   │   ├── issue.command.ts       #   orchestrator: chains fetch → plan → implement → review → commit
 │   │   ├── issue-fetch.command.ts
-│   │   ├── issue-implement.command.ts
 │   │   ├── issue-commit.command.ts
 │   │   ├── issue-create.command.ts
 │   │   ├── issue-generate.command.ts
@@ -104,8 +103,9 @@ wf/
 │   │   ├── planner.agent.ts       #   generates implementation plans via AI
 │   │   └── risk-evidence-delegation.ts
 │   │
-│   ├── implement/                 # Implement domain (implementer agent) behind the index.ts barrel
+│   ├── implement/                 # Implement domain (implementer agent, issue:implement command) behind the index.ts barrel
 │   │   ├── index.ts               #   public entry; other folders import implement code from here
+│   │   ├── issue-implement.command.ts  #   issue:implement CLI command
 │   │   └── implementer.agent.ts   #   drives AI agent backends to write code
 │   │
 │   ├── review/                    # Review domain (command, agent, stage, presenter) behind the index.ts barrel
@@ -133,7 +133,7 @@ wf/
 - **Review sonar gating.** `stages.review.sonar` defaults to disabled when omitted. Set it to `true` to enable the SonarQube CLI during review; requires `sonar` on PATH and an authenticated `sonar auth status`. Findings are reported and review continues; a missing CLI or auth/project misconfiguration skips review for the affected target or repository with a warning, without aborting the rest of the run. Pass `--sonar` to force it on for a single review run, or `--sonar-only` to run the scan by itself for local repositories and exit before AI review.
 - **Review domain layout.** The review domain lives in `src/review/` behind the `src/review/index.ts` barrel; `src/common/types/review.schema.ts`, `src/common/utils/review-verification.types.ts` and `src/common/utils/resolve-review-summary.ts` stay in `src/common` because `src/integrations` (which may not import `**/review/**`) and other `src/common` files import them, and `src/common/preview/*` is dry-run preview, not review. `verify-review-evidence.ts` lives in `src/common/utils`. Common cannot import review, agents, commands, or workflows.
 - **Plan domain layout.** The plan domain lives in `src/plan/` behind the `src/plan/index.ts` barrel; `src/common/utils/planned-paths.ts` stays in `src/common` because `estimate-plan-complexity.ts` imports it, and plan step verification stays in `src/agents` until it no longer depends on implement code; `plan-stage.service.ts` lives in `src/plan/` and is exported from the barrel; it and `planner.agent.ts` import plan siblings by leaf path, not through the barrel; `src/review/review-stage.service.ts` and `src/agents/interfaces.ts` import plan leaf files instead of the barrel, because the barrel loads `planner.agent.ts` and `plan-stage.service.ts`, and an ESLint `no-restricted-imports` block enforces this; `issue-plan.command.ts` and `issue-plan-detect.ts` live in `src/plan/`, the command is exported from the barrel, and it imports plan siblings by leaf path, enforced by the same ESLint block.
-- **Implement domain layout.** The implement domain lives in `src/implement/` behind the `src/implement/index.ts` barrel; `implementer.agent.ts` imports its helpers (plan step verification, phase planner, completion guard, fidelity prefetch, interfaces, utils) by leaf path from `src/agents`, where they stay until phase 5 decides their home.
+- **Implement domain layout.** The implement domain lives in `src/implement/` behind the `src/implement/index.ts` barrel; `implementer.agent.ts` imports its helpers (plan step verification, phase planner, completion guard, fidelity prefetch, interfaces, utils) by leaf path from `src/agents`, where they stay until phase 5 decides their home. `issue-implement.command.ts` also lives here and imports `parse-positive-integer-flag` and `utils/repos-option` by leaf path from `src/commands`; `src/agents/agent-orchestrator.service.ts` imports `ImplementerAgent` by leaf path because the barrel loads the command, which injects `AgentOrchestrator`.
 - **Commit domain layout.** The commit domain lives in `src/commit/` behind the `src/commit/index.ts` barrel; `committer.agent.ts` and `commit-message-prompt.ts` live there and import each other by leaf path; `commit-stage.service.ts` stays in `src/workflows/stages` for now, and commit may import no domain except plan.
 - **Code-run investigation.** With `stages.implement.delegation: 'code'`, wf runs an identify → investigate → synthesize flow itself: one call turns the work into claims, one investigator call per claim returns an evidence-checked report, and the stage consumes the reports. The flow lives in `src/investigation/`: `investigation.service.ts` (the service), `profiles/` (one profile per stage), and `investigation.defaults.ts` (concurrency and limits). Only the implement stage consumes it today, as an assumption pre-check before the first phase; for plan and review, `code` only turns off model sub-agents.
 - **Session continuity.** `--session-id` enables conversation resumption across invocations. For `wf issue`, it also restores saved workflow metadata so `wf issue --session-id <uuid>` can resume without restating source flags. See [Session Continuity](session-continuity.md).

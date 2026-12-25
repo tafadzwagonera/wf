@@ -10,7 +10,7 @@ import * as path from 'node:path';
 import { IssueCommand } from './issue.command';
 import { IssueFetchCommand } from './issue-fetch.command';
 import { IssuePlanCommand } from '../plan';
-import { IssueImplementCommand } from './issue-implement.command';
+import { IssueImplementCommand } from '../implement';
 import { IssueCreateCommand } from './issue-create.command';
 import { IssueReviewCommand } from '../review';
 import { IssueCommitCommand } from './issue-commit.command';

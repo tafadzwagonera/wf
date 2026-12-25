@@ -11,7 +11,7 @@
 
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
-import { IssueImplementCommand } from '../../src/commands/issue-implement.command';
+import { IssueImplementCommand } from '../../src/implement';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';

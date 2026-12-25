@@ -17,7 +17,7 @@ import { ensureWfHome } from '../common/utils/ensure-wf-home';
 import { LoggerService } from '../common/logger/logger.service';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
 import { isAiProviderErrorLike, ValidationError, ExecutionError, FileSystemError } from '../common/utils/errors';
-import { parsePositiveIntegerFlag } from './parse-positive-integer-flag';
+import { parsePositiveIntegerFlag } from '../commands/parse-positive-integer-flag';
 import { assertUsableBranchNamePattern } from '../integrations/git/branch-name';
 import { executeAsyncWithCatch } from '../common/utils/execute-with-catch';
 import {
@@ -29,7 +29,7 @@ import {
 import { assertReposResolvable, isRepoResolvable, resolveRepoBasePath, scaffoldNewRepo } from '../agents/utils';
 import { resolveArtifactDir, resolveCustomArtifactDir } from '../common/utils/wf-paths';
 import { getLoadedWfConfig, initializeWfConfig } from '../config/wf-config-loader';
-import { parseReposOption } from './utils/repos-option';
+import { parseReposOption } from '../commands/utils/repos-option';
 import type { ResolutionAction, TicketArtifact, PlanArtifact, ModelRouting } from '../agents/interfaces';
 
 import { AgentOrchestrator } from '../agents/agent-orchestrator.service';

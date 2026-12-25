@@ -108,7 +108,7 @@ function checkSourceErrorMessages(): void {
   try {
     const files = [
       'src/commands/issue-generate.command.ts',
-      'src/commands/issue-implement.command.ts',
+      'src/implement/issue-implement.command.ts',
       'src/workflows/stages/fetch-stage.service.ts',
     ];
     const allGood = files.every(filePath => checkFileErrorMessages(filePath));

@@ -4,7 +4,7 @@ import { ConfigCleanCommand } from './config-clean.command';
 import { IssueCreateCommand } from './issue-create.command';
 import { IssueFetchCommand } from './issue-fetch.command';
 import { IssuePlanCommand } from '../plan';
-import { IssueImplementCommand } from './issue-implement.command';
+import { IssueImplementCommand } from '../implement';
 import { IssueCommand } from './issue.command';
 import { IssueGenerateCommand } from './issue-generate.command';
 import { IssueGenerateLookupCommand } from './issue-generate-lookup.command';

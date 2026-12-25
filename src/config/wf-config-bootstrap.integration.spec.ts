@@ -4,7 +4,7 @@ import { INestApplicationContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module';
-import { IssueImplementCommand } from '../commands/issue-implement.command';
+import { IssueImplementCommand } from '../implement';
 import { normalizedAiProviderConfigSchema, wfConfigSchema } from '../common/types/config.schema';
 import { postProcessCodeReview } from '../review';
 import { AiService } from '../integrations/ai/ai.service';

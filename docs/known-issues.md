@@ -94,7 +94,7 @@ Verification fix rounds (programmatic checks, plan-step fidelity and design conf
 
 **Workaround**: Keep a skill's key rules in the repo's `CLAUDE.md` or `AGENTS.md` so they survive compaction or a fresh session.
 
-**Files**: `src/agents/implementer.agent.ts`, `src/integrations/ai/adapters/shared-routing.ts`, `src/skills/skill-content.ts`
+**Files**: `src/implement/implementer.agent.ts`, `src/integrations/ai/adapters/shared-routing.ts`, `src/skills/skill-content.ts`
 
 ## Step fidelity prefetch starts after verification instead of alongside it
 

@@ -14,7 +14,7 @@
 import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
-import { IssueImplementCommand } from '../../src/commands/issue-implement.command';
+import { IssueImplementCommand } from '../../src/implement';
 import { createReporter, summarise } from './support/reporter';
 import type { PlanArtifact } from '../../src/agents/interfaces';
 

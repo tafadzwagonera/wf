@@ -119,6 +119,17 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/agents/agent-orchestrator.service.ts', 'src/implement/issue-implement.command.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: [{
+          name: '../implement',
+          message: 'Import implement leaf files here: the implement barrel loads IssueImplementCommand, which injects AgentOrchestrator, so importing the barrel here creates a require cycle.',
+        }],
+      }],
+    },
+  },
+  {
     files: [
       'src/main.ts',
       'src/bootstrap/anchor-repo.ts',

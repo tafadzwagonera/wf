@@ -6,8 +6,8 @@ There are two independent routing layers. The implement stage first picks a *bac
 
 ```bash
 ## Call Stack: executeBackendAdapter(ctx) during implement stage
-executeBackendAdapter(ticket, planArtifact, options, resolved)            // src/agents/implementer.agent.ts:1003
-  └── resolveImplementBackendSelection()                                  // src/agents/implementer.agent.ts:1010
+executeBackendAdapter(ticket, planArtifact, options, resolved)            // src/implement/implementer.agent.ts:1003
+  └── resolveImplementBackendSelection()                                  // src/implement/implementer.agent.ts:1010
         └── reads stages.implement.provider (fallback: ai.provider)       // implementer.agent.ts:1477-1478
         └── reads stages.implement.backend (default: 'agent')             // implementer.agent.ts:1479
         └── if backend === 'cli':

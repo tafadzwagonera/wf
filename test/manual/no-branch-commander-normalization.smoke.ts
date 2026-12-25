@@ -20,7 +20,7 @@ import { createReporter, summarise } from './support/reporter';
 const { counts, pass, fail } = createReporter();
 
 const issueSource = fs.readFileSync(path.join(__dirname, '../../src/commands/issue.command.ts'), 'utf-8');
-const implementSource = fs.readFileSync(path.join(__dirname, '../../src/commands/issue-implement.command.ts'), 'utf-8');
+const implementSource = fs.readFileSync(path.join(__dirname, '../../src/implement/issue-implement.command.ts'), 'utf-8');
 const agentSource = fs.readFileSync(path.join(__dirname, '../../src/implement/implementer.agent.ts'), 'utf-8');
 
 const test = (label: string, fn: () => void): void => {
