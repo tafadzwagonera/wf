@@ -17,6 +17,7 @@ import {
   type PlanCorrelationResult,
 } from './detect-prior-plans';
 import { parsePlanArtifact, readPlanArtifactManifest } from './plan-artifact';
+import { appendToLogFile } from '../logger/log-file-writer';
 import { readHeadContent } from '../../integrations/ai/adapters/bash-file-changes';
 
 jest.mock('fs');
@@ -481,16 +482,18 @@ describe('correlatePlans worktree-prefixed affected paths', () => {
   const SOURCE_CONTENT = 'export const a = 1;';
 
   const correlateWithAffectedFile = (
-    affectedFile: string, repoDir: string, existingPaths: string[], headContent: string | null = null
+    affectedFile: string | string[], repoDir: string, existingPaths: string[], headContent: string | null = null
   ) => {
-    mockReadHeadContent.mockReturnValue(headContent);
+    mockReadHeadContent.mockImplementation((_dir: string, relativePath: string) =>
+      relativePath === 'src/a.ts' ? headContent : null
+    );
     const plans = createMockPriorPlanContext({
       plans: [createMockPriorPlanSummary({ keywords: ['PricingService'], artifactPath: ARTIFACT_PATH })],
     });
     mockReadFileSync.mockImplementation((input: fs.PathOrFileDescriptor) =>
       String(input) === ARTIFACT_PATH ? JSON.stringify(createMockPlanJson()) : SOURCE_CONTENT
     );
-    mockParsePlanArtifact.mockReturnValue(createMockPlanJson({ affectedFiles: [affectedFile] }) as any);
+    mockParsePlanArtifact.mockReturnValue(createMockPlanJson({ affectedFiles: [affectedFile].flat() }) as any);
     mockExistsSync.mockImplementation((input: fs.PathLike) => existingPaths.includes(String(input)));
     return correlatePlans('Fix PricingService timeout', plans, repoDir);
   };
@@ -499,6 +502,7 @@ describe('correlatePlans worktree-prefixed affected paths', () => {
 
   beforeEach(() => {
     mockReadFileSync.mockClear();
+    jest.mocked(appendToLogFile).mockClear();
   });
 
   afterEach(() => {
@@ -543,6 +547,64 @@ describe('correlatePlans worktree-prefixed affected paths', () => {
     expect(mockReadHeadContent).toHaveBeenCalledWith('/repos/wf-2026-12-04-abc', 'src/a.ts');
     expect(result.matches[0].sourceSnippets).toEqual([{ filePath: 'src/a.ts', content: SOURCE_CONTENT }]);
     expect(result.matches[0].unreadablePaths).toEqual([]);
+  });
+
+  it.each(['wf/src/a.ts', 'wf-2026-12-04-other/src/a.ts', 'a/b/src/a.ts'])(
+    'loads %s by dropping leading segments until a file exists in the repo',
+    affectedFile => {
+      const worktreeDir = '/repos/wf-2026-12-04-abc';
+
+      const result = correlateWithAffectedFile(affectedFile, worktreeDir, [`${worktreeDir}/src/a.ts`]);
+
+      expect(result.matches[0].sourceSnippets).toEqual([{ filePath: 'src/a.ts', content: SOURCE_CONTENT }]);
+      expect(result.matches[0].unreadablePaths).toEqual([]);
+    }
+  );
+
+  it('never shortens a path below two segments, so a bare filename does not match a root file', () => {
+    const result = correlateWithAffectedFile('wf/src/a.ts', '/repos/wf', ['/repos/wf/a.ts']);
+
+    expect(result.matches[0].sourceSnippets).toHaveLength(0);
+    expect(result.matches[0].unreadablePaths).toEqual(['wf/src/a.ts']);
+  });
+
+  it.each(['wf/a.ts', 'wf-some-plan/a.ts'])('loads a root file from the prefixed path %s', affectedFile => {
+    const result = correlateWithAffectedFile(affectedFile, '/repos/wf', ['/repos/wf/a.ts']);
+
+    expect(result.matches[0].sourceSnippets).toEqual([{ filePath: 'a.ts', content: SOURCE_CONTENT }]);
+    expect(result.matches[0].unreadablePaths).toEqual([]);
+  });
+
+  it('reads a single-segment affected path as written', () => {
+    const result = correlateWithAffectedFile('a.ts', '/repos/wf', ['/repos/wf/a.ts']);
+
+    expect(result.matches[0].sourceSnippets).toEqual([{ filePath: 'a.ts', content: SOURCE_CONTENT }]);
+  });
+
+  it('logs the original and resolved path when a shorter ending matched', () => {
+    correlateWithAffectedFile('wf/src/a.ts', '/repos/wf', ['/repos/wf/src/a.ts']);
+
+    expect(appendToLogFile).toHaveBeenCalledWith(
+      'INFO',
+      'prior-plans.snippet.resolved-shorter-path repoDir=/repos/wf original=wf/src/a.ts resolved=src/a.ts',
+      'detect-prior-plans'
+    );
+  });
+
+  it('does not log when the path matched as written', () => {
+    correlateWithAffectedFile('src/a.ts', '/repos/wf', ['/repos/wf/src/a.ts']);
+
+    expect(appendToLogFile).not.toHaveBeenCalledWith(
+      'INFO', expect.stringContaining('resolved-shorter-path'), 'detect-prior-plans'
+    );
+  });
+
+  it('keeps one snippet when several affected paths resolve to the same file', () => {
+    const result = correlateWithAffectedFile(
+      ['wf/src/a.ts', 'wf-other/src/a.ts'], '/repos/wf', ['/repos/wf/src/a.ts']
+    );
+
+    expect(result.matches[0].sourceSnippets).toEqual([{ filePath: 'src/a.ts', content: SOURCE_CONTENT }]);
   });
 
   it('reports a path that exists in neither form as unreadable and prints it in the report', () => {

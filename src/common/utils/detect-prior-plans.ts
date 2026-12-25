@@ -262,10 +262,13 @@ export const formatPriorPlansPromptSection = (ctx: PriorPlanContext): string => 
   return lines.join('\n').slice(0, FORMAT_MAX_CHARS);
 };
 
-const stripWorktreePrefix = (filePath: string, repoName: string): string => {
-  const [firstSegment, ...rest] = filePath.split('/');
-  const hasPrefix = firstSegment === repoName || firstSegment.startsWith(`${repoName}-`);
-  return hasPrefix && rest.length > 0 ? rest.join('/') : filePath;
+const MIN_SUFFIX_SEGMENTS = 2;
+
+const pathSuffixesLongestFirst = (filePath: string): string[] => {
+  const segments = filePath.split('/');
+  const minSegments = Math.min(MIN_SUFFIX_SEGMENTS, Math.max(1, segments.length - 1));
+  const shortestStart = segments.length - minSegments;
+  return segments.slice(0, shortestStart + 1).map((_, index) => segments.slice(index).join('/'));
 };
 
 const truncateSnippet = (raw: string, opts: LoadPlanOpts): string | null => {
@@ -293,30 +296,52 @@ const findReadableCandidate = (candidates: string[], repoDir: string): string | 
   });
 };
 
-const readSourceFile = (
-  filePath: string, repoDir: string, repoName: string, opts: LoadPlanOpts
-): SourceSnippet | null => {
-  const candidates = [...new Set([filePath, stripWorktreePrefix(filePath, repoName)])];
+const readFirstCommittedSnippet = (candidates: string[], repoDir: string, opts: LoadPlanOpts): SourceSnippet | null => {
+  for (const candidate of candidates) {
+    const snippet = readCommittedSnippet(candidate, repoDir, opts);
+    if (snippet) return snippet;
+  }
+  return null;
+};
+
+const locateSourceSnippet = (filePath: string, repoDir: string, opts: LoadPlanOpts): SourceSnippet | null => {
+  const candidates = pathSuffixesLongestFirst(filePath);
   const candidate = findReadableCandidate(candidates, repoDir);
-  if (!candidate) return readCommittedSnippet(stripWorktreePrefix(filePath, repoName), repoDir, opts);
+  if (!candidate) return readFirstCommittedSnippet(candidates, repoDir, opts);
   try {
     const content = readSnippetContent(path.resolve(repoDir, candidate), opts);
     return content === null ? null : { filePath: candidate, content };
   } catch { return null; }
 };
 
-const readSourceSnippets = (
-  affectedFiles: string[], repoDir: string, repoName: string, opts: LoadPlanOpts
-): { snippets: SourceSnippet[]; unreadablePaths: string[]; totalChars: number } => {
+const isDuplicateSnippet = (snippets: SourceSnippet[], snippet: SourceSnippet): boolean =>
+  snippets.some(existing => existing.filePath === snippet.filePath);
+
+const readSourceFile = (filePath: string, repoDir: string, opts: LoadPlanOpts): SourceSnippet | null => {
+  const snippet = locateSourceSnippet(filePath, repoDir, opts);
+  if (snippet && snippet.filePath !== filePath) {
+    appendToLogFile(
+      'INFO',
+      `prior-plans.snippet.resolved-shorter-path repoDir=${repoDir} original=${filePath} resolved=${snippet.filePath}`,
+      'detect-prior-plans'
+    );
+  }
+  return snippet;
+};
+
+type SourceSnippetsResult = { snippets: SourceSnippet[]; unreadablePaths: string[]; totalChars: number };
+
+const readSourceSnippets = (affectedFiles: string[], repoDir: string, opts: LoadPlanOpts): SourceSnippetsResult => {
   const snippets: SourceSnippet[] = [];
   const unreadablePaths: string[] = [];
   let totalChars = opts.currentTotalChars;
   for (const filePath of affectedFiles.slice(0, opts.maxFiles)) {
     if (totalChars >= opts.maxTotalChars) break;
-    const snippet = readSourceFile(filePath, repoDir, repoName, { ...opts, currentTotalChars: totalChars });
+    const snippet = readSourceFile(filePath, repoDir, { ...opts, currentTotalChars: totalChars });
     if (!snippet) unreadablePaths.push(filePath);
-    if (snippet) snippets.push(snippet);
-    totalChars += snippet?.content.length ?? 0;
+    if (!snippet || isDuplicateSnippet(snippets, snippet)) continue;
+    snippets.push(snippet);
+    totalChars += snippet.content.length;
   }
   return { snippets, unreadablePaths, totalChars };
 };
@@ -328,8 +353,7 @@ const loadPlanDetails = (plan: PriorPlanSummary, repoDir: string, opts: LoadPlan
   try {
     const parsed = parsePlanArtifact(fs.readFileSync(plan.artifactPath, 'utf-8'), plan.artifactPath);
     const affectedFiles = extractAffectedFilePaths(parsed.affectedFiles);
-    const repoName = path.basename(repoDir);
-    const { snippets, unreadablePaths, totalChars } = readSourceSnippets(affectedFiles, repoDir, repoName, opts);
+    const { snippets, unreadablePaths, totalChars } = readSourceSnippets(affectedFiles, repoDir, opts);
     return {
       affectedFiles, affectedFilesContext: parsed.affectedFilesContext as string[] | undefined,
       risks: formatPlanRisks(parsed.risks), verification: parsed.verification,
