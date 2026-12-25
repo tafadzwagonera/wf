@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { autopilotConfigSchema } from '../../autopilot/autopilot.types';
+import { autopilotConfigSchema } from './autopilot.schema';
 import { isValidRegexPattern, verificationPolicySchema } from './verification.schema';
 import { planPhaseSchema, resolutionPlanSchema } from './ai.schema';
 import { codeReviewSchema } from './review.schema';

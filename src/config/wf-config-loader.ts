@@ -13,7 +13,7 @@ import { setWfPathOverrides } from '../common/utils/wf-paths';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { lazyModuleKey, requireLazyModule } from '../bootstrap/lazy-module';
 import { isSeaRuntime } from '../common/utils/runtime-assets';
-import type { AutopilotConfig } from '../autopilot/autopilot.types';
+import type { AutopilotConfig } from '../common/types/autopilot.schema';
 import type {
   WfVerificationConditionsConfig,
   NormalizedAiProviderConfig,

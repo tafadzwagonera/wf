@@ -18,9 +18,7 @@ import {
 import type { WfAiProviderName, WfBackendMode } from '../common/types/config.schema';
 import { isAgentProvider, isStageBackend } from '../config/nested-block-backend';
 import { resolveDefaultStageBackend } from '../config/stage-backend-defaults';
-import { ModelApprovalService, type ApprovalTarget } from '../review/model-approval.service';
-import { ReviewStageService } from '../review/review-stage.service';
-import type { ReviewResolutionChoice } from '../review/review-resolution-menu';
+import { ModelApprovalService, ReviewStageService, type ApprovalTarget, type ReviewResolutionChoice } from '../review';
 
 const LOG_CONTEXT = 'review-stage';
 

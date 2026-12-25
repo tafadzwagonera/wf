@@ -81,7 +81,7 @@ import { createPackageManagerPrompts, ensurePackageManagerAvailable } from '../c
 import { resolveUiDesignScreenshots } from '../common/utils/resolve-ui-design-screenshots';
 import { selectProviderSession, type ProviderSessionSelection } from '../common/utils/provider-session-prompt';
 import { PromptService } from '../common/presentation/prompt.service';
-import type { Autopilot } from '../autopilot/autopilot.types';
+import type { Autopilot } from '../common/types/autopilot.schema';
 import { resolveAutopilot } from '../autopilot/resolve-autopilot';
 import { ReviewResolutionDecisionService } from '../autopilot/resolution-decision.service';
 

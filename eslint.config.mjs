@@ -89,7 +89,7 @@ export default tseslint.config(
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [{
-          group: ['**/review/**', '**/agents/**', '**/commands/**', '**/workflows/**', '**/plan', '**/plan/**', '**/commit', '**/commit/**', '**/implement', '**/implement/**'],
+          group: ['**/review/**', '**/agents/**', '**/commands/**', '**/workflows/**', '**/plan', '**/plan/**', '**/commit', '**/commit/**', '**/implement', '**/implement/**', '**/autopilot', '**/autopilot/**'],
           message: 'Use shared helpers in src/common instead of importing domain code.',
         }],
       }],
@@ -101,8 +101,19 @@ export default tseslint.config(
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [{
-          group: ['**/review/**', '**/agents/**', '**/commands/**', '**/workflows/**', '**/plan', '**/plan/**', '**/commit', '**/commit/**', '**/implement', '**/implement/**'],
+          group: ['**/review/**', '**/agents/**', '**/commands/**', '**/workflows/**', '**/plan', '**/plan/**', '**/commit', '**/commit/**', '**/implement', '**/implement/**', '**/autopilot', '**/autopilot/**'],
           message: 'src/integrations is the lowest layer; import shared types from src/common or receive behaviour through an injected token.',
+        }],
+      }],
+    },
+  },
+  {
+    files: ['src/autopilot/**/*.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{
+          group: ['**/review/**'],
+          message: 'Import review through the src/review/index.ts barrel, not its leaf files.',
         }],
       }],
     },

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { autopilotConfigSchema } from '../../autopilot/autopilot.types';
+import { autopilotConfigSchema } from './autopilot.schema';
 
 /**
  * Predicate for Zod refines on regex-valued config fields: true when `pattern`

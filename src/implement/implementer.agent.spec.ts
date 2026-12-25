@@ -5,7 +5,7 @@ import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { GitService } from '../integrations/git/git.service';
 import { AiProviderError, ConfigurationError, ExecutionError, GitError, InvalidBranchNameError } from '../common/errors/app.error';
 import type { StepVerificationSummary } from '../plan';
-import { autopilotConfigSchema } from '../autopilot/autopilot.types';
+import { autopilotConfigSchema } from '../common/types/autopilot.schema';
 import { warnIfImplementationIncomplete } from '../agents/implementation-completion/completion-guard';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { AiService } from '../integrations/ai/ai.service';

@@ -1,5 +1,5 @@
 import { ValidationError } from '../common/utils/errors';
-import { autopilotConfigSchema } from './autopilot.types';
+import { autopilotConfigSchema } from '../common/types/autopilot.schema';
 import { resolveAutopilot } from './resolve-autopilot';
 
 const defaultConfig = {

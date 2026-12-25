@@ -6,6 +6,7 @@ export { ReviewPresenter } from './review-presenter.service';
 export { deriveRepoReviewScope } from './derive-repo-review-scope';
 export { runPreReviewVerification } from './run-pre-review-verification';
 export { ModelApprovalService } from './model-approval.service';
+export type { ApprovalTarget } from './model-approval.service';
 export { FigmaStageService } from './figma-stage.service';
 export type { FigmaResolveResult } from './figma-stage.service';
 export { UiDesignScreenshotsStageService } from './ui-design-screenshots-stage.service';

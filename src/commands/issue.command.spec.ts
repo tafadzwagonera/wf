@@ -78,7 +78,7 @@ import { ErrorHandler } from '../common/utils/error-handler';
 import { ensurePackageManagerAvailable } from '../common/utils/ensure-package-manager-available';
 import { PromptService } from '../common/presentation/prompt.service';
 import { createMockPromptService, resetMockPromptService } from '../common/testing/prompt-service';
-import { autopilotConfigSchema } from '../autopilot/autopilot.types';
+import { autopilotConfigSchema } from '../common/types/autopilot.schema';
 import { ReviewResolutionDecisionService } from '../autopilot/resolution-decision.service';
 
 const mockPromptService = createMockPromptService();

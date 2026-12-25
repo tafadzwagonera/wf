@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ValidationError } from '../common/utils/errors';
 import { formatFieldNames } from '../common/utils/zod-error.util';
-import { Autopilot, AutopilotConfigInput, autopilotConfigSchema } from './autopilot.types';
+import { Autopilot, AutopilotConfigInput, autopilotConfigSchema } from '../common/types/autopilot.schema';
 
 export interface ResolveAutopilotOptions {
   flag: boolean;
