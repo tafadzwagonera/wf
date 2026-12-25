@@ -39,6 +39,15 @@ Before drafting, count the write targets. List the entry points, then send one l
 
 Sub-agents count and cite but never decide the split. Re-read a sample of the cited lines, merge the lists, remove duplicates and use that merged count.
 
+## Test parallel worktree execution
+
+When the merged count exceeds 15 written paths, dispatch one sub-agent per candidate part in parallel before you choose a split, so the worktree decision rests on cited evidence. When the tool has no sub-agents, gather the same evidence inline with read-only tools. Beyond the standard brief, each brief asks for the call chain from the part's entry point through the proposed solution, and for evidence on both sides:
+
+- **Corroborating:** the part's written paths from the sizing step overlap no other part's, and nothing else calls or reads what it writes.
+- **Disproving:** a shared file, type, constant or spec; a caller that needs another part's new signature; a lockfile, barrel or config edit that would conflict on merge.
+
+Run a part in its own git worktree only when no disproving item is left unresolved by the plan's ordering, so the merges do not conflict. Record each such part with its cited evidence and a `Depends on` entry for any part it waits for. When the evidence disproves independence, write sequential documents instead.
+
 ## Splitting large plans
 
 Split the approved plan into several standalone documents in the same directory when the merged count exceeds 15 written paths: it has several themes, it has independent phases that would each be a separate `wf issue` run, or it touches more than one repository. Keep a small, single-theme, single-repository plan as one document.
