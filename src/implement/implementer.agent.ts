@@ -76,8 +76,8 @@ import type {
   WfAiProviderConfig, WfAiProviderName, WfBackendMode, WfImplementStageConfig, WfPlanStepVerificationConfig,
 } from '../common/types/config.schema';
 import { filterVerificationStepsForRepo, loadVerificationManifest, mergeVerificationSteps, normalizeTargetedStepCommand, type VerificationStep } from '../common/utils/verification-manifest';
-import { dropBashDenialReports } from '../agents/implementation-completion/bash-denial-report';
-import { warnIfImplementationIncomplete } from '../agents/implementation-completion/completion-guard';
+import { dropBashDenialReports } from './implementation-completion/bash-denial-report';
+import { warnIfImplementationIncomplete } from './implementation-completion/completion-guard';
 import {
   buildSkippedPhaseResult, formatPhaseFailure, mergePhaseResults, narrowPlanToPhase, resolvePhaseScopes,
   type PhaseScope, type PhaseStep,

@@ -3,7 +3,7 @@ import { ExecutionError } from '../../common/errors/app.error';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { getEnforcedFailures } from '../../integrations/ai/adapters/verification-report';
 import type { ResolutionPlan } from '../../common/types/ai.schema';
-import type { ImplementerResult } from '../interfaces';
+import type { ImplementerResult } from '../../agents/interfaces';
 
 type ImplementationResult = Extract<ImplementerResult, { type: 'implementation' }>;
 

@@ -6,7 +6,7 @@ import { GitService } from '../integrations/git/git.service';
 import { AiProviderError, ConfigurationError, ExecutionError, GitError, InvalidBranchNameError } from '../common/errors/app.error';
 import type { StepVerificationSummary } from '../plan';
 import { autopilotConfigSchema } from '../common/types/autopilot.schema';
-import { warnIfImplementationIncomplete } from '../agents/implementation-completion/completion-guard';
+import { warnIfImplementationIncomplete } from './implementation-completion/completion-guard';
 import { appendToLogFile } from '../common/logger/log-file-writer';
 import { AiService } from '../integrations/ai/ai.service';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';

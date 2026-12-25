@@ -35,7 +35,7 @@ import type { ResolutionAction, TicketArtifact, PlanArtifact, ModelRouting } fro
 import { AgentOrchestrator } from '../agents/agent-orchestrator.service';
 import {
   assertImplementationAccepted, warnIfImplementationIncomplete,
-} from '../agents/implementation-completion/completion-guard';
+} from './implementation-completion/completion-guard';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { COMMAND_DOCS } from '../common/docs/command-docs.registry';

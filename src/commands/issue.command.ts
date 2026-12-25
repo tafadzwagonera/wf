@@ -56,7 +56,7 @@ import * as path from 'node:path';
 import { AgentOrchestrator } from '../agents/agent-orchestrator.service';
 import {
   assertImplementationAccepted, warnIfImplementationIncomplete,
-} from '../agents/implementation-completion/completion-guard';
+} from '../implement/implementation-completion/completion-guard';
 import {
   TicketArtifact,
   PlanArtifact,
