@@ -9,6 +9,7 @@
 - Keep a feature's code in its own folder, so deleting it means editing only that folder and its call sites.
 - Build only what the task needs. Generalize on the third copy of the same code, so the shared version fits real cases.
 - Check inputs at the top of a function and return or throw early, so the main path stays flat. Let errors reach the caller, so failures stay visible. Catch one only when you can add context or recover.
+- Throw an exception only for causes outside the app's control, such as a misconfigured setting, invalid user input or an unavailable service, so every exception points to something to fix outside the code. When fixing the code would remove the failure, fix the code or model the state as a type or return value instead of throwing. Match the surrounding code when a framework requires a throw.
 - Calling a function twice with the same input must give the same result. Put every default in one visible place, so callers can predict behaviour.
 - When fields only make sense together, model them as one union type or schema, so the compiler rejects invalid combinations.
 - Add no new comments, because a comment means the code is not clear yet. Refactor until it explains itself. Keep existing comments, and edit one only when your change makes it stale. Use JSDoc only for an ordering requirement, a unit, a hidden side effect, or why a cap, limit or threshold constant has its value (say "unmeasured default" when the reason is unknown), so a later reader knows whether it is safe to change.
