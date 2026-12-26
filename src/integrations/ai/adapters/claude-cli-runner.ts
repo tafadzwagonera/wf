@@ -1,4 +1,4 @@
-import { execSync, spawn } from 'node:child_process';
+import { ChildProcessWithoutNullStreams, execSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -93,7 +93,7 @@ const CLAUDE_INSTALL_URL = 'https://docs.anthropic.com/en/docs/claude-code';
 const UPGRADE_CMD = 'brew upgrade --cask claude-code';
 
 interface ChildBundle {
-  child: ReturnType<typeof spawn>;
+  child: ChildProcessWithoutNullStreams;
   rl: ReturnType<typeof createInterface>;
   stderr: BoundedStderr;
   exitRecord: CliExitRecord;
@@ -129,7 +129,7 @@ interface SpawnChildProcessParams extends SpawnChildParams {
 }
 
 interface ScheduleSigkillParams {
-  child: ReturnType<typeof spawn>;
+  child: ChildProcessWithoutNullStreams;
   exitRecord: CliExitRecord;
   runId: string;
   reason: CliKillReason;
@@ -339,7 +339,7 @@ async function* parseLineMessages(
  * @param params - Run id, argv, cwd, env overrides, and the run start timestamp
  * @returns The spawned child process and the record its listeners populate
  */
-const spawnChild = (params: SpawnChildParams): { child: ReturnType<typeof spawn>; exitRecord: CliExitRecord } => {
+const spawnChild = (params: SpawnChildParams): { child: ChildProcessWithoutNullStreams; exitRecord: CliExitRecord } => {
   const exitRecord: CliExitRecord = { exited: false, code: null, signal: null };
   const mergedEnv = { ...process.env, ...params.env };
   const child = spawn('claude', params.args, {
@@ -353,7 +353,7 @@ const spawnChild = (params: SpawnChildParams): { child: ReturnType<typeof spawn>
 };
 
 const attachExitListeners = (
-  child: ReturnType<typeof spawn>,
+  child: ChildProcessWithoutNullStreams,
   exitRecord: CliExitRecord,
   params: SpawnChildParams
 ): void => {
@@ -367,8 +367,8 @@ const attachExitListeners = (
   });
 };
 
-const pipePrompt = (child: ReturnType<typeof spawn>, prompt: string | undefined): void => {
-  if (!prompt || !child.stdin) return;
+const pipePrompt = (child: ChildProcessWithoutNullStreams, prompt: string | undefined): void => {
+  if (!prompt) return;
   child.stdin.write(prompt);
   child.stdin.end();
 };
@@ -376,8 +376,6 @@ const pipePrompt = (child: ReturnType<typeof spawn>, prompt: string | undefined)
 const spawnChildProcess = (params: SpawnChildProcessParams): ChildBundle => {
   const { child, exitRecord } = spawnChild(params);
   pipePrompt(child, params.prompt);
-  if (!child.stdout) throw new ExecutionError('claude child process stdout not available');
-  if (!child.stderr) throw new ExecutionError('claude child process stderr not available');
   const rl = createInterface({ input: child.stdout });
   const stderr = createBoundedStderr();
   child.stderr.on('data', (chunk: Buffer) => stderr.append(chunk));
@@ -396,7 +394,7 @@ const spawnChildProcess = (params: SpawnChildProcessParams): ChildBundle => {
  * @returns Idempotent kill function taking the reason for the kill
  */
 const makeKillChild = (
-  child: ReturnType<typeof spawn>,
+  child: ChildProcessWithoutNullStreams,
   ctx: KillContext,
   exitRecord: CliExitRecord
 ): ((reason: CliKillReason) => void) => {

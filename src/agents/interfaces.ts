@@ -41,6 +41,8 @@ export type ImplementerResult
   }
   | { type: 'investigation'; artifact: FindingsArtifact };
 
+export type ImplementationResult = Extract<ImplementerResult, { type: 'implementation' }>;
+
 export interface FetcherOptions {
   trackerName: string;
   repo?: string;

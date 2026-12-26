@@ -1690,6 +1690,28 @@ describe('ImplementerAgent', () => {
       expect(gitService.resetSoftToCommit).toHaveBeenCalledWith('baseline-sha', '/tmp/repo-a');
     });
 
+    it('reports a non-Error adapter rejection as a non-Error failure after enforcing the commit policy', async () => {
+      gitService.getRecentCommits
+        .mockResolvedValueOnce([{ hash: 'baseline-sha', message: 'baseline', author: 'a', date: new Date('2024-01-01') }])
+        .mockResolvedValueOnce([{ hash: 'new-sha', message: 'agent commit', author: 'a', date: new Date('2024-01-02') }]);
+      gitService.listCommitsInRange.mockImplementation(async (opts: { mergesOnly?: boolean }) =>
+        opts.mergesOnly ? [] : [{ hash: 'new-sha', subject: 'agent commit' }]);
+      const generateAndVerify = jest.spyOn(AnthropicAgentAdapter.prototype, 'generateAndVerify')
+        .mockRejectedValue(undefined);
+
+      await expect(agent.execute(ticketArtifact, buildPlan({
+        affectedFiles: ['repo-a/src/example.ts'], estimatedComplexity: 'medium',
+      }), {
+        trackerName: 'jira',
+        repoDir: '/tmp/repo-a',
+        silent: true,
+        noBranch: true,
+      })).rejects.toThrow('adapter failed with non-Error value');
+
+      expect(generateAndVerify.mock.calls).toHaveLength(1);
+      expect(gitService.resetSoftToCommit.mock.calls[0]).toEqual(['baseline-sha', '/tmp/repo-a']);
+    });
+
     it('does not crash and skips rewind when a git safety check throws during enforcement', async () => {
       gitService.getRecentCommits
         .mockResolvedValueOnce([{ hash: 'baseline-sha', message: 'baseline', author: 'a', date: new Date('2024-01-01') }])

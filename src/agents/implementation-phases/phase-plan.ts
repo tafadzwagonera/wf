@@ -1,11 +1,10 @@
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import type { ResolutionPlan } from '../../common/types/ai.schema';
 import type { StepVerificationSummary } from '../../plan';
-import type { ImplementerResult, PlanArtifact } from '../interfaces';
+import type { ImplementationResult, PlanArtifact } from '../interfaces';
 
 export type PlanPhase = NonNullable<ResolutionPlan['phases']>[number];
 export type PhaseStep = { text: string; intent?: string | null };
-type ImplementationResult = Extract<ImplementerResult, { type: 'implementation' }>;
 
 export type PhaseScope = { phase: PlanPhase; steps: PhaseStep[]; isFinal: boolean };
 
@@ -90,14 +89,4 @@ export const mergePhaseResults = (
 export const buildSkippedPhaseResult = (previous: ImplementationResult): ImplementationResult => {
   const { stepVerification: _stepVerification, ...rest } = previous;
   return { ...rest, hasChanges: false, verificationOutcomes: [], planProblems: [], passCount: 0 };
-};
-
-export const formatPhaseFailure = (
-  options: { phase: PlanPhase; cause: string; finished: string[]; planPath: string; repoName?: string },
-): string => {
-  const finished = options.finished.length ? options.finished.join(', ') : 'none';
-  const repoFlag = options.repoName ? ` -r ${options.repoName}` : '';
-  return `Phase "${options.phase.label}" did not finish: ${options.cause}. Finished phases: ${finished}. `
-    + `Fix the problem and re-run \`wf issue:implement ${options.planPath}${repoFlag}\` to resume; `
-    + 'finished edits stay in the tree and re-running repeats earlier phases unless they are already satisfied.';
 };

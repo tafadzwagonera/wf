@@ -1,8 +1,5 @@
-import {
-  assertImplementationAccepted, warnIfImplementationIncomplete,
-} from './completion-guard';
+import { warnIfImplementationIncomplete } from './completion-guard';
 import * as logFileWriter from '../../common/logger/log-file-writer';
-import { ExecutionError } from '../../common/errors/app.error';
 import { resetStyleCheckInstallFailure, runStyleCheck } from '../../common/style-check/style-check-runner';
 import type { CliPresenter } from '../../common/presentation/cli-presenter.service';
 import * as routing from '../../integrations/ai/adapters/shared-routing';
@@ -133,24 +130,12 @@ describe('assertImplementationComplete', () => {
     expect(warnIfImplementationIncomplete(result).join()).toContain('check-one');
   });
 
-  it('rejects a missing result for a requested implementation', () => {
-    const options = {
-      result: undefined,
-      repository: 'repo-a',
-      plan: { action: 'fix' as const, steps: [{ description: 'Implement the fix' }] },
-      artifactPath: '/repo/plan.json',
-    };
-
-    expect(() => assertImplementationAccepted(options)).toThrow('repo-a');
-  });
-
-  it('warns instead of throwing for a no-change result that reports plan problems', () => {
+  it('warns for a no-change result that reports plan problems', () => {
     const result = {
       type: 'implementation' as const, hasChanges: false, branchName: null, verificationOutcomes: [],
       planProblems: [{ step: 3, reason: 'file is protected', instead: 'left unchanged' }],
     };
 
-    expect(() => assertImplementationAccepted({ result })).not.toThrow();
     expect(warnIfImplementationIncomplete(result)).toEqual([
       'Implementation made no changes and reported plan problems — step 3: file is protected',
     ]);

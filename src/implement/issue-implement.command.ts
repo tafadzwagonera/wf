@@ -33,9 +33,7 @@ import { parseReposOption } from '../commands/utils/repos-option';
 import type { ResolutionAction, TicketArtifact, PlanArtifact, ModelRouting } from '../agents/interfaces';
 
 import { AgentOrchestrator } from '../agents/agent-orchestrator.service';
-import {
-  assertImplementationAccepted, warnIfImplementationIncomplete,
-} from './implementation-completion/completion-guard';
+import { warnIfImplementationIncomplete } from './implementation-completion/completion-guard';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { COMMAND_DOCS } from '../common/docs/command-docs.registry';
@@ -438,9 +436,6 @@ export class IssueImplementCommand extends CommandRunner {
     if (isMultiRepo && !options?.silent) this.presenter.heading(`\n  ── ${repo ?? 'current directory'} ──`);
     const implementOpts = this.buildImplementOpts(repo, ctx, options, isMultiRepo, customBranchSlug, planArtifact);
     const result = await this.orchestrator.implementer.execute(ticketArtifact, planArtifact, implementOpts);
-    assertImplementationAccepted({
-      result, repository: repo, plan: planArtifact.plan, artifactPath: planArtifact.path,
-    });
     for (const warning of warnIfImplementationIncomplete(result)) this.presenter.note('warning', `⚠ ${warning}`, 0);
     if (result?.type === 'investigation') {
       this.presenter.printValue(

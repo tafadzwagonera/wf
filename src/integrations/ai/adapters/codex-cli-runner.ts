@@ -1,6 +1,6 @@
-import { ChildProcess, execSync, spawn } from 'node:child_process';
+import { ChildProcess, ChildProcessWithoutNullStreams, execSync, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { AiProviderError, ConfigurationError, ExecutionError } from '../../../common/utils/errors';
+import { AiProviderError, ConfigurationError } from '../../../common/utils/errors';
 import { buildGitShimEnvOverrides } from '../../../common/utils/git-shim-path';
 import { stripProviderAuthEnv } from '../../../common/utils/strip-provider-auth-env';
 import { signalProcessTree } from '../../../common/utils/signal-process-tree';
@@ -226,7 +226,7 @@ const makeObserveMessage = (
 };
 
 const spawnCodexProcess = (args: string[], cwd: string,
-  env?: Record<string, string>, prompt?: string): ChildProcess => {
+  env?: Record<string, string>, prompt?: string): ChildProcessWithoutNullStreams => {
   const mergedEnv = { ...process.env, ...env };
   const child = spawn('codex', args, {
     cwd,
@@ -340,8 +340,7 @@ export const buildNoProgressMessage = (count: number): CodexCliMessage => ({
     + 'aborted as stalled.',
 });
 
-const attachStderrCollector = (proc: ChildProcess): BoundedStderr => {
-  if (!proc.stderr) throw new ExecutionError('codex child process stderr not available');
+const attachStderrCollector = (proc: ChildProcessWithoutNullStreams): BoundedStderr => {
   const stderr = createBoundedStderr();
   proc.stderr.on('data', (chunk: Buffer) => stderr.append(chunk));
   return stderr;
@@ -354,8 +353,9 @@ interface CodexSession {
   yieldedRef: [boolean];
 }
 
-const buildCodexSession = (child: ChildProcess, wallClockMs: number, inactivityMs: number): CodexSession => {
-  if (!child.stdout) throw new ExecutionError('codex child process stdout not available');
+const buildCodexSession = (
+  child: ChildProcessWithoutNullStreams, wallClockMs: number, inactivityMs: number,
+): CodexSession => {
   return {
     rl: createInterface({ input: child.stdout }),
     stderrCollector: attachStderrCollector(child),
@@ -457,7 +457,7 @@ const logCodexSpawn = (opts: {
   });
 
 async function* streamCodexRun(
-  child: ChildProcess, wallClockMs: number, inactivityMs: number,
+  child: ChildProcessWithoutNullStreams, wallClockMs: number, inactivityMs: number,
   spawnErrorRef: { error?: NodeJS.ErrnoException },
 ): AsyncGenerator<CodexCliMessage, void, undefined> {
   const session = buildCodexSession(child, wallClockMs, inactivityMs);

@@ -1,12 +1,10 @@
 import { appendToLogFile } from '../../common/logger/log-file-writer';
-import type { ImplementerResult, PlanArtifact } from '../interfaces';
+import type { ImplementationResult, PlanArtifact } from '../interfaces';
 import {
-  buildSkippedPhaseResult, formatPhaseFailure, mergePhaseResults, narrowPlanToPhase, resolvePhaseScopes,
+  buildSkippedPhaseResult, mergePhaseResults, narrowPlanToPhase, resolvePhaseScopes,
 } from './phase-plan';
 
 jest.mock('../../common/logger/log-file-writer');
-
-type ImplementationResult = Extract<ImplementerResult, { type: 'implementation' }>;
 
 const createResult = (overrides: Partial<ImplementationResult>): ImplementationResult => ({
   type: 'implementation', hasChanges: false, branchName: null, verificationOutcomes: [], ...overrides,
@@ -150,18 +148,5 @@ describe('narrowPlanToPhase', () => {
     expect(level).toBe('WARN');
     expect(message).toContain('implement.phase.checkpoint-unmatched');
     expect(message).toContain('label=One');
-  });
-});
-
-describe('formatPhaseFailure', () => {
-  it('says re-running repeats earlier phases unless they are already satisfied', () => {
-    const message = formatPhaseFailure({
-      phase: { label: 'Two', stepIndices: [1] }, cause: 'boom', finished: ['One'], planPath: 'plan.json', repoName: 'wf',
-    });
-
-    expect(message).toContain(
-      'finished edits stay in the tree and re-running repeats earlier phases unless they are already satisfied.',
-    );
-    expect(message).toContain('-r wf');
   });
 });

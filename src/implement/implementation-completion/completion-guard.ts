@@ -1,11 +1,7 @@
 import { ASSESSMENT_EXHAUSTED_PREFIX } from '../../common/constant';
-import { ExecutionError } from '../../common/errors/app.error';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { getEnforcedFailures } from '../../integrations/ai/adapters/verification-report';
-import type { ResolutionPlan } from '../../common/types/ai.schema';
-import type { ImplementerResult } from '../../agents/interfaces';
-
-type ImplementationResult = Extract<ImplementerResult, { type: 'implementation' }>;
+import type { ImplementationResult, ImplementerResult } from '../../agents/interfaces';
 
 const listUnfinishedSteps = (result: ImplementationResult): string[] => {
   const summary = result.stepVerification;
@@ -49,24 +45,8 @@ const listIncompleteWork = (result: ImplementerResult | undefined): string[] =>
       ]
     : [];
 
-type CompletionGuardOptions = {
-  result: ImplementerResult | undefined;
-  repository?: string;
-  plan?: Pick<ResolutionPlan, 'action' | 'steps'>;
-  artifactPath?: string;
-};
-
 export const warnIfImplementationIncomplete = (result: ImplementerResult | undefined): string[] => {
   const warnings = listIncompleteWork(result);
   for (const warning of warnings) appendToLogFile('WARN', warning, 'implement-completion');
   return warnings;
-};
-
-export const assertImplementationAccepted = ({
-  result, repository, plan, artifactPath,
-}: CompletionGuardOptions): void => {
-  if (!result && plan?.action !== 'investigate' && plan?.steps.length) {
-    const location = `${repository ?? 'current repository'}: ${artifactPath ?? 'plan'}`;
-    throw new ExecutionError(`Implementation returned no result for ${location}`);
-  }
 };

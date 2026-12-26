@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { PlanProblem } from '../../../common/types/agent.schema';
 import type { UiDesignScreenshot } from '../../../common/types/ui-design-screenshot';
-import { AiProviderError, ExecutionError } from '../../../common/utils/errors';
+import { AiProviderError } from '../../../common/utils/errors';
 import { DIFF_LINE_CAP, findLineNumber, formatEditDiffLines } from '../../../common/utils/edit-diff-lines';
 import { diffSnapshots, logFileChange, readHeadContent, trySnapshotChangedFiles, type FileSnapshot } from './bash-file-changes';
 import { formatPlanRisks } from '../../../common/utils/plan-risk';
@@ -178,7 +178,7 @@ type SinglePassParams = {
   touchedFiles: Set<string>;
   activityState: ActivityState;
   totalPlanned?: number;
-  taskBriefParams?: BuildPlanContextParams;
+  taskBriefParams: BuildPlanContextParams;
   screenshots?: UiDesignScreenshot[];
   tools: string[];
 };
@@ -799,6 +799,7 @@ export class ClaudeCliAdapter implements ImplementerBackend {
       repoDir: p.repoDir, additionalRepoDirs: p.additionalRepoDirs,
       touchedFiles: p.touchedFiles, activityState: p.activityState,
       tools: buildImplementToolPolicy(p.verificationScripts),
+      taskBriefParams: p.taskBriefParams,
     });
     collectPlanProblems(p.activityState.planProblems, result.resultText, {
       stepCount: p.planStepCount, present: line => this.presenter.printValue(line),
@@ -999,7 +1000,6 @@ export class ClaudeCliAdapter implements ImplementerBackend {
   }
 
   private buildPassPrompt(p: SinglePassParams): string {
-    if (!p.taskBriefParams) throw new ExecutionError('[claude-cli] taskBriefParams is required to build a continuation prompt');
     return buildContinuationPrompt({
       currentUnvisited: p.currentUnvisited, totalPlanned: p.totalPlanned ?? p.currentUnvisited.length,
       passNumber: p.passNumber, taskBriefParams: p.taskBriefParams,
