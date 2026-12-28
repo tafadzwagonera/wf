@@ -509,7 +509,7 @@ describe('AnthropicAgentAdapter', () => {
       ));
       mockSdkModule({ query: mockQuery } as never);
       jest.spyOn(console, 'log').mockImplementation(() => {});
-      const adapter = await createAdapter({ 'stages.implement.wallClockMs': 500, 'stages.implement.inactivityMs': 0 });
+      const adapter = await createAdapter({ 'stages.implement.wallClockMs': 800, 'stages.implement.inactivityMs': 0 });
 
       await expect(adapter.generateAndVerify({
         ...makeParams(repoDir),

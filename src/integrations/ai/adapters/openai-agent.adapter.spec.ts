@@ -1872,7 +1872,7 @@ describe('OpenAIAgentAdapter', () => {
           },
         }));
         mockRunnerWith(run);
-        const adapter = await createAdapter({ 'stages.implement.wallClockMs': 500, 'stages.implement.inactivityMs': 0 });
+        const adapter = await createAdapter({ 'stages.implement.wallClockMs': 800, 'stages.implement.inactivityMs': 0 });
         jest.spyOn(console, 'log').mockImplementation(() => {});
 
         await expect(adapter.generateAndVerify({
