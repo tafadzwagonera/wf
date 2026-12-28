@@ -16,6 +16,7 @@ import { buildCodeReviewPresentation } from './code-review-post-processing';
 import { formatApprovalVerdict } from '../common/presentation/approval-verdict';
 import { deriveApproval } from './derive-approval';
 import { ModelApprovalService } from './model-approval.service';
+import { detectRepoConventions } from '../common/utils/detect-repo-conventions';
 import { listDeletedDiffFiles } from '../common/utils/commit-diff-stat';
 import { verifyReviewEvidence } from '../common/utils/verify-review-evidence';
 import type { ReadFileLines } from '../common/utils/verify-review-evidence';
@@ -261,14 +262,24 @@ export class ReviewStageService {
     if (options.replaceCriteria) {
       return [...contextSections, ...(options.extraCriteria ?? [])];
     }
-    const guidelines = options.commentPolicyEnabled
-      ? defaultReviewGuidelines.filter(g => !g.startsWith('Comments:'))
-      : defaultReviewGuidelines;
     return [
-      ...guidelines,
+      ...this.selectDefaultGuidelines(options),
       `Relevancy: Does the feature or fix work? (This is very important — context: ${contextSections.join('\n\n')})`,
       ...(options.extraCriteria ?? []),
     ];
+  }
+
+  private selectDefaultGuidelines(options: ReviewDiffOptions): string[] {
+    const hasUiEnvironment = this.hasUiEnvironment(options.repoDir);
+    return defaultReviewGuidelines.filter(g =>
+      !(options.commentPolicyEnabled && g.startsWith('Comments:'))
+      && (hasUiEnvironment || !g.startsWith('Accessibility:'))
+    );
+  }
+
+  private hasUiEnvironment(repoDir: string | undefined): boolean {
+    if (!repoDir) return false;
+    return detectRepoConventions(repoDir).designSystem?.hasUiEnvironment === true;
   }
 
   private createSummariseCallback(

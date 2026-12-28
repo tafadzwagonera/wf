@@ -10,6 +10,9 @@
  * Run: nr test:manual review-rubric-accessibility-scope.smoke
  */
 
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { colors } from './support/colors';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../src/app.module';
@@ -33,16 +36,13 @@ function checkStandalone(g: string[], pass: any, fail: any): void {
 }
 
 function test1(build: any, ctx: string): void {
-  const g = build({ context: ctx });
+  const g = build({ context: ctx, repoDir: uiRepoDir });
   checkRequired(g, pass, fail);
   checkStandalone(g, pass, fail);
 }
 
-function test2(
-  build: (o: { context: string; extraCriteria?: string[] }) => string[],
-  ctx: string,
-): void {
-  const g = build({ context: ctx });
+function test2(build: BuildGuidelines, ctx: string): void {
+  const g = build({ context: ctx, repoDir: uiRepoDir });
   const cnt = g.filter(x => !x.startsWith('Relevancy:')).length;
   if (cnt === 11) {
     pass('Default criteria count = 11');
@@ -65,12 +65,14 @@ function checkScopeAndAccess(g: string[], pass: any, fail: any): void {
 }
 
 function test3(build: any, ctx: string): void {
-  const g = build({ context: ctx, extraCriteria: ['Custom: check X'] });
+  const g = build({ context: ctx, extraCriteria: ['Custom: check X'], repoDir: uiRepoDir });
   checkCustomCriteria(g, pass, fail);
   checkScopeAndAccess(g, pass, fail);
 }
 
-function getBuild(svc: ReviewStageService): (opts: { context: string; extraCriteria?: string[] }) => string[] {
+type BuildGuidelines = (opts: { context: string; extraCriteria?: string[]; repoDir?: string }) => string[];
+
+function getBuild(svc: ReviewStageService): BuildGuidelines {
   const method = svc['buildReviewGuidelines'];
   return method.bind(svc);
 }
@@ -82,7 +84,21 @@ function runAllTests(build: any, ctx: string): void {
   test2(build, ctx);
   console.log(colors.bold(colors.cyan('\nTest 3: extraCriteria appended without removing defaults')));
   test3(build, ctx);
+  console.log(colors.bold(colors.cyan('\nTest 4: Accessibility omitted without a UI environment')));
+  test4(build, ctx);
 }
+
+function test4(build: BuildGuidelines, ctx: string): void {
+  const hasAccessibility = (g: string[]): boolean => g.some(x => x.startsWith('Accessibility:'));
+  if (hasAccessibility(build({ context: ctx, repoDir: plainRepoDir }))) fail('Accessibility present for a non-UI repo');
+  else pass('Accessibility absent for a non-UI repo');
+  if (hasAccessibility(build({ context: ctx }))) fail('Accessibility present without a repoDir');
+  else pass('Accessibility absent without a repoDir');
+}
+
+const uiRepoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-ui-'));
+fs.writeFileSync(path.join(uiRepoDir, 'tailwind.config.ts'), 'export default {};\n');
+const plainRepoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-plain-'));
 
 async function main(): Promise<void> {
   console.log('Manual smoke: review rubric Accessibility and Scope & necessity\n');
@@ -91,6 +107,8 @@ async function main(): Promise<void> {
   try {
     runAllTests(build, 'ticket PROJ-0: smoke test');
   } finally {
+    fs.rmSync(uiRepoDir, { recursive: true, force: true });
+    fs.rmSync(plainRepoDir, { recursive: true, force: true });
     await app.close();
   }
   console.log('\n' + counts.passed + ' passed, ' + counts.failed + ' failed');

@@ -631,7 +631,7 @@ describe('ReviewStageService', () => {
     );
   });
 
-  it.each(['Contracts & ripple effects:', 'Documentation:', 'Testing:', 'Accessibility:', 'Scope & necessity:'])(
+  it.each(['Contracts & ripple effects:', 'Documentation:', 'Testing:', 'Scope & necessity:'])(
     'includes the %s criterion in the assembled guidelines',
     async criterionPrefix => {
       const { service, aiService } = await buildService();
@@ -1985,6 +1985,39 @@ describe('ReviewStageService', () => {
       expect(guidelines.filter(g => g.startsWith('Comments:'))).toEqual([]);
       expect(guidelines.some(g => g.startsWith('Clarity:'))).toBe(true);
       expect(guidelines.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('Accessibility guideline and UI environment detection', () => {
+    const buildUiRepo = (): string => {
+      const repoDir = createManagedTempDir('review-ui');
+      fs.writeFileSync(path.join(repoDir, 'tailwind.config.ts'), 'export default {};\n');
+      return repoDir;
+    };
+
+    const reviewedGuidelines = async (repoDir?: string): Promise<string[]> => {
+      const { service, aiService } = await buildService();
+      await service.reviewDiff('diff --git a/file b/file', { context: 'ctx', repoDir });
+      return (aiService.reviewCode as jest.Mock).mock.calls[0][1];
+    };
+
+    it('includes the Accessibility guideline when the repository has a UI environment', async () => {
+      const guidelines = await reviewedGuidelines(buildUiRepo());
+
+      expect(guidelines.some(g => g.startsWith('Accessibility:'))).toBe(true);
+    });
+
+    it('excludes the Accessibility guideline when the repository has no UI environment', async () => {
+      const guidelines = await reviewedGuidelines(createManagedTempDir('review-no-ui'));
+
+      expect(guidelines.filter(g => g.startsWith('Accessibility:'))).toEqual([]);
+      expect(guidelines.some(g => g.startsWith('Clarity:'))).toBe(true);
+    });
+
+    it('excludes the Accessibility guideline when no repository directory is known', async () => {
+      const guidelines = await reviewedGuidelines();
+
+      expect(guidelines.filter(g => g.startsWith('Accessibility:'))).toEqual([]);
     });
   });
 
