@@ -167,7 +167,7 @@ To run the script as a plain `worktree` command instead of through `sh ~/.claude
 # Branch vs its source branch, from inside the repository
 /worktree review
 
-# Ticket key: reviews the ticket's open pull request when one exists, else the branch diff
+# Ticket key: names the artifact <tracker>/<key>-review.<format>, which the wf CLI finds. The checked-out branch is still the one reviewed
 /worktree review WBP-4413
 /worktree review WBP-4413 --force -r service-bookingv3
 
@@ -184,6 +184,7 @@ Rules the skill applies:
 
 - The repository under review is the one containing the current directory. Every `-r` entry is a read-only context repository. Only when the current directory is outside any repository does the first `-r` entry become the repository under review.
 - The optional name is a plan stem when `~/.wf/<repo>/<name>.md` exists, otherwise a ticket key. This is the same rule `implement` uses to choose between `-c` and `-k`.
+- `-c` and `-k` only name the artifact. They never choose the branch: the script always reviews the branch checked out in the repository, so check out the ticket's branch first. Without either flag, the artifact gets the default branch name. With `-k`, wf also looks up the ticket's pull requests; when it finds none, it reviews the branch diff.
 - `-b <base-branch>` and `-o <output>` belong to the skill. Every other flag (`-f`, `--force`, `--criteria`, `--replace-criteria`, `-t`, `--skip-verification`, `--sonar`, `--figma`, `--comment`, `--session-id`) is passed to `wf issue:review` unchanged.
 
 **Where the artifact lands:**
@@ -196,6 +197,8 @@ Rules the skill applies:
 | any of the above with `-o <file>` | `~/.wf/<repo>-<name>-review/<file>` |
 
 `finish` folds these `-review` folders into `~/.wf/<repo>/`.
+
+**Overwriting a review.** Running again with the same `-k`, `-c` or `-o` name writes to the same file. wf serves a cached ticket review (`-k`) unless you add `--force`, so pass `--force` to regenerate it while the `-review` folder still holds the earlier artifact. Without `-k`, `-c` or `-o`, the default branch name is reused, so a rerun on the same branch replaces its review.
 
 **Direct script calls**, without the skill:
 
