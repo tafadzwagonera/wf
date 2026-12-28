@@ -31,6 +31,7 @@ describe('estimateLlmCostUsd', () => {
     it.each([
       ['claude-haiku-4-5', 1_000_000, 1_000_000, 1, 5],
       ['claude-haiku-4-5-20251001', 1_000_000, 0, 1, 0],
+      ['claude-haiku-5-5', 100_000, 100_000, 0.01, 0.05],
       ['claude-sonnet-4-6', 1_000_000, 1_000_000, 3, 15],
       ['claude-sonnet-5', 2_000_000, 1_000_000, 4, 10],
       ['claude-opus-5', 1_000_000, 1_000_000, 5, 25],
@@ -40,6 +41,29 @@ describe('estimateLlmCostUsd', () => {
       expect(estimate?.inputUsd).toBeCloseTo(inputUsd, 5);
       expect(estimate?.outputUsd).toBeCloseTo(outputUsd, 5);
       expect(estimate?.totalUsd).toBeCloseTo(inputUsd + outputUsd, 5);
+    });
+
+    it.each([
+      ['at the 100K boundary', 100_000, 0, 0.01, 0.05],
+      ['one token past the 100K boundary', 100_001, 0, 0.0500005, 0.25000],
+    ])('prices claude-haiku-5-5 %s', (_label, uncachedInputTokens, cachedInputTokens, inputUsd, outputUsd) => {
+      const estimate = estimateLlmCostUsd('anthropic', 'claude-haiku-5-5', {
+        uncachedInputTokens,
+        cachedInputTokens,
+        outputTokens: 100_000,
+      });
+      expect(estimate?.inputUsd).toBeCloseTo(inputUsd, 6);
+      expect(estimate?.outputUsd).toBeCloseTo(outputUsd, 6);
+    });
+
+    it('counts cached and cache creation tokens toward the long-prompt threshold', () => {
+      const estimate = estimateLlmCostUsd('anthropic', 'claude-haiku-5-5', {
+        uncachedInputTokens: 40_000,
+        cachedInputTokens: 40_000,
+        cacheCreationInputTokens: 40_000,
+        outputTokens: 0,
+      });
+      expect(estimate?.inputUsd).toBeCloseTo(0.04 * 0.5 + 0.04 * 0.05 + 0.04 * 0.625, 6);
     });
 
     it('keeps inputUsd positive when cached tokens exceed uncached tokens', () => {

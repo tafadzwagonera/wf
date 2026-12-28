@@ -1,27 +1,53 @@
 const PER_MILLION_TOKENS = 1_000_000;
 
-type AnthropicModelPricing = {
-  prefix: string;
+/**
+ * Prompt size in tokens above which Claude Haiku 5.5 bills its long-prompt rates, taken from Anthropic's published
+ * pricing ("up to 100K tokens" is the standard rate).
+ */
+const HAIKU_5_5_LONG_PROMPT_THRESHOLD_TOKENS = 100_000;
+
+type AnthropicRates = {
   inputPerMTok: number;
   cachedInputPerMTok: number;
   cacheCreationPerMTok: number;
   outputPerMTok: number;
 };
 
-const createAnthropicPricing = (
-  prefix: string,
-  inputPerMTok: number,
-  outputPerMTok: number,
-): AnthropicModelPricing => ({
-  prefix,
+type AnthropicModelPricing = AnthropicRates & {
+  prefix: string;
+  longPrompt?: AnthropicRates & { aboveInputTokens: number };
+};
+
+const createAnthropicRates = (inputPerMTok: number, outputPerMTok: number): AnthropicRates => ({
   inputPerMTok,
   cachedInputPerMTok: inputPerMTok * 0.1,
   cacheCreationPerMTok: inputPerMTok * 1.25,
   outputPerMTok,
 });
 
+const createAnthropicPricing = (
+  prefix: string,
+  inputPerMTok: number,
+  outputPerMTok: number,
+  longPrompt?: { aboveInputTokens: number; inputPerMTok: number; outputPerMTok: number },
+): AnthropicModelPricing => ({
+  prefix,
+  ...createAnthropicRates(inputPerMTok, outputPerMTok),
+  ...(longPrompt && {
+    longPrompt: {
+      aboveInputTokens: longPrompt.aboveInputTokens,
+      ...createAnthropicRates(longPrompt.inputPerMTok, longPrompt.outputPerMTok),
+    },
+  }),
+});
+
 const anthropicPricing: AnthropicModelPricing[] = [
   createAnthropicPricing('claude-haiku-4-5', 1, 5),
+  createAnthropicPricing('claude-haiku-5-5', 0.1, 0.5, {
+    aboveInputTokens: HAIKU_5_5_LONG_PROMPT_THRESHOLD_TOKENS,
+    inputPerMTok: 0.5,
+    outputPerMTok: 2.5,
+  }),
   createAnthropicPricing('claude-sonnet-5', 2, 10),
   createAnthropicPricing('claude-sonnet-4', 3, 15),
   createAnthropicPricing('claude-opus-5', 5, 25),
@@ -70,9 +96,18 @@ const estimateOpenAiCost = (model: string, usage: LlmTokenUsage): LlmCostEstimat
   return toEstimate(inputUsd, (usage.outputTokens / PER_MILLION_TOKENS) * pricing.outputPerMToken);
 };
 
+const resolveAnthropicRates = (pricing: AnthropicModelPricing, usage: LlmTokenUsage): AnthropicRates => {
+  const { longPrompt } = pricing;
+  const promptTokens = usage.uncachedInputTokens
+    + (usage.cachedInputTokens ?? 0)
+    + (usage.cacheCreationInputTokens ?? 0);
+  return longPrompt && promptTokens > longPrompt.aboveInputTokens ? longPrompt : pricing;
+};
+
 const estimateAnthropicCost = (model: string, usage: LlmTokenUsage): LlmCostEstimate | null => {
-  const pricing = anthropicPricing.find(p => model.startsWith(p.prefix));
-  if (!pricing) return null;
+  const modelPricing = anthropicPricing.find(p => model.startsWith(p.prefix));
+  if (!modelPricing) return null;
+  const pricing = resolveAnthropicRates(modelPricing, usage);
   const inputUsd = (usage.uncachedInputTokens / PER_MILLION_TOKENS) * pricing.inputPerMTok
     + ((usage.cachedInputTokens ?? 0) / PER_MILLION_TOKENS) * pricing.cachedInputPerMTok
     + ((usage.cacheCreationInputTokens ?? 0) / PER_MILLION_TOKENS) * pricing.cacheCreationPerMTok;
