@@ -580,7 +580,7 @@ describe('AnthropicAgentAdapter', () => {
 
       const queryArgs = mockQuery.mock.calls[0][0];
       const options = queryArgs.options as { model: string };
-      expect(options.model).toBe('claude-haiku-4-5-20251001');
+      expect(options.model).toBe('claude-haiku-5-5');
     });
 
     it('uses default model when --model-routing=default', async () => {
