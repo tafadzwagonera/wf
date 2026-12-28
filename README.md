@@ -155,7 +155,7 @@ To run the script as a plain `worktree` command instead of through `sh ~/.claude
 
 `implement` takes `<name>` as its one positional argument and accepts `-a`, `-b` and `-r`/`--repos` before or after it. `finish` takes the same `<name>` and `-r`. `review` takes `-r <repo> [<context-repo>...]`, where the first value is the repository under review and the rest are read-only context repositories, and it passes every flag it does not know to `wf issue:review`. For all three, `-r` defaults to the repository containing the current directory.
 
-`implement` prints the `wf issue` command to run next, using `-c` when `~/.wf/<repo>/<name>.md` exists and `-k` otherwise, and `-a` from its own `-a` flag (`feature`, `fix` or `investigate`; anything else is rejected before the worktree is created). `finish` refuses to run while the worktree or the main checkout has uncommitted changes, and refuses to overwrite an artifact that already exists in `~/.wf/<repo>/`. Run `wf issue:commit` inside the worktree before `finish`, because it reads the review artifact from the worktree's own artifact folder. In Claude Code, `/worktree implement <name> -a fix [-r repo] [--run]` runs `implement` (and, with `--run`, the printed `wf issue` command), and `/worktree finish <name> [-r repo]` folds the worktree back; the repository defaults to the one containing the current directory, except that `finish` uses the main checkout, so it also works from inside the worktree, and fails when <name> matches no worktree, branch or artifacts. `<name>` rejects `/` and `..`, and `review -o` must be a plain file name. Codex loads the same skill from `~/.codex/skills/` when asked for it by name.
+`implement` prints the `wf issue` command to run next, using `-c` when `~/.wf/<repo>/<name>.md` exists and `-k` otherwise, and `-a` from its own `-a` flag (`feature`, `fix` or `investigate`; anything else is rejected before the worktree is created). `finish` refuses to run while the worktree or the main checkout has uncommitted changes, and refuses to overwrite an artifact that already exists in `~/.wf/<repo>/`. Run `wf issue:commit` inside the worktree before `finish`, because it reads the review artifact from the worktree's own artifact folder. In Claude Code, `/worktree implement <name> -a fix [-r repo] [--run]` runs `implement` (and, with `--run`, the printed `wf issue` command), and `/worktree finish <name> [-r repo]` folds the worktree back; the repository defaults to the one containing the current directory, except that `finish` uses the main checkout, so it also works from inside the worktree, and fails when <name> matches no worktree, branch or artifacts. `<name>`, `review -c` and `review -k` reject `/` and `..`, and `review -o` must be a plain file name. Codex loads the same skill from `~/.codex/skills/` when asked for it by name.
 
 ### Reviewing a Branch in a Throwaway Worktree
 
@@ -167,18 +167,23 @@ To run the script as a plain `worktree` command instead of through `sh ~/.claude
 # Branch vs its source branch, from inside the repository
 /worktree review
 
-# Context repository
-/worktree review --force -r service-bookingv3
+# Ticket key: reviews the ticket's open pull request when one exists, else the branch diff
+/worktree review WBP-4413
+/worktree review WBP-4413 --force -r service-bookingv3
+
+# Custom plan stem: ~/.wf/<repo>/<stem>.md exists
+/worktree review 2026-11-26-plan-risk-live-exposure
 
 # Explicit source branch, output name, format, criteria, verification
 /worktree review -b release/2026-10.S09-2
-/worktree review -f json --criteria ~/.wf/<repo>-<name>-review/extra-review-criteria.md
+/worktree review WBP-4413 -f json --criteria ~/.wf/<repo>-<name>-review/extra-review-criteria.md
 /worktree review -o my-review.md --skip-verification
 ```
 
 Rules the skill applies:
 
 - The repository under review is the one containing the current directory. Every `-r` entry is a read-only context repository. Only when the current directory is outside any repository does the first `-r` entry become the repository under review.
+- The optional name is a plan stem when `~/.wf/<repo>/<name>.md` exists, otherwise a ticket key. This is the same rule `implement` uses to choose between `-c` and `-k`.
 - `-b <base-branch>` and `-o <output>` belong to the skill. Every other flag (`-f`, `--force`, `--criteria`, `--replace-criteria`, `-t`, `--skip-verification`, `--sonar`, `--figma`, `--comment`, `--session-id`) is passed to `wf issue:review` unchanged.
 
 **Where the artifact lands:**
@@ -186,21 +191,24 @@ Rules the skill applies:
 | Invocation | Artifact |
 |------------|----------|
 | `/worktree review` | `~/.wf/<repo>-<branch>-review/review-<branch>-review.<format>` |
-| `/worktree review -o <file>` | `~/.wf/<repo>-<branch>-review/<file>` |
+| `/worktree review <ticket-key>` | `~/.wf/<repo>-<ticket-key>-review/<tracker>/<ticket-key>-review.<format>` |
+| `/worktree review <plan-stem>` | `~/.wf/<repo>-<plan-stem>-review/<plan-stem>-review.<format>` (the name `wf issue -c` and `wf issue:commit` use) |
+| any of the above with `-o <file>` | `~/.wf/<repo>-<name>-review/<file>` |
 
 `finish` folds these `-review` folders into `~/.wf/<repo>/`.
 
 **Direct script calls**, without the skill:
 
 ```bash
-sh ~/.claude/skills/worktree/worktree.sh review [-b base] [-o output] [-r repo [context-repo...]] [issue:review options...]
+sh ~/.claude/skills/worktree/worktree.sh review [-b base] [-c plan-stem | -k ticket-key] [-o output] [-r repo [context-repo...]] [issue:review options...]
 
 sh ~/.claude/skills/worktree/worktree.sh review -r wf --skip-verification
-sh ~/.claude/skills/worktree/worktree.sh review -r service-leads-v1 service-bookingv3 --force
-sh ~/.claude/skills/worktree/worktree.sh review -b develop -r wf -f json --criteria ~/.wf/<repo>-<name>-review/extra-review-criteria.md
+sh ~/.claude/skills/worktree/worktree.sh review -k WBP-4413 -r service-leads-v1 service-bookingv3 --force
+sh ~/.claude/skills/worktree/worktree.sh review -c $NAME -r wf
+sh ~/.claude/skills/worktree/worktree.sh review -k PROJ-123 -b develop -r wf -f json --criteria ~/.wf/<repo>-<name>-review/extra-review-criteria.md
 ```
 
-**Naming.** `review` takes no ticket key or plan stem, and rejects `-c` and `-k`. To review another branch, check it out first. The review is named after the checked-out branch, with each `/` replaced by `-`. Run from inside the repository, it reviews that branch against the `-b` source branch and writes the artifact to `~/.wf/<repo>-<name>-review/review-<name>-review.<format>`. `worktree finish <name> -r <repo>` with the same dashed name then folds that folder into `~/.wf/<repo>/`. It moves only the artifacts, leaves the branch alone, and is optional, because the printed review path is usable as is. The script prints that command before the `review artifact:` line with `<name>` filled in, and adds `-r <repo>` only when the review ran from outside the repository, because `finish` uses the repository containing the current directory when `-r` is left out; the artifact keeps its generated name, so `review-feature-login-review.md` is not shortened or renamed on the way.
+**Branch review with no `-c` or `-k`.** The review is named after the checked-out branch, with each `/` replaced by `-`. Run from inside the repository, it reviews that branch against the `-b` source branch and writes the artifact to `~/.wf/<repo>-<name>-review/review-<name>-review.<format>`. `worktree finish <name> -r <repo>` with the same dashed name then folds that folder into `~/.wf/<repo>/`. It moves only the artifacts, leaves the branch alone, and is optional, because the printed review path is usable as is. The script prints that command before the `review artifact:` line with `<name>` filled in, and adds `-r <repo>` only when the review ran from outside the repository, because `finish` uses the repository containing the current directory when `-r` is left out; the artifact keeps its generated name, so `review-feature-login-review.md` is not shortened or renamed on the way.
 
 ```bash
 # On branch feature/login in ~/Projects/wf
