@@ -19,7 +19,7 @@ One screenshot path (for example `~/Documents/Screenshot ....png`) or an image a
 
 Read these files in the `wf` repository (default `~/Projects/wf`, or `$WF_REPOS_DIR/wf`) on every run, because the scoring rules change and memory goes stale:
 
-- `src/common/constant.ts`: `REVIEW_RISK_EXPOSURE` defines "risk".
+- `src/common/constants.ts`: `REVIEW_RISK_EXPOSURE` defines "risk".
 - `src/integrations/ai/prompt-fragments.ts`: `reviewInstructions` defines how to score severity and risk. `subAgentSplitRule`, `subAgentBriefRule` and `reviewSubAgentGuidance` define what sub-agents do, what the main agent does, and what a brief must contain.
 - `src/common/utils/risk-assessment.ts`, `src/common/utils/risk-adjusted-severity.ts` and `src/review/derive-approval.ts`: how severity and risk combine and what blocks approval.
 

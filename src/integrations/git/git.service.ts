@@ -8,7 +8,7 @@ import { LoggerService } from '../../common/logger/logger.service';
 import type { BranchInfo, CommitInfo, CommitOptions, CreateBranchOptions } from '../../common/types/git.schema';
 import { capitalizeCommitMessageDescription } from '../../common/utils/commit-subject-case';
 import { executeAsyncWithCatch } from '../../common/utils/execute-with-catch';
-import { WF_TOOLING_PATH_PATTERN } from '../../common/constant';
+import { WF_TOOLING_PATH_PATTERN } from '../../common/constants';
 
 export type { BranchInfo, CommitOptions, CommitInfo, CreateBranchOptions } from '../../common/types/git.schema';
 

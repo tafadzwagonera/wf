@@ -27,7 +27,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../src/common/constant';
+import { DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../src/common/constants';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';
 import { colors } from './support/colors';
 import {

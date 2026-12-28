@@ -5,7 +5,7 @@ import { collectDroppedStageFields, discoverWfConfigPath, getLoadedWfConfig, ini
 import { defineConfig } from './public-config';
 import { ValidationError } from '../common/utils/errors';
 import { resolveDelegationMode } from '../common/types/investigation.types';
-import { DEFAULT_OPENAI_MODEL } from '../common/constant';
+import { DEFAULT_OPENAI_MODEL } from '../common/constants';
 import { createTempDir as createManagedTempDir } from '../common/testing/temp-dir';
 import { restoreEnv, withEnv } from '../common/testing/env';
 import { appendToLogFile } from '../common/logger/log-file-writer';

@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { listChangedFiles } from '../../integrations/ai/adapters/shared-routing';
 import { commandFailurePatterns } from '../../integrations/ai/adapters/verification-report';
-import { WF_TOOLING_PATH_PATTERN } from '../constant';
+import { WF_TOOLING_PATH_PATTERN } from '../constants';
 import { appendToLogFile } from '../logger/log-file-writer';
 import type { CliPresenter } from '../presentation/cli-presenter.service';
 import type { WfStyleCheckConfig } from '../types/config.schema';

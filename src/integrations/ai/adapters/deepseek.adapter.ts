@@ -12,7 +12,7 @@ import { hasProviderUsageIntent, extractStageProviders } from './provider-intent
 import { classifyAiSdkError } from './ai-provider-error.classify';
 import type { WfAiProviderConfig } from '../../../config/public-config';
 import type { NormalizedWfConfig } from '../../../config/wf-config-loader';
-import { DEFAULT_DEEPSEEK_MODEL } from '../../../common/constant';
+import { DEFAULT_DEEPSEEK_MODEL } from '../../../common/constants';
 
 const DEEPSEEK_BASE_URL = 'https://api.deepseek.com/v1';
 

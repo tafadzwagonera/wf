@@ -65,7 +65,7 @@ import { codexTempFilePath } from './codex-temp-file-path';
 import type { UiDesignScreenshot } from '../../common/types/ui-design-screenshot';
 import { raceChatTurnBounds, DEFAULT_STAGE_WALL_CLOCK_TIMEOUT_MS, type ChatTurnTimeouts } from './turn-bounds';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
-import { DEFAULT_ANTHROPIC_MODEL, DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constant';
+import { DEFAULT_ANTHROPIC_MODEL, DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constants';
 import { STALL_THRESHOLD } from './adapters/verification-report';
 import {
   assertClaudeCliAvailable, buildClaudeStdinPrompt, buildCliArgs, CLI_INACTIVITY_TIMEOUT_MS,

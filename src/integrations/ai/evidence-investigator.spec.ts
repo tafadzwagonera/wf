@@ -1,4 +1,4 @@
-import { DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constant';
+import { DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constants';
 import {
   evidenceInvestigator,
   readOnlyTools,

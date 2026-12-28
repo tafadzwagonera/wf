@@ -56,7 +56,7 @@ import {
   DEFAULT_DEEPSEEK_MODEL,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_OPENAI_MODEL,
-} from '../common/constant';
+} from '../common/constants';
 
 const configFileNames = [
   'wf.config.ts',

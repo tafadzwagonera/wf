@@ -190,7 +190,7 @@ export {
   DEFAULT_ANTHROPIC_MECHANICAL_MODEL,
   DEFAULT_OPENAI_MODEL,
   DEFAULT_OPENAI_MECHANICAL_MODEL,
-} from '../../../common/constant';
+} from '../../../common/constants';
 
 export const resolveProviderModel = (
   configService: ConfigService, providerName: string, fallback: string,

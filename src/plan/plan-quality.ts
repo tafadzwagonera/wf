@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { filterVerificationStepsForRepo } from '../common/utils/verification-manifest';
-import { MAX_PLAN_TOTAL_WRITE_TARGETS, MAX_PLAN_WRITE_TARGETS } from '../common/constant';
+import { MAX_PLAN_TOTAL_WRITE_TARGETS, MAX_PLAN_WRITE_TARGETS } from '../common/constants';
 import type { LegacyPlanQualityRuleId, PlanQualityRuleId } from '../common/utils/plan-quality-rule-ids';
 
 export interface PlanQualityViolation {

@@ -27,7 +27,7 @@ import {
 import { z } from 'zod';
 import { restoreEnv, withEnv } from '../../common/testing/env';
 import { Agent } from '@openai/agents';
-import { DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constant';
+import { DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constants';
 import { planModelOutputSchema } from '../../common/types/ai.schema';
 import { batchSummarySchema } from '../../common/types/batch-summary.schema';
 import { reviewApprovalResponseJsonSchema, buildResolutionDecisionOutputSchema } from '../../common/types/review.schema';

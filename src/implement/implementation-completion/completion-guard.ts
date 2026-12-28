@@ -1,4 +1,4 @@
-import { ASSESSMENT_EXHAUSTED_PREFIX } from '../../common/constant';
+import { ASSESSMENT_EXHAUSTED_PREFIX } from '../../common/constants';
 import { appendToLogFile } from '../../common/logger/log-file-writer';
 import { getEnforcedFailures } from '../../integrations/ai/adapters/verification-report';
 import type { ImplementationResult, ImplementerResult } from '../../agents/interfaces';

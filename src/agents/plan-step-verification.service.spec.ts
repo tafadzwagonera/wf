@@ -19,7 +19,7 @@ import { AiService } from '../integrations/ai/ai.service';
 import { GitService } from '../integrations/git/git.service';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { ConfigurationError } from '../common/errors/app.error';
-import { ASSESSOR_TURN_TIMEOUTS } from '../common/constant';
+import { ASSESSOR_TURN_TIMEOUTS } from '../common/constants';
 import { AiProviderError } from '../common/utils/errors';
 import { stepAssessmentResponseJsonSchema, type StepAssessment } from '../plan';
 

@@ -4,7 +4,7 @@ import type { ResolutionHistory } from '../../common/types/agent.schema';
 import type { CodeIssue } from '../../common/types/review.schema';
 import {
   AGENT_CONFIG_DIRS, MAX_PLAN_TOTAL_WRITE_TARGETS, MAX_PLAN_WRITE_TARGETS, REVIEW_RISK_EXPOSURE,
-} from '../../common/constant';
+} from '../../common/constants';
 import { JSON_OUTPUT_RULES } from './json-output-rules';
 import { formatRunnerInvocation } from '../../common/utils/verification-commands';
 import type { PackageManager } from '../../common/utils/detect-repo-conventions';

@@ -30,7 +30,7 @@
  * Teardown: the harness temp root (repo, bin, home, codex-home, capture) is removed and the environment restored.
  */
 import * as fs from 'node:fs';
-import { DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../src/common/constant';
+import { DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../src/common/constants';
 import { restoreEnv, withEnv } from '../../src/common/testing/env';
 import { colors } from './support/colors';
 import {

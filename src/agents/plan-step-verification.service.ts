@@ -8,7 +8,7 @@ import { noPlanBeforeToolCallInstruction, planProblemInstruction } from '../inte
 import { GitService } from '../integrations/git/git.service';
 import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { appendToLogFile } from '../common/logger/log-file-writer';
-import { ASSESSMENT_EXHAUSTED_PREFIX, ASSESSOR_TURN_TIMEOUTS } from '../common/constant';
+import { ASSESSMENT_EXHAUSTED_PREFIX, ASSESSOR_TURN_TIMEOUTS } from '../common/constants';
 import {
   stepAssessmentResponseJsonSchema,
   stepAssessmentResponseSchema,

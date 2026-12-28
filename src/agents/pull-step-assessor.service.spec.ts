@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { PullStepAssessorService, buildPullStepAssessorPrompt } from './pull-step-assessor.service';
 import { buildImplementerResponseSection } from './implementer-reply';
 import { StageAgentService } from '../integrations/ai/stage-agent.service';
-import { ASSESSOR_TURN_TIMEOUTS } from '../common/constant';
+import { ASSESSOR_TURN_TIMEOUTS } from '../common/constants';
 import { pullStepAssessmentResponseJsonSchema } from '../plan';
 
 const baseParams = {

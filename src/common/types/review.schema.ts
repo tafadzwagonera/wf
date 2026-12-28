@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { REVIEW_RISK_EXPOSURE } from '../constant';
+import { REVIEW_RISK_EXPOSURE } from '../constants';
 import { riskProbabilitySchema } from './risk.schema';
 
 export const nullableOptional = <T extends z.ZodType>(schema: T) =>

@@ -1,4 +1,4 @@
-import { DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constant';
+import { DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constants';
 import type { WfAiProviderName } from '../../config/public-config';
 import { INVESTIGATOR_AGENT_NAME, investigatorSubAgentInstructions } from './prompt-fragments';
 
