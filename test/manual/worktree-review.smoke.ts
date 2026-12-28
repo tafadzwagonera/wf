@@ -8,10 +8,8 @@
  *   2. `review` runs `wf issue:review -s` from a worktree at `<repo-parent>/<repo-name>-<name>-review` as the
  *      anchor `-r`, so wf writes its artifacts to `~/.wf/<repo-name>-<name>-review/` and finds any shared
  *      `wf.config.*` beside the worktree without copying it
- *   3. `review` defaults the output name to `review-<branch>-review.<format>` and honours `-f` and `-o`; with `-k`
- *      it reports wf's own `<tracker>/<ticket>-review.<format>` artifact, not the commit-description sidecar
- *   4. `review` passes extra options to `wf issue:review` unchanged; with `-c` it writes the flat
- *      `<plan-stem>-review.<format>` artifact a custom plan expects and rejects `-c` together with `-k`
+ *   3. `review` defaults the output name to `review-<branch>-review.<format>` and honours `-f` and `-o`
+ *   4. `review` passes extra options to `wf issue:review` unchanged and rejects the removed `-c` and `-k` flags
  *   5. `review` leaves the artifact in the `-review` artifact folder, overwriting an earlier review, and none in
  *      the repo's own artifact folder
  *   6. `review` removes the worktree, never the repos folder or the repo, and prints the artifact's absolute path
@@ -75,19 +73,13 @@ git diff --staged --name-status > "$WF_STUB_LOG.diff"
 [ ! -f ../wf.config.base.js ] || echo base-present > "$WF_STUB_LOG.base"
 [ "\${WF_STUB_FAIL:-}" != "1" ] || { echo "stub failure" >&2; exit 1; }
 output=""
-ticket=""
-format="md"
 while [ $# -gt 0 ]; do
   [ "$1" != "-o" ] || output="$2"
-  [ "$1" != "-k" ] || ticket="$2"
-  [ "$1" != "-f" ] || format="$2"
   shift
 done
-[ -n "$output" ] || output="jira/$ticket-review.$format"
 target="$WF_HOME/$(basename "$PWD")/$output"
 mkdir -p "$(dirname "$target")"
 echo "stub review" > "$target"
-[ -z "$ticket" ] || echo '{}' > "$WF_HOME/$(basename "$PWD")/jira/$ticket-review.commit-description.json"
 echo "$target"
 `;
 
@@ -269,52 +261,19 @@ const checkFinishCommandInsideRepo = (sandbox: Sandbox): void => {
   );
 };
 
-const checkTicketAndFormatRun = (sandbox: Sandbox): void => {
-  const { status, stdout, output } = runScript(sandbox, {}, '-k', 'PROJ-1', '-b', 'master', '-r', 'sample', '-f', 'json');
+const checkFormatRun = (sandbox: Sandbox): void => {
+  const { status, stdout, output } = runScript(sandbox, {}, '-b', 'master', '-r', 'sample', '-f', 'json');
   const args = readStubArgs(sandbox);
-  const expected = path.join(reviewArtifactsFor(sandbox, 'PROJ-1'), 'jira', 'PROJ-1-review.json');
-  check(status === 0, 'review exits 0 with a ticket key and format', output);
-  check(args.includes('-k') && args.includes('PROJ-1'), 'review passes the ticket key to wf issue:review', args.join(' '));
-  check(!args.includes('-o'), 'review lets wf name the ticket artifact instead of forcing -o', args.join(' '));
-  check(
-    args.slice(0, 6).join(' ') === `issue:review -s -r ${worktreeFor(sandbox, 'PROJ-1')} -k PROJ-1`,
-    'review names the ticket worktree <repo>-<ticket>-review beside the repo',
-    args.join(' '),
-  );
-  checkTicketArtifactMoved(sandbox, expected, stdout, output);
+  const expected = path.join(reviewArtifactsFor(sandbox, BRANCH_NAME), `review-${BRANCH_NAME}-review.json`);
+  check(status === 0, 'review exits 0 with an explicit source branch and format', output);
+  check(args.includes(`review-${BRANCH_NAME}-review.json`), 'review names the artifact after the format', args.join(' '));
+  check(stdout.trim().endsWith(`review artifact: ${expected}`), 'review prints the json artifact path', output);
+  checkReposFolderIntact(sandbox, 'after a format run');
 };
 
-const checkTicketArtifactMoved = (sandbox: Sandbox, expected: string, stdout: string, output: string): void => {
-  check(fs.existsSync(expected), 'review leaves the tracker artifact in the -review artifact folder');
-  check(stdout.trim().endsWith(`review artifact: ${expected}`), 'review prints the tracker artifact path', output);
-  check(!fs.existsSync(worktreeFor(sandbox, 'PROJ-1')), 'review removes the ticket worktree');
-  checkReposFolderIntact(sandbox, 'after a ticket run');
-};
-
-const checkCustomPlanArtifact = (sandbox: Sandbox, stem: string, stdout: string, output: string): void => {
-  const expected = path.join(reviewArtifactsFor(sandbox, stem), `${stem}-review.md`);
-  check(fs.existsSync(expected), 'review leaves the custom plan artifact in the -review artifact folder');
-  check(
-    !fs.existsSync(path.join(sandbox.repoArtifacts, `${stem}-review.md`)),
-    'review does not write the custom plan artifact into the repo artifact folder',
-  );
-  check(stdout.trim().endsWith(`review artifact: ${expected}`), 'review prints the custom plan artifact path', output);
-  checkReposFolderIntact(sandbox, 'after a custom plan run');
-};
-
-const checkCustomPlanRun = (sandbox: Sandbox): void => {
-  const stem = '2026-11-26-sample-plan';
-  fs.writeFileSync(path.join(sandbox.repoArtifacts, `${stem}.md`), '# plan\n');
-  const { status, stdout, output } = runScript(sandbox, {}, '-c', stem, '-r', 'sample');
-  const args = readStubArgs(sandbox);
-  check(status === 0, 'review exits 0 with a custom plan stem', output);
-  check(!args.includes('-k'), 'review passes no ticket key for a custom plan', args.join(' '));
-  check(args.includes(`${stem}-review.md`), 'review names the custom plan artifact <stem>-review.md', args.join(' '));
-  check(args.includes(worktreeFor(sandbox, stem)), 'review names the worktree after the plan stem', args.join(' '));
-  checkCustomPlanArtifact(sandbox, stem, stdout, output);
-  const both = runScript(sandbox, {}, '-c', stem, '-k', 'PROJ-1', '-r', 'sample');
-  check(both.status !== 0 && both.output.includes('not both'), 'review rejects -c together with -k', both.output);
-  checkReposFolderIntact(sandbox, 'after a rejected -c with -k');
+const checkRemovedFlagsRejected = (sandbox: Sandbox): void => {
+  checkRefusal(sandbox, ['-k', 'PROJ-1', '-r', 'sample'], 'no longer supported', 'review rejects -k');
+  checkRefusal(sandbox, ['-c', 'some-plan', '-r', 'sample'], 'no longer supported', 'review rejects -c');
 };
 
 const checkOutputOverwriteRun = (sandbox: Sandbox): void => {
@@ -420,8 +379,8 @@ const checkCriteriaCopied = (sandbox: Sandbox): void => {
 const runScenarios = (sandbox: Sandbox): void => {
   checkDefaultRun(sandbox);
   checkFinishCommandInsideRepo(sandbox);
-  checkTicketAndFormatRun(sandbox);
-  checkCustomPlanRun(sandbox);
+  checkFormatRun(sandbox);
+  checkRemovedFlagsRejected(sandbox);
   checkOutputOverwriteRun(sandbox);
   checkRefusals(sandbox);
   checkCheckoutRefusals(sandbox);

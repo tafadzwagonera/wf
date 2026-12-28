@@ -379,8 +379,6 @@ const runUnknownNameScenario = (): void => {
 const unsafeNameAttempts: Array<[string, string[]]> = [
   ['implement with a slash', ['implement', 'feat/x', '-r', 'sample']],
   ['finish with a slash', ['finish', 'feat/x', '-r', 'sample']],
-  ['review -c with a slash', ['review', '-c', 'feat/x', '-r', 'sample']],
-  ['review -k with a slash', ['review', '-k', 'feat/x', '-r', 'sample']],
   ['review -o with a parent path', ['review', '-o', '../x.md', '-r', 'sample']],
   ['review -o with a subfolder', ['review', '-o', 'a/x.md', '-r', 'sample']],
 ];

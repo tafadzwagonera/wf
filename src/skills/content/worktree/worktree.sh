@@ -6,7 +6,7 @@ usage() {
 usage:
   worktree.sh implement <name> [-a <action>] [-b <base-branch>] [-r <repo>]
   worktree.sh finish <name> [-r <repo>]
-  worktree.sh review [-b <base-branch>] [-c <plan-stem> | -k <ticket-key>] [-o <output>] [-r <repo> [<context-repo>...]] [issue:review options...]
+  worktree.sh review [-b <base-branch>] [-o <output>] [-r <repo> [<context-repo>...]] [issue:review options...]
   worktree.sh link
 
 <repo> is a path, or a folder name looked up under $WF_REPOS_DIR, then
@@ -38,16 +38,17 @@ review reviews the commits on the branch checked out in <repo> against its
        source branch (-b, default: whichever of origin/HEAD's branch,
        develop, main and master has the fewest commits between its tip and
        the branch; origin/<base> is preferred over a local copy) in a
-       worktree at <repo-parent>/<repo-name>-<name>-review. wf writes the review
+       worktree at <repo-parent>/<repo-name>-<name>-review, where <name> is the
+       branch with each '/' replaced by '-'. wf writes the review
        artifacts to ~/.wf/<repo-name>-<name>-review/, and every top-level
        *review-criteria.md from ~/.wf/<repo-name>/ is copied there and listed
        as "criteria available:"; pick one with --criteria. The worktree is
        removed when the review ends and the absolute path of the review
        artifact is printed; finish folds the artifact folder into
-       ~/.wf/<repo-name>/. -k passes a ticket key, so the artifact
-       is <tracker>/<ticket-key>-review.<format>; -c names a custom plan
-       stem, so the artifact is <plan-stem>-review.<format> as `wf issue -c`
-       and `wf issue:commit` expect; with neither, -o names the output file
+       ~/.wf/<repo-name>/. When the branch name contains a ticket key (such as
+       WBP-4507 in bugfix/WBP-4507-fix), the key replaces the branch as <name> and
+       is passed to wf as -k, so the artifact is <tracker>/<ticket-key>-review.<format>,
+       the path the wf CLI discovers. Otherwise -o names the output file
        (default: review-<branch>-review.<format>). The first value after -r
        is the repository under review; any further values are read-only
        context repositories passed to `wf issue:review -r`. Every other
@@ -463,6 +464,10 @@ locate_review_artifact() {
   find_ticket_artifact "$artifacts" "$ticket"
 }
 
+branch_ticket_key() {
+  echo "$1" | grep -oE '[A-Z][A-Z0-9]+-[0-9]+' | head -n 1
+}
+
 review_worktree_path() {
   repo="$1"
   name="$2"
@@ -486,8 +491,6 @@ finish_repo_flag() {
 
 review() {
   base=""
-  plan=""
-  ticket=""
   output=""
   repo_token=""
   remaining=$#
@@ -497,8 +500,7 @@ review() {
     remaining=$((remaining - 1))
     case "$token" in
       -b) [ "$remaining" -ge 1 ] || usage; base="$1"; shift; remaining=$((remaining - 1)) ;;
-      -c) [ "$remaining" -ge 1 ] || usage; plan="$1"; shift; remaining=$((remaining - 1)) ;;
-      -k) [ "$remaining" -ge 1 ] || usage; ticket="$1"; shift; remaining=$((remaining - 1)) ;;
+      -c | -k) fail "$token is no longer supported; review always reviews the checked-out branch against its source branch" ;;
       -o) [ "$remaining" -ge 1 ] || usage; output="$1"; shift; remaining=$((remaining - 1)) ;;
       -r | --repos | --repos=*)
         case "$token" in
@@ -520,9 +522,6 @@ review() {
       *) set -- "$@" "$token" ;;
     esac
   done
-  [ -z "$plan" ] || [ -z "$ticket" ] || fail "pass either -c <plan-stem> or -k <ticket-key>, not both"
-  [ -z "$plan" ] || assert_safe_name "-c" "$plan"
-  [ -z "$ticket" ] || assert_safe_name "-k" "$ticket"
   case "$output" in
     */* | *..*) fail "-o must be a plain file name in the artifact folder, without '/' or '..'" ;;
   esac
@@ -534,10 +533,11 @@ review() {
   [ "$base" != "$branch" ] || fail "$repo is on its source branch '$base'; check out the branch to review or pass -b"
   base_ref="$(resolve_base_ref "$repo" "$base")"
   merge_base="$(git -C "$repo" merge-base "$base_ref" "$branch")" || fail "'$base' and '$branch' share no history"
-  name="${ticket:-${plan:-$(echo "$branch" | tr '/' '-')}}"
+  ticket="$(branch_ticket_key "$branch")"
+  name="${ticket:-$(echo "$branch" | tr '/' '-')}"
   worktree="$(review_worktree_path "$repo" "$name")"
   artifacts="$(wf_home)/$(basename "$worktree")"
-  [ -n "$output" ] || [ -n "$ticket" ] || output="${plan:-review-$name}-review.$(review_output_extension "$@")"
+  [ -n "$output" ] || [ -n "$ticket" ] || output="review-$name-review.$(review_output_extension "$@")"
   assert_worktree_absent "$worktree" "$repo"
   [ -z "$(git -C "$repo" status --porcelain)" ] || echo "note: uncommitted changes in $repo are not part of the review" >&2
 
