@@ -31,7 +31,7 @@ const createMockContext = (overrides: Partial<RepoConventionsContext> = {}): Rep
   terraform: null,
   folderStructure: [],
   namingPattern: 'kebab-case',
-  nestjsDetected: false,
+  frameworks: [],
   importStyle: 'commonjs',
   keyDependencies: ['jest'],
   errorHandlingPaths: [],
@@ -120,6 +120,57 @@ describe('detectCrossRepoPatterns', () => {
 
       expect(result.patterns).toHaveLength(1);
       expect(result.patterns[0].deltas).toContain('secondary uses esm imports (primary uses commonjs)');
+    });
+  });
+
+  describe('when secondary repo uses different frameworks', () => {
+    it('detects when secondary uses a framework primary lacks', () => {
+      mockDetectRepoConventions.mockClear();
+      const primaryCtx = createMockContext({ frameworks: [] });
+      const secondaryCtx = createMockContext({ frameworks: ['NestJS'] });
+
+      mockDetectRepoConventions.mockReturnValueOnce(primaryCtx).mockReturnValueOnce(secondaryCtx);
+
+      const result = detectCrossRepoPatterns('/primary', ['/repos/secondary']);
+
+      expect(result.patterns).toHaveLength(1);
+      expect(result.patterns[0].deltas).toContain('secondary uses NestJS');
+      expect(mockDetectRepoConventions.mock.calls).toHaveLength(2);
+      expect(mockDetectRepoConventions.mock.calls[0][0]).toBe('/primary');
+      expect(mockDetectRepoConventions.mock.calls[1][0]).toBe('/repos/secondary');
+    });
+
+    it('detects when primary uses a framework secondary lacks', () => {
+      mockDetectRepoConventions.mockClear();
+      const primaryCtx = createMockContext({ frameworks: ['NestJS'] });
+      const secondaryCtx = createMockContext({ frameworks: [] });
+
+      mockDetectRepoConventions.mockReturnValueOnce(primaryCtx).mockReturnValueOnce(secondaryCtx);
+
+      const result = detectCrossRepoPatterns('/primary', ['/repos/secondary']);
+
+      expect(result.patterns).toHaveLength(1);
+      expect(result.patterns[0].deltas).toContain('secondary does not use NestJS (primary does)');
+      expect(mockDetectRepoConventions.mock.calls).toHaveLength(2);
+      expect(mockDetectRepoConventions.mock.calls[0][0]).toBe('/primary');
+      expect(mockDetectRepoConventions.mock.calls[1][0]).toBe('/repos/secondary');
+    });
+
+    it('detects multiple framework differences only for new ones', () => {
+      mockDetectRepoConventions.mockClear();
+      const primaryCtx = createMockContext({ frameworks: ['NestJS'] });
+      const secondaryCtx = createMockContext({ frameworks: ['NestJS', 'Next.js'] });
+
+      mockDetectRepoConventions.mockReturnValueOnce(primaryCtx).mockReturnValueOnce(secondaryCtx);
+
+      const result = detectCrossRepoPatterns('/primary', ['/repos/secondary']);
+
+      expect(result.patterns).toHaveLength(1);
+      expect(result.patterns[0].deltas).toContain('secondary uses Next.js');
+      expect(result.patterns[0].deltas).not.toContain('secondary uses NestJS');
+      expect(mockDetectRepoConventions.mock.calls).toHaveLength(2);
+      expect(mockDetectRepoConventions.mock.calls[0][0]).toBe('/primary');
+      expect(mockDetectRepoConventions.mock.calls[1][0]).toBe('/repos/secondary');
     });
   });
 

@@ -403,7 +403,7 @@ describe('IssueGenerateCommand', () => {
           terraform: null,
           folderStructure: ['agents', 'commands'],
           namingPattern: 'kebab-case',
-          nestjsDetected: true,
+          frameworks: ['NestJS'],
           importStyle: 'commonjs',
           keyDependencies: ['@nestjs/core'],
           errorHandlingPaths: [],

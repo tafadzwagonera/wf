@@ -591,7 +591,7 @@ describe('AiService', () => {
       await service.generatePlan('fix', '# PROJ-456', {
         affectedRepositories: ['repo-a'],
         conventions: {
-          language: 'typescript', namingPattern: 'kebab-case', importStyle: 'esm',
+          language: 'typescript', namingPattern: 'kebab-case', frameworks: [], importStyle: 'esm',
           folderStructure: [], keyDependencies: [], errorHandlingPaths: [], gitHooks: [],
           packageManager: 'pnpm',
         } as any,

@@ -19,7 +19,7 @@ export const workspaceKindSchema = z.enum(['pnpm', 'yarn', 'npm', 'bun', 'lerna'
 export const siblingProjectSchema = z.object({ dir: z.string(), ecosystem: ecosystemSchema });
 
 export const nodeFrameworkSchema = z.enum(['jest', 'vitest', 'mocha', 'tap', 'ava']);
-
+export const jsFrameworkSchema = z.enum(['NestJS', 'Next.js', 'Nuxt', 'Angular', 'SvelteKit', 'Remix']);
 export const diSetupPatternSchema = z.enum(['testing-module', 'factory-function']).nullable();
 
 export const nodeInfraSchema = z.object({
@@ -141,7 +141,7 @@ export const repoConventionsContextSchema = z.object({
     .nullable(),
   folderStructure: z.array(z.string()),
   namingPattern: z.enum(['camelCase', 'kebab-case', 'PascalCase', 'mixed']),
-  nestjsDetected: z.boolean(),
+  frameworks: z.array(jsFrameworkSchema).default([]),
   importStyle: z.enum(['commonjs', 'esm', 'unknown']),
   keyDependencies: z.array(z.string()),
   errorHandlingPaths: z.array(z.string()),
@@ -239,6 +239,7 @@ export type EcosystemInfra = z.infer<typeof ecosystemInfraSchema>;
 export type GitHooksContext = z.infer<typeof gitHooksContextSchema>;
 export type GoInfra = z.infer<typeof goInfraSchema>;
 export type NodeFramework = z.infer<typeof nodeFrameworkSchema>;
+export type JsFramework = z.infer<typeof jsFrameworkSchema>;
 export type NodeInfra = z.infer<typeof nodeInfraSchema>;
 export type PlanCorrelationMatch = z.infer<typeof planCorrelationMatchSchema>;
 export type PlanCorrelationResult = z.infer<typeof planCorrelationResultSchema>;

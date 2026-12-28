@@ -1174,6 +1174,7 @@ describe('StageAgentService', () => {
       conventions: {
         language: 'typescript',
         namingPattern: 'kebab-case',
+        frameworks: [],
         importStyle: 'esm',
         folderStructure: [],
         keyDependencies: [],
@@ -1221,6 +1222,7 @@ describe('StageAgentService', () => {
       conventions: {
         language: 'typescript',
         namingPattern: 'kebab-case',
+        frameworks: [],
         importStyle: 'esm',
         folderStructure: [],
         keyDependencies: ['nuxt-ui'],
@@ -1251,6 +1253,7 @@ describe('StageAgentService', () => {
       conventions: {
         language: 'typescript',
         namingPattern: 'kebab-case',
+        frameworks: [],
         importStyle: 'esm',
         folderStructure: [],
         keyDependencies: ['nuxt-ui'],
@@ -8779,7 +8782,7 @@ describe('StageAgentService', () => {
         action: 'fix',
         issueContent: 'Fix a backend timeout',
         conventions: {
-          language: 'typescript', namingPattern: 'kebab-case', importStyle: 'esm',
+          language: 'typescript', namingPattern: 'kebab-case', frameworks: [], importStyle: 'esm',
           folderStructure: [], keyDependencies: [], errorHandlingPaths: [], gitHooks: [],
           packageManager: 'npm',
         } as any,
@@ -8810,7 +8813,7 @@ describe('StageAgentService', () => {
         action: 'fix',
         issueContent: 'Fix a backend timeout',
         conventions: {
-          language: 'typescript', namingPattern: 'kebab-case', importStyle: 'esm',
+          language: 'typescript', namingPattern: 'kebab-case', frameworks: [], importStyle: 'esm',
           folderStructure: [], keyDependencies: [], errorHandlingPaths: [], gitHooks: [],
           packageManager: 'yarn',
         } as any,

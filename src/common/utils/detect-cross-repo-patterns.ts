@@ -84,8 +84,21 @@ const collectGitHooksDeltas = (
   return [`${repoName} uses ${secondaryTools.join(', ')} git hooks (primary uses ${primaryTools.join(', ')})`];
 };
 
+const collectFrameworkDeltas = (
+  repoName: string,
+  primary: RepoConventionsContext,
+  secondary: RepoConventionsContext,
+): string[] => [
+  ...secondary.frameworks
+    .filter(f => !primary.frameworks.includes(f))
+    .map(f => `${repoName} uses ${f}`),
+  ...primary.frameworks
+    .filter(f => !secondary.frameworks.includes(f))
+    .map(f => `${repoName} does not use ${f} (primary does)`),
+];
+
 /**
- * Collect structure-related deltas: error utilities, naming, NestJS.
+ * Collect structure-related deltas: error utilities, naming, frameworks.
  *
  * @param repoName - Human-readable name for the secondary repo
  * @param primary - Conventions context for the primary repo
@@ -102,8 +115,7 @@ const collectStructureDeltas = (
     if (!primary.errorHandlingPaths.includes(errorPath)) deltas.push(`${repoName} has error utility at ${errorPath}`);
   }
   if (secondary.namingPattern !== primary.namingPattern) deltas.push(`${repoName} uses ${secondary.namingPattern} naming (primary uses ${primary.namingPattern})`);
-  if (secondary.nestjsDetected && !primary.nestjsDetected) deltas.push(`${repoName} uses NestJS`);
-  if (!secondary.nestjsDetected && primary.nestjsDetected) deltas.push(`${repoName} does not use NestJS (primary does)`);
+  deltas.push(...collectFrameworkDeltas(repoName, primary, secondary));
   return deltas;
 };
 

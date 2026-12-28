@@ -60,7 +60,7 @@ const createMockEmptyContext = (): RepoConventionsContext => ({
   terraform: null,
   folderStructure: [],
   namingPattern: 'mixed',
-  nestjsDetected: false,
+  frameworks: [],
   importStyle: 'unknown',
   keyDependencies: [],
   errorHandlingPaths: [],
@@ -146,7 +146,7 @@ describe('detectRepoConventions', () => {
       expect(result.typescript?.module).toBe('commonjs');
       expect(result.typescript?.target).toBe('ES2021');
       expect(result.folderStructure).toEqual(['agents', 'commands']);
-      expect(result.nestjsDetected).toBe(true);
+      expect(result.frameworks).toEqual(['NestJS']);
       expect(result.importStyle).toBe('commonjs');
       expect(result.keyDependencies).toContain('@nestjs/core');
       expect(result.keyDependencies).toContain('jest');
@@ -166,7 +166,7 @@ describe('detectRepoConventions', () => {
       expect(result.folderStructure).toEqual([]);
       expect(result.keyDependencies).toEqual([]);
       expect(result.errorHandlingPaths).toEqual([]);
-      expect(result.nestjsDetected).toBe(false);
+      expect(result.frameworks).toEqual([]);
     });
 
     it('never throws even when readFileSync throws', () => {
@@ -381,31 +381,42 @@ describe('detectRepoConventions', () => {
     });
   });
 
-  describe('NestJS detection', () => {
-    it('sets nestjsDetected to true when @nestjs/core is in dependencies', () => {
-      mockExistsSync.mockImplementation((p: fs.PathLike) => String(p) === path.join(REPO_DIR, 'package.json'));
-      mockReadFileSync.mockReturnValue(
-        createMockPackageJson({
-          dependencies: { '@nestjs/core': '^10.0.0' },
-          devDependencies: {},
-        })
-      );
-
-      const result = detectRepoConventions(REPO_DIR);
-      expect(result.nestjsDetected).toBe(true);
-    });
-
-    it('sets nestjsDetected to false when @nestjs/core is absent', () => {
+  describe('framework detection', () => {
+    it.each([
+      ['@nestjs/core', ['NestJS']],
+      ['next', ['Next.js']],
+      ['nuxt', ['Nuxt']],
+      ['@angular/core', ['Angular']],
+      ['@sveltejs/kit', ['SvelteKit']],
+      ['@remix-run/react', ['Remix']],
+      ['react', []],
+      ['vue', []],
+      ['express', []],
+      ['fastify', []],
+    ])('detects %s framework dependency as %s', (dependency, expected) => {
       mockExistsSync.mockImplementation((p: fs.PathLike) => String(p) === path.join(REPO_DIR, 'package.json'));
       mockReadFileSync.mockReturnValue(
         JSON.stringify({
-          dependencies: { express: '^4.0.0' },
+          dependencies: { [dependency]: '^10.0.0' },
           devDependencies: {},
         })
       );
 
       const result = detectRepoConventions(REPO_DIR);
-      expect(result.nestjsDetected).toBe(false);
+      expect(result.frameworks).toEqual(expected);
+    });
+
+    it('detects multiple frameworks in table order', () => {
+      mockExistsSync.mockImplementation((p: fs.PathLike) => String(p) === path.join(REPO_DIR, 'package.json'));
+      mockReadFileSync.mockReturnValue(
+        JSON.stringify({
+          dependencies: { next: '^10.0.0', '@nestjs/core': '^10.0.0' },
+          devDependencies: {},
+        })
+      );
+
+      const result = detectRepoConventions(REPO_DIR);
+      expect(result.frameworks).toEqual(['NestJS', 'Next.js']);
     });
   });
 
@@ -697,7 +708,7 @@ describe('formatRepoConventionsPromptSection', () => {
         terraform: null,
         folderStructure: ['agents', 'commands', 'integrations', 'shared'],
         namingPattern: 'kebab-case',
-        nestjsDetected: true,
+        frameworks: ['NestJS'],
         importStyle: 'commonjs',
         keyDependencies: ['@nestjs/core', 'jest'],
         errorHandlingPaths: ['src/common/utils/errors.ts'],
@@ -815,7 +826,7 @@ describe('formatRepoConventionsPromptSection', () => {
     it('omits linter section when linter is null', () => {
       const ctx: RepoConventionsContext = {
         ...createMockEmptyContext(),
-        nestjsDetected: true,
+        frameworks: ['NestJS'],
       };
 
       const result = formatRepoConventionsPromptSection(ctx, 'test-repo');
@@ -852,7 +863,7 @@ describe('formatRepoConventionsPromptSection', () => {
     it('omits git hooks section when gitHooks is empty', () => {
       const ctx: RepoConventionsContext = {
         ...createMockEmptyContext(),
-        nestjsDetected: true,
+        frameworks: ['NestJS'],
         gitHooks: [],
       };
 
@@ -1171,6 +1182,47 @@ describe('detectRepoConventions — designSystem.interactionPatterns', () => {
   });
 });
 
+describe('formatRepoConventionsPromptSection — framework output', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('outputs multiple frameworks when present', () => {
+    const ctx = createMockEmptyContext();
+    ctx.frameworks = ['NestJS', 'Next.js'];
+    const output = formatRepoConventionsPromptSection(ctx, 'my-repo');
+    expect(output).toContain('- Framework: NestJS, Next.js');
+  });
+
+  it('omits Framework line when frameworks array is empty', () => {
+    const ctx = createMockEmptyContext();
+    ctx.frameworks = [];
+    const output = formatRepoConventionsPromptSection(ctx, 'my-repo');
+    expect(output).not.toContain('Framework:');
+  });
+
+  it('outputs single framework when only one is present', () => {
+    const ctx = createMockEmptyContext();
+    ctx.frameworks = ['NestJS'];
+    const output = formatRepoConventionsPromptSection(ctx, 'my-repo');
+    const lines = output.split('\n');
+    expect(lines).toContain('- Framework: NestJS');
+  });
+});
+
+describe('hasMeaningfulConventionsData — framework consideration', () => {
+  it('returns true when frameworks array has content', () => {
+    const ctx = createMockEmptyContext();
+    ctx.frameworks = ['Angular'];
+    expect(hasMeaningfulConventionsData(ctx)).toBe(true);
+  });
+
+  it('returns false when only frameworks is empty and other fields are not set', () => {
+    const ctx = createMockEmptyContext();
+    expect(hasMeaningfulConventionsData(ctx)).toBe(false);
+  });
+});
+
 describe('formatRepoConventionsPromptSection — includeDesignSystem gate', () => {
   afterEach(() => {
     jest.restoreAllMocks();
@@ -1186,7 +1238,7 @@ describe('formatRepoConventionsPromptSection — includeDesignSystem gate', () =
     terraform: null,
     folderStructure: [],
     namingPattern: 'kebab-case',
-    nestjsDetected: false,
+    frameworks: [],
     importStyle: 'esm',
     keyDependencies: ['nuxt-ui'],
     errorHandlingPaths: [],
@@ -1392,7 +1444,7 @@ describe('detectRepoConventions — designSystem.classConventions', () => {
     const minimalCtx = {
       ...ctx,
       linter: null, formatter: null, typescript: null, go: null, python: null, terraform: null,
-      folderStructure: [], nestjsDetected: false, keyDependencies: [], errorHandlingPaths: [],
+      folderStructure: [], frameworks: [], keyDependencies: [], errorHandlingPaths: [],
       gitHooks: [],
       designSystem: {
         ...(ctx.designSystem ?? {}),

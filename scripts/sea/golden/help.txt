@@ -495,45 +495,45 @@ Commands:
                          found, the command will attempt to fetch it from the
                          primary tracker. Use --force to fetch and recreate
                          artifacts. Repo-scoped planning inspects prior plan
-                         artifacts anywhere under ~/.wf/<repo>/**/* and
-                         correlates them by keyword similarity so planning
-                         prompts can reuse earlier implementation context.
-                         Planning prompts include detected repository test
-                         conventions and ecosystem-specific verification
-                         guidance so generated steps match local test patterns
-                         and only reference allowed command forms. Node
-                         verification commands use the detected package manager:
-                         npm uses `npm run <script> -- <args>`, yarn uses `yarn
-                         <script> <args>`, pnpm uses `pnpm run <script> <args>`,
-                         bun uses `bun run <script> <args>`, and deno uses `deno
-                         task <script> <args>`; the same syntax is used by
-                         validation and retry guidance. When a design system is
-                         detected, observed element class conventions (e.g.
-                         h1–h6 heading classes, grid-gap token choices,
-                         responsive grid-cols breakpoint tiers mined from real
-                         .vue/.tsx files) are included in the plan prompt; the
-                         design-system block is omitted for non-UI tickets so
-                         the prompt stays focused. Existing components and
-                         composables whose names share significant vocabulary
-                         with the ticket are surfaced in the plan prompt as
-                         reuse candidates so the planner can reference them
-                         before creating new files; repos that place UI files
-                         outside `app/components` or `app/composables` receive
-                         no candidates. Generated plans are semantically
-                         validated before they are saved: wf retries once with
-                         explicit repair feedback when a draft omits rename
-                         targets, uses a non-allowlisted verification command,
-                         or contradicts detected test conventions. wf also
-                         retries once when a draft dispatches fewer
-                         `wf-investigator` sub-agents than its risks need: the
-                         retry asks the planner to dispatch the cheap read-only
-                         `wf-investigator` sub-agent for their evidence, one per
-                         high-severity risk, one shared by the medium-severity
-                         risks and one for all the low-severity risks
-                         (observable on the Claude CLI, Claude Agent SDK, OpenAI
-                         Agent SDK and Codex CLI backends). The first plan
-                         attempt is already told this per-band count, so the
-                         retry is only a fallback. When the first attempt
+                         artifacts anywhere under ~/.wf/<repo>/**/* (from a git
+                         worktree, also ~/.wf/<source-repo>/**/*) and correlates
+                         them by keyword similarity so planning prompts can
+                         reuse earlier implementation context. Planning prompts
+                         include detected repository test conventions and
+                         ecosystem-specific verification guidance so generated
+                         steps match local test patterns and only reference
+                         allowed command forms. Node verification commands use
+                         the detected package manager: npm uses `npm run
+                         <script> -- <args>`, yarn uses `yarn <script> <args>`,
+                         pnpm uses `pnpm run <script> <args>`, bun uses `bun run
+                         <script> <args>`, and deno uses `deno task <script>
+                         <args>`; the same syntax is used by validation and
+                         retry guidance. When a design system is detected,
+                         observed element class conventions (e.g. h1–h6 heading
+                         classes, grid-gap token choices, responsive grid-cols
+                         breakpoint tiers mined from real .vue/.tsx files) are
+                         included in the plan prompt; the design-system block is
+                         omitted for non-UI tickets so the prompt stays focused.
+                         Existing components and composables whose names share
+                         significant vocabulary with the ticket are surfaced in
+                         the plan prompt as reuse candidates so the planner can
+                         reference them before creating new files; repos that
+                         place UI files outside `app/components` or
+                         `app/composables` receive no candidates. Generated
+                         plans are semantically validated before they are saved:
+                         wf retries once with explicit repair feedback when a
+                         draft omits rename targets, uses a non-allowlisted
+                         verification command, or contradicts detected test
+                         conventions. wf also retries once when a draft
+                         dispatches fewer `wf-investigator` sub-agents than its
+                         risks need: the retry asks the planner to dispatch the
+                         cheap read-only `wf-investigator` sub-agent for their
+                         evidence, one per high-severity risk, one shared by the
+                         medium-severity risks and one for all the low-severity
+                         risks (observable on the Claude CLI, Claude Agent SDK,
+                         OpenAI Agent SDK and Codex CLI backends). The first
+                         plan attempt is already told this per-band count, so
+                         the retry is only a fallback. When the first attempt
                          reports a provider session, the retry continues that
                          session instead of starting over, so it keeps what the
                          first attempt already read and does not resend the
@@ -616,29 +616,36 @@ Commands:
                          is never served to subsequent repositories in the same
                          run; standalone `issue:review` never adds the suffix,
                          and mono-repo runs stay unscoped so the artifact shares
-                         its stem with the commit-description sidecar. The
-                         review rubric includes Accessibility (roles, focus
-                         states, screen-reader operability), Scope & necessity
-                         (replaces the former separate Scope and Necessity
-                         criteria), and Pattern grounding (checks flagged
-                         patterns against actual codebase conventions before
-                         raising an issue) among its default criteria. Approval
-                         requires no model veto (the reason is recorded in
-                         `approvalReason`) and no non-documentation warning or
-                         error with `risk` of 0.2 or above (a missing risk
+                         its stem with the commit-description sidecar. Local
+                         reviews are saved to the anchor repo artifact directory
+                         only with `--save [custom-plan-stem]`; PR URL reviews
+                         are always saved and cached like ticket reviews, under
+                         the ticket key the platform API reports in the PR title
+                         or source branch (or `pr-<number>` when none is found),
+                         so `--save` is a no-op there; `-o/--output` writes an
+                         extra copy. The review rubric includes Accessibility
+                         (roles, focus states, screen-reader operability), Scope
+                         & necessity (replaces the former separate Scope and
+                         Necessity criteria), and Pattern grounding (checks
+                         flagged patterns against actual codebase conventions
+                         before raising an issue) among its default criteria.
+                         Approval requires no model veto (the reason is recorded
+                         in `approvalReason`) and no non-documentation warning
+                         or error with `risk` of 0.2 or above (a missing risk
                          counts as 1, and unverified issues still count);
                          risk-adjusted severity is shown inline but does not
                          decide the verdict. Reviews are enriched with detected
                          repo conventions (linter, formatter, language,
-                         TypeScript config) and structured verification results;
-                         for eligible PR and single-repository reviews, lint,
-                         typecheck, and test run live in an invocation-scoped
-                         disposable git worktree after the exact reviewed diff
-                         is applied, leaving the target repository untouched.
-                         Verification records passed, failed, or not-run status
-                         and are persisted beside the review in Markdown, JSON,
-                         and YAML output. Use `--skip-verification` to bypass
-                         it. Blank or blocked AI review responses fail fast with
+                         TypeScript config, framework) and structured
+                         verification results; for eligible PR and
+                         single-repository reviews, lint, typecheck, and test
+                         run live in an invocation-scoped disposable git
+                         worktree after the exact reviewed diff is applied,
+                         leaving the target repository untouched. Verification
+                         records passed, failed, or not-run status and are
+                         persisted beside the review in Markdown, JSON, and YAML
+                         output. Use `--skip-verification` to bypass it. Blank
+                         or blocked AI review responses fail fast with
                          provider-aware diagnostics instead of generic parse
                          errors; Codex CLI schema/configuration rejections
                          preserve the provider detail and are not reported as

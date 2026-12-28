@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import * as YAML from 'yaml';
 import type {
   GitHooksContext,
+  JsFramework,
   PackageManager as SchemaPackageManager,
   PackageManagerSource,
   RepoLanguage,
@@ -1029,6 +1030,15 @@ const detectSimpleGitHooks = (repoDir: string, gitHooks: GitHooksContext[]): Git
   return gitHooks;
 };
 
+const frameworkByDependency: ReadonlyArray<{ dependency: string; name: JsFramework }> = [
+  { dependency: '@nestjs/core', name: 'NestJS' },
+  { dependency: 'next', name: 'Next.js' },
+  { dependency: 'nuxt', name: 'Nuxt' },
+  { dependency: '@angular/core', name: 'Angular' },
+  { dependency: '@sveltejs/kit', name: 'SvelteKit' },
+  { dependency: '@remix-run/react', name: 'Remix' },
+];
+
 /**
  * Assemble the full RepoConventionsContext from pre-computed inputs.
  *
@@ -1039,12 +1049,12 @@ const detectSimpleGitHooks = (repoDir: string, gitHooks: GitHooksContext[]): Git
 const assembleStructuralConventions = (
   inputs: ConventionsInputs,
   langContexts: ReturnType<typeof detectLanguageContexts>
-): Pick<RepoConventionsContext, 'folderStructure' | 'namingPattern' | 'nestjsDetected' | 'importStyle'> => {
+): Pick<RepoConventionsContext, 'folderStructure' | 'namingPattern' | 'frameworks' | 'importStyle'> => {
   const { repoDir, language, sourceRoots, allDeps, pkgType } = inputs;
   return {
     folderStructure: detectFolderStructure(repoDir, language, sourceRoots),
     namingPattern: detectNamingPattern(sourceRoots, repoDir),
-    nestjsDetected: '@nestjs/core' in allDeps,
+    frameworks: frameworkByDependency.filter(({ dependency }) => dependency in allDeps).map(({ name }) => name),
     importStyle: detectImportStyle(langContexts.typescript, pkgType),
   };
 };
@@ -1549,7 +1559,7 @@ const hasToolingContext = (ctx: RepoConventionsContext): boolean =>
 export const hasMeaningfulConventionsData = (ctx: RepoConventionsContext): boolean =>
   hasToolingContext(ctx)
   || ctx.folderStructure.length > 0
-  || ctx.nestjsDetected
+  || ctx.frameworks.length > 0
   || ctx.keyDependencies.length > 0
   || ctx.errorHandlingPaths.length > 0
   || (ctx.designSystem?.componentLibrary !== null && ctx.designSystem?.componentLibrary !== undefined)
@@ -1703,7 +1713,7 @@ const appendToolingLines = (ctx: RepoConventionsContext, lines: string[]): void 
 const appendStructureLines = (ctx: RepoConventionsContext, lines: string[]): void => {
   if (ctx.folderStructure.length > 0) lines.push(`- Folder structure: ${ctx.folderStructure.join(', ')}`);
   lines.push(`- Naming: ${ctx.namingPattern}`);
-  if (ctx.nestjsDetected) lines.push('- Framework: NestJS');
+  if (ctx.frameworks.length > 0) lines.push(`- Framework: ${ctx.frameworks.join(', ')}`);
   if (ctx.language === 'typescript' || ctx.language === 'javascript') lines.push(`- Import style: ${ctx.importStyle}`);
   if (ctx.keyDependencies.length > 0) lines.push(`- Key deps: ${ctx.keyDependencies.join(', ')}`);
   if (ctx.errorHandlingPaths.length > 0) lines.push(`- Error utilities: ${ctx.errorHandlingPaths.join(', ')}`);
