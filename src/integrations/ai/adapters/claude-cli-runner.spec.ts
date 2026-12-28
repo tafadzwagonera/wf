@@ -19,6 +19,10 @@ jest.mock('child_process', () => ({
   spawn: jest.fn(),
 }));
 
+jest.mock('../../../common/utils/live-child-registry', () => ({ trackLiveChild: jest.fn() }));
+
+const { trackLiveChild: mockTrackLiveChild }: { trackLiveChild: jest.Mock }
+  = jest.requireMock('../../../common/utils/live-child-registry');
 const mockExecSync = execSync as jest.MockedFunction<typeof execSync>;
 const mockSpawn = spawn as jest.MockedFunction<typeof spawn>;
 
@@ -542,6 +546,19 @@ describe('claude-cli-runner', () => {
         expect.any(Array),
         expect.objectContaining({ detached: true })
       );
+    });
+
+    it('registers the spawned child so it is killed when wf exits', async () => {
+      const child = createMockChildProcess();
+      mockSpawn.mockReturnValue(child as any);
+
+      const gen = spawnCli(['-p'], '/repo', 'test', undefined, 5000);
+      child.stdout.push(null);
+      for await (const _msg of gen) {
+        // drain
+      }
+
+      expect(mockTrackLiveChild.mock.calls).toContainEqual([child]);
     });
 
     it('marks the child env as a wf-managed session so interactive-only hooks can skip', async () => {

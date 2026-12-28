@@ -1,7 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as os from 'node:os';
-import { getEnforcedFailures, partitionFailures, advanceVerificationStall, countFailureUnits, resolveSkippedSteps, printVerificationReport, checkVerificationStall, STALL_THRESHOLD, buildVerificationFixPrompt, detectVerificationStatus, runProgrammaticVerification, killLiveVerificationRunsSync } from './verification-report';
+import { getEnforcedFailures, partitionFailures, advanceVerificationStall, countFailureUnits, resolveSkippedSteps, printVerificationReport, checkVerificationStall, STALL_THRESHOLD, buildVerificationFixPrompt, detectVerificationStatus, runProgrammaticVerification } from './verification-report';
+import { killLiveChildrenSync } from '../../../common/utils/live-child-registry';
 import type { VerificationOutcome, VerificationScript } from '../../../common/types/agent.schema';
 import type { CliPresenter } from '../../../common/presentation/cli-presenter.service';
 import { signalProcessTree } from '../../../common/utils/signal-process-tree';
@@ -440,9 +441,9 @@ describe('runProgrammaticVerification', () => {
     await flush();
     const child = children.get('terraform plan') as ChildProcess;
 
-    expect(process.listeners('exit')).toContainEqual(expect.any(Function));
+    expect(process.listeners('exit')).toContain(killLiveChildrenSync);
 
-    killLiveVerificationRunsSync();
+    killLiveChildrenSync();
 
     expect(mockSignalProcessTree.mock.calls).toContainEqual([child, 'SIGKILL']);
 
@@ -450,8 +451,20 @@ describe('runProgrammaticVerification', () => {
     await result;
 
     mockSignalProcessTree.mockClear();
-    killLiveVerificationRunsSync();
+    killLiveChildrenSync();
     expect(mockSignalProcessTree).not.toHaveBeenCalled();
+  });
+
+  it('stops tracking a verification child once it closes', async () => {
+    const result = runProgrammaticVerification([createMockScript({ command: 'terraform plan' })], '/repo');
+    await flush();
+
+    closeCommand('terraform plan', 0);
+    await result;
+    mockSignalProcessTree.mockClear();
+    killLiveChildrenSync();
+
+    expect(mockSignalProcessTree.mock.calls).toEqual([]);
   });
 
   it('skips binary probe and runs real command for ambiguous leading token', async () => {

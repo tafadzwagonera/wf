@@ -7,6 +7,7 @@ import { resolveConfigCwd } from './bootstrap/resolve-config-cwd';
 import { isHelpInvocation } from './bootstrap/is-help-invocation';
 import { getHelpText } from './bootstrap/help-output';
 import { lazyModuleKey, requireLazyModule } from './bootstrap/lazy-module';
+import { registerTerminationHandlers } from './bootstrap/termination-handlers';
 
 const moduleRequire = createRequire(__filename);
 
@@ -36,13 +37,13 @@ const applyAnchorArgv = async (argv: string[]): Promise<string[]> => {
  */
 export async function bootstrap(): Promise<void> {
   const argv = process.argv.slice(2);
-  const shouldSkipConfigBootstrap = isHelpInvocation(argv);
 
-  if (shouldSkipConfigBootstrap) {
+  if (isHelpInvocation(argv)) {
     console.log(getHelpText(argv));
     return;
   }
 
+  registerTerminationHandlers();
   const { initializeWfConfig } = requireLazyModule(lazyModuleKey.wfConfigLoader, () => moduleRequire('./config/wf-config-loader'));
   const anchorArgv = await applyAnchorArgv(argv);
   await initializeWfConfig(resolveConfigCwd(anchorArgv));

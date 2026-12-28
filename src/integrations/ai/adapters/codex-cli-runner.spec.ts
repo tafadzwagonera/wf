@@ -18,6 +18,10 @@ jest.mock('../../../common/logger/log-file-writer', () => ({
   appendToLogFile: jest.fn(),
 }));
 
+jest.mock('../../../common/utils/live-child-registry', () => ({ trackLiveChild: jest.fn() }));
+
+const { trackLiveChild: mockTrackLiveChild }: { trackLiveChild: jest.Mock }
+  = jest.requireMock('../../../common/utils/live-child-registry');
 const { appendToLogFile: mockAppendToLogFile }: { appendToLogFile: jest.Mock }
   = jest.requireMock('../../../common/logger/log-file-writer');
 const mockExecSync = execSync as jest.MockedFunction<typeof execSync>;
@@ -26,8 +30,10 @@ const mockSpawn = spawn as jest.MockedFunction<typeof spawn>;
 const createMockCodexProcess = () => {
   const stdout = new Readable({ read() {} });
   const stderr = new Readable({ read() {} });
+  const stdinChunks: string[] = [];
   const stdin = new Writable({
-    write(_chunk, _enc, cb) {
+    write(chunk, _enc, cb) {
+      stdinChunks.push(chunk.toString());
       cb();
     },
   });
@@ -35,6 +41,7 @@ const createMockCodexProcess = () => {
     stdout,
     stderr,
     stdin,
+    stdinChunks,
     pid: 5678,
     killed: false,
     kill: jest.fn(function (this: { killed: boolean }) {
@@ -354,6 +361,49 @@ describe('codex-cli-runner', () => {
         expect.any(Array),
         expect.objectContaining({ detached: true })
       );
+    });
+
+    it('registers the spawned child so it is killed when wf exits', async () => {
+      const child = createMockCodexProcess();
+      mockSpawn.mockReturnValue(child as never);
+
+      const gen = spawnCodex(['exec'], '/repo', 'test');
+      child.stdout.push(null);
+      for await (const _msg of gen) {
+        // drain
+      }
+
+      expect(mockTrackLiveChild.mock.calls).toContainEqual([child]);
+    });
+
+    it('writes the prompt to stdin and ends it', async () => {
+      const child = createMockCodexProcess();
+      mockSpawn.mockReturnValue(child as never);
+
+      const gen = spawnCodex(['exec'], '/repo', 'test prompt');
+      child.stdout.push(null);
+      for await (const _msg of gen) {
+        // drain
+      }
+
+      expect(mockSpawn.mock.calls).toHaveLength(1);
+      expect(child.stdinChunks).toEqual(['test prompt']);
+      expect(child.stdin.writableEnded).toBe(true);
+    });
+
+    it('leaves stdin untouched when there is no prompt', async () => {
+      const child = createMockCodexProcess();
+      mockSpawn.mockReturnValue(child as never);
+
+      const gen = spawnCodex(['exec'], '/repo', '');
+      child.stdout.push(null);
+      for await (const _msg of gen) {
+        // drain
+      }
+
+      expect(mockSpawn.mock.calls).toHaveLength(1);
+      expect(child.stdinChunks).toEqual([]);
+      expect(child.stdin.writableEnded).toBe(false);
     });
 
     it('marks the child env as a wf-managed session so interactive-only hooks can skip', async () => {

@@ -8,6 +8,7 @@ import { extractRuntimeAsset, isSeaRuntime } from '../../../common/utils/runtime
 import { formatUiDesignScreenshotPathsPromptSection } from '../prompt-fragments';
 import type { UiDesignScreenshot } from '../../../common/types/ui-design-screenshot';
 import { AiProviderError, ConfigurationError, ExecutionError } from '../../../common/utils/errors';
+import { trackLiveChild } from '../../../common/utils/live-child-registry';
 import { signalProcessTree } from '../../../common/utils/signal-process-tree';
 import { registerSigintHandler } from '../../../common/utils/sigint-registry';
 import { type BoundedStderr, createBoundedStderr } from '../../../common/utils/bounded-stderr';
@@ -348,6 +349,7 @@ const spawnChild = (params: SpawnChildParams): { child: ChildProcessWithoutNullS
     stdio: ['pipe', 'pipe', 'pipe'],
     detached: true,
   });
+  trackLiveChild(child);
   attachExitListeners(child, exitRecord, params);
   return { child, exitRecord };
 };

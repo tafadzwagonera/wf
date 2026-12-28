@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { CliPresenter } from '../../../common/presentation/cli-presenter.service';
@@ -6,6 +6,7 @@ import { colors } from '../../../common/presentation/theme';
 import { needleSearchReminder } from '../prompt-fragments';
 import { buildSkillReminder } from '../../../skills/skill-content';
 import { appendToLogFile } from '../../../common/logger/log-file-writer';
+import { trackLiveChild } from '../../../common/utils/live-child-registry';
 import { signalProcessTree } from '../../../common/utils/signal-process-tree';
 import { registerSigintHandler } from '../../../common/utils/sigint-registry';
 import type { VerificationOutcome, VerificationScript } from '../../../common/types/agent.schema';
@@ -49,20 +50,6 @@ const CD_PREFIX_PATTERN = /^cd\s+('[^']+'|"[^"]+"|\S+)\s*&&\s*(.+)$/;
 const LEADING_BINARY_PATTERN = /^([\w./-]+)(?:\s|$)/;
 
 type BinaryProbe = { status: 'found' } | { status: 'missing' } | { status: 'error'; message: string };
-
-const liveRuns = new Set<ChildProcess>();
-
-/**
- * Runs on 'exit', so a forced exit still stops the detached process groups.
- */
-export const killLiveVerificationRunsSync = (): void => {
-  for (const child of liveRuns) {
-    signalProcessTree(child, 'SIGKILL');
-  }
-  liveRuns.clear();
-};
-
-process.on('exit', killLiveVerificationRunsSync);
 
 const extractLeadingBinary = (command: string, repoDir: string): { binary: string; cwd: string } | null => {
   const trimmed = command.trim();
@@ -141,7 +128,7 @@ class ScriptRun {
     this.timeoutMs = timeoutMs;
     this.pattern = script.earlyExitPattern ? new RegExp(script.earlyExitPattern) : undefined;
     this.child = spawn(script.command, { cwd: repoDir, shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    liveRuns.add(this.child);
+    trackLiveChild(this.child);
   }
 
   run(): Promise<VerificationOutcome> {
@@ -205,7 +192,6 @@ class ScriptRun {
     if (this.timeout) clearTimeout(this.timeout);
     if (this.killGrace) clearTimeout(this.killGrace);
     this.disposeSigint?.();
-    liveRuns.delete(this.child);
     const outcome = { id: this.script.id, command: this.script.command, policy: this.script.policy, status };
     resolve(diagnostic === undefined ? outcome : { ...outcome, output: `${diagnostic}\n${this.output}`.slice(0, 4000) });
   }

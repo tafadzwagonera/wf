@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline';
 import { AiProviderError, ConfigurationError } from '../../../common/utils/errors';
 import { buildGitShimEnvOverrides } from '../../../common/utils/git-shim-path';
 import { stripProviderAuthEnv } from '../../../common/utils/strip-provider-auth-env';
+import { trackLiveChild } from '../../../common/utils/live-child-registry';
 import { signalProcessTree } from '../../../common/utils/signal-process-tree';
 import { registerSigintHandler } from '../../../common/utils/sigint-registry';
 import { type BoundedStderr, createBoundedStderr } from '../../../common/utils/bounded-stderr';
@@ -225,6 +226,12 @@ const makeObserveMessage = (
   resetInactivity();
 };
 
+const writePrompt = (child: ChildProcessWithoutNullStreams, prompt?: string): void => {
+  if (!prompt) return;
+  child.stdin.write(prompt);
+  child.stdin.end();
+};
+
 const spawnCodexProcess = (args: string[], cwd: string,
   env?: Record<string, string>, prompt?: string): ChildProcessWithoutNullStreams => {
   const mergedEnv = { ...process.env, ...env };
@@ -234,10 +241,8 @@ const spawnCodexProcess = (args: string[], cwd: string,
     stdio: ['pipe', 'pipe', 'pipe'],
     detached: true,
   });
-  if (prompt) {
-    child.stdin.write(prompt);
-    child.stdin.end();
-  }
+  trackLiveChild(child);
+  writePrompt(child, prompt);
   return child;
 };
 
