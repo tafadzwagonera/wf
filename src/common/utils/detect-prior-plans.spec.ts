@@ -733,6 +733,22 @@ describe('formatPlanCorrelationPromptSection', () => {
     expect(output).toContain('Plan 5');
     expect(output).not.toContain('Plan 6');
   });
+
+  it('ends an over-long section with an ellipsis within the character cap', () => {
+    const match = {
+      summary: 'Plan',
+      filename: 'plan.json',
+      action: 'fix' as const,
+      overlapScore: 0.5,
+      sharedKeywords: ['k'],
+      matchSource: 'keyword' as const,
+      sourceSnippets: [{ filePath: 'src/a.ts', content: 'y'.repeat(6000) }],
+    };
+
+    const output = formatPlanCorrelationPromptSection({ matches: [match], repoName: 'test' });
+    expect(output).toHaveLength(5000);
+    expect(output.endsWith('…')).toBe(true);
+  });
 });
 
 describe('formatPriorPlansPromptSection', () => {
@@ -742,6 +758,29 @@ describe('formatPriorPlansPromptSection', () => {
 
   it('returns an empty string when no plans are present', () => {
     expect(formatPriorPlansPromptSection(createMockPriorPlanContext())).toBe('');
+  });
+
+  it('ends an over-long section with an ellipsis within the character cap', () => {
+    const ctx = createMockPriorPlanContext({
+      plans: [createMockPriorPlanSummary({ steps: ['step '.repeat(1000)] })],
+    });
+
+    const result = formatPriorPlansPromptSection(ctx);
+    expect(result).toHaveLength(3000);
+    expect(result.endsWith('…')).toBe(true);
+  });
+
+  it('leaves a section within the character cap untouched', () => {
+    const ctx = createMockPriorPlanContext({ plans: [createMockPriorPlanSummary({ steps: ['Patch it'] })] });
+
+    expect(formatPriorPlansPromptSection(ctx)).not.toContain('…');
+  });
+
+  it('uses the given heading in place of the default one', () => {
+    const ctx = createMockPriorPlanContext({ repoName: 'shop', plans: [createMockPriorPlanSummary()] });
+
+    expect(formatPriorPlansPromptSection(ctx, 'Recent prior plans')).toMatch(/^Recent prior plans \(shop\):/);
+    expect(formatPriorPlansPromptSection(ctx)).toMatch(/^Related prior plans \(shop\):/);
   });
 
   it('formats action, complexity, keywords, and steps', () => {

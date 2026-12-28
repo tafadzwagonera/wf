@@ -69,6 +69,9 @@ const FORMAT_MAX_CHARS = 3000;
 const FORMAT_CORRELATION_MAX_MATCHES = 5;
 const FORMAT_CORRELATION_MAX_CHARS = 5000;
 
+const truncateWithEllipsis = (text: string, maxChars: number): string =>
+  text.length <= maxChars ? text : `${text.slice(0, maxChars - 1)}…`;
+
 export interface CorrelateOptions {
   jaccardThreshold?: number;
   topicJaccardThreshold?: number;
@@ -253,13 +256,14 @@ const formatPlanEntry = (plan: PriorPlanSummary): string[] => {
  * Format prior plans into an AI prompt section.
  *
  * @param ctx - Prior plan context
+ * @param heading - Section heading; defaults to the one planning prompts use
  * @returns Prompt section or an empty string when no plans were found
  */
-export const formatPriorPlansPromptSection = (ctx: PriorPlanContext): string => {
+export const formatPriorPlansPromptSection = (ctx: PriorPlanContext, heading = 'Related prior plans'): string => {
   if (ctx.plans.length === 0) return '';
-  const lines: string[] = [`Related prior plans (${ctx.repoName}):`,
+  const lines: string[] = [`${heading} (${ctx.repoName}):`,
     ...ctx.plans.slice(0, FORMAT_MAX_PLANS).flatMap(formatPlanEntry)];
-  return lines.join('\n').slice(0, FORMAT_MAX_CHARS);
+  return truncateWithEllipsis(lines.join('\n'), FORMAT_MAX_CHARS);
 };
 
 const MIN_SUFFIX_SEGMENTS = 2;
@@ -516,7 +520,7 @@ export const formatPlanCorrelationPromptSection = (result: PlanCorrelationResult
     appendMatchLines(match, lines);
     totalChars += lines.slice(before).reduce((sum, line) => sum + line.length + 1, 0);
   }
-  return lines.join('\n').slice(0, FORMAT_CORRELATION_MAX_CHARS);
+  return truncateWithEllipsis(lines.join('\n'), FORMAT_CORRELATION_MAX_CHARS);
 };
 
 export interface PlanCorrelationDiscovery {

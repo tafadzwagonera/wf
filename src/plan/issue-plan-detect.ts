@@ -137,7 +137,8 @@ const detectPrior = (repoDir: string, ticketText: string | undefined): KindOutpu
   const repoName = path.basename(repoDir);
   if (!ticketText) {
     const { priorPlans } = gatherPlanCorrelation('', repoDir);
-    return { value: { priorPlans }, markdown: formatPriorPlansPromptSection(priorPlans) || `No prior plans found for ${repoName}.` };
+    const markdown = formatPriorPlansPromptSection(priorPlans, 'Recent prior plans') || `No prior plans found for ${repoName}.`;
+    return { value: { priorPlans }, markdown };
   }
   const { priorPlans, planCorrelation } = gatherPlanCorrelation(ticketText, repoDir);
   return {
