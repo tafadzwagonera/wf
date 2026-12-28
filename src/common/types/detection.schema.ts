@@ -96,6 +96,13 @@ export const elementClassConventionSchema = z.object({
   files: z.array(z.string()),
 });
 
+export const globalStyleSignalSchema = z.enum(['custom-properties', 'global-selectors', 'base-element-styles']);
+
+export const globalStyleFileSchema = z.object({
+  file: z.string(),
+  signals: z.array(globalStyleSignalSchema),
+});
+
 export const repoConventionsContextSchema = z.object({
   language: repoLanguageSchema,
   linter: z
@@ -160,6 +167,7 @@ export const repoConventionsContextSchema = z.object({
       hasStorybook: z.boolean(),
       interactionPatterns: z.array(uiPatternExemplarSchema).default([]),
       classConventions: z.array(elementClassConventionSchema).default([]),
+      globalStyleFiles: z.array(globalStyleFileSchema).default([]),
       hasUiEnvironment: z.boolean(),
     })
     .optional(),

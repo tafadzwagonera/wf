@@ -1065,6 +1065,7 @@ describe('detectRepoConventions — designSystem', () => {
         hasStorybook: false,
         interactionPatterns: [],
         classConventions: [],
+        globalStyleFiles: [],
         hasUiEnvironment: true,
       },
     };
@@ -1435,6 +1436,142 @@ describe('detectRepoConventions — designSystem.classConventions', () => {
     const ctx = detectRepoConventions(REPO_DIR);
     const conv = ctx.designSystem?.classConventions.find(c => c.element === 'h1');
     expect(conv?.confidence).toBe('low');
+  });
+
+  it.each([
+    'article', 'aside', 'details', 'figure', 'figcaption', 'footer', 'header',
+    'img', 'main', 'mark', 'nav', 'section', 'summary', 'time',
+  ])('detects a high-confidence convention for the semantic <%s> element', element => {
+    const markup = `<${element} class="mx-auto max-w-5xl">T</${element}>`;
+    mockAppDirFiles([
+      { name: 'A.vue', content: markup },
+      { name: 'B.vue', content: markup },
+      { name: 'C.vue', content: markup },
+    ]);
+
+    const ctx = detectRepoConventions(REPO_DIR);
+    const conv = ctx.designSystem?.classConventions.find(c => c.element === element);
+    expect(conv?.modalClasses).toBe('max-w-5xl mx-auto');
+    expect(conv?.confidence).toBe('high');
+    expect(conv?.totalSamples).toBe(3);
+  });
+
+  it.each([
+    'a', 'audio', 'b', 'body', 'button', 'div', 'form', 'input', 'li', 'ol',
+    'p', 'span', 'strong', 'table', 'td', 'th', 'tr', 'video', 'ul',
+  ])('detects a high-confidence convention for the common <%s> element', element => {
+    const markup = `<${element} class="mx-auto max-w-5xl">T</${element}>`;
+    mockAppDirFiles([
+      { name: 'A.vue', content: markup },
+      { name: 'B.vue', content: markup },
+      { name: 'C.vue', content: markup },
+    ]);
+
+    const ctx = detectRepoConventions(REPO_DIR);
+    const conv = ctx.designSystem?.classConventions.find(c => c.element === element);
+    expect(conv?.modalClasses).toBe('max-w-5xl mx-auto');
+    expect(conv?.confidence).toBe('high');
+    expect(conv?.totalSamples).toBe(3);
+  });
+
+  it('keeps <a> and <article> samples separate', () => {
+    mockAppDirFiles([
+      { name: 'A.vue', content: '<a class="underline">T</a><article class="p-4">T</article>' },
+      { name: 'B.vue', content: '<a class="underline">T</a><article class="p-4">T</article>' },
+      { name: 'C.vue', content: '<a class="underline">T</a><article class="p-4">T</article>' },
+    ]);
+
+    const conventions = detectRepoConventions(REPO_DIR).designSystem?.classConventions;
+    expect(conventions?.find(c => c.element === 'a')?.modalClasses).toBe('underline');
+    expect(conventions?.find(c => c.element === 'article')?.modalClasses).toBe('p-4');
+  });
+
+  it('does not treat a custom element that starts with a semantic name as that element', () => {
+    const markup = '<section-card class="p-4">T</section-card>';
+    mockAppDirFiles([
+      { name: 'A.vue', content: markup },
+      { name: 'B.vue', content: markup },
+      { name: 'C.vue', content: markup },
+    ]);
+
+    const ctx = detectRepoConventions(REPO_DIR);
+    expect(ctx.designSystem?.classConventions.find(c => c.element === 'section')).toBeUndefined();
+  });
+});
+
+describe('detectRepoConventions — designSystem.globalStyleFiles', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  const appDirG = path.join(REPO_DIR, 'app');
+
+  const mockStyleFiles = (files: Array<{ name: string; content: string }>): void => {
+    mockExistsSync.mockImplementation((p: fs.PathLike) => String(p) === appDirG);
+    mockReaddirSync.mockImplementation((dir: fs.PathLike) =>
+      String(dir) === appDirG
+        ? files.map(f => ({ name: f.name, isDirectory: () => false }) as fs.Dirent)
+        : ([] as fs.Dirent[]));
+    mockReadFileSync.mockImplementation((p: fs.PathOrFileDescriptor) => {
+      const file = files.find(f => String(p).endsWith(f.name));
+      return file ? file.content : '{}';
+    });
+  };
+
+  const findStyleFile = (name: string) =>
+    detectRepoConventions(REPO_DIR).designSystem?.globalStyleFiles.find(f => f.file.endsWith(name));
+
+  it.each([
+    ['.css', ':root { --color-brand: #0a0; }'],
+    ['.scss', ':root {\n  --space-4: 1rem;\n}'],
+  ])('reports custom properties declared in a %s file', (extension, content) => {
+    mockStyleFiles([{ name: `tokens${extension}`, content }]);
+
+    expect(findStyleFile(`tokens${extension}`)?.signals).toContain('custom-properties');
+  });
+
+  it.each([
+    ':root { color: red; }',
+    'html { box-sizing: border-box; }',
+    'html.dark { color-scheme: dark; }',
+  ])('reports global selectors for %j', content => {
+    mockStyleFiles([{ name: 'reset.css', content }]);
+
+    expect(findStyleFile('reset.css')?.signals).toContain('global-selectors');
+  });
+
+  it.each(['body', 'h1', 'img', 'nav', 'figcaption', 'a', 'button', 'ul', 'p'])('reports base element styles for the %s selector', element => {
+    mockStyleFiles([{ name: 'base.scss', content: `${element} {\n  margin: 0;\n}` }]);
+
+    expect(findStyleFile('base.scss')?.signals).toContain('base-element-styles');
+  });
+
+  it('reports every signal a file contains', () => {
+    mockStyleFiles([
+      { name: 'main.css', content: ':root { --gap: 1rem; }\nhtml { font-size: 100%; }\nmain { display: block; }' },
+    ]);
+
+    expect(findStyleFile('main.css')?.signals).toEqual(['custom-properties', 'global-selectors', 'base-element-styles']);
+  });
+
+  it('ignores component styles that only use classes and custom properties via var()', () => {
+    mockStyleFiles([{ name: 'card.css', content: '.card { color: var(--color-brand); }\n.card img { width: 100%; }' }]);
+
+    expect(findStyleFile('card.css')).toBeUndefined();
+  });
+
+  it('formatRepoConventionsPromptSection lists global style files with their signals', () => {
+    mockStyleFiles([{ name: 'main.css', content: ':root { --gap: 1rem; }' }]);
+
+    const output = formatRepoConventionsPromptSection(detectRepoConventions(REPO_DIR), 'my-repo');
+    expect(output).toContain('Global style files');
+    expect(output).toMatch(/main\.css \(custom-properties, global-selectors\)/);
+  });
+
+  it('sets hasUiEnvironment to true when only a global style file is found', () => {
+    mockStyleFiles([{ name: 'main.css', content: ':root { --gap: 1rem; }' }]);
+
+    expect(detectRepoConventions(REPO_DIR).designSystem?.hasUiEnvironment).toBe(true);
   });
 });
 

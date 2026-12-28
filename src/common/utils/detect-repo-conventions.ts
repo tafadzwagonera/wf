@@ -1162,12 +1162,33 @@ const elementClassExtensions = new Set(['.vue', '.tsx', '.jsx', '.html']);
 const canonicalizeClasses = (classStr: string): string =>
   classStr.trim().split(/\s+/).filter(Boolean).sort((a, b) => a.localeCompare(b)).join(' ');
 
-const extractHeadingClassSamples = (
+const headingElementNames: readonly string[] = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
+
+const semanticElementNames: readonly string[] = [
+  'article', 'aside', 'details', 'figure', 'figcaption', 'footer', 'header',
+  'img', 'main', 'mark', 'nav', 'section', 'summary', 'time',
+];
+
+const commonElementNames: readonly string[] = [
+  'a', 'audio', 'b', 'body', 'button', 'div', 'form', 'input', 'li', 'ol',
+  'p', 'span', 'strong', 'table', 'td', 'th', 'tr', 'video', 'ul',
+];
+
+const styledElementNames: readonly string[] = [
+  ...headingElementNames, ...semanticElementNames, ...commonElementNames,
+];
+
+const classedElementPattern = new RegExp(
+  String.raw`<(${styledElementNames.join('|')})\s[^>]*?(?<!:)\bclass="([^"]*)"[^>]*>`,
+  'gi',
+);
+
+const extractElementClassSamples = (
   content: string,
   relPath: string,
 ): Array<{ element: string; classes: string; file: string }> => {
   const results: Array<{ element: string; classes: string; file: string }> = [];
-  const re = /<(h[1-6])\s[^>]*?(?<!:)\bclass="([^"]*)"[^>]*>/gi;
+  const re = new RegExp(classedElementPattern);
   let m: RegExpExecArray | null;
   while ((m = re.exec(content)) !== null) {
     const raw = m[2];
@@ -1267,7 +1288,7 @@ const collectSamplesFromFile = (
   content: string,
   relPath: string,
 ): Array<{ element: string; classes: string; file: string }> => [
-  ...extractHeadingClassSamples(content, relPath),
+  ...extractElementClassSamples(content, relPath),
   ...extractGridGapSamples(content, relPath),
   ...extractGridColsSamples(content, relPath),
 ];
@@ -1309,6 +1330,51 @@ const detectElementClassConventions = (
   return [...samplesMap.entries()].flatMap(([element, s]) => toElementConventions(element, s));
 };
 
+type GlobalStyleFile = DesignSystemContext['globalStyleFiles'][number];
+type GlobalStyleSignal = GlobalStyleFile['signals'][number];
+
+const styleFileExtensions = new Set(['.css', '.scss']);
+const styleExtraRootNames: readonly string[] = ['styles', 'assets'];
+
+/** Unmeasured default: keeps the prompt section short while still listing the usual token, reset and base files. */
+const MAX_GLOBAL_STYLE_FILES = 5;
+
+const lineStartSelectorPattern = (names: readonly string[]): RegExp =>
+  new RegExp(String.raw`^\s*(?:${names.join('|')})(?![\w-])[^{}]*\{`, 'm');
+
+const globalStyleSignalTests: ReadonlyArray<{ signal: GlobalStyleSignal; pattern: RegExp }> = [
+  { signal: 'custom-properties', pattern: /(?:^|[{;])\s*--[\w-]+\s*:/m },
+  { signal: 'global-selectors', pattern: lineStartSelectorPattern([':root', 'html']) },
+  {
+    signal: 'base-element-styles',
+    pattern: lineStartSelectorPattern(styledElementNames),
+  },
+];
+
+const detectGlobalStyleSignals = (content: string): GlobalStyleSignal[] =>
+  globalStyleSignalTests.filter(({ pattern }) => pattern.test(content)).map(({ signal }) => signal);
+
+const toGlobalStyleFiles = (repoDir: string, filePath: string): GlobalStyleFile[] => {
+  const content = readFileContentOrNull(filePath);
+  if (content === null) return [];
+  const signals = detectGlobalStyleSignals(content);
+  return signals.length > 0 ? [{ file: path.relative(repoDir, filePath), signals }] : [];
+};
+
+const resolveStyleScanRoots = (repoDir: string, sourceRoots: string[]): string[] => {
+  const extraRoots = styleExtraRootNames.map(name => path.join(repoDir, name)).filter(dir => fs.existsSync(dir));
+  return [...new Set([...resolveUiPatternScanRoots(repoDir, sourceRoots), ...extraRoots])];
+};
+
+const detectGlobalStyleFiles = (
+  repoDir: string, sourceRoots: string[], skipDirs: Set<string>
+): GlobalStyleFile[] =>
+  resolveStyleScanRoots(repoDir, sourceRoots)
+    .flatMap(root => walkDir(root, filePath => styleFileExtensions.has(path.extname(filePath)), skipDirs))
+    .flatMap(filePath => toGlobalStyleFiles(repoDir, filePath))
+    .toSorted((a, b) => b.signals.length - a.signals.length || a.file.localeCompare(b.file))
+    .slice(0, MAX_GLOBAL_STYLE_FILES);
+
 const detectUiPatternExemplars = (
   repoDir: string, sourceRoots: string[], skipDirs: Set<string>
 ): UiPatternExemplar[] => {
@@ -1327,19 +1393,36 @@ const detectComponentLibrary = (repoDir: string, keyDeps: string[]): DesignSyste
     ? 'shadcn-ui'
     : componentLibraryDeps.find(dep => keyDeps.includes(dep)) ?? null;
 
+type UiSourceEvidence = Pick<DesignSystemContext, 'interactionPatterns' | 'classConventions' | 'globalStyleFiles'>;
+
+const detectUiSourceEvidence = (
+  repoDir: string, sourceRoots: string[], skipDirs: Set<string>
+): UiSourceEvidence => ({
+  interactionPatterns: detectUiPatternExemplars(repoDir, sourceRoots, skipDirs),
+  classConventions: detectElementClassConventions(repoDir, sourceRoots, skipDirs),
+  globalStyleFiles: detectGlobalStyleFiles(repoDir, sourceRoots, skipDirs),
+});
+
+const hasUiEnvironment = (
+  parts: UiSourceEvidence & Pick<DesignSystemContext, 'framework' | 'componentLibrary' | 'tailwindConfig'>
+): boolean =>
+  !!(parts.framework || parts.componentLibrary || parts.tailwindConfig)
+  || parts.interactionPatterns.some(p => p.found)
+  || parts.classConventions.length > 0
+  || parts.globalStyleFiles.length > 0;
+
 const detectDesignSystemContext = (
   repoDir: string, keyDeps: string[], sourceRoots: string[], skipDirs: Set<string>
 ): DesignSystemContext => {
   const framework = resolveDesignSystemFramework(keyDeps), tailwindConfig = detectTailwindConfig(repoDir);
-  const componentLib = detectComponentLibrary(repoDir, keyDeps);
-  const patterns = detectUiPatternExemplars(repoDir, sourceRoots, skipDirs);
-  const conventions = detectElementClassConventions(repoDir, sourceRoots, skipDirs);
-  const hasUiEnv = !!(framework || componentLib || tailwindConfig || patterns.some(p => p.found) || conventions.length);
+  const componentLibrary = detectComponentLibrary(repoDir, keyDeps);
+  const evidence = detectUiSourceEvidence(repoDir, sourceRoots, skipDirs);
   return {
     framework, configFile: resolveDesignSystemConfigFile(repoDir, framework), tailwindConfig,
     darkModeConvention: detectDarkModeConvention(repoDir, tailwindConfig),
-    componentLibrary: componentLib, hasStorybook: fs.existsSync(path.join(repoDir, '.storybook')),
-    interactionPatterns: patterns, classConventions: conventions, hasUiEnvironment: hasUiEnv,
+    componentLibrary, hasStorybook: fs.existsSync(path.join(repoDir, '.storybook')),
+    ...evidence,
+    hasUiEnvironment: hasUiEnvironment({ framework, componentLibrary, tailwindConfig, ...evidence }),
   };
 };
 
@@ -1472,6 +1555,7 @@ export const hasMeaningfulConventionsData = (ctx: RepoConventionsContext): boole
   || (ctx.designSystem?.componentLibrary !== null && ctx.designSystem?.componentLibrary !== undefined)
   || (ctx.designSystem?.interactionPatterns.some(p => p.found) ?? false)
   || (ctx.designSystem?.classConventions.some(c => c.confidence === 'high') ?? false)
+  || (ctx.designSystem?.globalStyleFiles?.length ?? 0) > 0
   || ctx.gitHooks.some(hookCtx => Object.keys(hookCtx.hooks).length > 0);
 
 /**
@@ -1658,6 +1742,14 @@ const buildClassConventionLines = (conventions: ElementClassConvention[]): strin
   return lines;
 };
 
+const appendGlobalStyleFileLines = (files: GlobalStyleFile[], lines: string[]): void => {
+  if (files.length === 0) return;
+  lines.push(
+    '- Global style files (reuse their custom properties and base element styles before adding new ones):',
+    ...files.map(f => `  - ${f.file} (${f.signals.join(', ')})`),
+  );
+};
+
 const appendDesignSystemLines = (ctx: RepoConventionsContext, lines: string[]): void => {
   if (!ctx.designSystem) return;
   lines.push(buildDesignSystemLine(ctx.designSystem));
@@ -1669,6 +1761,7 @@ const appendDesignSystemLines = (ctx: RepoConventionsContext, lines: string[]): 
   if (conventionLines.length > 0) {
     lines.push('- Element class conventions (cite these before choosing a class for the same element; a low-confidence line means no single winner — pick from the documented variants):', ...conventionLines);
   }
+  appendGlobalStyleFileLines(ctx.designSystem.globalStyleFiles ?? [], lines);
 };
 
 /**
