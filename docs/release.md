@@ -51,7 +51,7 @@ yarn test:manual sea-binary-agent-sdk-requires-claude-on-path.smoke
 
   If `build` or `verify-install` fails, nothing is published. A tag build also stops if the tag does not match the `package.json` version.
 - Scripts: `yarn build:sea`, `yarn smoke:binary`, `yarn release:local` and `yarn release:dry-run` live in `scripts/sea/`.
-- Checked so far: a manual dry run of the workflow passed on all four targets, so the `macos-15-intel` and `ubuntu-22.04-arm` runners are available to this repository.
+- Checked so far: a manual dry run of the workflow passed on all four targets, so the `macos-15-intel` and `ubuntu-22.04-arm` runners are available to this repository. GitHub retired the `macos-14` label, so `darwin-arm64` builds on `macos-15`.
 - Not yet checked: a real Agent SDK stage run through the binary, and the Gatekeeper behaviour on a downloaded binary.
 
 Version bump rules before `1.0.0`:
