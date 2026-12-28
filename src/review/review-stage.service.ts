@@ -17,6 +17,7 @@ import { formatApprovalVerdict } from '../common/presentation/approval-verdict';
 import { deriveApproval } from './derive-approval';
 import { ModelApprovalService } from './model-approval.service';
 import { detectRepoConventions } from '../common/utils/detect-repo-conventions';
+import { hasUiEnvironment } from '../common/utils/has-ui-environment';
 import { listDeletedDiffFiles } from '../common/utils/commit-diff-stat';
 import { verifyReviewEvidence } from '../common/utils/verify-review-evidence';
 import type { ReadFileLines } from '../common/utils/verify-review-evidence';
@@ -279,7 +280,7 @@ export class ReviewStageService {
 
   private hasUiEnvironment(repoDir: string | undefined): boolean {
     if (!repoDir) return false;
-    return detectRepoConventions(repoDir).designSystem?.hasUiEnvironment === true;
+    return hasUiEnvironment(detectRepoConventions(repoDir));
   }
 
   private createSummariseCallback(

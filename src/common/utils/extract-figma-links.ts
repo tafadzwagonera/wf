@@ -1,4 +1,5 @@
 import { detectRepoConventions } from './detect-repo-conventions';
+import { hasUiEnvironment } from './has-ui-environment';
 import { questionMarkPrefix, type PromptService } from '../presentation/prompt.service';
 
 const FIGMA_LINK_PATTERN = /https?:\/\/(www\.)?figma\.com\/(file|design|proto|board)\/[\w-]+(?:\/[^\s?#,;.)'"\]]*)*(?:\?[^\s#?,;.)'"\]]*)?/gi;
@@ -24,16 +25,19 @@ interface PostParseFigmaLinksOptions {
   allowPrompt: boolean;
   promptService: PromptService;
   repoDir?: string;
-  conventions?: { designSystem?: { hasUiEnvironment?: boolean } | null };
+  conventions?: {
+    designSystem?: { hasUiEnvironment?: boolean } | null;
+    workspacePackages?: ReadonlyArray<{ designSystem?: { hasUiEnvironment?: boolean } }>;
+  };
 }
 
 /**
  * Resolve Figma links for a plan artifact after AI generation completes.
  *
  * Returns `autoLinks` immediately when non-empty (fast path, no I/O). Otherwise
- * checks for a design system via `conventions` (if supplied) or by running
- * `detectRepoConventions` against `repoDir`. When no design system is found
- * the function returns `[]` without prompting. When a design system is detected
+ * checks for a UI environment via `conventions` (if supplied) or by running
+ * `detectRepoConventions` against `repoDir`. When neither the repository nor any workspace package has a UI environment
+ * the function returns `[]` without prompting. When a UI environment is detected
  * and `allowPrompt` is true and the process is running in a TTY session,
  * `searchFigmaLinksForTicket` shows a prompt so the caller can supply
  * links that were not embedded inline in the ticket.
@@ -51,6 +55,6 @@ export async function resolvePostParseFigmaLinks(
   const valid = autoLinks.filter(url => !/['"[\]>]$/.test(url));
   if (valid.length) return valid;
   const resolved = conventions ?? detectRepoConventions(repoDir ?? process.cwd());
-  if (!resolved.designSystem?.hasUiEnvironment) return valid;
+  if (!hasUiEnvironment(resolved)) return valid;
   return searchFigmaLinksForTicket(content, allowPrompt, promptService);
 }

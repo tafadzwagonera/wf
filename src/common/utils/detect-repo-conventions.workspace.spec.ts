@@ -187,4 +187,161 @@ describe('detectRepoConventions in poly repos', () => {
       expect(detectPackageManager(root)).toBe('yarn');
     });
   });
+
+  describe('workspace package detection from the workspace root', () => {
+    const writeMembers = (): void => {
+      writeJson('packages/be/package.json', {
+        name: '@app/be', dependencies: { '@nestjs/core': '^10', express: '^4' },
+      });
+      writeJson('packages/fe/package.json', { name: '@app/fe', dependencies: { nuxt: '^3', vue: '^3' } });
+      writeJson('packages/next/package.json', { name: '@app/next', dependencies: { next: '^14' } });
+    };
+
+    const expectPackages = (conventions: ReturnType<typeof detectRepoConventions>): void => {
+      expect(conventions.workspacePackages?.map(({ name, frameworks, keyDependencies }) => (
+        { name, frameworks, keyDependencies }
+      ))).toEqual([
+        { name: '@app/be', frameworks: ['NestJS'], keyDependencies: ['@nestjs/core', 'express'] },
+        { name: '@app/fe', frameworks: ['Nuxt'], keyDependencies: ['vue'] },
+        { name: '@app/next', frameworks: ['Next.js'], keyDependencies: ['next'] },
+      ]);
+      expect(conventions.frameworks).toEqual(['NestJS', 'Next.js', 'Nuxt']);
+    };
+
+    it('detects frameworks per package for array-form workspaces', () => {
+      writeJson('package.json', { name: 'root', workspaces: ['packages/*'] });
+      writeMembers();
+
+      expectPackages(detectRepoConventions(root));
+    });
+
+    it('detects frameworks per package for object-form workspaces', () => {
+      writeJson('package.json', { name: 'root', workspaces: { packages: ['packages/*'] } });
+      writeMembers();
+
+      expectPackages(detectRepoConventions(root));
+    });
+
+    it('detects frameworks per package for pnpm workspaces', () => {
+      writeJson('package.json', { name: 'root' });
+      write('pnpm-workspace.yaml', 'packages:\n  - "packages/*"\n');
+      writeMembers();
+
+      expectPackages(detectRepoConventions(root));
+    });
+
+    it('records a design system only for the package with a UI environment', () => {
+      writeJson('package.json', { name: 'root', workspaces: ['packages/*'] });
+      writeMembers();
+      write('packages/fe/tailwind.config.js', 'module.exports = {};\n');
+      write('packages/fe/pages/index.vue', '<template><div /></template>\n');
+
+      const packages = detectRepoConventions(root).workspacePackages ?? [];
+
+      expect(packages.find(pkg => pkg.name === '@app/fe')?.designSystem?.hasUiEnvironment).toBe(true);
+      expect(packages.find(pkg => pkg.name === '@app/be')).toBeDefined();
+      expect(packages.find(pkg => pkg.name === '@app/be')?.designSystem).toBeUndefined();
+    });
+
+    it('reports empty framework lists when members have no framework dependencies', () => {
+      writeJson('package.json', { name: 'root', workspaces: ['packages/*'] });
+      writeJson('packages/a/package.json', { name: 'a' });
+      writeJson('packages/b/package.json', { name: 'b' });
+
+      const conventions = detectRepoConventions(root);
+
+      expect(conventions.workspacePackages?.map(pkg => pkg.frameworks)).toEqual([[], []]);
+      expect(conventions.frameworks).toEqual([]);
+    });
+
+    it('does not build workspace packages when detection starts inside a member', () => {
+      writeJson('package.json', { name: 'root', workspaces: ['packages/*'] });
+      writeMembers();
+
+      const conventions = detectRepoConventions(path.join(root, 'packages/be'));
+
+      expect(conventions.workspacePackages).toBeUndefined();
+      expect(conventions.frameworks).toEqual(['NestJS']);
+    });
+
+    it('keeps Express in the root union when another member is a pure Express app', () => {
+      writeJson('package.json', { name: 'root', workspaces: ['packages/*'] });
+      writeMembers();
+      writeJson('packages/api/package.json', { name: '@app/api', dependencies: { express: '^4' } });
+
+      const conventions = detectRepoConventions(root);
+
+      const packages = conventions.workspacePackages ?? [];
+      expect(packages.find(pkg => pkg.name === '@app/api')?.frameworks).toEqual(['Express']);
+      expect(packages.find(pkg => pkg.name === '@app/be')?.frameworks).toEqual(['NestJS']);
+      expect(conventions.frameworks).toEqual(['NestJS', 'Express', 'Next.js', 'Nuxt']);
+    });
+
+    it('leaves the root key dependencies and design system as they are without members', () => {
+      writeJson('package.json', { name: 'root', workspaces: ['packages/*'], dependencies: { react: '^18' } });
+      writeMembers();
+      const withMembers = detectRepoConventions(root);
+      fs.rmSync(path.join(root, 'packages'), { recursive: true, force: true });
+      const withoutMembers = detectRepoConventions(root);
+
+      expect(withMembers.keyDependencies).toEqual(withoutMembers.keyDependencies);
+      expect(withMembers.designSystem).toEqual(withoutMembers.designSystem);
+      expect(withoutMembers.workspacePackages).toBeUndefined();
+    });
+
+    it('prints a formatter line only inside the package whose formatter differs from the root', () => {
+      writeJson('package.json', { name: 'root', workspaces: ['packages/*'] });
+      write('.prettierrc', JSON.stringify({ semi: true }));
+      writeMembers();
+      write('packages/fe/.prettierrc', JSON.stringify({ semi: false }));
+
+      const section = formatRepoConventionsPromptSection(detectRepoConventions(root), 'activity-ranker');
+      const beBlock = section.split('- Workspace package @app/fe')[0];
+      const feBlock = section.split('- Workspace package @app/fe')[1].split('- Workspace package @app/next')[0];
+
+      expect(beBlock).not.toContain('  - Formatter:');
+      expect(feBlock).toContain('  - Formatter:');
+    });
+
+    it('prints a linter line only inside the package whose linter differs from the root', () => {
+      writeJson('package.json', {
+        name: 'root', workspaces: ['packages/*'], eslintConfig: { rules: { semi: 'error' } },
+      });
+      writeMembers();
+      writeJson('packages/fe/package.json', {
+        name: '@app/fe', dependencies: { nuxt: '^3', vue: '^3' }, eslintConfig: { rules: { semi: 'off' } },
+      });
+
+      const section = formatRepoConventionsPromptSection(detectRepoConventions(root), 'activity-ranker');
+      const beBlock = section.split('- Workspace package @app/fe')[0];
+      const feBlock = section.split('- Workspace package @app/fe')[1].split('- Workspace package @app/next')[0];
+
+      expect(beBlock).not.toContain('  - Linter:');
+      expect(feBlock).toContain('  - Linter:');
+    });
+
+    it('falls back to the root linter when a package has no linter config', () => {
+      writeJson('package.json', {
+        name: 'root', workspaces: ['packages/*'], eslintConfig: { rules: { semi: 'error' } },
+      });
+      writeMembers();
+
+      const packages = detectRepoConventions(root).workspacePackages ?? [];
+
+      expect(packages.find(pkg => pkg.name === '@app/be')?.linter).toEqual({
+        tool: 'eslint', keyRules: { semi: 'error' },
+      });
+    });
+
+    it('does not report Express for a package that lists express only in devDependencies', () => {
+      writeJson('package.json', { name: 'root', workspaces: ['packages/*'] });
+      writeMembers();
+      writeJson('packages/tools/package.json', { name: '@app/tools', devDependencies: { express: '^4' } });
+
+      const conventions = detectRepoConventions(root);
+
+      expect(conventions.workspacePackages?.find(pkg => pkg.name === '@app/tools')?.frameworks).toEqual([]);
+      expect(conventions.frameworks).toEqual(['NestJS', 'Next.js', 'Nuxt']);
+    });
+  });
 });

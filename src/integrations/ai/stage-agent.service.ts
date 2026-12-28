@@ -113,6 +113,7 @@ import {
   type RepoConventionsContext,
 } from '../../common/utils/detect-repo-conventions';
 import { isUiRelevantTicket } from '../../common/utils/detect-ui-relevance';
+import { hasUiEnvironment } from '../../common/utils/has-ui-environment';
 import {
   formatPlanCorrelationPromptSection,
   formatPriorPlansPromptSection,
@@ -790,7 +791,7 @@ const buildPlanDiscoveryBlock = (params: GeneratePlanParams): string => {
     params.planCorrelation ? formatPlanCorrelationPromptSection(params.planCorrelation) : '',
     params.priorPlans ? formatPriorPlansPromptSection(params.priorPlans) : '',
     params.reuseCandidates ? formatReuseCandidatesPromptSection(params.reuseCandidates) : '',
-    formatFigmaPlanPromptSection(params.figmaLinks, Boolean(params.conventions?.designSystem)),
+    formatFigmaPlanPromptSection(params.figmaLinks, params.conventions ? hasUiEnvironment(params.conventions) : false),
   ].filter(Boolean);
   return parts.length > 0 ? `\n${parts.join('\n\n')}\n` : '';
 };

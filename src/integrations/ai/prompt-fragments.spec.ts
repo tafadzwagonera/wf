@@ -16,6 +16,7 @@ import {
   planStepPrinciples,
   buildQualityRetryFeedback,
   buildPlanReferenceExample,
+  maxFrameworkEvidenceSubAgents,
   planSubAgentGuidance,
   planDelegationOutputCheck,
   implementerSearchRule,
@@ -753,6 +754,42 @@ describe('planSubAgentGuidance', () => {
     expect(planSubAgentGuidance).toContain('suggestions and recommendations');
     expect(planSubAgentGuidance).toContain('main agent must assess');
     expect(planSubAgentGuidance).toContain('classify a plan risk as an assumption');
+  });
+
+  it('asks for per-package framework evidence before the plan names a framework', () => {
+    const flattened = planSubAgentGuidance.replaceAll(/\s+/g, ' ');
+
+    expect(flattened).toContain('confirms or refutes each framework and library');
+    expect(flattened).toContain('only when its evidence is confirmed');
+    expect(flattened).toContain('one per workspace package');
+    expect(flattened).toContain(`group the packages so at most ${maxFrameworkEvidenceSubAgents} of these sub-agents run`);
+    expect(flattened).toContain('wf-investigator');
+  });
+
+  it('keeps the plan skill sub-agent cap in step with planSubAgentGuidance', () => {
+    const skill = fs.readFileSync(path.join(__dirname, '../../skills/content/plan/SKILL.md'), 'utf8')
+      .replaceAll(/\s+/g, ' ');
+    const guidance = planSubAgentGuidance.replaceAll(/\s+/g, ' ');
+
+    expect(guidance).toContain(`group the packages so at most ${maxFrameworkEvidenceSubAgents} of these sub-agents run`);
+    expect(skill).toContain('group the packages so at most five of these sub-agents run');
+  });
+
+  it('splits risk validation into separate bullets', () => {
+    const flattened = planSubAgentGuidance.replaceAll(/\s+/g, ' ');
+
+    expect(flattened).toContain('Populate each surviving risk\'s "evidence" array');
+    expect(flattened).toContain('Fold step assumptions into the band');
+    expect(flattened).toContain('request an entry-point trace');
+    expect(flattened).toContain('classify a plan risk as an assumption');
+    expect(flattened).not.toContain('Include the evidence that bounds frequency and exposure:');
+  });
+
+  it('scopes the frequency-and-exposure request to risk-validation sub-agents', () => {
+    const flattened = planSubAgentGuidance.replaceAll(/\s+/g, ' ');
+
+    expect(flattened).toContain('Ask each risk-validation sub-agent for the evidence that bounds frequency and exposure');
+    expect(flattened).not.toContain(['Ask each', 'sub-agent for the evidence'].join(' '));
   });
 });
 

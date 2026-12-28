@@ -391,7 +391,7 @@ describe('detectRepoConventions', () => {
       ['@remix-run/react', ['Remix']],
       ['react', []],
       ['vue', []],
-      ['express', []],
+      ['express', ['Express']],
       ['fastify', []],
     ])('detects %s framework dependency as %s', (dependency, expected) => {
       mockExistsSync.mockImplementation((p: fs.PathLike) => String(p) === path.join(REPO_DIR, 'package.json'));
@@ -404,6 +404,48 @@ describe('detectRepoConventions', () => {
 
       const result = detectRepoConventions(REPO_DIR);
       expect(result.frameworks).toEqual(expected);
+      expect(mockReadFileSync.mock.calls.some(([file]) => String(file).endsWith('package.json'))).toBe(true);
+    });
+
+    it('reports Express beside a framework other than NestJS', () => {
+      mockExistsSync.mockImplementation((p: fs.PathLike) => String(p) === path.join(REPO_DIR, 'package.json'));
+      mockReadFileSync.mockReturnValue(
+        JSON.stringify({
+          dependencies: { express: '^4.0.0', next: '^10.0.0' },
+          devDependencies: {},
+        })
+      );
+
+      const result = detectRepoConventions(REPO_DIR);
+      expect(result.frameworks).toEqual(['Express', 'Next.js']);
+    });
+
+    it('drops Express when NestJS is in the same package.json', () => {
+      mockExistsSync.mockImplementation((p: fs.PathLike) => String(p) === path.join(REPO_DIR, 'package.json'));
+      mockReadFileSync.mockReturnValue(
+        JSON.stringify({
+          dependencies: { '@nestjs/core': '^10.0.0', express: '^4.0.0' },
+          devDependencies: {},
+        })
+      );
+
+      const result = detectRepoConventions(REPO_DIR);
+      expect(result.frameworks).toEqual(['NestJS']);
+      expect(mockReadFileSync.mock.calls.some(([file]) => String(file).endsWith('package.json'))).toBe(true);
+    });
+
+    it('ignores express listed only in devDependencies', () => {
+      mockExistsSync.mockImplementation((p: fs.PathLike) => String(p) === path.join(REPO_DIR, 'package.json'));
+      mockReadFileSync.mockReturnValue(
+        JSON.stringify({
+          dependencies: { next: '^10.0.0' },
+          devDependencies: { express: '^4.0.0' },
+        })
+      );
+
+      const result = detectRepoConventions(REPO_DIR);
+      expect(result.frameworks).toEqual(['Next.js']);
+      expect(mockReadFileSync.mock.calls.some(([file]) => String(file).endsWith('package.json'))).toBe(true);
     });
 
     it('detects multiple frameworks in table order', () => {
@@ -1220,6 +1262,238 @@ describe('hasMeaningfulConventionsData — framework consideration', () => {
   it('returns false when only frameworks is empty and other fields are not set', () => {
     const ctx = createMockEmptyContext();
     expect(hasMeaningfulConventionsData(ctx)).toBe(false);
+  });
+});
+
+describe('workspace package conventions', () => {
+  const rootLinter = { tool: 'eslint', keyRules: { semi: 'error' } };
+  const designSystem: NonNullable<RepoConventionsContext['designSystem']> = {
+    framework: 'vue', configFile: null, tailwindConfig: null, darkModeConvention: null, componentLibrary: null,
+    hasStorybook: false, interactionPatterns: [], classConventions: [], globalStyleFiles: [], hasUiEnvironment: true,
+  };
+
+  const createMockWorkspaceContext = (): RepoConventionsContext => ({
+    ...createMockEmptyContext(),
+    language: 'typescript',
+    linter: rootLinter,
+    workspacePackages: [
+      {
+        name: '@app/be',
+        dir: '/r/packages/be',
+        frameworks: ['NestJS', 'Express'],
+        keyDependencies: ['@nestjs/core'],
+        linter: rootLinter,
+        formatter: null,
+      },
+      {
+        name: '@app/fe',
+        dir: '/r/packages/fe',
+        frameworks: ['Nuxt'],
+        keyDependencies: [],
+        designSystem,
+        linter: rootLinter,
+        formatter: { tool: 'prettier', keyRules: { semi: false } },
+      },
+    ],
+  });
+
+  const blocks = (output: string): { be: string; fe: string } => {
+    const [, be, fe] = output.split('- Workspace package ');
+    return { be, fe };
+  };
+
+  it('labels the root Framework line as the union of root and workspace package frameworks', () => {
+    const ctx = { ...createMockWorkspaceContext(), frameworks: ['NestJS', 'Express', 'Nuxt'] as RepoConventionsContext['frameworks'] };
+
+    const output = formatRepoConventionsPromptSection(ctx, 'repo');
+
+    expect(output).toContain('- Framework (root and workspace packages): NestJS, Express, Nuxt');
+    expect(output).not.toContain('\n- Framework: NestJS');
+    expect(output).toContain('  - Framework: NestJS, Express');
+  });
+
+  it('keeps the neutral label when a framework comes only from the root package.json', () => {
+    const ctx = {
+      ...createMockWorkspaceContext(),
+      frameworks: ['NestJS', 'Express', 'Next.js'] as RepoConventionsContext['frameworks'],
+    };
+
+    const output = formatRepoConventionsPromptSection(ctx, 'repo');
+
+    expect(output).toContain('- Framework (root and workspace packages): NestJS, Express, Next.js');
+  });
+
+  it('keeps the plain Framework label when workspacePackages is empty', () => {
+    const ctx = { ...createMockEmptyContext(), frameworks: ['NestJS'] as RepoConventionsContext['frameworks'], workspacePackages: [] };
+
+    const output = formatRepoConventionsPromptSection(ctx, 'repo');
+
+    expect(output).toContain('- Framework: NestJS');
+    expect(output).not.toContain('Framework (');
+  });
+
+  it('prints one indented block per workspace package', () => {
+    const output = formatRepoConventionsPromptSection(createMockWorkspaceContext(), 'repo');
+
+    expect(output).toContain(
+      '- Workspace package @app/be (/r/packages/be):\n  - Framework: NestJS, Express\n  - Key deps: @nestjs/core',
+    );
+    expect(blocks(output).fe).not.toContain('  - Key deps:');
+    expect(blocks(output).fe).toContain('  - Formatter:');
+  });
+
+  it('omits a package design system that matches the root design system', () => {
+    const output = formatRepoConventionsPromptSection({ ...createMockWorkspaceContext(), designSystem }, 'repo');
+
+    expect(blocks(output).fe).not.toContain('  - Design system:');
+    expect(output).toContain('Design system: vue/');
+  });
+
+  it('omits a package design system whose rendered block matches the root block', () => {
+    const output = formatRepoConventionsPromptSection(
+      { ...createMockWorkspaceContext(), designSystem: { ...designSystem, hasStorybook: true } },
+      'repo',
+    );
+
+    expect(blocks(output).fe).not.toContain('  - Design system:');
+    expect(output).toContain('- Design system: vue/none');
+  });
+
+  it('prints a package interaction patterns and class conventions indented under its block when they differ from the root', () => {
+    const packageDesignSystem = {
+      ...designSystem,
+      interactionPatterns: [{ pattern: 'scroll-reset', found: true, files: ['packages/fe/app/router.ts'] }],
+      classConventions: [{
+        element: 'h1', modalClasses: 'text-2xl font-bold', occurrences: 4, totalSamples: 5,
+        confidence: 'high' as const, files: ['packages/fe/pages/a.vue'],
+      }],
+    };
+    const base = createMockWorkspaceContext();
+    const ctx = {
+      ...base,
+      designSystem,
+      workspacePackages: (base.workspacePackages ?? []).map(pkg =>
+        pkg.name === '@app/fe' ? { ...pkg, designSystem: packageDesignSystem } : pkg),
+    };
+
+    const fe = blocks(formatRepoConventionsPromptSection(ctx, 'repo')).fe;
+
+    expect(fe).not.toContain('  - Design system:');
+    expect(fe).toContain('  - Known UI interaction patterns');
+    expect(fe).toContain('    - scroll-reset: packages/fe/app/router.ts');
+    expect(fe).toContain('  - Element class conventions');
+    expect(fe).toContain('    - h1: "text-2xl font-bold" (4/5, e.g. packages/fe/pages/a.vue)');
+  });
+
+  it('prints a package global style files indented under its block', () => {
+    const packageDesignSystem = {
+      ...designSystem,
+      globalStyleFiles: [{ file: 'packages/fe/assets/main.css', signals: ['custom-properties' as const] }],
+    };
+    const base = createMockWorkspaceContext();
+    const ctx = {
+      ...base,
+      designSystem,
+      workspacePackages: (base.workspacePackages ?? []).map(pkg =>
+        pkg.name === '@app/fe' ? { ...pkg, designSystem: packageDesignSystem } : pkg),
+    };
+
+    const fe = blocks(formatRepoConventionsPromptSection(ctx, 'repo')).fe;
+
+    expect(fe).toContain('  - Global style files');
+    expect(fe).toContain('    - packages/fe/assets/main.css (custom-properties)');
+  });
+
+  it('omits the package design system block when every rendered line matches the root', () => {
+    const sharedDesignSystem = {
+      ...designSystem,
+      interactionPatterns: [{ pattern: 'scroll-reset', found: true, files: ['app/router.ts'] }],
+    };
+    const base = createMockWorkspaceContext();
+    const ctx = {
+      ...base,
+      designSystem: sharedDesignSystem,
+      workspacePackages: (base.workspacePackages ?? []).map(pkg =>
+        pkg.name === '@app/fe' ? { ...pkg, designSystem: sharedDesignSystem } : pkg),
+    };
+
+    const fe = blocks(formatRepoConventionsPromptSection(ctx, 'repo')).fe;
+
+    expect(fe).not.toContain('  - Design system:');
+    expect(fe).not.toContain('  - Known UI interaction patterns');
+  });
+
+  it('omits package design system lines that match the root when only the header differs', () => {
+    const patterns = [{ pattern: 'scroll-reset', found: true, files: ['app/router.ts'] }];
+    const base = createMockWorkspaceContext();
+    const ctx = {
+      ...base,
+      designSystem: { ...designSystem, configFile: 'nuxt.config.ts', interactionPatterns: patterns },
+      workspacePackages: (base.workspacePackages ?? []).map(pkg =>
+        pkg.name === '@app/fe' ? { ...pkg, designSystem: { ...designSystem, interactionPatterns: patterns } } : pkg),
+    };
+
+    const fe = blocks(formatRepoConventionsPromptSection(ctx, 'repo')).fe;
+
+    expect(fe).toContain('  - Design system: vue/none');
+    expect(fe).not.toContain('  - Known UI interaction patterns');
+    expect(fe).not.toContain('    - scroll-reset');
+  });
+
+  it('prints a package design system whose rendered line differs from the root line', () => {
+    const output = formatRepoConventionsPromptSection(
+      { ...createMockWorkspaceContext(), designSystem: { ...designSystem, configFile: 'nuxt.config.ts' } },
+      'repo',
+    );
+
+    expect(blocks(output).fe).toContain('  - Design system: vue/none');
+    expect(output).toContain('- Design system: vue/none (nuxt.config.ts)');
+  });
+
+  it('omits tool lines that match the root', () => {
+    const output = formatRepoConventionsPromptSection(createMockWorkspaceContext(), 'repo');
+
+    expect(blocks(output).be).not.toContain('  - Linter:');
+    expect(blocks(output).fe).not.toContain('  - Linter:');
+  });
+
+  it('prints the package design system by default and omits it when includeDesignSystem is false', () => {
+    const ctx = createMockWorkspaceContext();
+
+    expect(formatRepoConventionsPromptSection(ctx, 'repo')).toContain('  - Design system: vue/');
+    expect(formatRepoConventionsPromptSection(ctx, 'repo', { includeDesignSystem: false }))
+      .not.toContain('  - Design system: vue/');
+  });
+
+  it('omits a workspace package with nothing to show beyond its header', () => {
+    const base = createMockWorkspaceContext();
+    const ctx = {
+      ...base,
+      workspacePackages: [
+        ...(base.workspacePackages ?? []),
+        { name: '@app/empty', dir: '/r/packages/empty', frameworks: [], keyDependencies: [], linter: rootLinter, formatter: null },
+      ],
+    };
+
+    const output = formatRepoConventionsPromptSection(ctx, 'repo');
+
+    expect(output).not.toContain('- Workspace package @app/empty');
+    expect(output).toContain('- Workspace package @app/be (/r/packages/be):');
+  });
+
+  it('keeps a package whose only line is its design system when includeDesignSystem is on', () => {
+    const base = createMockWorkspaceContext();
+    const ctx = {
+      ...base,
+      workspacePackages: [
+        ...(base.workspacePackages ?? []),
+        { name: '@app/ui', dir: '/r/packages/ui', frameworks: [], keyDependencies: [], designSystem, linter: rootLinter, formatter: null },
+      ],
+    };
+
+    expect(formatRepoConventionsPromptSection(ctx, 'repo')).toContain('- Workspace package @app/ui (/r/packages/ui):');
+    expect(formatRepoConventionsPromptSection(ctx, 'repo', { includeDesignSystem: false }))
+      .not.toContain('- Workspace package @app/ui');
   });
 });
 

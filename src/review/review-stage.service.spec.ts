@@ -2007,6 +2007,20 @@ describe('ReviewStageService', () => {
       expect(guidelines.some(g => g.startsWith('Accessibility:'))).toBe(true);
     });
 
+    it('includes the Accessibility guideline when only a workspace package has a UI environment', async () => {
+      const repoDir = createManagedTempDir('review-ui-workspace');
+      const feDir = path.join(repoDir, 'packages/fe');
+      fs.mkdirSync(path.join(feDir, 'pages'), { recursive: true });
+      fs.writeFileSync(path.join(repoDir, 'package.json'), JSON.stringify({ name: 'root', workspaces: ['packages/*'] }));
+      fs.writeFileSync(path.join(feDir, 'package.json'), JSON.stringify({ name: '@app/fe', dependencies: { nuxt: '^3.0.0' } }));
+      fs.writeFileSync(path.join(feDir, 'tailwind.config.js'), 'module.exports = {};\n');
+      fs.writeFileSync(path.join(feDir, 'pages', 'index.vue'), '<template><div /></template>\n');
+
+      const guidelines = await reviewedGuidelines(repoDir);
+
+      expect(guidelines.some(g => g.startsWith('Accessibility:'))).toBe(true);
+    });
+
     it('excludes the Accessibility guideline when the repository has no UI environment', async () => {
       const guidelines = await reviewedGuidelines(createManagedTempDir('review-no-ui'));
 

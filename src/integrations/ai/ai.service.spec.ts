@@ -20,6 +20,7 @@ import {
 import { LoggerService } from '../../common/logger/logger.service';
 import type { LlmAdapter } from './llm-adapter.interface';
 import { AiProviderError } from '../../common/utils/errors';
+import { createMockDesignSystem, createMockRepoConventions } from '../../common/testing/repo-conventions';
 import { stepAssessmentResponseJsonSchema } from '../../plan';
 import { stepFidelityResponseJsonSchema } from '../../common/types/step-spec-fidelity.schema';
 
@@ -1992,6 +1993,48 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
       const request = await generatePlanRequest();
 
       expect(request.prompt).toContain(fragment);
+    });
+
+    it('warns when no Figma link was captured and only a workspace package has a UI environment', async () => {
+      const adapter = createAdapter();
+      adapter.execute.mockResolvedValue(planResponse);
+      const service = createAiService(mockLogger, adapter, createConfigService());
+
+      await service.generatePlan('fix', '# PROJ-123: Style the card', {
+        affectedRepositories: ['repo-a'],
+        conventions: createMockRepoConventions({
+          workspacePackages: [{
+            name: '@app/fe',
+            dir: '/r/packages/fe',
+            frameworks: ['Nuxt'],
+            keyDependencies: [],
+            designSystem: createMockDesignSystem({ framework: 'vue', hasUiEnvironment: true }),
+            linter: null,
+            formatter: null,
+          }],
+        }),
+      });
+
+      expect(adapter.execute).toHaveBeenCalledTimes(1);
+      const prompt = (adapter.execute as jest.Mock).mock.calls[0][0].prompt as string;
+      expect(prompt).toContain('No Figma reference was found for this ticket.');
+    });
+
+    it('omits the Figma notice when the root design system has no UI environment', async () => {
+      const adapter = createAdapter();
+      adapter.execute.mockResolvedValue(planResponse);
+      const service = createAiService(mockLogger, adapter, createConfigService());
+
+      await service.generatePlan('fix', '# PROJ-123: Style the card', {
+        affectedRepositories: ['repo-a'],
+        conventions: createMockRepoConventions({
+          designSystem: createMockDesignSystem({ framework: null, hasUiEnvironment: false }),
+        }),
+      });
+
+      expect(adapter.execute).toHaveBeenCalledTimes(1);
+      const prompt = (adapter.execute as jest.Mock).mock.calls[0][0].prompt as string;
+      expect(prompt).not.toContain('Figma reference');
     });
   });
 

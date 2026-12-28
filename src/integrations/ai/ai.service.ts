@@ -30,6 +30,7 @@ import {
   type RepoConventionsContext,
 } from '../../common/utils/detect-repo-conventions';
 import { isUiRelevantTicket } from '../../common/utils/detect-ui-relevance';
+import { hasUiEnvironment } from '../../common/utils/has-ui-environment';
 import {
   formatPriorPlansPromptSection,
   formatPlanCorrelationPromptSection,
@@ -607,7 +608,10 @@ const buildDiscoveryCandidates = (
   context.planCorrelation && formatPlanCorrelationPromptSection(context.planCorrelation as PlanCorrelationResult),
   context.priorPlans && formatPriorPlansPromptSection(context.priorPlans as PriorPlanContext),
   context.reuseCandidates && formatReuseCandidatesPromptSection(context.reuseCandidates as ReuseCandidateContext),
-  formatFigmaPlanPromptSection(context.figmaLinks as string[] | undefined, Boolean(conventions?.designSystem)),
+  formatFigmaPlanPromptSection(
+    context.figmaLinks as string[] | undefined,
+    conventions ? hasUiEnvironment(conventions) : false,
+  ),
   formatUiDesignScreenshotsPlanPromptSection(context.uiDesignScreenshots as string[] ?? []),
 ];
 

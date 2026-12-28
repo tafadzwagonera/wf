@@ -240,6 +240,12 @@ export const investigatorLaunchSuffix: Record<InvestigatorLaunchBackend, string>
 const planBandDispatchRule = `one ${INVESTIGATOR_AGENT_NAME} sub-agent per high-severity risk, one shared by all
      medium-severity risks, and one shared by all low-severity risks`;
 
+/**
+ * Most per-package framework-evidence sub-agents the plan stage dispatches; unmeasured default.
+ * src/skills/content/plan/SKILL.md spells this cap out as 'five', so change both together.
+ */
+export const maxFrameworkEvidenceSubAgents = 5;
+
 export const planSubAgentGuidance = `   Sub-agent delegation — whenever the ${INVESTIGATOR_AGENT_NAME} sub-agent
    is available, delegation is mandatory:
    - Do not validate risks or step assumptions inline when it is available. Dispatch the low-cost
@@ -248,22 +254,30 @@ export const planSubAgentGuidance = `   Sub-agent delegation — whenever the ${
    - ${subAgentSplitRule}
    - ${subAgentBriefRule}
    - Before finalizing affectedFiles and steps, dispatch parallel low-cost read-only sub-agents to verify the
-     pre-computed discovery context: one confirms each reuse candidate's scope still matches this
-     ticket, one traces the real call sites and consumers for each repository or area the plan
-     touches, one verifies the cited repository conventions still hold for the files being changed.
+     pre-computed discovery context, so the plan rests on code you have seen cited: one confirms each
+     reuse candidate's scope still matches this ticket; one traces the real call sites and consumers for each
+     repository or area the plan touches; one per workspace package (above ${maxFrameworkEvidenceSubAgents}
+     packages, group the packages so at most ${maxFrameworkEvidenceSubAgents} of these sub-agents run), or one
+     for the repository when no packages are listed, reports file:line evidence that confirms or refutes each
+     framework and library named in the detected repository conventions (a dependency entry plus an import or
+     config file confirms; none found refutes); one verifies the other cited conventions still hold for the files
+     being changed. Name a framework or library in the plan only when its evidence is confirmed. List a refuted
+     one under "risks" with the evidence that refuted it.
    - Treat every entry under "risks", and every assumption a plan step rests on, as a
      working hypothesis, not a finding: before it may appear in the plan, dispatch a low-cost read-only
-     sub-agent to report the file:line evidence that confirms or refutes it. Dispatch
-     ${planBandDispatchRule}, so every high-severity risk is validated in an isolated context and each
+     sub-agent to report the file:line evidence that confirms or refutes it.
+   - Dispatch ${planBandDispatchRule}, so every high-severity risk is validated in an isolated context and each
      shared sub-agent reports every risk's evidence separately. Fold step assumptions into the band of the risk
-     they would become. Include the evidence that bounds frequency and exposure:
+     they would become.
+   - Ask each risk-validation sub-agent for the evidence that bounds frequency and exposure:
      call sites traced, consumers found, and tests covering them.
-     For every candidate high-severity risk, also request a structured entry-point trace: the call chain from
-     the route, handler or command to the code the risk concerns, one file:line plus exact quote per step.
-     From that evidence the main agent decides whether to keep the risk, discard it,
+   - For every candidate high-severity risk, also request an entry-point trace, so you can see whether a user can
+     reach it: the call chain from the route, handler or command to the code the risk concerns, one file:line plus
+     exact quote per step.
+   - From that evidence decide whether to keep the risk, discard it,
      classify a plan risk as an assumption, or assess its severity and probability.
      A failed assumption is itself a risk — report it with the evidence that disproved it.
-     Populate each surviving risk's "evidence" array with the citations that substantiated it.
+   - Populate each surviving risk's "evidence" array with the citations that substantiated it.
    - ${subAgentEvidenceRule}
    - Do not return the plan until every sub-agent you dispatched has returned a result.
      A launch acknowledgement is not a result. Wait for outstanding results, read them, and re-check any risk they

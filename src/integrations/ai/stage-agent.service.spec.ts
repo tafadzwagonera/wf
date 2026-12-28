@@ -26,6 +26,7 @@ import {
 } from './prompt-fragments';
 import { z } from 'zod';
 import { restoreEnv, withEnv } from '../../common/testing/env';
+import { createMockDesignSystem, createMockRepoConventions } from '../../common/testing/repo-conventions';
 import { Agent } from '@openai/agents';
 import { DEFAULT_OPENAI_MECHANICAL_MODEL } from '../../common/constants';
 import { planModelOutputSchema } from '../../common/types/ai.schema';
@@ -1171,23 +1172,68 @@ describe('StageAgentService', () => {
     await service.generatePlan({
       action: 'fix',
       issueContent: 'Style the card',
-      conventions: {
-        language: 'typescript',
-        namingPattern: 'kebab-case',
-        frameworks: [],
-        importStyle: 'esm',
-        folderStructure: [],
-        keyDependencies: [],
-        errorHandlingPaths: [],
-        gitHooks: [],
-        designSystem: {
-          framework: 'vue', componentLibrary: 'nuxt-ui', interactionPatterns: [],
-        },
-      } as any,
+      conventions: createMockRepoConventions({
+        designSystem: createMockDesignSystem({ framework: 'vue', componentLibrary: 'nuxt-ui', hasUiEnvironment: true }),
+      }),
     });
 
+    expect(mockRunStagePrompt).toHaveBeenCalledTimes(1);
     const prompt = mockRunStagePrompt.mock.calls[0]?.[0]?.prompt as string;
     expect(prompt).toContain('No Figma reference was found for this ticket.');
+  });
+
+  it('warns when no Figma link was captured and only a workspace package has a UI environment', async () => {
+    const service = createStageAgentService(createConfigService());
+    const mockRunStagePrompt = jest.fn().mockResolvedValue({
+      content: JSON.stringify({
+        action: 'fix', summary: 'Fix it', steps: ['step 1'],
+        estimatedComplexity: 'low', affectedFiles: [], risks: [],
+      }),
+    });
+    (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
+
+    await service.generatePlan({
+      action: 'fix',
+      issueContent: 'Style the card',
+      conventions: createMockRepoConventions({
+        workspacePackages: [{
+          name: '@app/fe',
+          dir: '/r/packages/fe',
+          frameworks: ['Nuxt'],
+          keyDependencies: [],
+          designSystem: createMockDesignSystem({ framework: 'vue', hasUiEnvironment: true }),
+          linter: null,
+          formatter: null,
+        }],
+      }),
+    });
+
+    expect(mockRunStagePrompt).toHaveBeenCalledTimes(1);
+    const prompt = mockRunStagePrompt.mock.calls[0]?.[0]?.prompt as string;
+    expect(prompt).toContain('No Figma reference was found for this ticket.');
+  });
+
+  it('omits the Figma notice when the root design system has no UI environment', async () => {
+    const service = createStageAgentService(createConfigService());
+    const mockRunStagePrompt = jest.fn().mockResolvedValue({
+      content: JSON.stringify({
+        action: 'fix', summary: 'Fix it', steps: ['step 1'],
+        estimatedComplexity: 'low', affectedFiles: [], risks: [],
+      }),
+    });
+    (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
+
+    await service.generatePlan({
+      action: 'fix',
+      issueContent: 'Style the card',
+      conventions: createMockRepoConventions({
+        designSystem: createMockDesignSystem({ framework: null, hasUiEnvironment: false }),
+      }),
+    });
+
+    expect(mockRunStagePrompt).toHaveBeenCalledTimes(1);
+    const prompt = mockRunStagePrompt.mock.calls[0]?.[0]?.prompt as string;
+    expect(prompt).not.toContain('Figma reference');
   });
 
   it('omits the Figma section entirely when there are no links and no detected design system', async () => {

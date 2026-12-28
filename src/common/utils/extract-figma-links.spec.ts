@@ -175,6 +175,50 @@ describe('resolvePostParseFigmaLinks', () => {
     expect(mockPromptService.input).not.toHaveBeenCalled();
   });
 
+  it('prompts for links when only a workspace package has a UI environment', async () => {
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+    mockPromptService.input.mockResolvedValue('https://figma.com/design/pkg/Screen');
+
+    const result = await resolvePostParseFigmaLinks('no links', [], {
+      allowPrompt: true,
+      promptService,
+      conventions: {
+        designSystem: { hasUiEnvironment: false },
+        workspacePackages: [{ designSystem: { hasUiEnvironment: true } }],
+      },
+    });
+
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+    Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
+
+    expect(result).toEqual(['https://figma.com/design/pkg/Screen']);
+    expect(mockPromptService.input).toHaveBeenCalledTimes(1);
+    expect(mockPromptService.input.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ message: expect.stringContaining('Figma frame link') }),
+    );
+  });
+
+  it('does not prompt when no workspace package has a UI environment', async () => {
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+    Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true });
+
+    const result = await resolvePostParseFigmaLinks('no links', [], {
+      allowPrompt: true,
+      promptService,
+      conventions: {
+        designSystem: { hasUiEnvironment: false },
+        workspacePackages: [{ designSystem: { hasUiEnvironment: false } }, {}],
+      },
+    });
+
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+    Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true });
+
+    expect(result).toEqual([]);
+    expect(mockPromptService.input).not.toHaveBeenCalled();
+  });
+
   it('filters out malformed autoLinks with trailing string-literal punctuation, returns the valid subset', async () => {
     const result = await resolvePostParseFigmaLinks(
       'some content',

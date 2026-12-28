@@ -19,7 +19,7 @@ export const workspaceKindSchema = z.enum(['pnpm', 'yarn', 'npm', 'bun', 'lerna'
 export const siblingProjectSchema = z.object({ dir: z.string(), ecosystem: ecosystemSchema });
 
 export const nodeFrameworkSchema = z.enum(['jest', 'vitest', 'mocha', 'tap', 'ava']);
-export const jsFrameworkSchema = z.enum(['NestJS', 'Next.js', 'Nuxt', 'Angular', 'SvelteKit', 'Remix']);
+export const jsFrameworkSchema = z.enum(['NestJS', 'Express', 'Next.js', 'Nuxt', 'Angular', 'SvelteKit', 'Remix']);
 export const diSetupPatternSchema = z.enum(['testing-module', 'factory-function']).nullable();
 
 export const nodeInfraSchema = z.object({
@@ -103,20 +103,40 @@ export const globalStyleFileSchema = z.object({
   signals: z.array(globalStyleSignalSchema),
 });
 
+const toolConfigSchema = z.object({
+  tool: z.string(),
+  keyRules: z.record(z.string(), z.unknown()),
+});
+
+export const designSystemContextSchema = z.object({
+  framework: z.enum(['nuxt', 'next', 'react', 'vue']).nullable(),
+  configFile: z.string().nullable(),
+  tailwindConfig: z
+    .object({ path: z.string().nullable(), mode: z.enum(['legacy-file', 'inline-theme', 'css-variables']).nullable() })
+    .nullable(),
+  darkModeConvention: z.enum(['tailwind-dark', 'data-theme-attr']).nullable(),
+  componentLibrary: z.string().nullable(),
+  hasStorybook: z.boolean(),
+  interactionPatterns: z.array(uiPatternExemplarSchema).default([]),
+  classConventions: z.array(elementClassConventionSchema).default([]),
+  globalStyleFiles: z.array(globalStyleFileSchema).default([]),
+  hasUiEnvironment: z.boolean(),
+});
+
+export const workspacePackageSchema = z.object({
+  name: z.string(),
+  dir: z.string(),
+  frameworks: z.array(jsFrameworkSchema),
+  keyDependencies: z.array(z.string()),
+  designSystem: designSystemContextSchema.optional(),
+  linter: toolConfigSchema.nullable(),
+  formatter: toolConfigSchema.nullable(),
+});
+
 export const repoConventionsContextSchema = z.object({
   language: repoLanguageSchema,
-  linter: z
-    .object({
-      tool: z.string(),
-      keyRules: z.record(z.string(), z.unknown()),
-    })
-    .nullable(),
-  formatter: z
-    .object({
-      tool: z.string(),
-      keyRules: z.record(z.string(), z.unknown()),
-    })
-    .nullable(),
+  linter: toolConfigSchema.nullable(),
+  formatter: toolConfigSchema.nullable(),
   typescript: z
     .object({
       strict: z.boolean(),
@@ -152,25 +172,11 @@ export const repoConventionsContextSchema = z.object({
   workspaceRoot: z.string().optional(),
   workspaceKind: workspaceKindSchema.optional(),
   workspaceMembers: z.array(z.object({ dir: z.string(), name: z.string() })).optional(),
+  workspacePackages: z.array(workspacePackageSchema).optional(),
   siblingProjects: z.array(siblingProjectSchema).optional(),
   toolchainWarnings: z.array(z.string()).optional(),
   gitHooks: z.array(gitHooksContextSchema).default([]),
-  designSystem: z
-    .object({
-      framework: z.enum(['nuxt', 'next', 'react', 'vue']).nullable(),
-      configFile: z.string().nullable(),
-      tailwindConfig: z
-        .object({ path: z.string().nullable(), mode: z.enum(['legacy-file', 'inline-theme', 'css-variables']).nullable() })
-        .nullable(),
-      darkModeConvention: z.enum(['tailwind-dark', 'data-theme-attr']).nullable(),
-      componentLibrary: z.string().nullable(),
-      hasStorybook: z.boolean(),
-      interactionPatterns: z.array(uiPatternExemplarSchema).default([]),
-      classConventions: z.array(elementClassConventionSchema).default([]),
-      globalStyleFiles: z.array(globalStyleFileSchema).default([]),
-      hasUiEnvironment: z.boolean(),
-    })
-    .optional(),
+  designSystem: designSystemContextSchema.optional(),
 });
 
 export const priorPlanSummarySchema = z.object({
@@ -240,6 +246,7 @@ export type GitHooksContext = z.infer<typeof gitHooksContextSchema>;
 export type GoInfra = z.infer<typeof goInfraSchema>;
 export type NodeFramework = z.infer<typeof nodeFrameworkSchema>;
 export type JsFramework = z.infer<typeof jsFrameworkSchema>;
+export type WorkspacePackage = z.infer<typeof workspacePackageSchema>;
 export type NodeInfra = z.infer<typeof nodeInfraSchema>;
 export type PlanCorrelationMatch = z.infer<typeof planCorrelationMatchSchema>;
 export type PlanCorrelationResult = z.infer<typeof planCorrelationResultSchema>;
