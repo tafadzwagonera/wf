@@ -479,6 +479,11 @@ copy_review_criteria() {
   done
 }
 
+finish_repo_flag() {
+  repo="$1"
+  [ "$(main_checkout)" = "$repo" ] || echo " -r $(basename "$repo")"
+}
+
 review() {
   base=""
   plan=""
@@ -551,7 +556,7 @@ review() {
   [ -n "$review_path" ] && [ -f "$review_path" ] || fail "wf issue:review produced no artifact under $artifacts"
   remove_review_worktree "$repo" "$worktree"
   trap - EXIT
-  echo "finish moves it to $(wf_home)/$(basename "$repo")/"
+  echo "to move it into $(wf_home)/$(basename "$repo")/, run: worktree finish $name$(finish_repo_flag "$repo")"
   echo "review artifact: $review_path"
 }
 

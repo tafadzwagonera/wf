@@ -118,16 +118,6 @@ declare global {
 
 When a change touches a skill, a stage prompt or a `CLAUDE.md` file, follow [Writing Instructions for AI Models](docs/writing-instructions.md).
 
-### Reviewing With Context Repositories
-
-`wf issue:review -r repo-a repo-b` reviews `repo-a` and lets the reviewer read `repo-b` as read-only context, so a change in `repo-a` that breaks a consumer in `repo-b` is visible. The first `-r` repository is the anchor: it is the repository under review and where config loads from. Every later repository must exist locally, otherwise the command exits with a validation error before any agent starts. Run from inside a `$WF_REPOS_DIR` repository, the current directory becomes the anchor; outside one, wf asks whether the first `-r` repository is the anchor, or prints a warning without a TTY or with `-s`. `--sonar-only` scans the anchor only. Context repositories are granted to the review agent as read-only directories, so the review stage must run on the `agent` or `cli` backend; the `standard` backend ignores them with a warning. To review every repository, use `wf issue -r repo-a repo-b`, which writes one review per repository. After each repository's review, `wf issue` offers a menu to resolve all issues, resolve only errors and warnings, discuss the review, or exit; resolving plans and applies a fix on the current branch, re-reviews, and asks again.
-
-`wf issue:review --save [custom-plan-stem]` writes local reviews to the anchor repo's artifact directory under `~/.wf/<repo>/` as `<YYYY-MM-DDTHHmmssZ>-local-review.<format>` (UTC), or as `<YYYY-MM-DD>-<custom-plan-stem>-review.<format>` when a custom plan stem is given; ticket and PR URL reviews are always saved and cached there as `<ticket-key>-review.<format>`, with the key read from the PR title or source branch through the platform API (`pr-<number>` when none is found), so `--save` is a no-op for them; `-o/--output` writes an extra copy, with relative paths resolved inside that directory.
-
-### Planning With Context Repositories
-
-`wf issue:plan -k PROJ-123 -r repo-a repo-b` plans for `repo-a` and lets the planner read `repo-b` as read-only context. `--custom-plan` still uses only the first repository.
-
 ### Running Plans in Git Worktrees
 
 To work on several plans at once, give each plan its own git worktree and run `wf issue` inside it. Each worktree is a separate folder, so the per-repository run lock, the branch, and the `~/.wf/<folder>/` artifact namespace are all independent.
@@ -146,7 +136,10 @@ NAME=2026-11-26-plan-risk-live-exposure-and-unverified-assumptions
 
 # Create ~/Projects/wf-$NAME on branch $NAME from the repo's current branch, copy the config
 # files, create ~/.wf/wf-$NAME/, and install dependencies with the detected package manager;
-# -a fills the action into the printed wf issue command, -b <branch> overrides the base branch
+# -a fills the action into the printed wf issue command, -b <branch> overrides the base branch;
+# -r (or --repos) names the repository as a path or a folder name under the repos directories, and
+# may come before or after $NAME. It is optional: left out, the repository containing the current
+# directory is used, so inside ~/Projects/wf `-r wf` can be dropped, but it is required elsewhere
 sh ~/.claude/skills/worktree/worktree.sh implement $NAME -a fix -r wf
 
 cd ~/Projects/wf-$NAME
@@ -215,7 +208,7 @@ sh ~/.claude/skills/worktree/worktree.sh review -c $NAME -r wf
 sh ~/.claude/skills/worktree/worktree.sh review -k PROJ-123 -b develop -r wf -f json --criteria ~/.wf/<repo>-<name>-review/extra-review-criteria.md
 ```
 
-**Branch review with no `-c` or `-k`.** The review is named after the checked-out branch, with each `/` replaced by `-`. Run from inside the repository, it reviews that branch against the `-b` source branch and writes the artifact to `~/.wf/<repo>-<name>-review/review-<name>-review.<format>`. `worktree finish <name> -r <repo>` with the same dashed name then folds that folder into `~/.wf/<repo>/`. It moves only the artifacts, leaves the branch alone, and is optional, because the printed review path is usable as is.
+**Branch review with no `-c` or `-k`.** The review is named after the checked-out branch, with each `/` replaced by `-`. Run from inside the repository, it reviews that branch against the `-b` source branch and writes the artifact to `~/.wf/<repo>-<name>-review/review-<name>-review.<format>`. `worktree finish <name> -r <repo>` with the same dashed name then folds that folder into `~/.wf/<repo>/`. It moves only the artifacts, leaves the branch alone, and is optional, because the printed review path is usable as is. The script prints that command before the `review artifact:` line with `<name>` filled in, and adds `-r <repo>` only when the review ran from outside the repository, because `finish` uses the repository containing the current directory when `-r` is left out; the artifact keeps its generated name, so `review-feature-login-review.md` is not shortened or renamed on the way.
 
 ```bash
 # On branch feature/login in ~/Projects/wf

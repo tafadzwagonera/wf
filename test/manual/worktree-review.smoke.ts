@@ -232,6 +232,14 @@ const checkDefaultRunArgs = (sandbox: Sandbox): void => {
   );
 };
 
+const checkFinishCommandPrinted = (sandbox: Sandbox, stdout: string, output: string): void => {
+  check(
+    stdout.includes(`worktree finish ${BRANCH_NAME} -r ${path.basename(sandbox.repo)}`),
+    'review prints a runnable worktree finish command',
+    output,
+  );
+};
+
 const checkDefaultRunCleanup = (sandbox: Sandbox, expected: string, stdout: string, output: string): void => {
   check(fs.existsSync(expected), 'review leaves the artifact in the -review artifact folder');
   check(
@@ -239,10 +247,26 @@ const checkDefaultRunCleanup = (sandbox: Sandbox, expected: string, stdout: stri
     'review leaves nothing in the repo artifact folder',
   );
   check(stdout.trim().endsWith(`review artifact: ${expected}`), 'review prints the artifact path in the -review folder', output);
+  checkFinishCommandPrinted(sandbox, stdout, output);
   check(!fs.existsSync(worktreeFor(sandbox, BRANCH_NAME)), 'review removes the review worktree');
   checkReposFolderIntact(sandbox, 'after a default run');
   check(git(sandbox.repo, 'worktree', 'list').split('\n').length === 1, 'review leaves only the main checkout');
   check(git(sandbox.repo, 'branch', '--show-current') === BRANCH, 'review leaves the main checkout on its branch');
+};
+
+const checkFinishCommandInsideRepo = (sandbox: Sandbox): void => {
+  const result = spawnSync('sh', [scriptPath, 'review', '-o', 'inside-review.md', '--skip-verification'], {
+    cwd: sandbox.repo,
+    env: buildScriptEnv(sandbox, {}),
+    encoding: 'utf-8',
+  });
+  const lines = result.stdout.split('\n');
+  check(result.status === 0, 'review run from inside the repo exits 0', result.stderr);
+  check(
+    lines.some(line => line.endsWith(`run: worktree finish ${BRANCH_NAME}`)),
+    'review omits -r from the finish command when run inside the repo',
+    result.stdout,
+  );
 };
 
 const checkTicketAndFormatRun = (sandbox: Sandbox): void => {
@@ -395,6 +419,7 @@ const checkCriteriaCopied = (sandbox: Sandbox): void => {
 
 const runScenarios = (sandbox: Sandbox): void => {
   checkDefaultRun(sandbox);
+  checkFinishCommandInsideRepo(sandbox);
   checkTicketAndFormatRun(sandbox);
   checkCustomPlanRun(sandbox);
   checkOutputOverwriteRun(sandbox);
