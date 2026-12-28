@@ -70,6 +70,21 @@ jest.mock('./adapters/load-anthropic-agent-sdk', () => ({
 }));
 const { loadAnthropicAgentSdk: mockLoadAnthropicAgentSdk }: { loadAnthropicAgentSdk: jest.Mock } = jest.requireMock('./adapters/load-anthropic-agent-sdk');
 
+const realNowInMs = Date.now.bind(Date);
+
+/** Real-clock cap on the disk reads a turn awaits before it calls the mocked SDK or runner; unmeasured default. */
+const MOCK_CALL_TIMEOUT_IN_MS = 5000;
+
+const waitForMockCall = async (mock: jest.Mock): Promise<void> => {
+  const startedAtInMs = realNowInMs();
+  while (mock.mock.calls.length === 0) {
+    if (realNowInMs() - startedAtInMs > MOCK_CALL_TIMEOUT_IN_MS) {
+      throw new Error(`mock was not called within ${MOCK_CALL_TIMEOUT_IN_MS}ms`);
+    }
+    await new Promise<void>(resolve => setImmediate(resolve));
+  }
+};
+
 const createStageAgentService = (configService: ConfigService, presenter?: CliPresenter): StageAgentService =>
   new StageAgentService(configService, postProcessCodeReview, presenter);
 
@@ -3376,12 +3391,6 @@ describe('StageAgentService', () => {
             }
           ));
 
-      const waitForQueryCall = async (mockQuery: jest.Mock): Promise<void> => {
-        for (let attempt = 0; attempt < 200 && mockQuery.mock.calls.length === 0; attempt += 1) {
-          await new Promise<void>(resolve => setImmediate(resolve));
-        }
-      };
-
       const startTurn = (turnTimeouts?: { wallClockMs: number; inactivityMs: number }) =>
         createStageAgentService(createAgentConfigService()).chatTurn({ ...agentChatParams, turnTimeouts });
 
@@ -3405,7 +3414,7 @@ describe('StageAgentService', () => {
           details: expect.objectContaining({ subtype: 'timeout' }),
           message: expect.stringMatching(/timed out after 1s/),
         });
-        await waitForQueryCall(mockQuery);
+        await waitForMockCall(mockQuery);
         await jest.advanceTimersByTimeAsync(deadlineMs);
 
         await assertion;
@@ -3419,7 +3428,7 @@ describe('StageAgentService', () => {
         const settled = jest.fn();
 
         startTurn().then(settled, settled);
-        await waitForQueryCall(mockQuery);
+        await waitForMockCall(mockQuery);
         await jest.advanceTimersByTimeAsync(deadlineMs);
 
         expect(mockQuery).toHaveBeenCalled();
@@ -3477,7 +3486,7 @@ describe('StageAgentService', () => {
             category: 'stall',
             details: expect.objectContaining({ subtype: 'inactivity_timeout' }),
           });
-          await waitForQueryCall(mockQuery);
+          await waitForMockCall(mockQuery);
           await jest.advanceTimersByTimeAsync(inactivityMs);
 
           await assertion;
@@ -3497,7 +3506,7 @@ describe('StageAgentService', () => {
           mockLoadAnthropicAgentSdk.mockResolvedValue({ query: mockQuery });
 
           const outcome = startTurn({ wallClockMs: wallClockMs, inactivityMs: inactivityMs });
-          await waitForQueryCall(mockQuery);
+          await waitForMockCall(mockQuery);
 
           await jest.advanceTimersByTimeAsync(60000);
           await jest.advanceTimersByTimeAsync(60000);
@@ -3516,12 +3525,6 @@ describe('StageAgentService', () => {
             get: jest.fn((key: string, defaultValue?: unknown) =>
               key === 'ai.openaiApiKey' ? 'test-key' : defaultValue),
           }) as unknown as ConfigService;
-
-        const waitForRunCall = async (mockRunner: jest.Mock): Promise<void> => {
-          for (let attempt = 0; attempt < 200 && mockRunner.mock.calls.length === 0; attempt += 1) {
-            await new Promise<void>(resolve => setImmediate(resolve));
-          }
-        };
 
         it('case (a): rejects with stall timeout when no events after inactivity threshold', async () => {
           const mockRunner = {
@@ -3556,7 +3559,7 @@ describe('StageAgentService', () => {
             details: expect.objectContaining({ subtype: 'inactivity_timeout' }),
           });
 
-          await waitForRunCall(mockRunner.run);
+          await waitForMockCall(mockRunner.run);
           await jest.advanceTimersByTimeAsync(120000);
           await assertion;
 
@@ -8932,12 +8935,6 @@ describe('StageAgentService agent backend limits', () => {
       return { get } as unknown as ConfigService;
     };
 
-    const waitForCall = async (mock: jest.Mock): Promise<void> => {
-      for (let attempt = 0; attempt < 200 && mock.mock.calls.length === 0; attempt += 1) {
-        await new Promise<void>(resolve => setImmediate(resolve));
-      }
-    };
-
     const runStagePrompt = (service: StageAgentService, provider: 'anthropic' | 'openai') =>
       (service as unknown as {
         runStagePrompt: (params: Record<string, unknown>) => Promise<{ content: string }>;
@@ -8979,7 +8976,7 @@ describe('StageAgentService agent backend limits', () => {
         const assertion = expect(outcome).rejects.toMatchObject({
           category: 'stall', details: expect.objectContaining({ subtype: 'timeout' }),
         });
-        await waitForCall(mockQuery);
+        await waitForMockCall(mockQuery);
         await jest.advanceTimersByTimeAsync(wallClockMs);
 
         await assertion;
@@ -8993,7 +8990,7 @@ describe('StageAgentService agent backend limits', () => {
         const zeroed = createBoundedConfigService({ 'stages.implement.wallClockMs': 0, 'stages.implement.inactivityMs': 0 });
 
         runStagePrompt(createStageAgentService(zeroed), 'anthropic').then(settled, settled);
-        await waitForCall(mockQuery);
+        await waitForMockCall(mockQuery);
         await jest.advanceTimersByTimeAsync(wallClockMs * 1000);
 
         expect(settled).not.toHaveBeenCalled();
@@ -9023,7 +9020,7 @@ describe('StageAgentService agent backend limits', () => {
         const assertion = expect(outcome).rejects.toMatchObject({
           category: 'stall', details: expect.objectContaining({ subtype: 'timeout' }),
         });
-        await waitForCall(mockRunner.run);
+        await waitForMockCall(mockRunner.run);
         await jest.advanceTimersByTimeAsync(wallClockMs);
 
         await assertion;
