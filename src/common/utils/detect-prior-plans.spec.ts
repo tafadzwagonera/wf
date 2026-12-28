@@ -747,7 +747,7 @@ describe('formatPlanCorrelationPromptSection', () => {
 
     const output = formatPlanCorrelationPromptSection({ matches: [match], repoName: 'test' });
     expect(output).toHaveLength(5000);
-    expect(output.endsWith('…')).toBe(true);
+    expect(output.endsWith('...')).toBe(true);
   });
 });
 
@@ -767,13 +767,14 @@ describe('formatPriorPlansPromptSection', () => {
 
     const result = formatPriorPlansPromptSection(ctx);
     expect(result).toHaveLength(3000);
-    expect(result.endsWith('…')).toBe(true);
+    expect(result.endsWith('...')).toBe(true);
+    expect(result).not.toContain('…');
   });
 
   it('leaves a section within the character cap untouched', () => {
     const ctx = createMockPriorPlanContext({ plans: [createMockPriorPlanSummary({ steps: ['Patch it'] })] });
 
-    expect(formatPriorPlansPromptSection(ctx)).not.toContain('…');
+    expect(formatPriorPlansPromptSection(ctx)).not.toContain('...');
   });
 
   it('uses the given heading in place of the default one', () => {

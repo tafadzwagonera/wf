@@ -69,8 +69,10 @@ const FORMAT_MAX_CHARS = 3000;
 const FORMAT_CORRELATION_MAX_MATCHES = 5;
 const FORMAT_CORRELATION_MAX_CHARS = 5000;
 
+const ELLIPSIS = '...';
+
 const truncateWithEllipsis = (text: string, maxChars: number): string =>
-  text.length <= maxChars ? text : `${text.slice(0, maxChars - 1)}…`;
+  text.length <= maxChars ? text : `${text.slice(0, maxChars - ELLIPSIS.length)}${ELLIPSIS}`;
 
 export interface CorrelateOptions {
   jaccardThreshold?: number;
