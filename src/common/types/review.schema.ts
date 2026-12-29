@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { REVIEW_RISK_EXPOSURE } from '../constants';
-import { riskProbabilitySchema } from './risk.schema';
+import { riskProbabilitySchema, riskTierSchema } from './risk.schema';
 
 export const nullableOptional = <T extends z.ZodType>(schema: T) =>
   z.preprocess(v => (v === null ? undefined : v), schema.optional());
@@ -84,8 +84,6 @@ export const diffSegmentSchema = z.object({
   patch: z.string(),
 });
 
-export const codeIssueSeveritySchema = z.enum(['error', 'warning', 'info']);
-
 export const formatIssueFileLocation = (issue: { file?: string; line?: number; endLine?: number }): string => {
   if (!issue.file) return '';
   if (!issue.line) return issue.file;
@@ -120,7 +118,7 @@ export const concreteTriggerSchema = z.object({
   expectedOutput: z.string().describe('output the code should produce for this input'),
   actualOutput: z.string().describe('output the code produces today for this input'),
   triggerPath: nullableOptional(z.array(evidenceCitationSchema))
-    .describe('file:line:quote citations from entry point to triggering condition; required for an error to keep its severity'),
+    .describe('file:line:quote citations from entry point to triggering condition; required for a high issue to keep its severity'),
 });
 
 export type ConcreteTrigger = z.infer<typeof concreteTriggerSchema>;
@@ -129,7 +127,7 @@ export const formatEvidenceCitation = (citation: EvidenceCitation): string =>
   citation.file + ':' + citation.line + (citation.note ? ' — ' + citation.note : '');
 
 export const codeIssueSchema = z.object({
-  severity: codeIssueSeveritySchema,
+  severity: riskTierSchema,
   risk: nullableOptional(riskProbabilitySchema)
     .describe(`probability (0 to 1) that ${REVIEW_RISK_EXPOSURE}`),
   message: z.string(),
@@ -144,12 +142,12 @@ export const codeIssueSchema = z.object({
   evidence: nullableOptional(z.array(evidenceCitationSchema))
     .describe('file:line citations that substantiated this issue during hypothesis validation'),
   unverified: nullableOptional(z.boolean())
-    .describe('set by wf when a warning or error lacks a verified citation; it keeps its severity and shows as info'),
+    .describe('set by wf when a high or medium issue lacks a verified citation; it keeps its severity, shows as low and never blocks'),
   entryPointTrace: nullableOptional(issueEntryPointTraceSchema)
-    .describe('call chain from user-reachable entry point to issue location; required for warning+ tiers'),
+    .describe('call chain from user-reachable entry point to issue location; required for medium and high tiers'),
   concreteTrigger: nullableOptional(concreteTriggerSchema)
-    .describe('specific input/state producing wrong output with cited code path; required for an error to keep its severity'),
-  evidenceDemotion: nullableOptional(codeIssueSeveritySchema)
+    .describe('specific input/state producing wrong output with cited code path; required for a high issue to keep its severity'),
+  evidenceDemotion: nullableOptional(riskTierSchema)
     .describe('set by wf post-processing when issue lacks its severity tier\'s proof; demoted to this tier'),
 });
 
@@ -247,7 +245,7 @@ export const reviewApprovalResponseJsonSchema = {
 
 export type ReviewApprovalResponse = z.infer<typeof reviewApprovalResponseSchema>;
 
-const reviewResolutionDecisionChoices = ['resolve-all', 'resolve-errors-warnings', 'exit'] as const;
+const reviewResolutionDecisionChoices = ['resolve-all', 'resolve-high-medium', 'exit'] as const;
 
 export const reviewResolutionDecisionSchema = z
   .object({
@@ -274,7 +272,6 @@ export const buildResolutionDecisionOutputSchema = (choices: readonly string[]) 
 });
 
 export type CodeIssue = z.infer<typeof codeIssueSchema>;
-export type CodeIssueSeverity = z.infer<typeof codeIssueSeveritySchema>;
 export type CodeReview = z.infer<typeof codeReviewSchema>;
 export type CodeReviewPresentation = z.infer<typeof codeReviewPresentationSchema>;
 export type DiffSegment = z.infer<typeof diffSegmentSchema>;

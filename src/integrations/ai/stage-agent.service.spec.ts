@@ -1404,7 +1404,7 @@ describe('StageAgentService', () => {
     });
     (service as unknown as { runStagePrompt: jest.Mock }).runStagePrompt = mockRunStagePrompt;
     const resolutionHistory = {
-      repeatedIssues: [{ severity: 'warning' as const, message: 'Unused import left behind', file: 'src/a.ts' }],
+      repeatedIssues: [{ severity: 'medium' as const, message: 'Unused import left behind', file: 'src/a.ts' }],
     };
 
     await service.generatePlan({ action: 'fix', issueContent: 'Fix callback handling', resolutionHistory });
@@ -3019,7 +3019,7 @@ describe('StageAgentService', () => {
         prompt: 'decide', systemPrompt: 'sys', backendOverride: 'cli', providerOverride: 'openai',
         structuredOutput: {
           name: 'review_resolution_decision',
-          schema: buildResolutionDecisionOutputSchema(['resolve-all', 'resolve-errors-warnings', 'exit']),
+          schema: buildResolutionDecisionOutputSchema(['resolve-all', 'resolve-high-medium', 'exit']),
         },
       });
 
@@ -3029,7 +3029,7 @@ describe('StageAgentService', () => {
       expect(typeof buildCodexCliArgs.mock.calls.at(-1)?.[0].outputSchemaPath).toBe('string');
       expect(schemaFiles).toHaveLength(1);
       expect(JSON.parse(schemaFiles[0])).toEqual(
-        buildResolutionDecisionOutputSchema(['resolve-all', 'resolve-errors-warnings', 'exit']),
+        buildResolutionDecisionOutputSchema(['resolve-all', 'resolve-high-medium', 'exit']),
       );
       expect(mockLog).toHaveBeenCalled();
     });
@@ -3073,7 +3073,7 @@ describe('StageAgentService', () => {
         prompt: 'decide', systemPrompt: 'sys', backendOverride: 'cli', providerOverride: 'anthropic',
         structuredOutput: {
           name: 'review_resolution_decision',
-          schema: buildResolutionDecisionOutputSchema(['resolve-all', 'resolve-errors-warnings', 'exit']),
+          schema: buildResolutionDecisionOutputSchema(['resolve-all', 'resolve-high-medium', 'exit']),
         },
       });
 
@@ -5413,7 +5413,7 @@ describe('StageAgentService', () => {
       await service.generatePlan({
         action: 'fix', issueContent: 'Fix callback handling',
         resolutionHistory: {
-          repeatedIssues: [{ severity: 'warning', message: 'Unused import left behind', file: 'src/a.ts' }],
+          repeatedIssues: [{ severity: 'medium', message: 'Unused import left behind', file: 'src/a.ts' }],
         },
       });
 
@@ -7329,7 +7329,7 @@ describe('StageAgentService', () => {
     it('preserves review issue line numbers when the actual diff is threaded to parseAndProcessReview', async () => {
       const reviewWithIssue = JSON.stringify({
         summary: 'Found an issue',
-        issues: [{ file: 'src/foo.ts', line: 2, message: 'Issue at line 2', severity: 'error' }],
+        issues: [{ file: 'src/foo.ts', line: 2, message: 'Issue at line 2', severity: 'high' }],
         suggestions: [],
         approved: false,
         approvalReason: 'Blocked by the reported issue',

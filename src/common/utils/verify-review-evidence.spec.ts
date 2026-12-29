@@ -19,7 +19,7 @@ const readLines = (file: string): string[] | undefined => (file === 'src/a.ts' ?
 
 const buildReview = (evidence: unknown[]): CodeReview => ({
   summary: 's',
-  issues: [{ severity: 'warning', message: 'm', evidence } as never],
+  issues: [{ severity: 'medium', message: 'm', evidence } as never],
   suggestions: [],
   approved: true,
 });
@@ -94,7 +94,7 @@ describe('verifyReviewEvidence', () => {
 
   it('leaves issues without evidence untouched', () => {
     const review: CodeReview = {
-      summary: 's', issues: [{ severity: 'info', message: 'm' }], suggestions: [], approved: true,
+      summary: 's', issues: [{ severity: 'low', message: 'm' }], suggestions: [], approved: true,
     };
 
     const result = verifyReviewEvidence(review, readLines, noDeletedFiles);
@@ -115,7 +115,7 @@ describe('verifyReviewEvidence', () => {
       const evidence = [{ file: 'src/missing.ts', line: 1, quote: 'const a' }];
 
       const { unverifiedIssueIndexes } = verifyReviewEvidence(
-        buildIssuesReview({ severity: 'warning', evidence }), readLines, noDeletedFiles,
+        buildIssuesReview({ severity: 'medium', evidence }), readLines, noDeletedFiles,
       );
 
       expect(unverifiedIssueIndexes).toEqual([0]);
@@ -125,7 +125,7 @@ describe('verifyReviewEvidence', () => {
       const evidence = [{ file: 'src/missing.ts', line: 1, quote: 'const a' }];
 
       const { unverifiedIssueIndexes } = verifyReviewEvidence(
-        buildIssuesReview({ severity: 'warning', evidence }), readLines, new Set(['src/missing.ts']),
+        buildIssuesReview({ severity: 'medium', evidence }), readLines, new Set(['src/missing.ts']),
       );
 
       expect(unverifiedIssueIndexes).toEqual([]);
@@ -134,9 +134,9 @@ describe('verifyReviewEvidence', () => {
     it('lists warnings and errors without evidence, without a quote, or with a quote that is absent', () => {
       const { unverifiedIssueIndexes } = verifyReviewEvidence(
         buildIssuesReview(
-          { severity: 'warning' },
-          { severity: 'warning', evidence: [{ file: 'src/a.ts', line: 3 }] },
-          { severity: 'error', evidence: [{ file: 'src/a.ts', line: 3, quote: 'nowhere to be found' }] },
+          { severity: 'medium' },
+          { severity: 'medium', evidence: [{ file: 'src/a.ts', line: 3 }] },
+          { severity: 'high', evidence: [{ file: 'src/a.ts', line: 3, quote: 'nowhere to be found' }] },
         ),
         readLines, noDeletedFiles,
       );
@@ -147,9 +147,9 @@ describe('verifyReviewEvidence', () => {
     it('never lists info issues or documentation warnings', () => {
       const { unverifiedIssueIndexes } = verifyReviewEvidence(
         buildIssuesReview(
-          { severity: 'info' },
-          { severity: 'warning', origin: 'documentation' },
-          { severity: 'warning', file: 'README.md' },
+          { severity: 'low' },
+          { severity: 'medium', origin: 'documentation' },
+          { severity: 'medium', file: 'README.md' },
         ),
         readLines, noDeletedFiles,
       );
@@ -160,7 +160,7 @@ describe('verifyReviewEvidence', () => {
     it('does not list a warning with one verified and one failed citation', () => {
       const { unverifiedIssueIndexes } = verifyReviewEvidence(
         buildIssuesReview({
-          severity: 'warning',
+          severity: 'medium',
           evidence: [
             { file: 'src/a.ts', line: 4, quote: 'return a;' },
             { file: 'src/a.ts', line: 4, quote: 'bogus' },
@@ -176,7 +176,7 @@ describe('verifyReviewEvidence', () => {
   describe('issue line', () => {
     const buildIssueReview = (issue: Record<string, unknown>): CodeReview => ({
       summary: 's',
-      issues: [{ severity: 'warning', message: 'm', ...issue } as never],
+      issues: [{ severity: 'medium', message: 'm', ...issue } as never],
       suggestions: [],
       approved: true,
     });
@@ -258,7 +258,7 @@ describe('verifyReviewEvidence across repositories', () => {
     const review: CodeReview = {
       summary: 's', suggestions: [], approved: true,
       issues: [{
-        severity: 'info', message: 'm', file: 'repo-b/src/client.ts', line: 2, quote: 'export const consumer',
+        severity: 'low', message: 'm', file: 'repo-b/src/client.ts', line: 2, quote: 'export const consumer',
       } as never],
     };
 
@@ -403,7 +403,7 @@ describe('checkGraduatedEvidence', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it('returns empty object for info severity', () => {
-    const issue = { severity: 'info' as const, message: 'm' };
+    const issue = { severity: 'low' as const, message: 'm' };
 
     const result = checkGraduatedEvidence(issue, readLines);
 
@@ -411,7 +411,7 @@ describe('checkGraduatedEvidence', () => {
   });
 
   it('returns empty object for documentation issue', () => {
-    const issue = { severity: 'warning' as const, message: 'm', origin: 'documentation' as const };
+    const issue = { severity: 'medium' as const, message: 'm', origin: 'documentation' as const };
 
     const result = checkGraduatedEvidence(issue, readLines);
 
@@ -419,16 +419,16 @@ describe('checkGraduatedEvidence', () => {
   });
 
   it('returns demoteTo info for warning without verified entryPointTrace', () => {
-    const issue = { severity: 'warning' as const, message: 'm' };
+    const issue = { severity: 'medium' as const, message: 'm' };
 
     const result = checkGraduatedEvidence(issue, readLines);
 
-    expect(result).toEqual({ demoteTo: 'info' });
+    expect(result).toEqual({ demoteTo: 'low' });
   });
 
   it('returns empty object for warning with verified entryPointTrace', () => {
     const issue = {
-      severity: 'warning' as const,
+      severity: 'medium' as const,
       message: 'm',
       entryPointTrace: {
         entryPoint: 'POST /api/x',
@@ -443,7 +443,7 @@ describe('checkGraduatedEvidence', () => {
 
   it('returns demoteTo warning for error with verified trace but no trigger', () => {
     const issue = {
-      severity: 'error' as const,
+      severity: 'high' as const,
       message: 'm',
       entryPointTrace: {
         entryPoint: 'POST /api/x',
@@ -453,20 +453,20 @@ describe('checkGraduatedEvidence', () => {
 
     const result = checkGraduatedEvidence(issue, readLines);
 
-    expect(result).toEqual({ demoteTo: 'warning' });
+    expect(result).toEqual({ demoteTo: 'medium' });
   });
 
   it('returns demoteTo info for error with neither trace nor trigger', () => {
-    const issue = { severity: 'error' as const, message: 'm' };
+    const issue = { severity: 'high' as const, message: 'm' };
 
     const result = checkGraduatedEvidence(issue, readLines);
 
-    expect(result).toEqual({ demoteTo: 'info' });
+    expect(result).toEqual({ demoteTo: 'low' });
   });
 
   it('returns empty object for error with verified trace and trigger', () => {
     const issue = {
-      severity: 'error' as const,
+      severity: 'high' as const,
       message: 'm',
       entryPointTrace: {
         entryPoint: 'POST /api/x',
@@ -487,7 +487,7 @@ describe('checkGraduatedEvidence', () => {
 
   it('returns demoteTo warning for error with verified trace but unverified trigger', () => {
     const issue = {
-      severity: 'error' as const,
+      severity: 'high' as const,
       message: 'm',
       entryPointTrace: {
         entryPoint: 'POST /api/x',
@@ -502,7 +502,7 @@ describe('checkGraduatedEvidence', () => {
 
     const result = checkGraduatedEvidence(issue, readLines);
 
-    expect(result).toEqual({ demoteTo: 'warning' });
+    expect(result).toEqual({ demoteTo: 'medium' });
   });
 });
 
@@ -512,34 +512,34 @@ describe('verifyReviewEvidence with graduated evidence', () => {
   it('includes evidenceDemotions in result when warning lacks entryPointTrace', () => {
     const review: CodeReview = {
       summary: 's',
-      issues: [{ severity: 'warning', message: 'm' }],
+      issues: [{ severity: 'medium', message: 'm' }],
       suggestions: [],
       approved: true,
     };
 
     const result = verifyReviewEvidence(review, readLines, noDeletedFiles);
 
-    expect(result.evidenceDemotions).toEqual([{ index: 0, demoteTo: 'info' }]);
+    expect(result.evidenceDemotions).toEqual([{ index: 0, demoteTo: 'low' }]);
   });
 
   it('includes evidenceDemotions when error lacks both trace and trigger', () => {
     const review: CodeReview = {
       summary: 's',
-      issues: [{ severity: 'error', message: 'm' }],
+      issues: [{ severity: 'high', message: 'm' }],
       suggestions: [],
       approved: true,
     };
 
     const result = verifyReviewEvidence(review, readLines, noDeletedFiles);
 
-    expect(result.evidenceDemotions).toEqual([{ index: 0, demoteTo: 'info' }]);
+    expect(result.evidenceDemotions).toEqual([{ index: 0, demoteTo: 'low' }]);
   });
 
   it('includes no evidenceDemotions for fully evidenced error', () => {
     const review: CodeReview = {
       summary: 's',
       issues: [{
-        severity: 'error',
+        severity: 'high',
         message: 'm',
         entryPointTrace: {
           entryPoint: 'x',
@@ -561,7 +561,7 @@ describe('verifyReviewEvidence with graduated evidence', () => {
     expect(result.evidenceDemotions).toEqual([]);
   });
 
-  it.each(['warning', 'error'] as const)('does not demote a %s that cites a file the diff deletes', severity => {
+  it.each(['medium', 'high'] as const)('does not demote a %s that cites a file the diff deletes', severity => {
     const review: CodeReview = {
       summary: 's',
       issues: [{ severity, message: 'm', evidence: [{ file: 'src/removed.ts', line: 1, quote: 'const a' }] }],
@@ -577,20 +577,20 @@ describe('verifyReviewEvidence with graduated evidence', () => {
   it('still demotes a warning that cites a surviving file without an entry-point trace', () => {
     const review: CodeReview = {
       summary: 's',
-      issues: [{ severity: 'warning', message: 'm', evidence: [{ file: 'src/a.ts', line: 1, quote: 'const a' }] }],
+      issues: [{ severity: 'medium', message: 'm', evidence: [{ file: 'src/a.ts', line: 1, quote: 'const a' }] }],
       suggestions: [],
       approved: true,
     };
 
     const result = verifyReviewEvidence(review, readLines, new Set(['src/removed.ts']));
 
-    expect(result.evidenceDemotions).toEqual([{ index: 0, demoteTo: 'info' }]);
+    expect(result.evidenceDemotions).toEqual([{ index: 0, demoteTo: 'low' }]);
   });
 
   it('returns empty evidenceDemotions array by default', () => {
     const review: CodeReview = {
       summary: 's',
-      issues: [{ severity: 'info', message: 'm' }],
+      issues: [{ severity: 'low', message: 'm' }],
       suggestions: [],
       approved: true,
     };

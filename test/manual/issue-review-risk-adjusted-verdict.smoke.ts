@@ -1,24 +1,25 @@
 /**
- * Manual smoke test: issue:review derives the verdict from risk-adjusted severity
+ * Manual smoke test: issue:review derives the verdict from verified, risk-adjusted severity
  *
  * Run: nr test:manual issue-review-risk-adjusted-verdict.smoke
  *
  * Scenario: a user reviews a real uncommitted edit in a temp git repo through
  * the compiled CLI with JSON output (`-f json -o <abs path>`). The model (a
- * deterministic fake `claude` binary on PATH) reports an `error` issue with a
- * given `risk`, and the saved review JSON shows the verdict wf derives from
- * the risk-adjusted severity, not from the raw severity alone.
+ * deterministic fake `claude` binary on PATH) reports one issue using the
+ * `high | medium | low` vocabulary, and the saved review JSON shows the verdict
+ * wf derives from the issue's evidence and risk, not from the raw severity alone.
  *
  * Verifies:
- *   1. An error issue with risk 0.5 (demoted to warning) keeps the model's
- *      `approved: true`, and the saved issue round-trips `risk: 0.5`
- *   2. An error issue with risk 0.9 (still error) forces `approved: false`
- *      even though the model returned `approved: true`
- *   3. An error issue with no risk keeps blocking approval (risk defaults to 1)
- *   4. An error issue tagged `origin: "documentation"` with no risk never blocks
- *      approval, regardless of severity — documentation findings stay reported
- *      but are excluded from the approve/reject decision entirely
- *   5. Each run exits 0 and persists a parseable review JSON artifact
+ *   1. A high issue at risk 0.9 with a verified entry-point trace and concrete
+ *      trigger forces `approved: false` even though the model returned `approved: true`
+ *   2. A high issue at risk 0.9 with no evidence is flagged `unverified`, demoted to
+ *      `low` and never blocks, so `approved` stays true
+ *   3. A medium issue at risk 0.1 with a verified trace stays below the risk gate
+ *      and keeps `approved: true`
+ *   4. A high issue tagged `origin: "documentation"` with no risk never blocks approval
+ *   5. A high issue at risk 0.5 with a verified trace but no concrete trigger is
+ *      demoted to `medium` (`evidenceDemotion`) and still blocks approval
+ *   6. Each run exits 0 and persists a parseable review JSON artifact
  *
  * Wire up: real temp git repo with one committed file and one uncommitted
  * added line; `wf.config.js` in the repo selects the anthropic provider with
@@ -51,25 +52,50 @@ type Paths = {
   trackedFilePath: string;
 };
 
+type Severity = 'high' | 'medium' | 'low';
+
+type Proof = 'none' | 'trace' | 'trace-and-trigger';
+
 type Scenario = {
   name: string;
+  severity: Severity;
   risk: number | undefined;
   origin: 'documentation' | undefined;
+  proof: Proof;
   expectedApproved: boolean;
+  expectedUnverified: boolean;
+  expectedDemotion: Severity | undefined;
 };
 
 const projectRoot = path.resolve(__dirname, '../..');
 const distMainPath = path.join(projectRoot, 'dist', 'main.js');
 
 const scenarios: Scenario[] = [
-  { name: 'error demoted by risk 0.5 stays approved', risk: 0.5, origin: undefined, expectedApproved: true },
-  { name: 'error retained at risk 0.9 blocks approval', risk: 0.9, origin: undefined, expectedApproved: false },
-  { name: 'error without risk blocks approval', risk: undefined, origin: undefined, expectedApproved: false },
   {
-    name: 'documentation-origin error never blocks approval', risk: undefined, origin: 'documentation',
-    expectedApproved: true,
+    name: 'verified high issue at risk 0.9 blocks approval', severity: 'high', risk: 0.9, origin: undefined,
+    proof: 'trace-and-trigger', expectedApproved: false, expectedUnverified: false, expectedDemotion: undefined,
+  },
+  {
+    name: 'unevidenced high issue at risk 0.9 is unverified and never blocks', severity: 'high', risk: 0.9,
+    origin: undefined, proof: 'none', expectedApproved: true, expectedUnverified: true, expectedDemotion: 'low',
+  },
+  {
+    name: 'verified medium issue at risk 0.1 stays below the risk gate', severity: 'medium', risk: 0.1,
+    origin: undefined, proof: 'trace', expectedApproved: true, expectedUnverified: false, expectedDemotion: undefined,
+  },
+  {
+    name: 'documentation-origin high issue never blocks approval', severity: 'high', risk: undefined,
+    origin: 'documentation', proof: 'none', expectedApproved: true, expectedUnverified: false,
+    expectedDemotion: undefined,
+  },
+  {
+    name: 'high issue without a concrete trigger is demoted to medium and still blocks', severity: 'high',
+    risk: 0.5, origin: undefined, proof: 'trace', expectedApproved: false, expectedUnverified: false,
+    expectedDemotion: 'medium',
   },
 ];
+
+const citedLine = { file: 'src.ts', line: 3, quote: 'const data = JSON.parse(input);' };
 
 const { counts, pass, fail } = createReporter();
 
@@ -78,21 +104,39 @@ const writeExecutable = (filePath: string, content: string): void => {
   fs.chmodSync(filePath, 0o755);
 };
 
-const buildScenarioIssue = (risk: number | undefined, origin: 'documentation' | undefined): Record<string, unknown> => ({
-  file: 'src.ts',
-  line: 3,
-  message: 'Unguarded parse on the added line',
-  severity: 'error',
-  ...(risk === undefined ? {} : { risk }),
-  ...(origin === undefined ? {} : { origin }),
+const traceProof = (): Record<string, unknown> => ({
+  evidence: [{ ...citedLine, note: 'parse runs on unvalidated input' }],
+  entryPointTrace: { entryPoint: 'main()', steps: [citedLine] },
 });
 
-const buildReviewJson = (risk: number | undefined, origin: 'documentation' | undefined): string =>
+const triggerProof = (): Record<string, unknown> => ({
+  concreteTrigger: {
+    input: 'input="{"', expectedOutput: 'a handled error', actualOutput: 'an unhandled SyntaxError',
+    triggerPath: [citedLine],
+  },
+});
+
+const buildProof = (proof: Proof): Record<string, unknown> => ({
+  ...(proof === 'none' ? {} : traceProof()),
+  ...(proof === 'trace-and-trigger' ? triggerProof() : {}),
+});
+
+const buildScenarioIssue = (scenario: Scenario): Record<string, unknown> => ({
+  ...citedLine,
+  message: 'Unguarded parse on the added line',
+  severity: scenario.severity,
+  ...(scenario.risk === undefined ? {} : { risk: scenario.risk }),
+  ...(scenario.origin === undefined ? {} : { origin: scenario.origin }),
+  ...buildProof(scenario.proof),
+});
+
+const buildReviewJson = (scenario: Scenario): string =>
   JSON.stringify({
     summary: 'One risky-looking issue found',
-    issues: [buildScenarioIssue(risk, origin)],
+    issues: [buildScenarioIssue(scenario)],
     suggestions: [],
     approved: true,
+    traceProvenance: 'unavailable',
   });
 
 const buildFakeClaudeScript = (responsePath: string): string => `#!/usr/bin/env node
@@ -183,20 +227,30 @@ function runCommand(cwd: string, outputPath: string, env: NodeJS.ProcessEnv): Sp
   };
 }
 
-type SavedReview = { approved?: boolean; risk?: number; origin?: string };
+type SavedReview = {
+  approved?: boolean; risk?: number; origin?: string; unverified?: boolean; evidenceDemotion?: string;
+};
 
 function readSavedReview(outputPath: string): SavedReview | null {
   if (!fs.existsSync(outputPath)) return null;
   const saved = JSON.parse(fs.readFileSync(outputPath, 'utf-8'));
   const review = Array.isArray(saved) ? saved[0]?.review : saved?.review;
   if (!review) return null;
-  return { approved: review.approved, risk: review.issues?.[0]?.risk, origin: review.issues?.[0]?.origin };
+  const issue = review.issues?.[0];
+  return {
+    approved: review.approved, risk: issue?.risk, origin: issue?.origin,
+    unverified: issue?.unverified === true, evidenceDemotion: issue?.evidenceDemotion ?? undefined,
+  };
 }
 
 const findMismatch = (scenario: Scenario, saved: SavedReview): string | null => {
   if (saved.approved !== scenario.expectedApproved) return `approved should be ${scenario.expectedApproved}`;
   if (saved.risk !== scenario.risk) return `issue risk should round-trip as ${scenario.risk}`;
   if (saved.origin !== scenario.origin) return `issue origin should round-trip as ${scenario.origin}`;
+  if (saved.unverified !== scenario.expectedUnverified) return `unverified should be ${scenario.expectedUnverified}`;
+  if (saved.evidenceDemotion !== scenario.expectedDemotion) {
+    return `evidenceDemotion should be ${scenario.expectedDemotion}`;
+  }
   return null;
 };
 
@@ -206,7 +260,7 @@ function assertSavedReview(scenario: Scenario, saved: SavedReview): void {
     fail(`${scenario.name}: ${mismatch}`, JSON.stringify(saved));
     return;
   }
-  pass(`${scenario.name} (approved=${saved.approved}, risk=${saved.risk}, origin=${saved.origin})`);
+  pass(`${scenario.name} (approved=${saved.approved}, unverified=${saved.unverified}, demotion=${saved.evidenceDemotion})`);
 }
 
 function checkScenario(scenario: Scenario, result: SpawnResult, outputPath: string): void {
@@ -224,7 +278,7 @@ function checkScenario(scenario: Scenario, result: SpawnResult, outputPath: stri
 }
 
 function runScenario(scenario: Scenario, index: number, tempRoot: string, paths: Paths): void {
-  fs.writeFileSync(paths.responsePath, buildReviewJson(scenario.risk, scenario.origin), 'utf-8');
+  fs.writeFileSync(paths.responsePath, buildReviewJson(scenario), 'utf-8');
   const outputPath = path.join(tempRoot, `review-output-${index}.json`);
   const result = runCommand(paths.repoDir, outputPath, buildEnv(paths.homeDir, paths.binDir));
   checkScenario(scenario, result, outputPath);

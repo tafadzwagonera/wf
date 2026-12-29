@@ -4,7 +4,7 @@ import { colors, provenanceColors } from '../common/presentation/theme';
 import { buildCodeReviewPresentation } from './code-review-post-processing';
 import { formatApprovalVerdict } from '../common/presentation/approval-verdict';
 import {
-  formatIssueSeverityLabel, isBlockingIssue, resolveDisplayedSeverity,
+  formatIssueLabel, isBlockingIssue, resolveDisplayedSeverity,
 } from '../common/utils/risk-adjusted-severity';
 import { formatEvidenceCitation, formatIssueFileLocation } from '../common/types/review.schema';
 import { formatReviewCallStack, formatReviewStateTransition } from '../integrations/ai/review-trace';
@@ -111,7 +111,7 @@ export class ReviewPresenter {
     for (const { issue, suggestion } of rows) {
       const severity = resolveDisplayedSeverity(issue);
       const color = this.resolveSeverityColor(severity);
-      this.consola.print(color('  [' + formatIssueSeverityLabel(issue) + '] ' + issue.message));
+      this.consola.print(color('  ' + formatIssueLabel(issue) + issue.message));
       if (issue.file) this.consola.print(colors.gray('    File: ' + formatIssueFileLocation(issue)));
       this.displayEvidence(issue.evidence);
       if (suggestion) this.consola.print(colors.cyan('    Suggestion: ' + suggestion));
@@ -141,9 +141,9 @@ export class ReviewPresenter {
 
   private resolveSeverityColor(severity: string): (value: string) => string {
     switch (severity) {
-      case 'error':
+      case 'high':
         return colors.red;
-      case 'warning':
+      case 'medium':
         return colors.yellow;
       default:
         return colors.blue;

@@ -186,7 +186,7 @@ export const LOADED_SKILL_TEXT = 'already loaded';
 export const LOADED_SKILL_REMINDER = 'Follow the loaded skill';
 
 export const resolutionErrorIssue = {
-  severity: 'error', risk: 1, message: 'greet is not friendly enough', file: 'greeter.js', line: 1,
+  severity: 'high', risk: 1, message: 'greet is not friendly enough', file: 'greeter.js', line: 1,
 };
 
 export type SkillSections = { plan: string; implement: string };

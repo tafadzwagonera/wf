@@ -12,7 +12,7 @@ import {
 describe('plan-risk', () => {
   describe('formatting risks', () => {
     it.each(['low', 'medium', 'high'] as const)('prefixes severity %s', severity => {
-      expect(formatPlanRisk({ description: 'x', severity })).toBe(`[${severity}] x`);
+      expect(formatPlanRisk({ description: 'x', severity })).toBe(`[${severity}, 1] x`);
     });
 
     it('formats undefined risks as empty list', () => {
@@ -38,7 +38,7 @@ describe('plan-risk', () => {
     });
 
     it('round-trips formatted risks', () => {
-      const risk = { description: '[plan-quality] x', severity: 'high' as const };
+      const risk = { description: '[plan-quality] x', severity: 'high' as const, risk: 1 };
       expect(parsePlanRiskLine(formatPlanRisk(risk))).toEqual(risk);
     });
   });
@@ -73,7 +73,7 @@ describe('plan-risk', () => {
   });
 
   describe('risk probability', () => {
-    it.each(['[high, risk 0.5] text', '[high,risk 0.5] text'])('parses %s', line => {
+    it.each(['[high, 0.5] text', '[high,0.5] text', '[high, risk 0.5] text'])('parses %s', line => {
       expect(parsePlanRiskLine(line)).toEqual({ description: 'text', severity: 'high', risk: 0.5 });
     });
 
@@ -81,8 +81,12 @@ describe('plan-risk', () => {
       expect(parsePlanRiskLine('[high] text')).toEqual({ description: 'text', severity: 'high' });
     });
 
-    it('formats the stated severity with risk', () => {
-      expect(formatPlanRisk({ description: 'text', severity: 'high', risk: 0.5 })).toBe('[high, risk 0.5] text');
+    it('formats the stated severity with the bare risk number', () => {
+      expect(formatPlanRisk({ description: 'text', severity: 'high', risk: 0.5 })).toBe('[high, 0.5] text');
+    });
+
+    it('formats a missing risk as 1, the certain default', () => {
+      expect(formatPlanRisk({ description: 'text', severity: 'low' })).toBe('[low, 1] text');
     });
 
     it('round-trips severity, risk and description', () => {
@@ -91,7 +95,7 @@ describe('plan-risk', () => {
     });
 
     it('drops an out-of-range risk but keeps severity and description', () => {
-      expect(parsePlanRiskLine('[high, risk 7] text')).toEqual({ description: 'text', severity: 'high' });
+      expect(parsePlanRiskLine('[high, 7] text')).toEqual({ description: 'text', severity: 'high' });
     });
 
     it('keeps a valid risk from JSON objects', () => {
@@ -133,12 +137,12 @@ describe('plan-risk', () => {
 
     it('renders each citation as an indented Evidence sub-line under the risk', () => {
       expect(formatPlanRiskWithEvidence({ description: 'x', severity: 'high', risk: 0.5, evidence: [citation] })).toBe(
-        '[high, risk 0.5] x\n  - Evidence: src/a.ts:3 \u2014 n',
+        '[high, 0.5] x\n  - Evidence: src/a.ts:3 \u2014 n',
       );
     });
 
     it('renders a risk without evidence as the plain risk string', () => {
-      expect(formatPlanRiskWithEvidence({ description: 'x', severity: 'low' })).toBe('[low] x');
+      expect(formatPlanRiskWithEvidence({ description: 'x', severity: 'low' })).toBe('[low, 1] x');
     });
 
     it('formats an evidenced risk like one without evidence', () => {
@@ -159,12 +163,11 @@ describe('plan-risk', () => {
       expect(derivePlanRiskSeverity({ severity: 'high', risk: 0.9, unverified: true })).toBe('low');
     });
 
-    it('labels a demoted risk with both severities', () => {
+    it('labels a demoted risk with the stated severity and no arrow', () => {
       expect(formatPlanRisk({ description: 'D', severity: 'high', risk: 0.7, evidenceDemotion: 'medium' }))
-        .toBe('[high \u2192 medium, risk 0.7] D');
+        .toBe('[high, 0.7] D');
       expect(formatPlanRisk({ description: 'D', severity: 'high', evidenceDemotion: 'medium' }))
-        .toBe('[high \u2192 medium] D');
-      expect(formatPlanRisk({ description: 'D', severity: 'high', risk: 0.7 })).toBe('[high, risk 0.7] D');
+        .toBe('[high, 1] D');
     });
 
     it('marks unverified and insufficient evidence on the first line', () => {

@@ -13,7 +13,7 @@
  *   2. documentation, comment-policy and untagged README.md issues show `warning` with no `(risk` or `→`
  *   3. A documentation issue with error severity and risk 0.5 shows `error` and is not demoted
  *   4. A code error with risk 0.9 shows `error (risk 0.9)`
- *   5. A code error with risk 0.5 shows `error → warning (risk 0.5)`
+ *   5. A code error with risk 0.5 shows `risk 0.5` without a downgrade arrow
  *   6. An untagged comment finding on a code file with risk 0.9 shows `warning (risk 0.9)` (known gap)
  *
  * Wire up: support/review-cli-harness.ts (temp git repo, fake `claude` on PATH, isolated HOME).
@@ -40,13 +40,13 @@ const issue = (message: string, fields: Record<string, unknown>): Record<string,
 const review = {
   summary: 'Smoke review',
   issues: [
-    issue('DOC-TAGGED', { severity: 'warning', risk: 0.9, origin: 'documentation' }),
-    issue('DOC-DEMOTE', { severity: 'error', risk: 0.5, origin: 'documentation' }),
-    issue('POLICY', { severity: 'warning', risk: 0.9, origin: 'comment-policy' }),
-    issue('MD-UNTAGGED', { severity: 'warning', risk: 0.9, file: 'README.md' }),
-    issue('CODE-HIGH', { severity: 'error', risk: 0.9 }),
-    issue('CODE-DEMOTED', { severity: 'error', risk: 0.5 }),
-    issue('CODE-UNTAGGED-COMMENT', { severity: 'warning', risk: 0.9 }),
+    issue('DOC-TAGGED', { severity: 'medium', risk: 0.9, origin: 'documentation' }),
+    issue('DOC-DEMOTE', { severity: 'high', risk: 0.5, origin: 'documentation' }),
+    issue('POLICY', { severity: 'medium', risk: 0.9, origin: 'comment-policy' }),
+    issue('MD-UNTAGGED', { severity: 'medium', risk: 0.9, file: 'README.md' }),
+    issue('CODE-HIGH', { severity: 'high', risk: 0.9 }),
+    issue('CODE-DEMOTED', { severity: 'high', risk: 0.5 }),
+    issue('CODE-UNTAGGED-COMMENT', { severity: 'medium', risk: 0.9 }),
   ],
   suggestions: [],
   approved: true,
@@ -77,19 +77,19 @@ const labelRegion = (output: string, message: string): string => {
 function verifyPlainLabels(output: string): void {
   for (const message of ['DOC-TAGGED', 'POLICY', 'MD-UNTAGGED']) {
     const region = labelRegion(output, message);
-    assert(`${message} shows warning without risk or demotion`,
-      region.includes('warning') && !region.includes('(risk') && !region.includes('→'), region);
+    assert(`${message} shows no risk label or demotion`,
+      !region.includes('risk 0') && !region.includes('→'), region);
   }
   const demote = labelRegion(output, 'DOC-DEMOTE');
-  assert('DOC-DEMOTE shows error without risk or demotion',
-    demote.includes('error') && !demote.includes('(risk') && !demote.includes('→'), demote);
+  assert('DOC-DEMOTE shows no risk label or demotion',
+    !demote.includes('risk 0') && !demote.includes('→'), demote);
 }
 
 function verifyCodeLabels(output: string): void {
   const expectations: Array<[string, string]> = [
-    ['CODE-HIGH', 'error (risk 0.9)'],
-    ['CODE-DEMOTED', 'error → warning (risk 0.5)'],
-    ['CODE-UNTAGGED-COMMENT', 'warning (risk 0.9)'],
+    ['CODE-HIGH', 'risk 0.9'],
+    ['CODE-DEMOTED', 'risk 0.5'],
+    ['CODE-UNTAGGED-COMMENT', 'risk 0.9'],
   ];
   for (const [message, label] of expectations) {
     const region = labelRegion(output, message);

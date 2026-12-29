@@ -73,7 +73,7 @@ const mockReview: CodeReview = {
   summary: 'Looks good overall',
   issues: [
     {
-      severity: 'warning',
+      severity: 'medium',
       message: 'Consider splitting the helper',
       file: 'src/auth.ts',
       line: 12,
@@ -1516,11 +1516,11 @@ describe('IssueReviewCommand', () => {
       const rows = [
         {
           issue: {
-            severity: 'warning', message: 'WITH', file: 'a.ts', line: 1,
+            severity: 'medium', message: 'WITH', file: 'a.ts', line: 1,
             evidence: [{ file: 'b.ts', line: 7, note: 'returns undefined' }, { file: 'c.ts', line: 2 }],
           },
         },
-        { issue: { severity: 'info', message: 'WITHOUT', file: 'a.ts', line: 2 } },
+        { issue: { severity: 'low', message: 'WITHOUT', file: 'a.ts', line: 2 } },
       ];
 
       const block = (command as any).formatBlockIssues(rows) as string;
@@ -1752,14 +1752,14 @@ describe('IssueReviewCommand', () => {
         ...mockReview,
         issues: [
           {
-            severity: 'warning',
+            severity: 'medium',
             message: 'First issue',
             file: 'src/first.ts',
             line: 10,
             suggestion: 'First suggestion',
           },
           {
-            severity: 'error',
+            severity: 'high',
             message: 'Second issue',
             file: 'src/second.ts',
             line: 20,
@@ -1769,12 +1769,12 @@ describe('IssueReviewCommand', () => {
         suggestions: ['Extra idea'],
       });
 
-      expect(output).toContain('1. [warning] First issue');
+      expect(output).toContain('1. [blocking] First issue');
       expect(output).toContain('   Suggestion: First suggestion');
-      expect(output.indexOf('1. [warning] First issue')).toBeLessThan(
+      expect(output.indexOf('1. [blocking] First issue')).toBeLessThan(
         output.indexOf('   Suggestion: First suggestion')
       );
-      expect(output.indexOf('   Suggestion: First suggestion')).toBeLessThan(output.indexOf('2. [error] Second issue'));
+      expect(output.indexOf('   Suggestion: First suggestion')).toBeLessThan(output.indexOf('2. [blocking] Second issue'));
       expect(output).toContain('SUGGESTIONS (1):');
       expect(output).toContain('1. Extra idea');
     });
@@ -1784,15 +1784,15 @@ describe('IssueReviewCommand', () => {
       const riskReview = {
         ...mockReview,
         issues: [
-          { severity: 'error', risk: 0.5, message: 'Unlikely regression', file: 'src/first.ts', line: 10 },
+          { severity: 'high', risk: 0.5, message: 'Unlikely regression', file: 'src/first.ts', line: 10 },
         ],
       };
 
       const textOutput = (command as any).formatReviewBlockText(riskReview);
       const commentOutput = (command as any).formatReviewAsComment(riskReview);
 
-      expect(textOutput).toContain('1. [error → warning (risk 0.5)] Unlikely regression');
-      expect(commentOutput).toContain('- [error → warning (risk 0.5)] Unlikely regression (src/first.ts:10)');
+      expect(textOutput).toContain('1. [risk 0.5, blocking] Unlikely regression');
+      expect(commentOutput).toContain('- [risk 0.5, blocking] Unlikely regression (src/first.ts:10)');
     });
 
     it('renders paired suggestions directly under each issue in PR comments', async () => {
@@ -1802,7 +1802,7 @@ describe('IssueReviewCommand', () => {
         ...mockReview,
         issues: [
           {
-            severity: 'warning',
+            severity: 'medium',
             message: 'Inline issue',
             file: 'src/inline.ts',
             line: 24,
@@ -1812,7 +1812,7 @@ describe('IssueReviewCommand', () => {
         suggestions: ['Trailing suggestion'],
       });
 
-      expect(output).toContain('- [warning] Inline issue (src/inline.ts:24)\n  Suggestion: Pair this suggestion');
+      expect(output).toContain('- [blocking] Inline issue (src/inline.ts:24)\n  Suggestion: Pair this suggestion');
       expect(output).toContain('### Suggestions');
       expect(output).toContain('- Trailing suggestion');
     });
@@ -1824,7 +1824,7 @@ describe('IssueReviewCommand', () => {
         ...mockReview,
         issues: [
           {
-            severity: 'warning',
+            severity: 'medium',
             message: 'First issue',
             file: 'src/first.ts',
             line: 10,
@@ -1846,7 +1846,7 @@ describe('IssueReviewCommand', () => {
           ...mockReview,
           issues: [
             {
-              severity: 'warning',
+              severity: 'medium',
               message: 'Normalized inline issue',
               file: 'src/inline.ts',
               line: 24,
@@ -1873,7 +1873,7 @@ describe('IssueReviewCommand', () => {
       reviewStageService.reviewDiff.mockResolvedValue({
         review: {
           ...mockReview,
-          issues: [{ severity: 'warning', message: 'GitHub inline issue', file: 'src/gh.ts', line: 12 }],
+          issues: [{ severity: 'medium', message: 'GitHub inline issue', file: 'src/gh.ts', line: 12 }],
           suggestions: [],
         },
       });
@@ -2129,7 +2129,7 @@ describe('IssueReviewCommand', () => {
         ...mockReview,
         issues: [
           {
-            severity: 'info',
+            severity: 'low',
             message: 'Unused import spans multiple lines.',
             file: 'src/utils.ts',
             line: 10,
@@ -2152,7 +2152,7 @@ describe('IssueReviewCommand', () => {
         ...mockReview,
         issues: [
           {
-            severity: 'warning',
+            severity: 'medium',
             message: 'Missing JSDoc.',
             file: 'src/service.ts',
             line: 42,
@@ -2175,7 +2175,7 @@ describe('IssueReviewCommand', () => {
         ...mockReview,
         issues: [
           {
-            severity: 'info',
+            severity: 'low',
             message: 'Log message change.',
             file: 'src/logger.ts',
           },
@@ -2286,8 +2286,8 @@ describe('IssueReviewCommand', () => {
       };
       const review = {
         issues: [
-          { severity: 'warning', message: 'cp issue', file: 'src/a.ts', line: 1, origin: 'comment-policy' },
-          { severity: 'warning', message: 'real issue', file: 'src/b.ts', line: 2 },
+          { severity: 'medium', message: 'cp issue', file: 'src/a.ts', line: 1, origin: 'comment-policy' },
+          { severity: 'medium', message: 'real issue', file: 'src/b.ts', line: 2 },
         ],
         summary: '',
         suggestions: [],
@@ -2300,13 +2300,13 @@ describe('IssueReviewCommand', () => {
       expect(mockAdapter.createInlineComment).toHaveBeenCalledWith('PR-1', 'src/b.ts', 2, 'real issue');
     });
 
-    it('postInlineComments posts an unverified warning at risk 0.5 and skips a warning at risk 0.1', async () => {
+    it('postInlineComments posts a verified warning at risk 0.5 and skips a warning at risk 0.1', async () => {
       const { command } = await buildCommand();
       const mockAdapter = { createInlineComment: jest.fn().mockResolvedValue(undefined) };
       const review = {
         issues: [
-          { severity: 'warning', message: 'blocking', file: 'src/a.ts', line: 1, risk: 0.5, unverified: true },
-          { severity: 'warning', message: 'minor', file: 'src/b.ts', line: 2, risk: 0.1 },
+          { severity: 'medium', message: 'blocking', file: 'src/a.ts', line: 1, risk: 0.5 },
+          { severity: 'medium', message: 'minor', file: 'src/b.ts', line: 2, risk: 0.1 },
         ],
         summary: '',
         suggestions: [],
@@ -2336,8 +2336,8 @@ describe('IssueReviewCommand', () => {
     it('formatChatIssueLines excludes origin === "comment-policy" issues', async () => {
       const { command } = await buildCommand();
       const issues = [
-        { severity: 'warning', message: 'cp', file: 'src/a.ts', line: 1, origin: 'comment-policy' },
-        { severity: 'error', message: 'real', file: 'src/b.ts', line: 2 },
+        { severity: 'medium', message: 'cp', file: 'src/a.ts', line: 1, origin: 'comment-policy' },
+        { severity: 'high', message: 'real', file: 'src/b.ts', line: 2 },
       ];
 
       const result = (command as any).formatChatIssueLines(issues);

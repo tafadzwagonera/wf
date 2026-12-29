@@ -7,7 +7,7 @@ import {
 } from './build-review-resolution-ticket';
 
 const createMockIssue = (overrides: Partial<CodeIssue> = {}): CodeIssue => ({
-  severity: 'info', message: 'issue message', ...overrides,
+  severity: 'low', message: 'issue message', ...overrides,
 });
 
 const createMockReviewArtifact = (issues: CodeIssue[], overrides: Partial<ReviewArtifact['review']> = {}): ReviewArtifact => ({
@@ -29,7 +29,7 @@ const createMockPlanArtifact = (): PlanArtifact => ({
 });
 
 const buildContent = (options: {
-  reviewArtifact?: ReviewArtifact; originalPlan?: PlanArtifact; severityFilter?: 'all' | 'errors-warnings';
+  reviewArtifact?: ReviewArtifact; originalPlan?: PlanArtifact; severityFilter?: 'all' | 'high-medium';
 }): string =>
   buildReviewResolutionTicket({
     reviewArtifact: options.reviewArtifact ?? createMockReviewArtifact([createMockIssue()]),
@@ -51,17 +51,17 @@ describe('build review resolution ticket', () => {
 
   describe('filterReviewIssues', () => {
     const issues = [
-      createMockIssue({ severity: 'error', risk: 1, message: 'real error' }),
-      createMockIssue({ severity: 'warning', risk: 1, message: 'real warning' }),
-      createMockIssue({ severity: 'error', risk: 0.05, message: 'demoted error' }),
+      createMockIssue({ severity: 'high', risk: 1, message: 'real error' }),
+      createMockIssue({ severity: 'medium', risk: 1, message: 'real warning' }),
+      createMockIssue({ severity: 'high', risk: 0.05, message: 'demoted error' }),
     ];
 
     it('keeps everything for the all filter', () => {
       expect(filterReviewIssues(issues, 'all')).toHaveLength(3);
     });
 
-    it('drops issues displayed as info for the errors-warnings filter', () => {
-      expect(filterReviewIssues(issues, 'errors-warnings').map(issue => issue.message))
+    it('drops issues displayed as info for the high-medium filter', () => {
+      expect(filterReviewIssues(issues, 'high-medium').map(issue => issue.message))
         .toEqual(['real error', 'real warning']);
     });
   });
@@ -80,25 +80,25 @@ describe('build review resolution ticket', () => {
 
     it('states the filtered scope', () => {
       const reviewArtifact = createMockReviewArtifact([
-        createMockIssue({ severity: 'error', risk: 1 }),
-        createMockIssue({ severity: 'warning', risk: 1 }),
-        createMockIssue({ severity: 'info' }),
+        createMockIssue({ severity: 'high', risk: 1 }),
+        createMockIssue({ severity: 'medium', risk: 1 }),
+        createMockIssue({ severity: 'low' }),
       ]);
 
-      const content = buildContent({ reviewArtifact, severityFilter: 'errors-warnings' });
+      const content = buildContent({ reviewArtifact, severityFilter: 'high-medium' });
 
-      expect(content).toContain('errors and warnings only (2 of 3)');
+      expect(content).toContain('high and medium only (2 of 3)');
     });
 
     it('lists each issue with label, location, suggestion and evidence', () => {
       const reviewArtifact = createMockReviewArtifact([createMockIssue({
-        severity: 'error', risk: 1, message: 'Null deref', file: 'src/a.ts', line: 7,
+        severity: 'high', risk: 1, message: 'Null deref', file: 'src/a.ts', line: 7,
         suggestion: 'Guard it', evidence: [{ file: 'src/a.ts', line: 7, note: 'dereference' }],
       })]);
 
       const content = buildContent({ reviewArtifact });
 
-      expect(content).toContain('- [error (risk 1)] Null deref (src/a.ts:7)');
+      expect(content).toContain('- [risk 1, blocking] Null deref (src/a.ts:7)');
       expect(content).toContain('Suggestion: Guard it');
       expect(content).toContain('Evidence: src/a.ts:7 — dereference');
     });
@@ -112,7 +112,7 @@ describe('build review resolution ticket', () => {
       expect(content).toContain('repo-a/src/a.ts');
       expect(content).toContain('src/c.ts');
       expect(content).not.toContain('repo-b/src/b.ts');
-      expect(content).toContain('[medium, risk 0.4] Plan risk');
+      expect(content).toContain('[medium, 0.4] Plan risk');
     });
 
     it('falls back to a sentence when there is no original plan', () => {

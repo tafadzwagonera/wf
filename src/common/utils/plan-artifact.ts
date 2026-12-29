@@ -2,8 +2,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as YAML from 'yaml';
 import { type ResolutionPlan, type FileEntry, normalizeFileEntries } from '../../integrations/ai/ai.service';
-import { planComplexitySchema, planPhaseSchema } from '../types/ai.schema';
-import type { PlanComplexity, PlanStep } from '../types/ai.schema';
+import { planPhaseSchema } from '../types/ai.schema';
+import { riskTierSchema } from '../types/risk.schema';
+import type { PlanStep } from '../types/ai.schema';
+import type { RiskTier } from '../types/risk.schema';
 import { combineLegacyPlanSteps } from './plan-steps';
 import { estimatePlanComplexity } from './estimate-plan-complexity';
 import { formatPlanRisk, normalizePlanRisks } from './plan-risk';
@@ -616,12 +618,12 @@ const normalizeAction = (value: unknown, filePath: string): ResolutionAction => 
   throw new WorkflowParseError(`Plan file has an invalid action: ${filePath}`);
 };
 
-const normalizeComplexity = (value: unknown, filePath: string): PlanComplexity | undefined => {
+const normalizeComplexity = (value: unknown, filePath: string): RiskTier | undefined => {
   if (value === undefined || value === null || value === '') {
     return undefined;
   }
 
-  const parsed = planComplexitySchema.safeParse(value);
+  const parsed = riskTierSchema.safeParse(value);
   if (parsed.success) {
     return parsed.data;
   }

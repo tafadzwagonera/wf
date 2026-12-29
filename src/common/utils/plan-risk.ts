@@ -1,21 +1,18 @@
 import { z } from 'zod';
-import { planComplexitySchema } from '../types/ai.schema';
 import type { PlanRisk } from '../types/ai.schema';
 import { entryPointTraceSchema, evidenceCitationSchema, formatEvidenceCitation } from '../types/review.schema';
-import { riskProbabilitySchema } from '../types/risk.schema';
+import { riskProbabilitySchema, riskTierSchema } from '../types/risk.schema';
 import type { RiskTier } from '../types/risk.schema';
 import { assessRiskTier } from './risk-assessment';
 
+/** A plan risk without a stated probability counts as certain, matching the review default. */
+const CERTAIN_RISK = 1;
 const SEVERITY_PART = '(low|medium|high)';
-const RISK_PART = '(?:,\\s*risk\\s+(\\S+))?';
+const RISK_PART = '(?:,\\s*(?:risk\\s+)?(\\S+))?';
 const SEVERITY_PREFIX_PATTERN = new RegExp(`^\\[${SEVERITY_PART}${RISK_PART}]\\s+(.*)$`, 'i');
 
-export const formatPlanRisk = (risk: PlanRisk): string => {
-  const severityLabel = risk.evidenceDemotion ? `${risk.severity} \u2192 ${risk.evidenceDemotion}` : risk.severity;
-  return risk.risk === undefined
-    ? `[${severityLabel}] ${risk.description}`
-    : `[${severityLabel}, risk ${risk.risk}] ${risk.description}`;
-};
+export const formatPlanRisk = (risk: PlanRisk): string =>
+  `[${risk.severity}, ${risk.risk ?? CERTAIN_RISK}] ${risk.description}`;
 
 export const derivePlanRiskSeverity = (
   risk: { severity: RiskTier; risk?: number; unverified?: boolean; evidenceDemotion?: RiskTier }
@@ -38,7 +35,7 @@ const parseEntryPointTrace = (value: unknown): Pick<PlanRisk, 'entryPointTrace'>
 };
 
 const parseEvidenceDemotion = (value: unknown): Pick<PlanRisk, 'evidenceDemotion'> => {
-  const parsed = planComplexitySchema.safeParse(value);
+  const parsed = riskTierSchema.safeParse(value);
   return parsed.success ? { evidenceDemotion: parsed.data } : {};
 };
 
@@ -62,7 +59,7 @@ export const parsePlanRiskLine = (line: string): PlanRisk => {
   }
   return {
     description: match[3],
-    severity: planComplexitySchema.parse(match[1].toLowerCase()),
+    severity: riskTierSchema.parse(match[1].toLowerCase()),
     ...parseRiskProbability(match[2]),
   };
 };
@@ -80,7 +77,7 @@ const parseEvidenceVerdict = (value: EvidenceVerdictInput): EvidenceVerdict => (
 const normalizePlanRiskObject = (
   value: EvidenceVerdictInput & { description: unknown; severity?: unknown; risk?: unknown; evidence?: unknown }
 ): PlanRisk => {
-  const parsedSeverity = planComplexitySchema.safeParse(value.severity);
+  const parsedSeverity = riskTierSchema.safeParse(value.severity);
   return {
     description: String(value.description),
     severity: parsedSeverity.success ? parsedSeverity.data : 'medium',

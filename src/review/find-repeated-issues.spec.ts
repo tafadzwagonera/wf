@@ -2,7 +2,7 @@ import type { CodeIssue } from '../common/types/review.schema';
 import { findRepeatedIssues } from './find-repeated-issues';
 
 const createMockIssue = (overrides: Partial<CodeIssue>): CodeIssue => ({
-  severity: 'warning', message: 'Unused import', file: 'src/a.ts', line: 3, ...overrides,
+  severity: 'medium', message: 'Unused import', file: 'src/a.ts', line: 3, ...overrides,
 });
 
 describe('findRepeatedIssues', () => {

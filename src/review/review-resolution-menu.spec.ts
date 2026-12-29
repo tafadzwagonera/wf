@@ -1,23 +1,23 @@
 import type { CodeIssue } from '../common/types/review.schema';
 import {
   buildReviewResolutionChoices,
-  hasErrorOrWarningIssues,
+  hasHighOrMediumIssues,
   toSeverityFilter,
 } from './review-resolution-menu';
 
 const createMockIssue = (overrides: Partial<CodeIssue> = {}): CodeIssue => ({
-  severity: 'info', message: 'm', ...overrides,
+  severity: 'low', message: 'm', ...overrides,
 });
 
 describe('review resolution menu', () => {
-  describe('hasErrorOrWarningIssues', () => {
+  describe('hasHighOrMediumIssues', () => {
     it.each([
-      ['an error with full risk', [createMockIssue({ severity: 'error', risk: 1 })], true],
-      ['a warning with full risk', [createMockIssue({ severity: 'warning', risk: 1 })], true],
+      ['an error with full risk', [createMockIssue({ severity: 'high', risk: 1 })], true],
+      ['a warning with full risk', [createMockIssue({ severity: 'medium', risk: 1 })], true],
       ['only info issues', [createMockIssue()], false],
-      ['an error demoted to info by a tiny risk', [createMockIssue({ severity: 'error', risk: 0.05 })], false],
+      ['an error demoted to info by a tiny risk', [createMockIssue({ severity: 'high', risk: 0.05 })], false],
     ])('is decided by displayed severity for %s', (_label, issues, expected) => {
-      expect(hasErrorOrWarningIssues(issues)).toBe(expected);
+      expect(hasHighOrMediumIssues(issues)).toBe(expected);
     });
   });
 
@@ -31,11 +31,11 @@ describe('review resolution menu', () => {
     });
 
     it('adds the errors and warnings option when one is displayed', () => {
-      const choices = buildReviewResolutionChoices([createMockIssue({ severity: 'error', risk: 1 })]);
+      const choices = buildReviewResolutionChoices([createMockIssue({ severity: 'high', risk: 1 })]);
 
       expect(choices.map(choice => choice.name)).toEqual([
         'Resolve all the issues',
-        'Resolve only errors and warnings',
+        'Resolve only high and medium issues',
         'Discuss the review',
         'Exit stage',
       ]);
@@ -45,7 +45,7 @@ describe('review resolution menu', () => {
   describe('toSeverityFilter', () => {
     it.each([
       ['resolve-all', 'all'],
-      ['resolve-errors-warnings', 'errors-warnings'],
+      ['resolve-high-medium', 'high-medium'],
     ] as const)('maps %s to %s', (choice, filter) => {
       expect(toSeverityFilter(choice)).toBe(filter);
     });

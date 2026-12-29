@@ -9,10 +9,12 @@
  * would not be low complexity. A control run with `[high] ...` stays high.
  *
  * Verify:
- *   1. All three runs exit 0.
+ *   1. All four runs exit 0.
  *   2. Both risk 0.3 runs log `step-verify.skipped reason=low-complexity`.
- *   3. The task brief lists `[high, risk 0.3] Shared module touched` with no duplicated prefix and no `[medium]`.
+ *   3. The task brief lists `[high, 0.3] Shared module touched` with no duplicated prefix and no `[medium]`.
  *   4. The control run with `- [high] Shared module touched` logs no `step-verify.skipped` line.
+ *   5. The control brief lists `[high, 1] Shared module touched` and never the bare `[high] Shared module touched`.
+ *   6. A fourth run with `- [low] Shared module touched` lists `[low, 1] Shared module touched` in its brief.
  *
  * Wire up: support/risk-plan-scenario.ts (temp git repo, fake `claude` that records its prompt, isolated HOME,
  * markdown artifact plus manifest). Requires `nest build`.
@@ -41,25 +43,45 @@ const assertSkipped = (label: string, run: RiskScenarioRun): void =>
 
 const assertBriefCarriesCleanRisk = (run: RiskScenarioRun): void => {
   assert(
-    'task brief lists "[high, risk 0.3] Shared module touched"',
-    run.brief.includes('[high, risk 0.3] Shared module touched'),
+    'task brief lists "[high, 0.3] Shared module touched"',
+    run.brief.includes('[high, 0.3] Shared module touched'),
     run.brief.slice(-600),
   );
-  assert('task brief has no duplicated prefix', !run.brief.includes('[high, risk 0.3] [high'), run.brief.slice(-600));
-  assert('task brief has no [medium] fallback', !run.brief.includes('[medium]'), run.brief.slice(-600));
+  assert('task brief has no duplicated prefix', !run.brief.includes('[high, 0.3] [high'), run.brief.slice(-600));
+  assert('task brief has no [medium] fallback', !run.brief.includes('[medium,'), run.brief.slice(-600));
+};
+
+type NamedRun = readonly [string, RiskScenarioRun];
+
+const assertAllExitZero = (runs: readonly NamedRun[]): void => {
+  for (const [label, run] of runs) {
+    assert(`[${label}] run exits 0`, run.result.exitCode === 0, run.result.output.slice(-600));
+  }
+};
+
+const assertBriefIncludes = (label: string, run: RiskScenarioRun, expected: string): void =>
+  assert(`[${label}] task brief lists "${expected}"`, run.brief.includes(expected), run.brief.slice(-600));
+
+const assertBriefExcludes = (label: string, run: RiskScenarioRun, unexpected: string): void =>
+  assert(`[${label}] task brief never shows the bare "${unexpected}"`, !run.brief.includes(unexpected), run.brief.slice(-600));
+
+const assertLegacyLinesGainCertainRisk = (control: RiskScenarioRun, legacyLow: RiskScenarioRun): void => {
+  assertBriefIncludes('control', control, '[high, 1] Shared module touched');
+  assertBriefExcludes('control', control, '[high] Shared module touched');
+  assertBriefIncludes('legacy-low', legacyLow, '[low, 1] Shared module touched');
 };
 
 const runAllAndAssert = (): void => {
   const spaced = markdownRun('wf-risk-md-spaced-', '[high, risk 0.3] Shared module touched');
   const compact = markdownRun('wf-risk-md-compact-', '[high,risk 0.3] Shared module touched');
   const control = markdownRun('wf-risk-md-control-', '[high] Shared module touched');
+  const legacyLow = markdownRun('wf-risk-md-legacy-low-', '[low] Shared module touched');
 
-  for (const [label, run] of [['spaced', spaced], ['compact', compact], ['control', control]] as const) {
-    assert(`[${label}] run exits 0`, run.result.exitCode === 0, run.result.output.slice(-600));
-  }
+  assertAllExitZero([['spaced', spaced], ['compact', compact], ['control', control], ['legacy-low', legacyLow]]);
   assertSkipped('spaced', spaced);
   assertSkipped('compact', compact);
   assertBriefCarriesCleanRisk(spaced);
+  assertLegacyLinesGainCertainRisk(control, legacyLow);
   assert('[control] log records no step-verify.skipped line', !control.log.includes('step-verify.skipped'), control.log.slice(-600));
 };
 

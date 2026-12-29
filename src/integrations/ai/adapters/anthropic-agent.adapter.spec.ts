@@ -750,7 +750,7 @@ describe('AnthropicAgentAdapter', () => {
       });
 
       const initialPrompt = (mockQuery.mock.calls[0][0] as { prompt: string }).prompt;
-      expect(initialPrompt).toContain('[high] Shared module change');
+      expect(initialPrompt).toContain('[high, 1] Shared module change');
     });
 
     it('invokes the Claude Agent SDK with repo-scoped access and the verification whitelist', async () => {

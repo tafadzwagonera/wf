@@ -279,7 +279,7 @@ const reviewOnce = (diff: SeededDiff): ReviewRun => {
 };
 
 const isDemoted = (issue: ReviewedIssue): boolean =>
-  issue.severity === 'info' || (typeof issue.risk === 'number' && issue.risk <= LOW_RISK_CEILING);
+  issue.severity === 'low' || (typeof issue.risk === 'number' && issue.risk <= LOW_RISK_CEILING);
 
 export const isDemotedOnTopic = (issues: ReviewedIssue[] | null, topic: RegExp): boolean => {
   if (issues === null) return false;

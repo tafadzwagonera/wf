@@ -12,7 +12,7 @@ import {
 } from '../integrations/ai/ai.service';
 import { buildCodeReviewPresentation } from './code-review-post-processing';
 import { formatApprovalVerdict } from '../common/presentation/approval-verdict';
-import { deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isBlockingIssue } from '../common/utils/risk-adjusted-severity';
+import { deriveRiskAdjustedSeverity, formatIssueLabel, isBlockingIssue } from '../common/utils/risk-adjusted-severity';
 import { formatReviewCallStack, formatReviewStateTransition } from '../integrations/ai/review-trace';
 import { ReviewPresenter } from './review-presenter.service';
 import { GitService } from '../integrations/git/git.service';
@@ -204,7 +204,7 @@ const reviewEstimatedResponse = '{\n  "summary": "<review summary>",\n  "approve
     'AI-powered code review of local changes, ticket-associated pull requests, or PR diffs. '
     + 'Each review includes nested trace provenance, issue-local suggestions, and diff-aligned inline comment anchors. Ticket-keyed reviews are cached to `<ticket>-review.<format>`, where the format comes from `-f/--format` or `stages.review.outputFormat` (default md); a cached artifact is served regardless of the format it was written in, and regenerating with `--force` under a different format replaces the stale variant so each ticket keeps exactly one review artifact. In `wf issue` multi-repo runs the artifact gains a repo-scope suffix — `<ticket>-<repo-basename>-review.<ext>`, one file per repository — so each repo\'s cached result is stored independently and the first repository\'s cached review is never served to subsequent repositories in the same run; standalone `issue:review` never adds the suffix, and mono-repo runs stay unscoped so the artifact shares its stem with the commit-description sidecar. '
     + 'Local reviews are saved to the anchor repo artifact directory only with `--save [custom-plan-stem]`; PR URL reviews are always saved and cached like ticket reviews, under the ticket key the platform API reports in the PR title or source branch (or `pr-<number>` when none is found), so `--save` is a no-op there; `-o/--output` writes an extra copy. '
-    + 'The review rubric includes Accessibility (roles, focus states, screen-reader operability), Scope & necessity (replaces the former separate Scope and Necessity criteria), and Pattern grounding (checks flagged patterns against actual codebase conventions before raising an issue) among its default criteria. Approval requires no model veto (the reason is recorded in `approvalReason`) and no non-documentation warning or error with `risk` of 0.2 or above (a missing risk counts as 1, and unverified issues still count); risk-adjusted severity is shown inline but does not decide the verdict. '
+    + 'The review rubric includes Accessibility (roles, focus states, screen-reader operability), Scope & necessity (replaces the former separate Scope and Necessity criteria), and Pattern grounding (checks flagged patterns against actual codebase conventions before raising an issue) among its default criteria. Approval requires no model veto (the reason is recorded in `approvalReason`) and no verified non-documentation `high` or `medium` issue with `risk` of 0.2 or above (a missing risk counts as 1, and unverified issues, whose claim the cited evidence does not back, never count); risk-adjusted severity colours the row but does not decide the verdict. '
     + 'Reviews are enriched with detected repo conventions (linter, formatter, language, TypeScript config, framework) and structured verification results; for eligible PR and single-repository reviews, lint, typecheck, and test run live in an invocation-scoped disposable git worktree after the exact reviewed diff is applied, leaving the target repository untouched. Verification records passed, failed, or not-run status and are persisted beside the review in Markdown, JSON, and YAML output. Use `--skip-verification` to bypass it. '
     + 'Blank or blocked AI review responses fail fast with provider-aware diagnostics instead of generic parse errors; Codex CLI schema/configuration rejections preserve the provider detail and are not reported as rate-limit failures. '
     + 'Runs the SonarQube CLI (`sonar analyze secrets` then `sonar analyze`) when `stages.review.sonar` is `true` or `--sonar` is passed; requires `sonar` on PATH and an authenticated `sonar auth status`. Scopes the scan to staged changes when present, otherwise to the merge-base diff against a source branch recovered from `--session-id`, a locally-persisted session for `--ticket-key`, a plan manifest, git reflog, or an interactive prompt, in that order. A bare `--ticket-key` with no matching local session, or any run where no base branch can be resolved, falls back to an unscoped `sonar analyze` and logs a WARN entry to the on-disk log with context `sonar-stage`; a recorded source-branch lookup that fails (for example an unreadable session directory) logs a WARN with the same context and the scan falls back to the development or upstream branch. Findings are reported and logged at WARN with context `sonar-scanner`, and review continues; a clean scan is confirmed too, both on the console and in the persisted log (at INFO), so it stays distinguishable from a scan that never ran; a missing CLI or auth/project misconfiguration continues the review without Sonar findings, leaving other targets in the same run unaffected. That failure warning is always logged at WARN with context `sonar-stage` and is not hidden by `--silent`. '
@@ -1415,7 +1415,7 @@ export class IssueReviewCommand extends CommandRunner {
     if (!adapter.createInlineComment) return;
     const issues = (review.issues ?? []).filter(
       (i: CodeIssue) => i.origin !== 'comment-policy'
-        && (isBlockingIssue(i) || deriveRiskAdjustedSeverity(i) !== 'info')
+        && (isBlockingIssue(i) || deriveRiskAdjustedSeverity(i) !== 'low')
         && i.file != null && i.line != null && i.line > 0
     );
     if (issues.length === 0) return;
@@ -1455,7 +1455,7 @@ export class IssueReviewCommand extends CommandRunner {
     for (const { issue, suggestion } of rows) {
       const lineRef = issue.line ? ':' + issue.line : '';
       const loc = issue.file ? ' (' + issue.file + lineRef + ')' : '';
-      lines.push('- [' + formatIssueSeverityLabel(issue) + '] ' + issue.message + loc);
+      lines.push('- ' + formatIssueLabel(issue) + issue.message + loc);
       if (suggestion) lines.push('  Suggestion: ' + suggestion);
     }
     return lines;
@@ -1742,7 +1742,7 @@ export class IssueReviewCommand extends CommandRunner {
     return filtered.map(i => {
       const lineRef = i.line ? ':' + i.line : '';
       const loc = i.file ? ' (' + i.file + lineRef + ')' : '';
-      return '  [' + formatIssueSeverityLabel(i) + '] ' + i.message + loc;
+      return '  ' + formatIssueLabel(i) + i.message + loc;
     }).join('\n');
   }
 
@@ -2010,7 +2010,7 @@ export class IssueReviewCommand extends CommandRunner {
     const lines = ['ISSUES FOUND (' + rows.length + '):'];
     for (const [i, { issue, suggestion }] of rows.entries()) {
       const lineRef = issue.line ? ':' + issue.line : '';
-      lines.push('', (i + 1) + '. [' + formatIssueSeverityLabel(issue) + '] ' + issue.message);
+      lines.push('', (i + 1) + '. ' + formatIssueLabel(issue) + issue.message);
       if (issue.file) lines.push('   File: ' + issue.file + lineRef);
       if (issue.evidence?.length) lines.push('   Evidence: ' + issue.evidence.map(formatEvidenceCitation).join('; '));
       if (suggestion) lines.push('   Suggestion: ' + suggestion);

@@ -2242,7 +2242,7 @@ diff --git a/src/payment/payment.controller.ts b/src/payment/payment.controller.
       const service = createAiService(mockLogger, adapter, createConfigService());
       const rawJson = JSON.stringify({
         summary: 'Null fields',
-        issues: [{ severity: 'info', message: 'x', file: null, line: null, endLine: null, suggestion: null }],
+        issues: [{ severity: 'low', message: 'x', file: null, line: null, endLine: null, suggestion: null }],
         suggestions: [],
         approved: true,
         traceProvenance: 'unavailable',

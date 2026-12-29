@@ -11,7 +11,7 @@
  *   1. The command exits 0 and a review prompt with the `Known plan risks` heading was recorded.
  *   2. All 12 risks appear, including `Risk 10`, and the prompt does not contain `more omitted`.
  *   3. `Late high` appears before `Risk 1`.
- *   4. `Unlikely medium` is rendered as `[medium, risk 0.3] Unlikely medium` and appears after `Late high`.
+ *   4. `Unlikely medium` is rendered as `[medium, 0.3] Unlikely medium` and appears after `Late high`.
  *   5. `Risk 1` through `Risk 10` keep their original relative order.
  *
  * Wire up: support/commit-stage-cli-harness.ts (temp repo, isolated HOME, AI stub) with the fake `claude` replaced by
@@ -83,10 +83,10 @@ const verifyPrompt = (prompt: string): void => {
   assert('a review prompt carries the Known plan risks heading', prompt.length > 0);
   assert('all 12 risks are listed', risks.every(risk => prompt.includes(risk.description)), prompt.slice(0, 1500));
   assert('no "more omitted" line', !prompt.includes('more omitted'));
-  assert('Late high is listed before Risk 1', prompt.indexOf('Late high') < prompt.indexOf('- [low] Risk 1\n'));
-  assert('Unlikely medium renders its risk', prompt.includes('[medium, risk 0.3] Unlikely medium'));
+  assert('Late high is listed before Risk 1', prompt.indexOf('Late high') < prompt.indexOf('- [low, 1] Risk 1\n'));
+  assert('Unlikely medium renders its risk', prompt.includes('[medium, 0.3] Unlikely medium'));
   assert('Unlikely medium is listed after Late high', prompt.indexOf('Unlikely medium') > prompt.indexOf('Late high'));
-  const positions = lowRisks.map(risk => prompt.indexOf(`- [low] ${risk.description}\n`));
+  const positions = lowRisks.map(risk => prompt.indexOf(`- [low, 1] ${risk.description}\n`));
   const inOrder = positions.every((position, index) => position >= 0 && position > (positions[index - 1] ?? -1));
   assert('Risk 1 to Risk 10 keep their original order', inOrder, positions.join(','));
 };

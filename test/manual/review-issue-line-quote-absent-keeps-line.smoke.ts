@@ -16,7 +16,7 @@ import { createReporter, summarise } from './support/reporter';
 
 const { counts, pass, fail } = createReporter();
 
-const issues = [{ severity: 'info', message: 'No quote issue', file: serviceFileName, line: 4 }];
+const issues = [{ severity: 'low', message: 'No quote issue', file: serviceFileName, line: 4 }];
 
 function runChecks(harness: ReviewHarness): void {
   const { exitCode, output, issues: saved } = runQuoteReview(harness);

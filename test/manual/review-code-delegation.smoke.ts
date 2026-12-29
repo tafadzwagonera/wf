@@ -63,12 +63,12 @@ const reviewReply = (issues: Record<string, unknown>[]) => ({
 });
 
 const backedIssue = {
-  severity: 'warning', risk: 0.1, message: 'Greeting text changed without a test.', ...citation,
+  severity: 'medium', risk: 0.1, message: 'Greeting text changed without a test.', ...citation,
   entryPointTrace: { entryPoint: 'greet()', steps: [citation] },
   evidence: [{ ...citation, note: '[R1] confirmed: no test covers the greeting' }],
 };
 
-const unbackedIssue = { severity: 'info', message: 'Greeting wording is vague.' };
+const unbackedIssue = { severity: 'low', message: 'Greeting wording is vague.' };
 
 const routedClaudeSource = `#!/usr/bin/env node
 const fs = require('node:fs');

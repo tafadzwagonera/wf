@@ -88,7 +88,7 @@ describe('codeReviewSchema sanitised serialization', () => {
 describe('codeReviewModelOutputSchema', () => {
   const modelReview = {
     summary: 's',
-    issues: [{ severity: 'error', message: 'm', unverified: true }],
+    issues: [{ severity: 'high', message: 'm', unverified: true }],
     suggestions: [],
     approved: true,
     modelApproved: false,
@@ -302,7 +302,7 @@ describe('codeIssueSchema', () => {
   describe('accepts all optional fields present', () => {
     it('parses a fully specified issue', () => {
       const result = codeIssueSchema.parse({
-        severity: 'error',
+        severity: 'high',
         message: 'Something went wrong',
         file: 'src/foo.ts',
         line: 10,
@@ -310,7 +310,7 @@ describe('codeIssueSchema', () => {
         suggestion: 'Fix it',
       });
 
-      expect(result.severity).toBe('error');
+      expect(result.severity).toBe('high');
       expect(result.message).toBe('Something went wrong');
       expect(result.file).toBe('src/foo.ts');
       expect(result.line).toBe(10);
@@ -321,7 +321,7 @@ describe('codeIssueSchema', () => {
 
   describe('accepts optional fields omitted', () => {
     it('leaves optional fields as undefined when absent', () => {
-      const result = codeIssueSchema.parse({ severity: 'warning', message: 'Minor issue' });
+      const result = codeIssueSchema.parse({ severity: 'medium', message: 'Minor issue' });
 
       expect(result.file).toBeUndefined();
       expect(result.line).toBeUndefined();
@@ -331,7 +331,7 @@ describe('codeIssueSchema', () => {
 
   describe('coerces null line to undefined', () => {
     it('converts null line to undefined', () => {
-      const result = codeIssueSchema.parse({ severity: 'info', message: 'x', line: null });
+      const result = codeIssueSchema.parse({ severity: 'low', message: 'x', line: null });
 
       expect(result.line).toBeUndefined();
     });
@@ -339,7 +339,7 @@ describe('codeIssueSchema', () => {
 
   describe('coerces null file to undefined', () => {
     it('converts null file to undefined', () => {
-      const result = codeIssueSchema.parse({ severity: 'info', message: 'x', file: null });
+      const result = codeIssueSchema.parse({ severity: 'low', message: 'x', file: null });
 
       expect(result.file).toBeUndefined();
     });
@@ -347,7 +347,7 @@ describe('codeIssueSchema', () => {
 
   describe('coerces null suggestion to undefined', () => {
     it('converts null suggestion to undefined', () => {
-      const result = codeIssueSchema.parse({ severity: 'info', message: 'x', suggestion: null });
+      const result = codeIssueSchema.parse({ severity: 'low', message: 'x', suggestion: null });
 
       expect(result.suggestion).toBeUndefined();
     });
@@ -356,7 +356,7 @@ describe('codeIssueSchema', () => {
   describe('accepts endLine range', () => {
     it('parses endLine and returns the value', () => {
       const result = codeIssueSchema.parse({
-        severity: 'info',
+        severity: 'low',
         message: 'Unused import spans multiple lines.',
         file: 'src/utils.ts',
         line: 10,
@@ -369,7 +369,7 @@ describe('codeIssueSchema', () => {
 
   describe('coerces null endLine to undefined', () => {
     it('converts null endLine to undefined', () => {
-      const result = codeIssueSchema.parse({ severity: 'info', message: 'x', endLine: null });
+      const result = codeIssueSchema.parse({ severity: 'low', message: 'x', endLine: null });
 
       expect(result.endLine).toBeUndefined();
     });
@@ -378,69 +378,69 @@ describe('codeIssueSchema', () => {
   describe('rejects non-numeric line', () => {
     it('throws when line is a string', () => {
       expect(() =>
-        codeIssueSchema.parse({ severity: 'error', message: 'x', line: 'not-a-number' })
+        codeIssueSchema.parse({ severity: 'high', message: 'x', line: 'not-a-number' })
       ).toThrow();
     });
   });
 
   describe('origin field', () => {
     it('accepts "comment-policy"', () => {
-      const result = codeIssueSchema.parse({ severity: 'warning', message: 'msg', origin: 'comment-policy' });
+      const result = codeIssueSchema.parse({ severity: 'medium', message: 'msg', origin: 'comment-policy' });
 
       expect(result.origin).toBe('comment-policy');
     });
 
     it('accepts "documentation"', () => {
-      const result = codeIssueSchema.parse({ severity: 'warning', message: 'msg', origin: 'documentation' });
+      const result = codeIssueSchema.parse({ severity: 'medium', message: 'msg', origin: 'documentation' });
 
       expect(result.origin).toBe('documentation');
     });
 
     it('treats missing origin as undefined', () => {
-      const result = codeIssueSchema.parse({ severity: 'info', message: 'msg' });
+      const result = codeIssueSchema.parse({ severity: 'low', message: 'msg' });
 
       expect(result.origin).toBeUndefined();
     });
 
     it('treats null origin as undefined via nullableOptional', () => {
-      const result = codeIssueSchema.parse({ severity: 'info', message: 'msg', origin: null });
+      const result = codeIssueSchema.parse({ severity: 'low', message: 'msg', origin: null });
 
       expect(result.origin).toBeUndefined();
     });
 
     it('rejects unknown origin values', () => {
-      expect(() => codeIssueSchema.parse({ severity: 'info', message: 'msg', origin: 'other' })).toThrow();
+      expect(() => codeIssueSchema.parse({ severity: 'low', message: 'msg', origin: 'other' })).toThrow();
     });
   });
 
   describe('risk field', () => {
     it.each([[0], [0.5], [1]])('accepts risk %s', risk => {
-      const result = codeIssueSchema.parse({ severity: 'error', message: 'msg', risk });
+      const result = codeIssueSchema.parse({ severity: 'high', message: 'msg', risk });
 
       expect(result.risk).toBe(risk);
     });
 
     it('treats missing risk as undefined', () => {
-      const result = codeIssueSchema.parse({ severity: 'error', message: 'msg' });
+      const result = codeIssueSchema.parse({ severity: 'high', message: 'msg' });
 
       expect(result.risk).toBeUndefined();
     });
 
     it('treats null risk as undefined via nullableOptional', () => {
-      const result = codeIssueSchema.parse({ severity: 'error', message: 'msg', risk: null });
+      const result = codeIssueSchema.parse({ severity: 'high', message: 'msg', risk: null });
 
       expect(result.risk).toBeUndefined();
     });
 
     it.each([[-0.1], [1.1]])('rejects out-of-range risk %s', risk => {
-      expect(() => codeIssueSchema.parse({ severity: 'error', message: 'msg', risk })).toThrow();
+      expect(() => codeIssueSchema.parse({ severity: 'high', message: 'msg', risk })).toThrow();
     });
   });
 
   describe('evidence field', () => {
     it('accepts citations with and without a note', () => {
       const result = codeIssueSchema.parse({
-        severity: 'error',
+        severity: 'high',
         message: 'msg',
         evidence: [{ file: 'src/a.ts', line: 3, note: 'returns undefined' }, { file: 'src/b.ts', line: 7 }],
       });
@@ -453,7 +453,7 @@ describe('codeIssueSchema', () => {
 
     it('keeps the quote and treats a null quote as absent', () => {
       const result = codeIssueSchema.parse({
-        severity: 'error',
+        severity: 'high',
         message: 'msg',
         evidence: [{ file: 'src/a.ts', line: 3, quote: 'const a = 1;' }, { file: 'src/b.ts', line: 7, quote: null }],
       });
@@ -463,25 +463,25 @@ describe('codeIssueSchema', () => {
     });
 
     it('keeps the issue quote and treats a null quote as absent', () => {
-      expect(codeIssueSchema.parse({ severity: 'info', message: 'm', quote: 'const a = 1;' }).quote).toBe('const a = 1;');
-      expect(codeIssueSchema.parse({ severity: 'info', message: 'm', quote: null }).quote).toBeUndefined();
+      expect(codeIssueSchema.parse({ severity: 'low', message: 'm', quote: 'const a = 1;' }).quote).toBe('const a = 1;');
+      expect(codeIssueSchema.parse({ severity: 'low', message: 'm', quote: null }).quote).toBeUndefined();
     });
 
     it('treats null evidence as undefined', () => {
-      const result = codeIssueSchema.parse({ severity: 'error', message: 'msg', evidence: null });
+      const result = codeIssueSchema.parse({ severity: 'high', message: 'msg', evidence: null });
 
       expect(result.evidence).toBeUndefined();
     });
 
     it.each([[0], [-3], [12.5]])('rejects non-positive-integer line %s', line => {
       expect(() =>
-        codeIssueSchema.parse({ severity: 'error', message: 'msg', evidence: [{ file: 'src/a.ts', line }] })
+        codeIssueSchema.parse({ severity: 'high', message: 'msg', evidence: [{ file: 'src/a.ts', line }] })
       ).toThrow();
     });
 
     it('rejects a citation missing line', () => {
       expect(() =>
-        codeIssueSchema.parse({ severity: 'error', message: 'msg', evidence: [{ file: 'src/a.ts' }] })
+        codeIssueSchema.parse({ severity: 'high', message: 'msg', evidence: [{ file: 'src/a.ts' }] })
       ).toThrow();
     });
   });
@@ -582,12 +582,12 @@ describe('concreteTriggerSchema', () => {
     expect(result.actualOutput).toBe('Error: name is required');
   });
 
-  it('tells the model that triggerPath citations are required for an error to keep its tier', () => {
+  it('tells the model that triggerPath citations are required for a high issue to keep its tier', () => {
     const triggerPathDescription = concreteTriggerSchema.shape.triggerPath.description;
     const triggerDescription = codeIssueSchema.shape.concreteTrigger.description;
 
-    expect(triggerPathDescription).toContain('required for an error to keep its severity');
-    expect(triggerDescription).toContain('required for an error to keep its severity');
+    expect(triggerPathDescription).toContain('required for a high issue to keep its severity');
+    expect(triggerDescription).toContain('required for a high issue to keep its severity');
   });
 
   it('accepts optional triggerPath with citations', () => {
@@ -623,7 +623,7 @@ describe('codeIssueSchema with evidence demotion fields', () => {
 
   it('accepts entryPointTrace on a warning issue', () => {
     const result = codeIssueSchema.parse({
-      severity: 'warning',
+      severity: 'medium',
       message: 'msg',
       entryPointTrace: {
         entryPoint: 'POST /api/x',
@@ -637,7 +637,7 @@ describe('codeIssueSchema with evidence demotion fields', () => {
 
   it('accepts concreteTrigger on an error issue', () => {
     const result = codeIssueSchema.parse({
-      severity: 'error',
+      severity: 'high',
       message: 'msg',
       concreteTrigger: {
         input: 'x',
@@ -652,17 +652,17 @@ describe('codeIssueSchema with evidence demotion fields', () => {
 
   it('accepts evidenceDemotion as a severity set by wf', () => {
     const result = codeIssueSchema.parse({
-      severity: 'error',
+      severity: 'high',
       message: 'msg',
-      evidenceDemotion: 'warning',
+      evidenceDemotion: 'medium',
     });
 
-    expect(result.evidenceDemotion).toBe('warning');
+    expect(result.evidenceDemotion).toBe('medium');
   });
 
   it('treats null entryPointTrace as undefined', () => {
     const result = codeIssueSchema.parse({
-      severity: 'warning',
+      severity: 'medium',
       message: 'msg',
       entryPointTrace: null,
     });
@@ -672,7 +672,7 @@ describe('codeIssueSchema with evidence demotion fields', () => {
 
   it('treats null evidenceDemotion as undefined', () => {
     const result = codeIssueSchema.parse({
-      severity: 'error',
+      severity: 'high',
       message: 'msg',
       evidenceDemotion: null,
     });
@@ -691,11 +691,11 @@ describe('codeIssueModelOutputSchema with evidence demotion', () => {
       summary: 's',
       traceProvenance: 'unavailable',
       issues: [{
-        severity: 'error',
+        severity: 'high',
         message: 'm',
         entryPointTrace: { entryPoint: 'x', steps: [] },
         concreteTrigger: { input: 'a', expectedOutput: 'b', actualOutput: 'c' },
-        evidenceDemotion: 'warning',
+        evidenceDemotion: 'medium',
       }],
       suggestions: [],
       approved: true,

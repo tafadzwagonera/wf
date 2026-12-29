@@ -362,7 +362,7 @@ describe('IssuePlanCommand', () => {
 
       const md = (command as any).formatPlanAsMarkdown(plan);
 
-      expect(md).toContain('- [high, risk 0.5] Breaks consumers\n  - Evidence: src/a.ts:3 \u2014 imports guard\n');
+      expect(md).toContain('- [high, 0.5] Breaks consumers\n  - Evidence: src/a.ts:3 \u2014 imports guard\n');
     });
 
     it('re-parses to the same description and severity and drops the evidence', async () => {

@@ -3255,7 +3255,7 @@ describe('IssueCommand', () => {
         risks: [{ description: 'Shared module change', severity: 'high' }],
       });
 
-      expect(suffix).toContain('Risks:\n  - [high] Shared module change');
+      expect(suffix).toContain('Risks:\n  - [high, 1] Shared module change');
     });
   });
 
@@ -5012,7 +5012,7 @@ describe('IssueCommand', () => {
         },
         reviewer: {
           execute: jest.fn().mockResolvedValue({
-            review: { summary: 'ok', issues: [{ severity: 'info', message: 'm' }], suggestions: [], approved: true },
+            review: { summary: 'ok', issues: [{ severity: 'low', message: 'm' }], suggestions: [], approved: true },
             path: '/tmp/review.md', approved: true, sessionId: 'review-sess-abc',
           }),
           persistArtifact: jest.fn(),
@@ -5205,7 +5205,7 @@ describe('IssueCommand', () => {
       const ticketArtifact = { ticketKey: 'PROJ-1', content: 'c', path: '/wf-home/shop/jira/PROJ-1.json' };
 
       const reviewArtifact = {
-        review: { summary: 's', issues: [{ severity: 'info', message: 'm' }], suggestions: [], approved: true },
+        review: { summary: 's', issues: [{ severity: 'low', message: 'm' }], suggestions: [], approved: true },
         path: '/wf-home/shop/jira/PROJ-1-review.md', approved: true,
       };
       (command as any).agents = { reviewer: { persistArtifact: jest.fn() } };
@@ -5309,8 +5309,8 @@ describe('IssueCommand', () => {
   });
 
   describe('review resolution menu', () => {
-    const errorIssue = { severity: 'error', risk: 1, message: 'bad' };
-    const infoIssue = { severity: 'info', message: 'fyi' };
+    const errorIssue = { severity: 'high', risk: 1, message: 'bad' };
+    const infoIssue = { severity: 'low', message: 'fyi' };
 
     const createMockReviewArtifact = (issues: unknown[], name = 'first') => ({
       review: { summary: 'ok', issues, suggestions: [], approved: true },
@@ -5403,7 +5403,7 @@ describe('IssueCommand', () => {
         expect(mockDecide).toHaveBeenCalledTimes(1);
         expect(mockDecide.mock.calls[0][0]).toEqual({
           issues: [errorIssue], diff: 'DIFF', repoDir: '/tmp/consumer-app/repo-a',
-          allowedChoices: ['resolve-all', 'resolve-errors-warnings', 'exit'],
+          allowedChoices: ['resolve-all', 'resolve-high-medium', 'exit'],
         });
         const appendSpy = logFileWriter.appendToLogFile as jest.Mock;
         expect(appendSpy.mock.calls).toContainEqual([
@@ -5652,7 +5652,7 @@ describe('IssueCommand', () => {
 
     it.each([
       ['only an info issue', [infoIssue], ['resolve-all', 'discuss', 'exit']],
-      ['an error issue', [errorIssue], ['resolve-all', 'resolve-errors-warnings', 'discuss', 'exit']],
+      ['an error issue', [errorIssue], ['resolve-all', 'resolve-high-medium', 'discuss', 'exit']],
     ])('offers the matching menu for %s', async (_label, issues, expectedValues) => {
       const { command } = await buildResolutionCommand([createMockReviewArtifact(issues)]);
       const prompt = answer('exit');
@@ -5882,19 +5882,19 @@ describe('IssueCommand', () => {
       ]);
     });
 
-    it('limits the resolution ticket to errors and warnings on resolve-errors-warnings', async () => {
+    it('limits the resolution ticket to errors and warnings on resolve-high-medium', async () => {
       const { command, planner } = await buildResolutionCommand([
         createMockReviewArtifact([errorIssue, infoIssue]), createMockReviewArtifact([], 'second'),
       ]);
       const builderSpy = jest.spyOn(ticketBuilderModule, 'buildReviewResolutionTicket');
-      answer('resolve-errors-warnings');
+      answer('resolve-high-medium');
 
       await (command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
 
       expect(builderSpy).toHaveBeenCalledTimes(1);
-      expect(builderSpy.mock.calls[0][0]).toMatchObject({ severityFilter: 'errors-warnings', repoName: 'repo-a' });
+      expect(builderSpy.mock.calls[0][0]).toMatchObject({ severityFilter: 'high-medium', repoName: 'repo-a' });
       expect(planner.execute).toHaveBeenCalledTimes(1);
-      expect(planner.execute.mock.calls[0][0].content).toContain('errors and warnings only (1 of 2)');
+      expect(planner.execute.mock.calls[0][0].content).toContain('high and medium only (1 of 2)');
     });
 
     it('loops until the user exits and warns about overwriting only on the re-review', async () => {
@@ -5927,7 +5927,7 @@ describe('IssueCommand', () => {
         mockGitService.getDiffFromRef.mockReset().mockResolvedValue('');
       });
 
-      const fileIssue = { severity: 'error', risk: 1, message: 'bad', file: 'src/a.ts' };
+      const fileIssue = { severity: 'high', risk: 1, message: 'bad', file: 'src/a.ts' };
 
       const runTwoResolveRounds = async () => {
         const built = await buildResolutionCommand([
@@ -5967,15 +5967,15 @@ describe('IssueCommand', () => {
         ]);
       });
 
-      it('ignores repeated info issues when the user resolved errors and warnings only', async () => {
+      it('ignores repeated info issues when the user resolved high and medium only', async () => {
         mockGitService.getDiffFromRef.mockResolvedValue('diff --git a/x b/x');
-        const repeatedInfoIssue = { severity: 'info', message: 'fyi', file: 'src/b.ts' };
+        const repeatedInfoIssue = { severity: 'low', message: 'fyi', file: 'src/b.ts' };
         const built = await buildResolutionCommand([
           createMockReviewArtifact([fileIssue, repeatedInfoIssue]),
           createMockReviewArtifact([fileIssue, repeatedInfoIssue], 'second'),
           createMockReviewArtifact([], 'third'),
         ]);
-        answer('resolve-errors-warnings', 'resolve-errors-warnings');
+        answer('resolve-high-medium', 'resolve-high-medium');
 
         await (built.command as any).collectReviewArtifacts(['repo-a'], createMockReviewContext(), undefined);
 
@@ -6004,8 +6004,8 @@ describe('IssueCommand', () => {
 
       it('keeps the resolution history of each repo separate in a multi-repo run', async () => {
         mockGitService.getDiffFromRef.mockResolvedValue('diff --git a/x b/x');
-        const repoAIssue = { severity: 'error', risk: 1, message: 'repo a bug', file: 'src/a.ts' };
-        const repoBIssue = { severity: 'error', risk: 1, message: 'repo b bug', file: 'src/b.ts' };
+        const repoAIssue = { severity: 'high', risk: 1, message: 'repo a bug', file: 'src/a.ts' };
+        const repoBIssue = { severity: 'high', risk: 1, message: 'repo b bug', file: 'src/b.ts' };
         const { command, planner } = await buildResolutionCommand([
           createMockReviewArtifact([repoAIssue], 'a1'), createMockReviewArtifact([repoAIssue], 'a2'),
           createMockReviewArtifact([], 'a3'),

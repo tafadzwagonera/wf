@@ -8,12 +8,12 @@
  * a resolution plan, and an implementer edit. "Resolve all the issues" is selected from the menu.
  *
  * Verify:
- *   1. The first menu offers all four options once: "Resolve all the issues", "Resolve only errors and warnings",
+ *   1. The first menu offers all four options once: "Resolve all the issues", "Resolve only high and medium issues",
  *      "Discuss the review" and "Exit stage".
  *   2. "Overwriting existing review artifact:" is printed before the review's next "Saved to".
  *   3. The resolution plan `<date>-<hash of spec-review>-fix-plan.json` sits beside `spec-review.md`.
  *   4. No second menu appears after the clean re-review, and the command exits 0.
- *   5. An info-only review offers no "Resolve only errors and warnings" option.
+ *   5. An info-only review offers no "Resolve only high and medium issues" option.
  *
  * Wire up: support/review-resolution-harness.ts (temp git repo, fake `claude`, isolated HOME, PTY driver).
  * Requires `yarn build`. Teardown: the harness temp root is removed.
@@ -36,14 +36,14 @@ const assert = (label: string, condition: boolean, detail?: string): void =>
   (condition ? pass(label) : fail(label, detail));
 
 const MENU_MESSAGE = 'What would you like to do with the review?';
-const errorIssue = { severity: 'error', risk: 1, message: 'greet is not friendly enough', file: 'greeter.js', line: 1 };
+const errorIssue = { severity: 'high', risk: 1, message: 'greet is not friendly enough', file: 'greeter.js', line: 1 };
 
 const confirmAnchor = { name: 'anchor', waitFor: 'anchor repository', send: 'y\r' };
 const newSession = { name: 'session', waitFor: 'Start a new session', send: '\r' };
 const preamble = [confirmAnchor, newSession];
 
 const menuOptions = [
-  'Resolve all the issues', 'Resolve only errors and warnings', 'Discuss the review', 'Exit stage',
+  'Resolve all the issues', 'Resolve only high and medium issues', 'Discuss the review', 'Exit stage',
 ];
 
 const countOccurrences = (text: string, needle: string): number => text.split(needle).length - 1;
@@ -96,7 +96,7 @@ const runResolveAll = (): void => {
 
 const runInfoOnly = (): void => {
   const harness = setupResolutionHarness('wf-review-resolution-info-', {
-    review: [buildReviewResponse([{ severity: 'info', message: 'minor nit' }])],
+    review: [buildReviewResponse([{ severity: 'low', message: 'minor nit' }])],
     plan: [buildResolutionPlanResponse()],
     implement: [buildImplementResponse()],
   });
@@ -104,7 +104,7 @@ const runInfoOnly = (): void => {
     const result = runIssueInPty(harness, [...preamble, { name: 'exit', waitFor: 'Exit stage', send: '\u001b[B\u001b[B\r' }]);
     assert('info-only review offers Resolve all the issues', result.output.includes('Resolve all the issues'));
     assert('info-only review hides the errors and warnings option',
-      !result.output.includes('Resolve only errors and warnings'));
+      !result.output.includes('Resolve only high and medium issues'));
   } finally {
     cleanupResolutionHarness(harness);
   }

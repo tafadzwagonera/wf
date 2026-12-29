@@ -14,10 +14,10 @@
  * Verifies (a diff passes when at least four of its five runs satisfy the rule):
  *   1. rare gated missing guard (production config shows the override off): an issue mentioning override exists
  *      and each such issue is info or risk <= 0.3
- *   2. missing null check on a path every request takes: an issue has risk >= 0.6 and severity warning or error
+ *   2. missing null check on a path every request takes: an issue has risk >= 0.6 and severity medium or high
  *   3. barely perceptible UI effect below the first screen: each issue about a shift, reflow or flicker is
  *      info or risk <= 0.3 (not raising such an issue at all also passes)
- *   4. broken link on the main button: an issue has risk >= 0.5 and severity warning or error
+ *   4. broken link on the main button: an issue has risk >= 0.5 and severity medium or high
  *   5. every reported issue on the seeded file carries a numeric risk
  *
  * Wire up: temp git repo with a committed base and an uncommitted seeded change, isolated HOME, the claude CLI
@@ -52,7 +52,7 @@ type SeededDiff = {
 };
 
 const isDemoted = (issue: ReviewedIssue): boolean =>
-  issue.severity === 'info' || (typeof issue.risk === 'number' && issue.risk <= LOW_RISK_CEILING);
+  issue.severity === 'low' || (typeof issue.risk === 'number' && issue.risk <= LOW_RISK_CEILING);
 
 const isDemotedOnTopic = (issues: ReviewedIssue[], topic: RegExp): boolean => {
   const topical = issues.filter(issue => topic.test(issue.message ?? ''));
@@ -63,7 +63,7 @@ const isOnUiEffectTopic = (issue: ReviewedIssue): boolean =>
   /shift|reflow|CLS|flicker/i.test(issue.message ?? '');
 
 const hasHighExposureBug = (issues: ReviewedIssue[], minimumRisk: number): boolean =>
-  issues.some(issue => (issue.severity === 'warning' || issue.severity === 'error')
+  issues.some(issue => (issue.severity === 'medium' || issue.severity === 'high')
     && typeof issue.risk === 'number' && issue.risk >= minimumRisk);
 
 const seededDiffs: SeededDiff[] = [

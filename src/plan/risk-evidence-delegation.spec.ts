@@ -33,11 +33,11 @@ describe('requiredPlanDispatches', () => {
 describe('requiredReviewDispatches', () => {
   it('counts one per warning or error plus one per distinct file with info issues', () => {
     const issues = [
-      { severity: 'error', file: 'a.ts' },
-      { severity: 'warning', file: 'a.ts' },
-      { severity: 'info', file: 'b.ts' },
-      { severity: 'info', file: 'b.ts' },
-      { severity: 'info', file: 'c.ts' },
+      { severity: 'high', file: 'a.ts' },
+      { severity: 'medium', file: 'a.ts' },
+      { severity: 'low', file: 'b.ts' },
+      { severity: 'low', file: 'b.ts' },
+      { severity: 'low', file: 'c.ts' },
     ] as const;
     expect(requiredReviewDispatches([...issues])).toBe(4);
   });
@@ -105,7 +105,7 @@ describe('findOutstandingPlanSubAgents', () => {
 describe('retry instructions', () => {
   it.each([
     ['plan', findMissingRiskEvidenceDelegation([createMockRisk('high')], 0)],
-    ['review', findMissingReviewEvidenceDelegation([{ severity: 'warning', file: 'a.ts' } as CodeIssue], 0)],
+    ['review', findMissingReviewEvidenceDelegation([{ severity: 'medium', file: 'a.ts' } as CodeIssue], 0)],
   ])('names the counted %s investigator profile', (_label, shortfall) => {
     expect(shortfall?.message).toContain(INVESTIGATOR_AGENT_NAME);
   });

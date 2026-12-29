@@ -1,10 +1,6 @@
-import type { CodeIssue, CodeIssueSeverity } from '../types/review.schema';
+import type { CodeIssue } from '../types/review.schema';
 import type { RiskTier } from '../types/risk.schema';
 import { assessRiskTier } from './risk-assessment';
-
-const tierBySeverity: Record<CodeIssueSeverity, RiskTier> = { error: 'high', warning: 'medium', info: 'low' };
-
-const severityByTier: Record<RiskTier, CodeIssueSeverity> = { high: 'error', medium: 'warning', low: 'info' };
 
 export const BLOCKING_RISK_THRESHOLD = 0.2;
 
@@ -25,25 +21,25 @@ export const isDocumentationIssue = (issue: Pick<CodeIssue, 'origin' | 'file'>):
  * @param issue Issue carrying the model-reported severity and optional risk
  * @returns Risk-adjusted severity used for verdicts and presentation emphasis
  */
-export const deriveRiskAdjustedSeverity = (issue: RiskAssessedIssue): CodeIssueSeverity => {
+export const deriveRiskAdjustedSeverity = (issue: RiskAssessedIssue): RiskTier => {
   if (isDocumentationIssue(issue)) return issue.severity;
-  if (issue.unverified) return 'info';
-  const effectiveSeverity = issue.evidenceDemotion ?? issue.severity;
-  return severityByTier[assessRiskTier({ impact: tierBySeverity[effectiveSeverity], risk: issue.risk })];
+  if (issue.unverified) return 'low';
+  return assessRiskTier({ impact: issue.evidenceDemotion ?? issue.severity, risk: issue.risk });
 };
 
-const resolveBlockingSeverity = (issue: RiskAssessedIssue): CodeIssueSeverity =>
-  issue.unverified ? issue.severity : (issue.evidenceDemotion ?? issue.severity);
+const resolveBlockingSeverity = (issue: RiskAssessedIssue): RiskTier =>
+  issue.evidenceDemotion ?? issue.severity;
 
 /**
- * Decide whether an issue blocks approval. When unverified, judged on the original severity.
- * When evidence-demoted, judged on the demoted severity. A missing risk is treated as certain (1).
+ * Decide whether an issue blocks approval. Only an issue whose claim holds up against the
+ * investigator's evidence can block, so an unverified one never does. When evidence-demoted,
+ * judged on the demoted severity. A missing risk is treated as certain (1).
  * @param issue Issue carrying the model-reported severity and optional risk
- * @returns True for a non-documentation warning or error with risk at or above the threshold
+ * @returns True for a verified non-documentation warning or error with risk at or above the threshold
  */
 export const isBlockingIssue = (issue: RiskAssessedIssue): boolean => {
-  if (isDocumentationIssue(issue)) return false;
-  return resolveBlockingSeverity(issue) !== 'info' && (issue.risk ?? 1) >= BLOCKING_RISK_THRESHOLD;
+  if (isDocumentationIssue(issue) || issue.unverified) return false;
+  return resolveBlockingSeverity(issue) !== 'low' && (issue.risk ?? 1) >= BLOCKING_RISK_THRESHOLD;
 };
 
 /**
@@ -52,33 +48,21 @@ export const isBlockingIssue = (issue: RiskAssessedIssue): boolean => {
  * @param issue Issue carrying the model-reported severity and optional risk
  * @returns Severity displayed next to the issue in the review output
  */
-export const resolveDisplayedSeverity = (issue: RiskAssessedIssue): CodeIssueSeverity =>
+export const resolveDisplayedSeverity = (issue: RiskAssessedIssue): RiskTier =>
   isBlockingIssue(issue) ? resolveBlockingSeverity(issue) : deriveRiskAdjustedSeverity(issue);
 
-const getDemotionReason = (issue: RiskAssessedIssue): string | undefined => {
-  if (issue.unverified) return 'unverified';
-  if (issue.evidenceDemotion) return 'insufficient evidence';
-  return undefined;
-};
-
 /**
- * Format the severity label for an issue row, surfacing the risk and any
- * demotion (unverified or evidence-based) next to the model-reported severity.
+ * Format the label placed before an issue row: the risk and a blocking marker. Severity
+ * downgrades stay internal and show only as the row colour.
  * @param issue Issue carrying the model-reported severity and optional risk
- * @returns Label such as `error`, `error (risk 0.9)`, `error → warning (risk 0.5)`,
- * `warning → info (unverified, risk 0.5, blocking)`, `error → info (insufficient evidence, risk 0.5)`;
- * documentation issues never show risk or demotion
+ * @returns Label such as `[risk 0.3, blocking] `, or an empty string when there is nothing
+ * to show; documentation issues never carry a label
  */
-export const formatIssueSeverityLabel = (issue: RiskAssessedIssue): string => {
-  if (isDocumentationIssue(issue)) return issue.severity;
-  const adjusted = deriveRiskAdjustedSeverity(issue);
-  const blockingMarker = isBlockingIssue(issue) && adjusted === 'info' ? 'blocking' : undefined;
-  const demotionReason = getDemotionReason(issue);
+export const formatIssueLabel = (issue: RiskAssessedIssue): string => {
+  if (isDocumentationIssue(issue)) return '';
   const details = [
-    demotionReason,
     issue.risk === undefined ? undefined : `risk ${issue.risk}`,
-    blockingMarker,
+    isBlockingIssue(issue) ? 'blocking' : undefined,
   ].filter(detail => detail !== undefined);
-  const head = adjusted === issue.severity ? issue.severity : `${issue.severity} → ${adjusted}`;
-  return details.length === 0 ? head : `${head} (${details.join(', ')})`;
+  return details.length === 0 ? '' : `[${details.join(', ')}] `;
 };

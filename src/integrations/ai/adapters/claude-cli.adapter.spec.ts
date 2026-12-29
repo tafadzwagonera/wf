@@ -210,7 +210,7 @@ describe('ClaudeCliAdapter', () => {
       conventionsSection: 'conventions',
     } as never);
 
-    expect(mockSpawnCli.mock.calls[0][2]).toContain('[high] Shared module change');
+    expect(mockSpawnCli.mock.calls[0][2]).toContain('[high, 1] Shared module change');
   });
 
   describe('progress output truncation', () => {

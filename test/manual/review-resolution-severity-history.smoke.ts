@@ -1,11 +1,11 @@
 /**
- * Manual smoke test: "Resolve only errors and warnings" never reports an info issue as a failed fix.
+ * Manual smoke test: "Resolve only high and medium issues" never reports an info issue as a failed fix.
  *
  * Run (after `yarn build`): nr test:manual review-resolution-severity-history.smoke
  *
  * Scenario: `node dist/main.js issue --action fix --custom-plan spec.md --repos repo --from plan --to review
  * --no-branch` driven through a PTY with a fake `claude` that records every spawn's prompt. Reviews 1 and 2 both
- * report the same error and the same info issue, "Resolve only errors and warnings" is selected both times, and the
+ * report the same error and the same info issue, "Resolve only high and medium issues" is selected both times, and the
  * third review is clean.
  *
  * Verify:
@@ -33,8 +33,8 @@ const { counts, pass, fail } = createReporter();
 const assert = (label: string, condition: boolean, detail?: string): void =>
   (condition ? pass(label) : fail(label, detail));
 
-const errorIssue = { severity: 'error', risk: 1, message: 'greet is not friendly enough', file: 'greeter.js', line: 1 };
-const infoIssue = { severity: 'info', message: 'consider renaming the greeter helper', file: 'greeter.js', line: 3 };
+const errorIssue = { severity: 'high', risk: 1, message: 'greet is not friendly enough', file: 'greeter.js', line: 1 };
+const infoIssue = { severity: 'low', message: 'consider renaming the greeter helper', file: 'greeter.js', line: 3 };
 const HISTORY_MARKER = 'Resolution history';
 const ERRORS_WARNINGS_KEYS = '\u001B[B\r';
 

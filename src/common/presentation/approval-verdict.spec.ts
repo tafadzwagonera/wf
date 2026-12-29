@@ -5,7 +5,7 @@ describe('formatApprovalVerdict', () => {
     jest.restoreAllMocks();
   });
 
-  const blockingIssue = { severity: 'warning' as const, message: 'Bug', file: 'src/a.ts', line: 1, risk: 0.5 };
+  const blockingIssue = { severity: 'medium' as const, message: 'Bug', file: 'src/a.ts', line: 1, risk: 0.5 };
 
   it('returns the approved verdict when approved', () => {
     expect(formatApprovalVerdict({ approved: true, modelApproved: true, issues: [] })).toBe('Approved');

@@ -40,10 +40,10 @@ const buildConfig = (review: ReviewConfig) => () => {
   return { stages: { review: stagesReview }, ai: { providers: ai } };
 };
 
-const allowedChoices = ['resolve-all', 'resolve-errors-warnings', 'exit'] as const;
+const allowedChoices = ['resolve-all', 'resolve-high-medium', 'exit'] as const;
 
 const decideParams = {
-  issues: [{ severity: 'error', message: 'bad' } as CodeIssue],
+  issues: [{ severity: 'high', message: 'bad' } as CodeIssue],
   diff: 'diff-body',
   repoDir: '/repo',
   allowedChoices: [...allowedChoices],
@@ -139,10 +139,10 @@ describe('ReviewResolutionDecisionService', () => {
 
   describe('when reading the reply', () => {
     it('resolves to the choice the model picked', async () => {
-      mockExecute.mockResolvedValue({ content: '{"choice":"resolve-errors-warnings","reason":"r"}' });
+      mockExecute.mockResolvedValue({ content: '{"choice":"resolve-high-medium","reason":"r"}' });
       const service = await createService({ provider: 'anthropic', backend: 'standard' });
 
-      await expect(service.decide(decideParams)).resolves.toBe('resolve-errors-warnings');
+      await expect(service.decide(decideParams)).resolves.toBe('resolve-high-medium');
 
       expect(mockExecute).toHaveBeenCalledTimes(1);
       expect(mockExecute.mock.calls[0][0]).toMatchObject({
@@ -151,7 +151,7 @@ describe('ReviewResolutionDecisionService', () => {
     });
 
     it('rejects a choice that is not in the allowed choices', async () => {
-      mockExecute.mockResolvedValue({ content: '{"choice":"resolve-errors-warnings","reason":"r"}' });
+      mockExecute.mockResolvedValue({ content: '{"choice":"resolve-high-medium","reason":"r"}' });
       const service = await createService({ provider: 'anthropic', backend: 'standard' });
 
       const rejection = await service
@@ -162,7 +162,7 @@ describe('ReviewResolutionDecisionService', () => {
       expect(mockExecute.mock.calls[0][0]).toMatchObject({ stage: 'review', provider: 'anthropic' });
       expect(rejection).toBeInstanceOf(ValidationError);
       expect((rejection as Error).message).toMatch(/^Review resolution decision failed: Model chose/);
-      expect((rejection as Error).message).toContain('resolve-errors-warnings');
+      expect((rejection as Error).message).toContain('resolve-high-medium');
     });
   });
 

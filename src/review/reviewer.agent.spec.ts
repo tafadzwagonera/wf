@@ -1453,8 +1453,8 @@ describe('ReviewerAgent', () => {
       expect(reviewDiff).toHaveBeenCalledTimes(1);
       const { context } = reviewDiff.mock.calls[0][1];
       expect(context).toContain('Known plan risks');
-      expect(context).toContain('- [high] Database migration risk');
-      expect(context).toContain('- [medium] Performance impact');
+      expect(context).toContain('- [high, 1] Database migration risk');
+      expect(context).toContain('- [medium, 1] Performance impact');
     });
 
     it('omits the plan risks section when no plan artifact path is given', async () => {

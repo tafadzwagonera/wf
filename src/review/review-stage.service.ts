@@ -3,7 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
-import type { CodeIssueSeverity, CodeReview } from '../common/types/review.schema';
+import type { CodeReview } from '../common/types/review.schema';
+import type { RiskTier } from '../common/types/risk.schema';
 import {
   AiService,
   requireAiResponseContent,
@@ -23,7 +24,7 @@ import { verifyReviewEvidence } from '../common/utils/verify-review-evidence';
 import type { ReadFileLines } from '../common/utils/verify-review-evidence';
 import { batchSummarySchema } from '../common/types/batch-summary.schema';
 import { formatEvidenceCitation, formatIssueFileLocation } from '../common/types/review.schema';
-import { formatIssueSeverityLabel } from '../common/utils/risk-adjusted-severity';
+import { formatIssueLabel } from '../common/utils/risk-adjusted-severity';
 import {
   splitDiffByFile,
   summariseDiff,
@@ -384,7 +385,7 @@ export class ReviewStageService {
   private enforceEvidence(
     review: CodeReview,
     unverifiedIssueIndexes: number[],
-    evidenceDemotions: Array<{ index: number; demoteTo: CodeIssueSeverity }>,
+    evidenceDemotions: Array<{ index: number; demoteTo: RiskTier }>,
     repoDir: string | undefined,
   ): CodeReview {
     if (!repoDir) return this.logEnforcementSkipped(review, unverifiedIssueIndexes.length);
@@ -428,7 +429,7 @@ export class ReviewStageService {
 
   private applyEvidenceDemotions(
     review: CodeReview,
-    evidenceDemotions: Array<{ index: number; demoteTo: CodeIssueSeverity }>,
+    evidenceDemotions: Array<{ index: number; demoteTo: RiskTier }>,
   ): CodeReview {
     const demotionByIndex = new Map(evidenceDemotions.map(d => [d.index, d.demoteTo]));
     const issues = review.issues.map((issue, index) => {
@@ -743,7 +744,7 @@ export class ReviewStageService {
     const { issue, suggestion } = row;
     const location = issue.file ? ` (${formatIssueFileLocation(issue)})` : '';
     const lines = [
-      `- [${formatIssueSeverityLabel(issue)}] ${issue.message}${location}`,
+      `- ${formatIssueLabel(issue)}${issue.message}${location}`,
       suggestion ? `  - Suggestion: ${suggestion}` : null,
       issue.evidence?.length ? '  - Evidence: ' + issue.evidence.map(formatEvidenceCitation).join('; ') : null,
     ];

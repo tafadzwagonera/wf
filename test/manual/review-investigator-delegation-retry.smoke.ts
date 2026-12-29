@@ -49,7 +49,7 @@ const assert = (label: string, condition: boolean, detail?: string): void =>
 const citation = { file: 'greeter.js', line: 1, quote: CHANGED_LINE };
 
 const warning = (message: string) => ({
-  severity: 'warning', risk: 0.1, message, ...citation,
+  severity: 'medium', risk: 0.1, message, ...citation,
   entryPointTrace: { entryPoint: 'greet()', steps: [citation] },
   evidence: [{ ...citation, note: message }],
 });

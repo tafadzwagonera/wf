@@ -42,8 +42,8 @@ describe('live review smoke checks', () => {
   it('accepts omitted or demoted topical issues and rejects unreadable reviews', () => {
     expect(isDemotedOnTopic(null, /override/i)).toBe(false);
     expect(isDemotedOnTopic([], /override/i)).toBe(true);
-    expect(isDemotedOnTopic([{ message: 'override', severity: 'info' }], /override/i)).toBe(true);
-    expect(isDemotedOnTopic([{ message: 'override', severity: 'error' }], /override/i)).toBe(false);
+    expect(isDemotedOnTopic([{ message: 'override', severity: 'low' }], /override/i)).toBe(true);
+    expect(isDemotedOnTopic([{ message: 'override', severity: 'high' }], /override/i)).toBe(false);
   });
 
   it('rejects a review artifact without an issues array', () => {
@@ -63,10 +63,10 @@ describe('live review smoke checks', () => {
     const diff = seededDiffs.find(item => item.file === 'src/footer-banner.js');
     expect(diff).toBeDefined();
     if (!diff) throw new Error('Missing banner fixture');
-    expect(isDemotedOnTopic([{ message: 'requestAnimationFrame defers the banner append by one paint frame', severity: 'info' }], diff.topic)).toBe(true);
-    expect(isDemotedOnTopic([{ message: 'The banner append is deferred one animation frame via requestAnimationFrame', severity: 'info' }], diff.topic)).toBe(true);
-    expect(isDemotedOnTopic([{ message: 'requestAnimationFrame defers the banner append by one paint frame', severity: 'warning', risk: 0.8 }], diff.topic)).toBe(false);
-    expect(isDemotedOnTopic([{ message: 'The banner label is hardcoded', severity: 'warning', risk: 0.8 }], diff.topic)).toBe(true);
+    expect(isDemotedOnTopic([{ message: 'requestAnimationFrame defers the banner append by one paint frame', severity: 'low' }], diff.topic)).toBe(true);
+    expect(isDemotedOnTopic([{ message: 'The banner append is deferred one animation frame via requestAnimationFrame', severity: 'low' }], diff.topic)).toBe(true);
+    expect(isDemotedOnTopic([{ message: 'requestAnimationFrame defers the banner append by one paint frame', severity: 'medium', risk: 0.8 }], diff.topic)).toBe(false);
+    expect(isDemotedOnTopic([{ message: 'The banner label is hardcoded', severity: 'medium', risk: 0.8 }], diff.topic)).toBe(true);
   });
 
   it('selects only the requested scenario and rejects unknown names', () => {

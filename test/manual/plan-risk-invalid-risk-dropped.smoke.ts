@@ -10,7 +10,7 @@
  * Verify:
  *   1. Both runs exit 0 (the plan loads).
  *   2. Neither agent log contains a `step-verify.skipped` line.
- *   3. The task brief lists the risk as `[high] r` with no `risk 1.5` or `risk high`.
+ *   3. The task brief lists the risk as `[high, 1] r` with no `1.5` or `high` risk value.
  *
  * Wire up: support/risk-plan-scenario.ts (temp git repo, fake `claude` that records its prompt, isolated HOME,
  * plan rewritten to drop estimatedComplexity). Requires `nest build`.
@@ -35,8 +35,8 @@ const runCase = ([label, risk]: [string, unknown]): void => {
   });
   assert(`[${label}] run exits 0`, run.result.exitCode === 0, run.result.output.slice(-600));
   assert(`[${label}] log records no step-verify.skipped line`, !run.log.includes('step-verify.skipped'), run.log.slice(-600));
-  assert(`[${label}] task brief lists "[high] r"`, run.brief.includes('[high] r'), run.brief.slice(-600));
-  assert(`[${label}] task brief has no risk value`, !/\[high, risk/.test(run.brief), run.brief.slice(-600));
+  assert(`[${label}] task brief lists "[high, 1] r"`, run.brief.includes('[high, 1] r'), run.brief.slice(-600));
+  assert(`[${label}] task brief has no risk value`, !/\[high, (?:1\.5|high)\]/.test(run.brief), run.brief.slice(-600));
 };
 
 async function main(): Promise<void> {

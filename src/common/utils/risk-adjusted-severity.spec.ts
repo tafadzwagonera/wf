@@ -1,5 +1,5 @@
 import {
-  deriveRiskAdjustedSeverity, formatIssueSeverityLabel, isBlockingIssue, isDocumentationIssue, resolveDisplayedSeverity,
+  deriveRiskAdjustedSeverity, formatIssueLabel, isBlockingIssue, isDocumentationIssue, resolveDisplayedSeverity,
 } from './risk-adjusted-severity';
 
 describe('deriveRiskAdjustedSeverity', () => {
@@ -8,84 +8,74 @@ describe('deriveRiskAdjustedSeverity', () => {
   });
 
   it.each([
-    ['error', undefined, 'error'],
-    ['error', 1, 'error'],
-    ['error', 0.7, 'error'],
-    ['error', 0.5, 'warning'],
-    ['error', 0.3, 'info'],
-    ['error', 0, 'info'],
-    ['warning', undefined, 'warning'],
-    ['warning', 1, 'warning'],
-    ['warning', 0.6, 'warning'],
-    ['warning', 0.5, 'info'],
-    ['info', undefined, 'info'],
-    ['info', 1, 'info'],
-    ['info', 0.1, 'info'],
+    ['high', undefined, 'high'],
+    ['high', 1, 'high'],
+    ['high', 0.7, 'high'],
+    ['high', 0.5, 'medium'],
+    ['high', 0.3, 'low'],
+    ['high', 0, 'low'],
+    ['medium', undefined, 'medium'],
+    ['medium', 1, 'medium'],
+    ['medium', 0.6, 'medium'],
+    ['medium', 0.5, 'low'],
+    ['low', undefined, 'low'],
+    ['low', 1, 'low'],
+    ['low', 0.1, 'low'],
   ] as const)('maps %s with risk %s to %s', (severity, risk, expected) => {
     expect(deriveRiskAdjustedSeverity({ severity, risk })).toBe(expected);
   });
 });
 
-describe('formatIssueSeverityLabel', () => {
+describe('formatIssueLabel', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
-  it('returns the bare severity when the issue carries no risk', () => {
-    expect(formatIssueSeverityLabel({ severity: 'error' })).toBe('error');
+  it('returns no label when the issue carries no risk and does not block', () => {
+    expect(formatIssueLabel({ severity: 'high', unverified: true })).toBe('');
   });
 
   it.each([
-    ['warning', 0.5, 'warning → info (unverified, risk 0.5, blocking)'],
-    ['warning', undefined, 'warning → info (unverified, blocking)'],
-    ['warning', 0.1, 'warning → info (unverified, risk 0.1)'],
-    ['error', 0.4, 'error → info (unverified, risk 0.4, blocking)'],
+    ['medium', 0.5, '[risk 0.5] '],
+    ['medium', 0.1, '[risk 0.1] '],
+    ['high', 0.4, '[risk 0.4] '],
   ] as const)('labels unverified %s with risk %s as %s', (severity, risk, expected) => {
-    expect(formatIssueSeverityLabel({ severity, risk, unverified: true })).toBe(expected);
+    expect(formatIssueLabel({ severity, risk, unverified: true })).toBe(expected);
+  });
+
+  it('never shows the severity word or a downgrade arrow', () => {
+    expect(formatIssueLabel({ severity: 'high', risk: 0.5 })).toBe('[risk 0.5, blocking] ');
   });
 
   it('marks a risk-demoted issue that still blocks', () => {
-    expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.3 })).toBe('error → info (risk 0.3, blocking)');
+    expect(formatIssueLabel({ severity: 'high', risk: 0.3 })).toBe('[risk 0.3, blocking] ');
   });
 
-  it('leaves a demoted issue below the gate without a blocking marker', () => {
-    expect(formatIssueSeverityLabel({ severity: 'warning', risk: 0.1 })).toBe('warning → info (risk 0.1)');
+  it('leaves an issue below the gate without a blocking marker', () => {
+    expect(formatIssueLabel({ severity: 'medium', risk: 0.1 })).toBe('[risk 0.1] ');
   });
 
-  it('keeps the plain severity for an unverified documentation issue', () => {
-    expect(formatIssueSeverityLabel({ severity: 'warning', origin: 'documentation', unverified: true }))
-      .toBe('warning');
+  it('marks a risk-less warning as blocking', () => {
+    expect(formatIssueLabel({ severity: 'medium' })).toBe('[blocking] ');
   });
 
-  it('keeps the existing label when unverified is false', () => {
-    expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.9, unverified: false })).toBe('error (risk 0.9)');
+  it('shows only the risk for an evidence-demoted issue below the gate', () => {
+    expect(formatIssueLabel({ severity: 'high', risk: 0.5, evidenceDemotion: 'low' })).toBe('[risk 0.5] ');
   });
 
-  it('appends the risk when the adjusted severity matches the reported one', () => {
-    expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.9 })).toBe('error (risk 0.9)');
-  });
-
-  it('shows the demotion when risk lowers the severity', () => {
-    expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.5 })).toBe('error → warning (risk 0.5)');
+  it('keeps blocking for an evidence-demoted issue that still holds a warning', () => {
+    expect(formatIssueLabel({ severity: 'high', risk: 0.5, evidenceDemotion: 'medium' }))
+      .toBe('[risk 0.5, blocking] ');
   });
 
   it.each([
-    ['warning', 0.9, { origin: 'documentation' }, 'warning'],
-    ['warning', 0.9, { origin: 'comment-policy' }, 'warning'],
-    ['error', 0.5, { origin: 'documentation' }, 'error'],
-    ['warning', 0.9, { file: 'README.md' }, 'warning'],
-    ['error', 0.5, { file: 'docs/spec.md' }, 'error'],
-  ] as const)('omits risk and demotion for documentation issue %s with risk %s %j', (
-    severity, risk, extra, expected
-  ) => {
-    expect(formatIssueSeverityLabel({ severity, risk, ...extra })).toBe(expected);
-  });
-
-  it.each([
-    ['error', 0.9, 'error (risk 0.9)'],
-    ['error', 0.5, 'error → warning (risk 0.5)'],
-  ] as const)('keeps the risk label for code issue %s with risk %s', (severity, risk, expected) => {
-    expect(formatIssueSeverityLabel({ severity, risk, file: 'src/a.ts' })).toBe(expected);
+    ['medium', 0.9, { origin: 'documentation' }],
+    ['medium', 0.9, { origin: 'comment-policy' }],
+    ['high', 0.5, { origin: 'documentation' }],
+    ['medium', 0.9, { file: 'README.md' }],
+    ['high', 0.5, { file: 'docs/spec.md' }],
+  ] as const)('omits the label for documentation issue %s with risk %s %j', (severity, risk, extra) => {
+    expect(formatIssueLabel({ severity, risk, ...extra })).toBe('');
   });
 });
 
@@ -99,31 +89,31 @@ describe('deriveRiskAdjustedSeverity for documentation issues', () => {
     [{ origin: 'comment-policy' }],
     [{ file: 'README.md' }],
   ] as const)('returns the stated severity without risk weighting for %j', extra => {
-    expect(deriveRiskAdjustedSeverity({ severity: 'error', risk: 0.3, ...extra })).toBe('error');
+    expect(deriveRiskAdjustedSeverity({ severity: 'high', risk: 0.3, ...extra })).toBe('high');
   });
 });
 
 describe('deriveRiskAdjustedSeverity for unverified issues', () => {
   it('returns info for an unverified error', () => {
-    expect(deriveRiskAdjustedSeverity({ severity: 'error', unverified: true })).toBe('info');
+    expect(deriveRiskAdjustedSeverity({ severity: 'high', unverified: true })).toBe('low');
   });
 
   it('keeps warning for an unverified documentation issue', () => {
-    expect(deriveRiskAdjustedSeverity({ severity: 'warning', origin: 'documentation', unverified: true }))
-      .toBe('warning');
+    expect(deriveRiskAdjustedSeverity({ severity: 'medium', origin: 'documentation', unverified: true }))
+      .toBe('medium');
   });
 });
 
 describe('isBlockingIssue', () => {
   it.each([
-    [{ severity: 'warning', risk: 0.19 }, false],
-    [{ severity: 'warning', risk: 0.2 }, true],
-    [{ severity: 'warning' }, true],
-    [{ severity: 'error', risk: 1, origin: 'documentation' }, false],
-    [{ severity: 'info', risk: 0.9 }, false],
-    [{ severity: 'warning', risk: 0.2, unverified: true }, true],
-    [{ severity: 'error', risk: 0.5, unverified: true }, true],
-    [{ severity: 'warning', risk: 0.1, unverified: true }, false],
+    [{ severity: 'medium', risk: 0.19 }, false],
+    [{ severity: 'medium', risk: 0.2 }, true],
+    [{ severity: 'medium' }, true],
+    [{ severity: 'high', risk: 1, origin: 'documentation' }, false],
+    [{ severity: 'low', risk: 0.9 }, false],
+    [{ severity: 'medium', risk: 0.2, unverified: true }, false],
+    [{ severity: 'high', risk: 0.5, unverified: true }, false],
+    [{ severity: 'high', risk: 0.5, unverified: false }, true],
   ] as const)('classifies %j as blocking=%s', (issue, expected) => {
     expect(isBlockingIssue(issue)).toBe(expected);
   });
@@ -153,16 +143,16 @@ describe('deriveRiskAdjustedSeverity with evidence demotion', () => {
   });
 
   it('applies risk weighting to demoted severity when evidenceDemotion is set', () => {
-    expect(deriveRiskAdjustedSeverity({ severity: 'error', risk: 0.5, evidenceDemotion: 'warning' })).toBe('info');
+    expect(deriveRiskAdjustedSeverity({ severity: 'high', risk: 0.5, evidenceDemotion: 'medium' })).toBe('low');
   });
 
   it('uses demoted severity for risk assessment, not original', () => {
-    expect(deriveRiskAdjustedSeverity({ severity: 'error', risk: 0.3, evidenceDemotion: 'warning' })).toBe('info');
+    expect(deriveRiskAdjustedSeverity({ severity: 'high', risk: 0.3, evidenceDemotion: 'medium' })).toBe('low');
   });
 
   it('takes unverified precedence over evidenceDemotion', () => {
-    expect(deriveRiskAdjustedSeverity({ severity: 'error', risk: 0.5, unverified: true, evidenceDemotion: 'warning' }))
-      .toBe('info');
+    expect(deriveRiskAdjustedSeverity({ severity: 'high', risk: 0.5, unverified: true, evidenceDemotion: 'medium' }))
+      .toBe('low');
   });
 });
 
@@ -172,41 +162,15 @@ describe('isBlockingIssue with evidence demotion', () => {
   });
 
   it('uses demoted severity for blocking decision when only evidenceDemotion is set', () => {
-    expect(isBlockingIssue({ severity: 'error', risk: 0.5, evidenceDemotion: 'info' })).toBe(false);
+    expect(isBlockingIssue({ severity: 'high', risk: 0.5, evidenceDemotion: 'low' })).toBe(false);
   });
 
-  it('uses original severity when unverified takes precedence over evidenceDemotion', () => {
-    expect(isBlockingIssue({ severity: 'error', risk: 0.5, unverified: true, evidenceDemotion: 'info' })).toBe(true);
+  it('does not block when unverified, whatever the evidence demotion', () => {
+    expect(isBlockingIssue({ severity: 'high', risk: 0.5, unverified: true, evidenceDemotion: 'low' })).toBe(false);
   });
 
   it('applies demoted severity blocking check', () => {
-    expect(isBlockingIssue({ severity: 'error', risk: 0.5, evidenceDemotion: 'warning' })).toBe(true);
-  });
-});
-
-describe('formatIssueSeverityLabel with evidence demotion', () => {
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
-
-  it('shows demotion due to insufficient evidence with risk weighting applied to demoted severity', () => {
-    expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.5, evidenceDemotion: 'warning' }))
-      .toBe('error → info (insufficient evidence, risk 0.5, blocking)');
-  });
-
-  it('shows demotion without risk when risk is undefined', () => {
-    expect(formatIssueSeverityLabel({ severity: 'warning', evidenceDemotion: 'info' }))
-      .toBe('warning → info (insufficient evidence)');
-  });
-
-  it('omits blocking marker for evidence-demoted issues below the threshold', () => {
-    expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.5, evidenceDemotion: 'info' }))
-      .toBe('error → info (insufficient evidence, risk 0.5)');
-  });
-
-  it('takes unverified over evidence demotion in label', () => {
-    expect(formatIssueSeverityLabel({ severity: 'error', risk: 0.5, unverified: true, evidenceDemotion: 'info' }))
-      .toBe('error → info (unverified, risk 0.5, blocking)');
+    expect(isBlockingIssue({ severity: 'high', risk: 0.5, evidenceDemotion: 'medium' })).toBe(true);
   });
 });
 
@@ -216,10 +180,10 @@ describe('resolveDisplayedSeverity with evidence demotion', () => {
   });
 
   it('shows the demoted severity for an evidence-demoted error that still blocks', () => {
-    expect(resolveDisplayedSeverity({ severity: 'error', evidenceDemotion: 'warning', risk: 0.5 })).toBe('warning');
+    expect(resolveDisplayedSeverity({ severity: 'high', evidenceDemotion: 'medium', risk: 0.5 })).toBe('medium');
   });
 
-  it('keeps the stated severity for an unverified error that still blocks', () => {
-    expect(resolveDisplayedSeverity({ severity: 'error', unverified: true, risk: 0.5 })).toBe('error');
+  it('shows info for an unverified error because it no longer blocks', () => {
+    expect(resolveDisplayedSeverity({ severity: 'high', unverified: true, risk: 0.5 })).toBe('low');
   });
 });

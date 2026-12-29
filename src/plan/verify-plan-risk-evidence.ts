@@ -1,6 +1,7 @@
-import type { PlanComplexity, PlanRisk } from '../common/types/ai.schema';
+import type { PlanRisk } from '../common/types/ai.schema';
 import type { EvidenceCitation } from '../common/types/review.schema';
 import { memoise, verifyCitation, type ReadFileLines } from '../common/utils/verify-review-evidence';
+import type { RiskTier } from '../common/types/risk.schema';
 
 const evidenceExemptPrefixes = ['[plan-quality]', 'Unverified assumption:'];
 
@@ -25,7 +26,7 @@ const requiresEvidence = (risk: PlanRisk): boolean =>
  * @param risk - Risk whose evidence and entry-point trace were already filtered to verified citations
  * @returns The lower severity to use, or nothing when the proof is sufficient
  */
-export const checkGraduatedPlanRiskEvidence = (risk: PlanRisk): { demoteTo?: PlanComplexity } => {
+export const checkGraduatedPlanRiskEvidence = (risk: PlanRisk): { demoteTo?: RiskTier } => {
   if (!requiresEvidence(risk)) return {};
   if (!risk.evidence?.length) return { demoteTo: 'low' };
   if (risk.severity === 'high' && !risk.entryPointTrace?.length) return { demoteTo: 'medium' };

@@ -32,14 +32,14 @@ describe('ReviewPresenter', () => {
     presenter.displayReview({
       ...mockReview,
       issues: [
-        { severity: 'warning', message: 'Unused variable', file: 'src/auth.ts', line: 42 },
+        { severity: 'medium', message: 'Unused variable', file: 'src/auth.ts', line: 42 },
       ],
       suggestions: ['Remove dead code'],
     });
 
     const output = consoleLogSpy.mock.calls.flat().map(String).join('\n');
     expect(output).toContain('All looks good');
-    expect(output).toContain('warning');
+    expect(output).toContain('[blocking]');
     expect(output).toContain('Unused variable');
     expect(output).toContain('src/auth.ts');
     expect(output).toContain('Remove dead code');
@@ -53,12 +53,12 @@ describe('ReviewPresenter', () => {
     presenter.displayReview({
       ...mockReview,
       issues: [
-        { severity: 'error', risk: 0.5, message: 'Unlikely regression', file: 'src/auth.ts', line: 42 },
+        { severity: 'high', risk: 0.5, message: 'Unlikely regression', file: 'src/auth.ts', line: 42 },
       ],
     });
 
     const output = consoleLogSpy.mock.calls.flat().map(String).join('\n');
-    expect(output).toContain('[error → warning (risk 0.5)] Unlikely regression');
+    expect(output).toContain('[risk 0.5, blocking] Unlikely regression');
   });
 
   it('renders green checkmark for approved reviews', () => {
@@ -81,7 +81,7 @@ describe('ReviewPresenter', () => {
       approved: false,
       modelApproved: false,
       approvalReason: 'Scope is unclear',
-      issues: [{ severity: 'error', message: 'Bug', file: 'src/a.ts', line: 1 }],
+      issues: [{ severity: 'high', message: 'Bug', file: 'src/a.ts', line: 1 }],
     });
 
     const output = consoleLogSpy.mock.calls.flat().map(String).join('\n');
@@ -105,8 +105,9 @@ describe('ReviewPresenter', () => {
   });
 
   it.each([
-    ['blocking unverified warning at risk 0.5', { severity: 'warning', risk: 0.5, unverified: true }, '\u001b[33m'],
-    ['non-blocking warning at risk 0.1', { severity: 'warning', risk: 0.1 }, '\u001b[34m'],
+    ['blocking warning at risk 0.5', { severity: 'medium', risk: 0.5 }, '\u001b[33m'],
+    ['unverified warning at risk 0.5', { severity: 'medium', risk: 0.5, unverified: true }, '\u001b[34m'],
+    ['non-blocking warning at risk 0.1', { severity: 'medium', risk: 0.1 }, '\u001b[34m'],
   ] as const)('colours a %s by its blocking status', (_label, issue, expectedCode) => {
     const palette = createAnsiPalette(true);
     jest.spyOn(colors, 'yellow').mockImplementation(value => palette.yellow(String(value)));
@@ -120,32 +121,32 @@ describe('ReviewPresenter', () => {
     expect(row?.startsWith(expectedCode)).toBe(true);
   });
 
-  it('labels an unverified warning at risk 0.5 as blocking', () => {
+  it('labels a verified warning at risk 0.5 as blocking', () => {
     const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({
       ...mockReview,
-      issues: [{ severity: 'warning', risk: 0.5, unverified: true, message: 'Unproven', file: 'src/a.ts', line: 1 }],
+      issues: [{ severity: 'medium', risk: 0.5, message: 'Proven', file: 'src/a.ts', line: 1 }],
     });
 
     const output = consoleLogSpy.mock.calls.flat().map(String).join('\n');
-    expect(output).toContain('[warning → info (unverified, risk 0.5, blocking)] Unproven');
+    expect(output).toContain('[risk 0.5, blocking] Proven');
   });
 
-  it('colours a blocking unverified warning as a warning, not as info', () => {
+  it('colours a blocking warning as a warning, not as info', () => {
     const consoleLogSpy = jest.spyOn(ConsolaService.prototype, 'print').mockImplementation(() => undefined);
     const palette = createAnsiPalette(true);
     jest.spyOn(colors, 'yellow').mockImplementation(value => palette.yellow(String(value)));
     jest.spyOn(colors, 'blue').mockImplementation(value => palette.blue(String(value)));
-    const row = '  [warning → info (unverified, risk 0.5, blocking)] Unproven';
+    const row = '  [risk 0.5, blocking] Proven';
     const warningRow = palette.yellow(row);
     const infoRow = palette.blue(row);
     const presenter = new ReviewPresenter();
 
     presenter.displayReview({
       ...mockReview,
-      issues: [{ severity: 'warning', risk: 0.5, unverified: true, message: 'Unproven', file: 'src/a.ts', line: 1 }],
+      issues: [{ severity: 'medium', risk: 0.5, message: 'Proven', file: 'src/a.ts', line: 1 }],
     });
 
     const output = consoleLogSpy.mock.calls.flat().map(String);
@@ -180,7 +181,7 @@ describe('ReviewPresenter', () => {
     presenter.displayReview({
       ...mockReview,
       issues: [{
-        severity: 'warning',
+        severity: 'medium',
         message: 'Missing null check',
         evidence: [{ file: 'src/repository.ts', line: 88, note: 'find() returns undefined' }],
       }],
@@ -328,7 +329,7 @@ describe('ReviewPresenter output integration', () => {
       ...mockReview,
       summary: 'First\nSecond',
       issues: [{
-        severity: 'warning' as const,
+        severity: 'medium' as const,
         message: 'Missing null check',
         evidence: [{ file: 'src/repository.ts', line: 88, note: 'find() returns undefined' }],
       }],
@@ -342,7 +343,7 @@ describe('ReviewPresenter output integration', () => {
     ].join('\n');
     const chunks = [
       palette.bold('Summary:'), palette.bold(palette.cyan('  First\nSecond')), palette.bold('\nIssues Found:'),
-      palette.yellow('  [warning] Missing null check'),
+      palette.yellow('  [blocking] Missing null check'),
       palette.gray('    Evidence: src/repository.ts:88 — find() returns undefined'),
       palette.bold('\nCall Stack:'), trace('call stack'), palette.bold('\nState Transition:'), trace('state transition'),
       palette.green('\n✔ No suggestions'), palette.bold('\nApproval Status:') + ' ' + palette.green('✔ Approved'), '',

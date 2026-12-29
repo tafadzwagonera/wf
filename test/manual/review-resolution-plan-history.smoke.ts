@@ -41,7 +41,7 @@ const { counts, pass, fail } = createReporter();
 const assert = (label: string, condition: boolean, detail?: string): void =>
   (condition ? pass(label) : fail(label, detail));
 
-const repeatedIssue = { severity: 'error', risk: 1, message: 'greet is not friendly enough', file: 'greeter.js', line: 1 };
+const repeatedIssue = { severity: 'high', risk: 1, message: 'greet is not friendly enough', file: 'greeter.js', line: 1 };
 const HISTORY_MARKER = 'Resolution history';
 
 const steps = [

@@ -49,8 +49,8 @@ const runWithRisks = (prefix: string, risks: Record<string, unknown>[]) => {
 
 const assertRunAPrompt = (prompt: string): void => {
   const hasBothRisks = prompt.includes('Risks and considerations:')
-    && prompt.includes('[high, risk 0.4] Unverified assumption: the vendor API paginates')
-    && prompt.includes('[low, risk 0.2] Shared module touched');
+    && prompt.includes('[high, 0.4] Unverified assumption: the vendor API paginates')
+    && prompt.includes('[low, 0.2] Shared module touched');
   assert('run A lists both risks', hasBothRisks, prompt.slice(0, 800));
   const instructionAt = prompt.indexOf('were not confirmed during planning; check each against the code');
   assert('run A carries the check instruction', instructionAt >= 0);

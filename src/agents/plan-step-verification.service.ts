@@ -15,7 +15,7 @@ import {
   type StepAssessment,
   type StepVerificationSummary,
 } from '../plan';
-import type { AIRequest, PlanComplexity } from '../common/types/ai.schema';
+import type { AIRequest } from '../common/types/ai.schema';
 import { ApiError, ConfigurationError, ExecutionError, ERROR_CODE, type AiProviderError } from '../common/errors/app.error';
 import { isAiProviderErrorLike } from '../common/utils/errors';
 import { mentionsPath } from '../common/utils/mentions-path';
@@ -41,6 +41,7 @@ import {
   type EvidenceBudgetReport,
   type EvidenceSection,
 } from './plan-step-evidence-budget';
+import type { RiskTier } from '../common/types/risk.schema';
 
 export { EVIDENCE_CEILING_CHARS, EVIDENCE_FLOOR_CHARS } from './plan-step-evidence-budget';
 
@@ -338,7 +339,7 @@ type AssessmentContext = { executionEvidence?: ExecutionEvidence; implementerRep
 
 export type StepVerificationModeDirective
   = | { source: 'user'; mode: WfStepVerificationMode }
-    | { source: 'auto'; complexity: PlanComplexity; pullSupported: boolean };
+    | { source: 'auto'; complexity: RiskTier; pullSupported: boolean };
 
 type EvidenceSeed = { evidence?: PushEvidence };
 

@@ -274,7 +274,7 @@ describe('ReviewStageService', () => {
         review: {
           ...mockReview,
           issues: [{
-            severity: 'warning', message: 'breaks consumer',
+            severity: 'medium', message: 'breaks consumer',
             evidence: [{ file: 'repo-b/src/b.ts', line: 1, quote: 'export const consumer' }],
           }],
         },
@@ -331,7 +331,15 @@ describe('ReviewStageService', () => {
       const modelApproval = createMockModelApprovalService({ approved: true });
       const { service, aiService } = await buildService({ modelApproval });
       (aiService.reviewCode as jest.Mock).mockResolvedValue(approvalReview({
-        issues: [{ severity: 'error', message: 'm', file: 'src/a.ts', line: 2 }],
+        issues: [{
+          severity: 'high', message: 'm',
+          evidence: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }],
+          entryPointTrace: { entryPoint: 'x', steps: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }] },
+          concreteTrigger: {
+            input: 'x', expectedOutput: 'y', actualOutput: 'z',
+            triggerPath: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }],
+          },
+        }],
       }));
 
       const { review } = await service.reviewDiff('diff --git a/file b/file', reviewOptions());
@@ -346,7 +354,7 @@ describe('ReviewStageService', () => {
       const modelApproval = createMockModelApprovalService({ approved: true });
       const { service, aiService } = await buildService({ modelApproval });
       (aiService.reviewCode as jest.Mock).mockResolvedValue(approvalReview({
-        issues: [{ severity: 'error', message: 'm', file: 'src/a.ts', line: 2 }],
+        issues: [{ severity: 'high', message: 'm', file: 'src/a.ts', line: 2 }],
       }));
       const options = reviewOptions();
 
@@ -375,7 +383,7 @@ describe('ReviewStageService', () => {
   describe('issue evidence verification', () => {
     const evidenceReview = (evidence: unknown[]) => ({
       ...mockReview,
-      issues: [{ severity: 'warning', message: 'm', file: 'src/a.ts', line: 2, evidence }],
+      issues: [{ severity: 'medium', message: 'm', file: 'src/a.ts', line: 2, evidence }],
     });
 
     const buildRepo = (): string => {
@@ -419,14 +427,14 @@ describe('ReviewStageService', () => {
         ...mockReview,
         approved: true,
         modelApproved: true,
-        issues: [{ severity: 'error', message: 'm', file: 'src/a.ts', line: 2 }],
+        issues: [{ severity: 'high', message: 'm', file: 'src/a.ts', line: 2 }],
         ...overrides,
       });
 
       const loggedMessages = (spy: jest.SpyInstance): string[] =>
         spy.mock.calls.filter(([level]) => level === 'WARN').map(([, message]) => message as string);
 
-      it('flags an unevidenced error as unverified, keeps its severity and still blocks', async () => {
+      it('flags an unevidenced error as unverified, keeps its severity and no longer blocks', async () => {
         const logSpy = jest.spyOn(logFileWriter, 'appendToLogFile').mockImplementation(() => undefined);
         const { service, aiService } = await buildService();
         (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({}));
@@ -435,8 +443,8 @@ describe('ReviewStageService', () => {
           context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
         });
 
-        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'error', unverified: true }));
-        expect(review.approved).toBe(false);
+        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'high', unverified: true }));
+        expect(review.approved).toBe(true);
         expect(loggedMessages(logSpy).some(message => message.includes('review-stage.evidence_demoted count=1')))
           .toBe(true);
       });
@@ -444,14 +452,14 @@ describe('ReviewStageService', () => {
       it('approves an unevidenced error whose risk is below the gate', async () => {
         const { service, aiService } = await buildService();
         (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({
-          issues: [{ severity: 'error', message: 'm', file: 'src/a.ts', line: 2, risk: 0.1 }],
+          issues: [{ severity: 'high', message: 'm', file: 'src/a.ts', line: 2, risk: 0.1 }],
         }));
 
         const { review } = await service.reviewDiff('diff --git a/file b/file', {
           context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
         });
 
-        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'error', unverified: true }));
+        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'high', unverified: true }));
         expect(review.approved).toBe(true);
       });
 
@@ -461,14 +469,14 @@ describe('ReviewStageService', () => {
           approved: false,
           modelApproved: false,
           approvalReason: 'Cannot pin the finding to a line',
-          issues: [{ severity: 'error', message: 'm', file: 'src/a.ts', line: 2, risk: 0.1 }],
+          issues: [{ severity: 'high', message: 'm', file: 'src/a.ts', line: 2, risk: 0.1 }],
         }));
 
         const { review } = await service.reviewDiff('diff --git a/file b/file', {
           context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
         });
 
-        expect(review.issues[0].severity).toBe('error');
+        expect(review.issues[0].severity).toBe('high');
         expect(review.approved).toBe(false);
       });
 
@@ -477,7 +485,7 @@ describe('ReviewStageService', () => {
         (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({
           approved: false,
           issues: [{
-            severity: 'error', message: 'm', evidence: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }],
+            severity: 'high', message: 'm', evidence: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }],
             entryPointTrace: { entryPoint: 'x', steps: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }] },
             concreteTrigger: {
               input: 'x', expectedOutput: 'y', actualOutput: 'z',
@@ -490,7 +498,7 @@ describe('ReviewStageService', () => {
           context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
         });
 
-        expect(review.issues[0].severity).toBe('error');
+        expect(review.issues[0].severity).toBe('high');
         expect(review.issues[0].unverified).toBeUndefined();
         expect(review.issues[0].evidenceDemotion).toBeUndefined();
         expect(review.approved).toBe(false);
@@ -499,7 +507,7 @@ describe('ReviewStageService', () => {
       const missingFileReview = () => unevidencedReview({
         approved: false,
         issues: [{
-          severity: 'error', message: 'm', evidence: [{ file: 'src/missing.ts', line: 1, quote: 'const a' }],
+          severity: 'high', message: 'm', evidence: [{ file: 'src/missing.ts', line: 1, quote: 'const a' }],
         }],
       });
 
@@ -508,7 +516,7 @@ describe('ReviewStageService', () => {
         (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({
           approved: false,
           issues: [{
-            severity: 'error', message: 'm',
+            severity: 'high', message: 'm',
             evidence: [{ file: 'src/missing.ts', line: 1, quote: 'const a' }],
             entryPointTrace: { entryPoint: 'x', steps: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }] },
             concreteTrigger: {
@@ -521,13 +529,13 @@ describe('ReviewStageService', () => {
 
         const { review } = await service.reviewDiff(diff, { context: 'ticket PROJ-1: Evidence', repoDir: buildRepo() });
 
-        expect(review.issues[0].severity).toBe('error');
+        expect(review.issues[0].severity).toBe('high');
         expect(review.issues[0].unverified).toBeUndefined();
         expect(review.issues[0].evidenceDemotion).toBeUndefined();
         expect(review.approved).toBe(false);
       });
 
-      it('demotes an error whose cited file does not exist in the repository', async () => {
+      it('flags an error whose cited file does not exist in the repository as unverified', async () => {
         const { service, aiService } = await buildService();
         (aiService.reviewCode as jest.Mock).mockResolvedValue(missingFileReview());
 
@@ -535,8 +543,8 @@ describe('ReviewStageService', () => {
           context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
         });
 
-        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'error', unverified: true }));
-        expect(review.approved).toBe(false);
+        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'high', unverified: true }));
+        expect(review.approved).toBe(true);
       });
 
       it('skips enforcement and logs it when no repository directory is known', async () => {
@@ -546,7 +554,7 @@ describe('ReviewStageService', () => {
 
         const { review } = await service.reviewDiff('diff --git a/file b/file', { context: 'ticket PROJ-1: Evidence' });
 
-        expect(review.issues[0].severity).toBe('error');
+        expect(review.issues[0].severity).toBe('high');
         expect(review.issues[0].unverified).toBeUndefined();
         expect(loggedMessages(logSpy).some(message => message.includes('review-stage.evidence_enforcement_skipped')))
           .toBe(true);
@@ -559,7 +567,7 @@ describe('ReviewStageService', () => {
           approved: false,
           modelApproved: false,
           issues: [{
-            severity: 'warning', message: 'm', file: 'src/a.ts', line: 1,
+            severity: 'medium', message: 'm', file: 'src/a.ts', line: 1,
             evidence: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }],
             entryPointTrace: { entryPoint: 'x', steps: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }] },
           }],
@@ -579,7 +587,7 @@ describe('ReviewStageService', () => {
         (aiService.reviewCode as jest.Mock).mockResolvedValue(unevidencedReview({
           approved: false,
           issues: [{
-            severity: 'error', message: 'm', file: 'src/a.ts', line: 1,
+            severity: 'high', message: 'm', file: 'src/a.ts', line: 1,
             evidence: [{ file: 'src/a.ts', line: 1, quote: 'const a = 1;' }],
           }],
         }));
@@ -588,7 +596,7 @@ describe('ReviewStageService', () => {
           context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
         });
 
-        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'error', evidenceDemotion: 'info' }));
+        expect(review.issues[0]).toEqual(expect.objectContaining({ severity: 'high', evidenceDemotion: 'low' }));
         expect(review.issues[0].unverified).toBeUndefined();
         expect(review.approved).toBe(true);
         expect(loggedMessages(logSpy).some(message => message.includes('review-stage.evidence_tier_demoted count=1')))
@@ -605,7 +613,7 @@ describe('ReviewStageService', () => {
           context: 'ticket PROJ-1: Evidence', repoDir: buildRepo(),
         });
 
-        expect(review.issues[0].severity).toBe('error');
+        expect(review.issues[0].severity).toBe('high');
         expect(review.approved).toBe(false);
       });
     });
@@ -747,7 +755,7 @@ describe('ReviewStageService', () => {
         ...mockReview,
         issues: [
           {
-            severity: 'warning',
+            severity: 'medium',
             message: 'First issue',
             file: 'src/first.ts',
             line: 10,
@@ -755,7 +763,7 @@ describe('ReviewStageService', () => {
             evidence: [{ file: 'src/repository.ts', line: 88 }],
           },
           {
-            severity: 'error',
+            severity: 'high',
             message: 'Second issue',
             file: 'src/second.ts',
             line: 20,
@@ -767,7 +775,7 @@ describe('ReviewStageService', () => {
     );
 
     const reviewMarkdown = fs.readFileSync(artifact.path, 'utf-8');
-    expect(reviewMarkdown).toContain('- [warning] First issue (src/first.ts:10)');
+    expect(reviewMarkdown).toContain('- [blocking] First issue (src/first.ts:10)');
     expect(reviewMarkdown).toContain('  - Suggestion: First suggestion');
     expect(reviewMarkdown.indexOf('First issue')).toBeLessThan(reviewMarkdown.indexOf('Suggestion: First suggestion'));
     expect(reviewMarkdown.indexOf('Suggestion: First suggestion')).toBeLessThan(reviewMarkdown.indexOf('Second issue'));
@@ -792,13 +800,13 @@ describe('ReviewStageService', () => {
       {
         ...mockReview,
         issues: [
-          { severity: 'error', risk: 0.5, message: 'Unlikely regression', file: 'src/first.ts', line: 10 },
+          { severity: 'high', risk: 0.5, message: 'Unlikely regression', file: 'src/first.ts', line: 10 },
         ],
       } as any
     );
 
     const reviewMarkdown = fs.readFileSync(artifact.path, 'utf-8');
-    expect(reviewMarkdown).toContain('- [error → warning (risk 0.5)] Unlikely regression (src/first.ts:10)');
+    expect(reviewMarkdown).toContain('- [risk 0.5, blocking] Unlikely regression (src/first.ts:10)');
   });
 
   it('marks agent-backed traces as evidence-based when trace payload exists', async () => {
@@ -1351,7 +1359,7 @@ describe('ReviewStageService', () => {
     });
 
     const warning = (file: string) => ({
-      severity: 'warning' as const, message: 'm', file, line: 1, quote: 'q',
+      severity: 'medium' as const, message: 'm', file, line: 1, quote: 'q',
       evidence: [{ file, line: 1, quote: 'q', note: 'n' }],
     });
     const shortReview = () => ({
@@ -1361,10 +1369,10 @@ describe('ReviewStageService', () => {
 
     describe('code delegation', () => {
       const backedIssue = {
-        severity: 'warning' as const, message: 'Null deref', file: 'a.ts', line: 1,
+        severity: 'medium' as const, message: 'Null deref', file: 'a.ts', line: 1,
         evidence: [{ file: 'a.ts', line: 1, quote: 'x', note: '[R1] confirmed by caller' }],
       };
-      const unbackedIssue = { severity: 'warning' as const, message: 'Null deref' };
+      const unbackedIssue = { severity: 'medium' as const, message: 'Null deref' };
       const reviewResult = (issues: unknown[], sessionId: string) => ({
         review: { ...mockReview, executionMode: 'agent' as const, issues },
         sessionId, subAgentDispatches: 0,

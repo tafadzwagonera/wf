@@ -25,8 +25,8 @@ export const requiredPlanDispatches = (risks?: Pick<PlanRisk, 'severity'>[]): nu
 
 export const requiredReviewDispatches = (issues?: Pick<CodeIssue, 'severity' | 'file'>[]): number => {
   const all = issues ?? [];
-  const highImpact = all.filter(issue => issue.severity === 'error' || issue.severity === 'warning').length;
-  const infoFiles = new Set(all.filter(issue => issue.severity === 'info').map(issue => issue.file));
+  const highImpact = all.filter(issue => issue.severity === 'high' || issue.severity === 'medium').length;
+  const infoFiles = new Set(all.filter(issue => issue.severity === 'low').map(issue => issue.file));
   return highImpact + infoFiles.size;
 };
 

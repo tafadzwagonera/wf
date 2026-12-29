@@ -370,13 +370,13 @@ export const planChangePrinciple = `Change principle: propose a change scoped to
   files edited by this plan. Prefer changes that are replaceable or deletable without cascading effects.`;
 
 export const EVIDENCE_REQUIREMENT_RULE = `Evidence rule:
-     every warning or error carries at least one evidence citation (documentation findings are exempt); for
+     every high or medium issue carries at least one evidence citation (documentation findings are exempt); for
      something missing, cite the line where it would live and quote the code that lacks it; report a finding you
-     cannot cite as "info" or as "Unverified assumption: ...".`;
+     cannot cite as "low" or as "Unverified assumption: ...".`;
 
-export const GRADUATED_EVIDENCE_RULE = `Graduated evidence rule: evidence requirements match severity tier — info
-     needs a citation, warning also needs an entryPointTrace (call chain from user-reachable entry point like a
-     route or CLI command to the issue, with file:line:quote at each step), error also needs a concreteTrigger
+export const GRADUATED_EVIDENCE_RULE = `Graduated evidence rule: evidence requirements match severity tier — low
+     needs a citation, medium also needs an entryPointTrace (call chain from user-reachable entry point like a
+     route or CLI command to the issue, with file:line:quote at each step), high also needs a concreteTrigger
      (specific input/state producing wrong output, with a triggerPath of file:line:quote citations tracing the code
      path; a trigger without a triggerPath does not count). Issues lacking their tier's proof are demoted one tier
      at a time, not discarded.`;
@@ -470,7 +470,7 @@ export const buildReviewApprovalPrompt = (params: { issues: ReviewApprovalIssue[
     : 'The review found no issues.';
   return `Decide whether this change is approved.\n\nIssues found by the review:\n${issueList}\n\n`
     + `Diff:\n${params.diff}\n\n`
-    + `The tool approves only when "approved" is true and no non-documentation warning or error has a risk of 0.2 `
+    + `The tool approves only when "approved" is true and no verified non-documentation high or medium issue has a risk of 0.2 `
     + `or above. Leave "approved" true when the issues alone explain the rejection. ${approvalVetoRule}\n`
     + `Return only {"approved": boolean, "approvalReason": string}.`;
 };
@@ -479,8 +479,8 @@ export const reviewResolutionDecisionSystemPrompt = `You decide how to resolve t
 You receive the issues and the review diff. \
 Choose resolve-all when an issue weakens operability (performance, maintainability, reliability), security \
 or user experience on a common path, so such defects are fixed while they are cheap to fix. \
-When resolve-errors-warnings is offered, choose it instead if only errors and warnings meet that bar. \
-Choose exit when every remaining issue is info-level or reaches only a rare path, because bug-free software \
+When resolve-high-medium is offered, choose it instead if only high and medium issues meet that bar. \
+Choose exit when every remaining issue is low severity or reaches only a rare path, because bug-free software \
 is impossible and chasing every edge case costs more than it returns. \
 Before you choose exit, add up the risk of the issues you would leave unresolved, counting issues that share one trigger once, \
 at their highest risk, because they fail together (risk none counts as 0); \
@@ -505,7 +505,7 @@ export const buildReviewResolutionDecisionPrompt = (
  */
 export const reviewInstructions = `   Review principles — apply judgment to each area:
 1. Summarize the intent and scope of the changes
-2. Surface issues by severity (error, warning, info). Only the main agent
+2. Surface issues by severity (high, medium, low). Only the main agent
    assesses evidence and citations gathered by sub-agents for consistency and potential user impact. Sub-agents may
    discover issues and provide suggestions and recommendations; the main agent decides whether their evidence
    supports a finding and adjusts the severity of a review issue when the evidence or user impact warrants it. For
@@ -522,10 +522,10 @@ export const reviewInstructions = `   Review principles — apply judgment to ea
    reached; risk is the product, so it never exceeds the chance the path is reached. When a gate bounds the path,
    state the gate, flag or config that bounds the path in the issue message. Judge severity by
    what the person who hits it perceives. For UI, layout, timing and performance issues, state who sees it, when,
-   and for how long; use info when the effect is off-screen, brief, or barely perceptible, and
+   and for how long; use low when the effect is off-screen, brief, or barely perceptible, and
    treat a layout shift below the first screen as off-screen. The tool approves only when "approved" is true and no
-   non-documentation warning or error has a risk of 0.2 or above (a missing risk counts as 1); issues demoted to
-   unverified info still count. Report honest severity and risk separately — do not pre-discount severity for
+   verified non-documentation high or medium issue has a risk of 0.2 or above (a missing risk counts as 1); an
+   unverified issue never blocks. Report honest severity and risk separately — do not pre-discount severity for
    unlikely issues. Leave "approved" true when your issues alone explain the rejection; the tool derives the verdict
    from them. ${approvalVetoRule}
    ${GRADUATED_EVIDENCE_RULE}
@@ -597,14 +597,14 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever the 
      state captures and mutations along those frames, one hunts execution-flow anomalies —
      incorrect or needlessly complex flow, dead or unreachable code, impossible states,
      contradictory guards, and other subtle bugs the diff introduces or exposes, and one traces
-     entry-point call chains and concrete triggering inputs for high-impact findings (warnings and errors).
+     entry-point call chains and concrete triggering inputs for high-impact findings (high and medium issues).
    - Treat every candidate issue as a working hypothesis, not a finding: before it may appear
      under "issues", dispatch a low-cost read-only sub-agent to validate it against the actual code and
-     report the file:line evidence that confirms or refutes it. Give each candidate warning or error its own
-     sub-agent, so every one is validated in an isolated context; candidate info issues in the same file may
+     report the file:line evidence that confirms or refutes it. Give each candidate high or medium issue its own
+     sub-agent, so every one is validated in an isolated context; candidate low issues in the same file may
      share one sub-agent that reports each issue's evidence separately. Include the evidence that bounds
      frequency: the callers or entry points, and the guard, gate or config that decides how often the
-     path runs; for UI claims, the viewport position and timing. For warnings and errors, also request
+     path runs; for UI claims, the viewport position and timing. For high and medium issues, also request
      entry-point traces (call chains from user-reachable entry points like routes or CLI commands to the issue,
      with file:line:quote at each step) and concrete triggering inputs (specific input/state values producing
      wrong output with file:line:quote citations tracing the code path).
@@ -617,7 +617,7 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever the 
      1. Dispatch the investigation sub-agents described above and wait for their results.
      2. List every candidate issue with its severity and file.
      3. Dispatch every validating sub-agent together, as parallel dispatches in one message: one per candidate
-     warning or error, plus one per file that has info issues.
+     high or medium issue, plus one per file that has low issues.
      The tool counts investigation and validating dispatches together, so send every validator even when that total is already met.
      4. Return the final JSON only after every validating sub-agent has returned.
    - ${subAgentEvidenceRule}
@@ -635,14 +635,14 @@ export const reviewSubAgentGuidance = `   Sub-agent delegation — whenever the 
 export const resumedReviewDelegationReminder = `This review continues an earlier session. Work done inline in earlier turns does not exempt it: the sub-agent delegation rules above apply in full, so dispatch the ${INVESTIGATOR_AGENT_NAME} sub-agent before reading code yourself. Do not return the final JSON until every sub-agent you dispatched has returned a result. A launch acknowledgement is not a result. Wait for outstanding results, read them, and re-check any finding they affect.`;
 
 export const reviewOutputSchema = `Return ONLY a valid JSON object. Reference:\n`
-  + `{"summary":"Rename display label from X to Y across all user-facing text.","issues":[{"severity":"warning",`
+  + `{"summary":"Rename display label from X to Y across all user-facing text.","issues":[{"severity":"medium",`
   + `"risk":0.8,"message":"Missing null check on result of repository.find() before property access.",`
   + `"file":"src/service.ts","line":42,"quote":"const user = await repository.find(id);","suggestion":"Guard `
   + `against an undefined result before reading its fields.","entryPointTrace":{"entryPoint":"POST /api/users/:id",`
   + `"steps":[{"file":"src/controller.ts","line":10,"quote":"async handleRequest(id)"},{"file":"src/service.ts",`
   + `"line":35,"quote":"const user = repository.find(id);"}]},"evidence":[{"file":"src/repository.ts","line":88,`
   + `"quote":"return rows.find(row => row.id === id);","note":"find() returns undefined when no row matches"}]},`
-  + `{"severity":"error","risk":0.9,"message":"Array index not bounds-checked before access.",`
+  + `{"severity":"high","risk":0.9,"message":"Array index not bounds-checked before access.",`
   + `"file":"src/parser.ts","line":55,"quote":"return items[index];","suggestion":"Add bounds check before `
   + `accessing the array.","entryPointTrace":{"entryPoint":"parse(data)","steps":[{"file":"src/parser.ts",`
   + `"line":40,"quote":"function parse(data)"},{"file":"src/parser.ts","line":50,"quote":"for (const item of `
@@ -650,15 +650,15 @@ export const reviewOutputSchema = `Return ONLY a valid JSON object. Reference:\n
   + `out-of-bounds index","actualOutput":"undefined, because the index is never bounds-checked",`
   + `"triggerPath":[{"file":"src/parser.ts","line":55,"quote":"return items[index];"}]},`
   + `"evidence":[{"file":"src/parser.ts","line":55,"quote":"return items[index];","note":"array access without `
-  + `bounds check"}]},{"severity":"info","risk":0.4,"message":"Unused import spans multiple lines.",`
-  + `"file":"src/utils.ts","line":10,"endLine":14},{"severity":"info","risk":0.2,"message":"Log message change `
-  + `loses diagnostic value."},{"severity":"warning","origin":"documentation","message":"New comment restates the `
+  + `bounds check"}]},{"severity":"low","risk":0.4,"message":"Unused import spans multiple lines.",`
+  + `"file":"src/utils.ts","line":10,"endLine":14},{"severity":"low","risk":0.2,"message":"Log message change `
+  + `loses diagnostic value."},{"severity":"medium","origin":"documentation","message":"New comment restates the `
   + `code instead of explaining a non-obvious constraint.","file":"src/service.ts","line":55,`
   + `"evidence":[{"file":"src/service.ts","line":55,"quote":"// Increment the counter by one","note":"the comment `
-  + `repeats the statement below it"}]},{"severity":"warning","risk":0.15,"message":"Retry handler is missing for `
+  + `repeats the statement below it"}]},{"severity":"medium","risk":0.15,"message":"Retry handler is missing for `
   + `the payment webhook, which is only reached when the gated legacy-billing flag is enabled for a single `
   + `market.","file":"src/billing.ts","line":120,"evidence":[{"file":"src/billing.ts","line":120,"quote":"await `
-  + `client.post(webhookUrl, payload);","note":"the webhook call has no retry wrapper"}]},{"severity":"info",`
+  + `client.post(webhookUrl, payload);","note":"the webhook call has no retry wrapper"}]},{"severity":"low",`
   + `"risk":0.2,"message":"Badge insertion causes a brief layout shift below the first screen, seen only by `
   + `in-market visitors about a second after load.","file":"src/badge.ts","line":30}],`
   + `"traceProvenance":"evidence-based","callStack":[{"frame":"Service.method(params)",`

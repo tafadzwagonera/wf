@@ -196,8 +196,8 @@ describe('parsePlanArtifact markdown risks and complexity', () => {
   it('restores severity prefixes written by formatPlanRisk', () => {
     const risks = [
       { description: 'dangerous', severity: 'high' as const, risk: 0.5 },
-      { description: 'unrated', severity: 'high' as const },
-      { description: '[plan-quality] [rename-target-required] x', severity: 'medium' as const },
+      { description: 'unrated', severity: 'high' as const, risk: 1 },
+      { description: '[plan-quality] [rename-target-required] x', severity: 'medium' as const, risk: 1 },
     ];
     const plan = parsePlanArtifact(
       markdown({ complexity: 'medium', risks: risks.map(formatPlanRisk) }),

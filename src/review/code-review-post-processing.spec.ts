@@ -15,7 +15,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'warning',
+          severity: 'medium',
           message: 'Use clearer naming',
           file: 'src/example.ts',
           line: 11,
@@ -43,7 +43,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'warning',
+          severity: 'medium',
           message: 'Guard the branch',
           file: 'src/example.ts',
           line: 99,
@@ -71,7 +71,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'warning',
+          severity: 'medium',
           message: 'Review this branch',
           file: 'src/missing.ts',
           line: 20,
@@ -90,7 +90,7 @@ describe('postProcessCodeReview', () => {
     const processed = postProcessCodeReview(review, diff);
 
     expect(processed.review.issues[0]).toEqual({
-      severity: 'warning',
+      severity: 'medium',
       message: 'Review this branch',
       file: 'src/missing.ts',
       line: undefined,
@@ -101,7 +101,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'error',
+          severity: 'high',
           message: 'Deletion-only diff cannot anchor inline comments',
           file: 'src/example.ts',
           line: 7,
@@ -126,13 +126,13 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'warning',
+          severity: 'medium',
           message: 'First issue',
           file: 'src/example.ts',
           line: 1,
         },
         {
-          severity: 'info',
+          severity: 'low',
           message: 'Second issue',
           file: 'src/example.ts',
           line: 2,
@@ -170,7 +170,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'warning',
+          severity: 'medium',
           message: 'Only issue',
           file: 'src/example.ts',
           line: 1,
@@ -202,7 +202,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'warning',
+          severity: 'medium',
           message: 'Normalize the input',
           file: 'src/example.ts',
           line: 1,
@@ -235,7 +235,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'warning',
+          severity: 'medium',
           message:
             'Sensitive values are written via `echo "export FRESHDESK_API_KEY=$FRESHDESK_API_KEY_SIGNUP" >> vars.sh` and passed between steps as an artifact.',
           file: 'bitbucket-pipelines.yml',
@@ -265,7 +265,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'warning',
+          severity: 'medium',
           message: 'The variable value looks incorrect.',
           suggestion: 'Change `DB_PASSWORD` to use a real secret reference instead of a placeholder.',
           file: 'main.tf',
@@ -293,7 +293,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'error',
+          severity: 'high',
           message: 'This PR does not add the DNS record in Route53 or any ACM certificate attachment.',
           suggestion: 'Add an `aws_route53_record` for the hostname and attach a certificate.',
           file: 'infra.tf',
@@ -320,7 +320,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'info',
+          severity: 'low',
           message: 'Unused import spans multiple lines.',
           file: 'src/example.ts',
           line: 11,
@@ -350,7 +350,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'warning',
+          severity: 'medium',
           message: 'Guard the branch',
           file: 'src/example.ts',
           line: 99,
@@ -380,7 +380,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'warning',
+          severity: 'medium',
           message: 'Review this branch',
           file: 'src/missing.ts',
           line: 20,
@@ -407,7 +407,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'warning',
+          severity: 'medium',
           message:
             'Sensitive values are written via `echo "export FRESHDESK_API_KEY=$FRESHDESK_API_KEY_SIGNUP" >> vars.sh`.',
           file: 'bitbucket-pipelines.yml',
@@ -439,7 +439,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'info',
+          severity: 'low',
           message: 'Degenerate range.',
           file: 'src/example.ts',
           line: 11,
@@ -469,7 +469,7 @@ describe('postProcessCodeReview', () => {
     const review = createReview({
       issues: [
         {
-          severity: 'warning',
+          severity: 'medium',
           message: 'The `aws_lb_target_group` health check path should use a deeper readiness probe.',
           file: 'main.tf',
           line: 12,
@@ -500,7 +500,7 @@ describe('postProcessCodeReview', () => {
       approved: true,
       issues: [
         {
-          severity: 'error',
+          severity: 'high',
           message: 'Critical issue',
           file: 'src/example.ts',
           line: 5,
@@ -525,7 +525,7 @@ describe('postProcessCodeReview', () => {
     expect(processed.review.approved).toBe(false);
     expect(processed.review.summary).toBe('review summary');
     expect(processed.review.suggestions).toEqual([]);
-    expect(processed.review.issues[0]?.severity).toBe('error');
+    expect(processed.review.issues[0]?.severity).toBe('high');
     expect(processed.review.issues[0]?.message).toBe('Critical issue');
     expect(processed.review.issues[0]?.file).toBe('src/example.ts');
     expect(processed.review.issues[0]?.line).toBe(5);
@@ -536,7 +536,7 @@ describe('postProcessCodeReview', () => {
       approved: true,
       issues: [
         {
-          severity: 'warning',
+          severity: 'medium',
           message: 'Minor issue',
           file: 'src/example.ts',
           line: 5,
@@ -565,7 +565,7 @@ describe('postProcessCodeReview', () => {
   it('flips approved to false for a warning without risk', () => {
     const review = createReview({
       approved: true,
-      issues: [{ severity: 'warning', message: 'Minor issue', file: 'src/example.ts', line: 5 }],
+      issues: [{ severity: 'medium', message: 'Minor issue', file: 'src/example.ts', line: 5 }],
     });
 
     const processed = postProcessCodeReview(review, '');
@@ -584,7 +584,7 @@ describe('postProcessCodeReview', () => {
   });
 
   it('keeps the model verdict in modelApproved when an error flips approved to false', () => {
-    const review = createReview({ approved: true, issues: [{ severity: 'error', message: 'Critical issue' }] });
+    const review = createReview({ approved: true, issues: [{ severity: 'high', message: 'Critical issue' }] });
 
     const processed = postProcessCodeReview(review, '');
 
@@ -603,7 +603,7 @@ describe('postProcessCodeReview', () => {
     ['without unverified or modelApproved', {}, {}],
     ['with null unverified and modelApproved', { unverified: null }, { modelApproved: null }],
   ])('still parses an artifact %s', (_label, issueExtra, reviewExtra) => {
-    const issue = { severity: 'warning', message: 'm', ...issueExtra };
+    const issue = { severity: 'medium', message: 'm', ...issueExtra };
 
     expect(codeIssueSchema.safeParse(issue).success).toBe(true);
     expect(

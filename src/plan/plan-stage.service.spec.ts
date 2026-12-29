@@ -3008,7 +3008,7 @@ describe('PlanStageService', () => {
       const { service, investigationService, stageAgentService } = await buildService(true, codeConfig);
       (stageAgentService.generatePlan as jest.Mock).mockResolvedValue({ plan: backedPlan });
       const resolutionHistory = {
-        repeatedIssues: [{ severity: 'warning' as const, message: 'Null check missing', file: 'src/a.ts', line: 7 }],
+        repeatedIssues: [{ severity: 'medium' as const, message: 'Null check missing', file: 'src/a.ts', line: 7 }],
       };
 
       await service.generatePlan('Ticket body', { action: 'fix', resolutionHistory });

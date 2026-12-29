@@ -92,7 +92,7 @@ const setupRepository = (paths: Paths): void => {
 const buildReview = (): string => JSON.stringify({
   summary: 'The shared task role grants SES access beyond bookingv3.',
   issues: [{
-    severity: 'warning',
+    severity: 'medium',
     file: 'services.tf',
     message: 'The SES policy is attached to a shared task role.',
     suggestion: `${reviewSuggestion} This grants all services SES send rights from noreply@touraxis.com, not just bookingv3.`,

@@ -630,10 +630,11 @@ Commands:
                          flagged patterns against actual codebase conventions
                          before raising an issue) among its default criteria.
                          Approval requires no model veto (the reason is recorded
-                         in `approvalReason`) and no non-documentation warning
-                         or error with `risk` of 0.2 or above (a missing risk
-                         counts as 1, and unverified issues still count);
-                         risk-adjusted severity is shown inline but does not
+                         in `approvalReason`) and no verified non-documentation
+                         `high` or `medium` issue with `risk` of 0.2 or above (a
+                         missing risk counts as 1, and unverified issues, whose
+                         claim the cited evidence does not back, never count);
+                         risk-adjusted severity colours the row but does not
                          decide the verdict. Reviews are enriched with detected
                          repo conventions (linter, formatter, language,
                          TypeScript config, framework) and structured

@@ -145,7 +145,7 @@ export class CommentPolicyStageService {
 
 export function toCodeIssues(findings: CommentPolicyFinding[]): CodeIssue[] {
   return findings.map(f => ({
-    severity: 'warning' as const,
+    severity: 'medium' as const,
     message: '[comment-policy] Newly added comment requires human approval.',
     file: f.file,
     line: f.line,

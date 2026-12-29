@@ -1,4 +1,5 @@
-import type { CodeIssue, CodeReview, CodeIssueSeverity, EvidenceCitation, IssueEntryPointTrace, ConcreteTrigger } from '../types/review.schema';
+import type { CodeIssue, CodeReview, EvidenceCitation, IssueEntryPointTrace, ConcreteTrigger } from '../types/review.schema';
+import type { RiskTier } from '../types/risk.schema';
 import { isDocumentationIssue } from './risk-adjusted-severity';
 
 const EVIDENCE_LINE_WINDOW = 10;
@@ -9,7 +10,7 @@ export type VerifiedReviewEvidence = {
   review: CodeReview;
   droppedCount: number;
   unverifiedIssueIndexes: number[];
-  evidenceDemotions: Array<{ index: number; demoteTo: CodeIssueSeverity }>;
+  evidenceDemotions: Array<{ index: number; demoteTo: RiskTier }>;
 };
 
 const offsetsNearestFirst = Array.from(
@@ -71,7 +72,7 @@ const isUnverified = (
   deletedFiles: ReadonlySet<string>,
 ): boolean =>
   !isDocumentationIssue(issue)
-  && (issue.severity === 'warning' || issue.severity === 'error')
+  && (issue.severity === 'medium' || issue.severity === 'high')
   && !verifiedEvidence?.length
   && !citesDeletedFile(issue, deletedFiles);
 
@@ -80,7 +81,7 @@ const resolveTierDemotion = (params: {
   verifiedIssue: CodeIssue;
   readLines: ReadFileLines;
   deletedFiles: ReadonlySet<string>;
-}): CodeIssueSeverity | undefined =>
+}): RiskTier | undefined =>
   citesDeletedFile(params.issue, params.deletedFiles)
     ? undefined
     : checkGraduatedEvidence(params.verifiedIssue, params.readLines).demoteTo;
@@ -89,7 +90,7 @@ const verifyIssue = (
   issue: CodeIssue,
   readLines: ReadFileLines,
   deletedFiles: ReadonlySet<string>,
-): { issue: CodeIssue; droppedCount: number; unverified: boolean; demotion?: CodeIssueSeverity } => {
+): { issue: CodeIssue; droppedCount: number; unverified: boolean; demotion?: RiskTier } => {
   const evidence = verifyIssueEvidence(issue, readLines);
   const { droppedCount: lineDroppedCount, ...position } = verifyIssueLine(issue, readLines);
   const verifiedIssue = { ...issue, ...position, evidence: evidence.value };
@@ -119,22 +120,22 @@ const hasVerifiedTrace = (issue: CodeIssue, readLines: ReadFileLines): boolean =
 const hasVerifiedTrigger = (issue: CodeIssue, readLines: ReadFileLines): boolean =>
   !!issue.concreteTrigger && verifyConcreteTrigger(issue.concreteTrigger, readLines).verified;
 
-const checkWarningEvidence = (issue: CodeIssue, readLines: ReadFileLines): { demoteTo?: CodeIssueSeverity } =>
-  hasVerifiedTrace(issue, readLines) ? {} : { demoteTo: 'info' };
+const checkWarningEvidence = (issue: CodeIssue, readLines: ReadFileLines): { demoteTo?: RiskTier } =>
+  hasVerifiedTrace(issue, readLines) ? {} : { demoteTo: 'low' };
 
-const checkErrorEvidence = (issue: CodeIssue, readLines: ReadFileLines): { demoteTo?: CodeIssueSeverity } => {
-  if (!hasVerifiedTrace(issue, readLines)) return { demoteTo: 'info' };
-  return hasVerifiedTrigger(issue, readLines) ? {} : { demoteTo: 'warning' };
+const checkErrorEvidence = (issue: CodeIssue, readLines: ReadFileLines): { demoteTo?: RiskTier } => {
+  if (!hasVerifiedTrace(issue, readLines)) return { demoteTo: 'low' };
+  return hasVerifiedTrigger(issue, readLines) ? {} : { demoteTo: 'medium' };
 };
 
 export const checkGraduatedEvidence = (
   issue: CodeIssue,
   readLines: ReadFileLines,
-): { demoteTo?: CodeIssueSeverity } => {
+): { demoteTo?: RiskTier } => {
   if (isDocumentationIssue(issue)) return {};
   switch (issue.severity) {
-    case 'warning': return checkWarningEvidence(issue, readLines);
-    case 'error': return checkErrorEvidence(issue, readLines);
+    case 'medium': return checkWarningEvidence(issue, readLines);
+    case 'high': return checkErrorEvidence(issue, readLines);
     default: return {};
   }
 };

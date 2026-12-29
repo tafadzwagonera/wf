@@ -88,7 +88,7 @@ const buildReviewJson = (): string =>
   JSON.stringify({
     summary: 'One issue found',
     issues: [
-      { file: 'src.ts', line: 3, message: 'Issue anchored at the added line', severity: 'warning' },
+      { file: 'src.ts', line: 3, message: 'Issue anchored at the added line', severity: 'medium' },
     ],
     suggestions: [],
     approved: false,

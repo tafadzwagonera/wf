@@ -120,7 +120,7 @@ function mkArtifact(): unknown {
   return {
     review: {
       summary: 'UNIQUE_MARKER_SUMMARY',
-      issues: [{ severity: 'warning', message: 'test issue' }],
+      issues: [{ severity: 'medium', message: 'test issue' }],
       suggestions: ['test suggestion'],
       approved: true,
     },

@@ -20,9 +20,9 @@ import { createReporter, summarise } from './support/reporter';
 const { counts, pass, fail } = createReporter();
 
 const issues = [
-  { severity: 'warning', message: 'Comment issue', file: serviceFileName, line: 2, quote: '// The write uses a phone country' },
-  { severity: 'warning', message: 'Bogus quote issue', file: serviceFileName, line: 4, quote: 'text that is nowhere in the file' },
-  { severity: 'info', message: 'No quote issue', file: serviceFileName, line: 5 },
+  { severity: 'medium', message: 'Comment issue', file: serviceFileName, line: 2, quote: '// The write uses a phone country' },
+  { severity: 'medium', message: 'Bogus quote issue', file: serviceFileName, line: 4, quote: 'text that is nowhere in the file' },
+  { severity: 'low', message: 'No quote issue', file: serviceFileName, line: 5 },
 ];
 
 const findIssue = (saved: SavedIssue[], message: string): SavedIssue | undefined =>

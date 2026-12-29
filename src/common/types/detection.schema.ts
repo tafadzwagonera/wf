@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { planVerificationConfigSchema } from './verification.schema';
+import { riskTierSchema } from './risk.schema';
 
 export const ecosystemSchema = z.enum(['node', 'terraform', 'python', 'go']);
 
@@ -188,7 +189,7 @@ export const priorPlanSummarySchema = z.object({
   topicKeywords: z.array(z.string()).optional(),
   steps: z.array(z.string()).optional(),
   action: z.enum(['feature', 'fix', 'investigate']),
-  estimatedComplexity: z.enum(['low', 'medium', 'high']).optional(),
+  estimatedComplexity: riskTierSchema.optional(),
   ticketKey: z.string().nullable(),
 });
 
@@ -206,7 +207,7 @@ export const planCorrelationMatchSchema = z.object({
   summary: z.string(),
   filename: z.string(),
   action: z.enum(['feature', 'fix', 'investigate']),
-  estimatedComplexity: z.enum(['low', 'medium', 'high']).optional(),
+  estimatedComplexity: riskTierSchema.optional(),
   overlapScore: z.number(),
   sharedKeywords: z.array(z.string()),
   sharedTopics: z.array(z.string()).optional(),

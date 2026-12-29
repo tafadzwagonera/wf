@@ -172,7 +172,7 @@ describe('CommentPolicyStageService', () => {
 
       expect(issues).toHaveLength(1);
       expect(issues[0]).toMatchObject({
-        severity: 'warning',
+        severity: 'medium',
         origin: 'comment-policy',
         file: 'src/foo.ts',
         line: 5,
@@ -202,7 +202,7 @@ describe('CommentPolicyStageService', () => {
     });
 
     it('appends comment-policy issues to existing review issues', () => {
-      const existing = { ...baseReview, issues: [{ severity: 'error' as const, message: 'existing' }] };
+      const existing = { ...baseReview, issues: [{ severity: 'high' as const, message: 'existing' }] };
       const merged = mergeCommentPolicyIssues(existing, { findings: [{ file: 'src/a.ts', line: 1 }] });
 
       expect(merged.issues).toHaveLength(2);

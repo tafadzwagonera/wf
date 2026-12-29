@@ -5,9 +5,9 @@ import type { CodeIssue } from '../common/types/review.schema';
 import { formatEvidenceCitation, formatIssueFileLocation } from '../common/types/review.schema';
 import { normalizeFileEntries } from '../integrations/ai/ai.service';
 import { formatPlanRisk } from '../common/utils/plan-risk';
-import { formatIssueSeverityLabel, resolveDisplayedSeverity } from '../common/utils/risk-adjusted-severity';
+import { formatIssueLabel, resolveDisplayedSeverity } from '../common/utils/risk-adjusted-severity';
 
-export type ReviewSeverityFilter = 'all' | 'errors-warnings';
+export type ReviewSeverityFilter = 'all' | 'high-medium';
 
 interface ResolutionSections {
   reviewArtifact: ReviewArtifact;
@@ -18,7 +18,7 @@ interface ResolutionSections {
 }
 
 export const filterReviewIssues = (issues: CodeIssue[], filter: ReviewSeverityFilter): CodeIssue[] =>
-  filter === 'all' ? issues : issues.filter(issue => resolveDisplayedSeverity(issue) !== 'info');
+  filter === 'all' ? issues : issues.filter(issue => resolveDisplayedSeverity(issue) !== 'low');
 
 export const deriveReviewResolutionTicketKey = (reviewPath: string): string =>
   path.basename(reviewPath, path.extname(reviewPath));
@@ -27,7 +27,7 @@ const formatScope = (sections: ResolutionSections): string => {
   const total = sections.reviewArtifact.review.issues.length;
   return sections.severityFilter === 'all'
     ? 'all issues'
-    : `errors and warnings only (${sections.issues.length} of ${total})`;
+    : `high and medium only (${sections.issues.length} of ${total})`;
 };
 
 const buildHeaderSection = (ticketKey: string, sections: ResolutionSections): string => {
@@ -43,7 +43,7 @@ const buildHeaderSection = (ticketKey: string, sections: ResolutionSections): st
 
 const formatIssueRow = (issue: CodeIssue): string => {
   const location = formatIssueFileLocation(issue);
-  const head = `- [${formatIssueSeverityLabel(issue)}] ${issue.message}${location ? ` (${location})` : ''}`;
+  const head = `- ${formatIssueLabel(issue)}${issue.message}${location ? ` (${location})` : ''}`;
   const suggestion = issue.suggestion ? [`  - Suggestion: ${issue.suggestion}`] : [];
   const evidence = issue.evidence?.length
     ? [`  - Evidence: ${issue.evidence.map(formatEvidenceCitation).join('; ')}`]

@@ -673,7 +673,7 @@ describe('OpenAIAgentAdapter', () => {
       });
 
       const runInputs = (mockRun.mock.calls as unknown as unknown[][]).map(call => JSON.stringify(call[1]));
-      expect(runInputs.some(input => input.includes('[high] Shared module change'))).toBe(true);
+      expect(runInputs.some(input => input.includes('[high, 1] Shared module change'))).toBe(true);
     });
 
     it('uses mechanical model when --model-routing=mechanical', async () => {

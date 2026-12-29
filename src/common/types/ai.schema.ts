@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { planVerificationConfigSchema } from './verification.schema';
 import { entryPointTraceSchema, evidenceCitationSchema, nullableOptional } from './review.schema';
-import { riskProbabilitySchema } from './risk.schema';
+import { riskProbabilitySchema, riskTierSchema } from './risk.schema';
 
 export const aiStageName = z.enum(['plan', 'implement', 'review', 'generate', 'commit', 'create']);
 
@@ -80,11 +80,9 @@ export const planPhaseSchema = z.object({
   verifyAfter: nullableOptional(z.array(z.string())),
 });
 
-export const planComplexitySchema = z.enum(['low', 'medium', 'high']);
-
 export const planRiskSchema = z.object({
   description: z.string(),
-  severity: planComplexitySchema,
+  severity: riskTierSchema,
   risk: nullableOptional(riskProbabilitySchema)
     .describe('probability (0 to 1) that the hazard occurs if the plan is carried out as written'),
   evidence: nullableOptional(z.array(evidenceCitationSchema))
@@ -92,7 +90,7 @@ export const planRiskSchema = z.object({
   entryPointTrace: nullableOptional(entryPointTraceSchema),
   unverified: nullableOptional(z.boolean())
     .describe('set by wf when a medium or high risk lacks verified evidence'),
-  evidenceDemotion: nullableOptional(planComplexitySchema)
+  evidenceDemotion: nullableOptional(riskTierSchema)
     .describe('severity wf lowered the risk to after evidence checks'),
 });
 
@@ -124,7 +122,7 @@ export const planModelOutputSchema = z.object(planModelOutputShape);
 export const resolutionPlanSchema = z.object({
   ...planModelOutputShape,
   risks: nullableOptional(z.array(planRiskSchema)),
-  estimatedComplexity: planComplexitySchema,
+  estimatedComplexity: riskTierSchema,
 });
 
 export { codeIssueSchema, codeReviewSchema } from './review.schema';
@@ -137,7 +135,6 @@ export type FindingsDocument = z.infer<typeof findingsDocumentSchema>;
 export type FileStatus = z.infer<typeof fileStatusSchema>;
 export type FileEntry = z.infer<typeof fileEntrySchema>;
 export type ResolutionPlan = z.infer<typeof resolutionPlanSchema>;
-export type PlanComplexity = z.infer<typeof planComplexitySchema>;
 export type PlanRisk = z.infer<typeof planRiskSchema>;
 export type PlanModelOutput = z.infer<typeof planModelOutputSchema>;
 export type PlanStep = z.infer<typeof planStepSchema>;

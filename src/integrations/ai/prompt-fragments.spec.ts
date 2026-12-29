@@ -46,7 +46,7 @@ import { validatePlanQuality } from '../../plan';
 import type { TestInfraContext } from '../../common/types/detection.schema';
 
 describe('resolutionHistoryGuidance', () => {
-  const repeatedIssues = [{ severity: 'warning' as const, message: 'Unused import left behind', file: 'src/a.ts' }];
+  const repeatedIssues = [{ severity: 'medium' as const, message: 'Unused import left behind', file: 'src/a.ts' }];
 
   it('is empty when there is no history', () => {
     expect(resolutionHistoryGuidance(undefined, { hasSubAgentTool: true })).toBe('');
@@ -118,15 +118,15 @@ describe('buildReviewApprovalPrompt', () => {
   });
 
   it.each([
-    ['no file, no risk, no flags', { severity: 'info', message: 'm' }, '1. info (risk none): m'],
-    ['file without line', { severity: 'warning', risk: 0.5, file: 'a.ts', message: 'm' }, '1. warning (risk 0.5) a.ts: m'],
-    ['file with line', { severity: 'error', risk: 0, file: 'a.ts', line: 7, message: 'm' }, '1. error (risk 0) a.ts:7: m'],
+    ['no file, no risk, no flags', { severity: 'low', message: 'm' }, '1. low (risk none): m'],
+    ['file without line', { severity: 'medium', risk: 0.5, file: 'a.ts', message: 'm' }, '1. medium (risk 0.5) a.ts: m'],
+    ['file with line', { severity: 'high', risk: 0, file: 'a.ts', line: 7, message: 'm' }, '1. high (risk 0) a.ts:7: m'],
     [
       'every flag',
       {
-        severity: 'info', risk: 1, message: 'm', origin: 'documentation', unverified: true, evidenceDemotion: 'info',
+        severity: 'low', risk: 1, message: 'm', origin: 'documentation', unverified: true, evidenceDemotion: 'low',
       },
-      '1. info (risk 1) [documentation, unverified, evidence-demoted-to-info]: m',
+      '1. low (risk 1) [documentation, unverified, evidence-demoted-to-low]: m',
     ],
   ] as const)('formats an issue with %s', (_name, issue, expected) => {
     const prompt = buildReviewApprovalPrompt({ issues: [{ ...issue }], diff: 'd' });
@@ -152,7 +152,7 @@ describe('reviewResolutionDecisionSystemPrompt', () => {
   it.each([
     'operability (performance, maintainability, reliability), security or user experience',
     'choose resolve-all',
-    'resolve-errors-warnings is offered',
+    'resolve-high-medium is offered',
     'choose exit',
     'bug-free software is impossible',
     'add up the risk of the issues you would leave unresolved',
@@ -165,12 +165,12 @@ describe('reviewResolutionDecisionSystemPrompt', () => {
 
   it('builds a user prompt that lists the issues, every allowed choice and the diff', () => {
     const prompt = buildReviewResolutionDecisionPrompt({
-      issues: [{ severity: 'error' as const, message: 'bad', file: 'a.ts' }],
+      issues: [{ severity: 'high' as const, message: 'bad', file: 'a.ts' }],
       diff: 'DIFF-BODY',
       allowedChoices: ['resolve-all', 'exit'],
     });
 
-    expect(prompt).toContain('Issues found by the review:\n1. error (risk none) a.ts: bad\n');
+    expect(prompt).toContain('Issues found by the review:\n1. high (risk none) a.ts: bad\n');
     expect(prompt).not.toContain('undefined');
     expect(prompt).toContain('DIFF-BODY');
     expect(prompt).toContain('resolve-all, exit');
@@ -373,12 +373,12 @@ describe('buildReviewPrompt', () => {
     expect(flattened).toContain('or discards the issue');
   });
 
-  it('gives each candidate warning or error its own validating sub-agent, and info issues in a file one shared', () => {
+  it('gives each candidate high or medium issue its own validating sub-agent, and low issues in a file one shared', () => {
     const flattened = reviewSubAgentGuidance.replaceAll(/\s+/g, ' ');
-    expect(flattened).toContain('Give each candidate warning or error its own sub-agent');
+    expect(flattened).toContain('Give each candidate high or medium issue its own sub-agent');
     expect(flattened).toContain('every one is validated in an isolated context');
     expect(flattened).toContain(
-      'candidate info issues in the same file may share one sub-agent that reports each issue\'s evidence separately',
+      'candidate low issues in the same file may share one sub-agent that reports each issue\'s evidence separately',
     );
   });
 
@@ -387,9 +387,9 @@ describe('buildReviewPrompt', () => {
     const schemaLineStart = prompt.indexOf('{"summary"');
     const schemaLineEnd = prompt.indexOf('\n', schemaLineStart);
     const parsed = codeReviewSchema.parse(JSON.parse(prompt.substring(schemaLineStart, schemaLineEnd)));
-    const lowRiskWarning = parsed.issues.find(issue => issue.severity === 'warning' && (issue.risk ?? 1) < 0.2);
+    const lowRiskWarning = parsed.issues.find(issue => issue.severity === 'medium' && (issue.risk ?? 1) < 0.2);
     const lowRiskUiInfo = parsed.issues.find(
-      issue => issue.severity === 'info' && (issue.risk ?? 1) <= 0.3 && issue.message.includes('layout shift'),
+      issue => issue.severity === 'low' && (issue.risk ?? 1) <= 0.3 && issue.message.includes('layout shift'),
     );
     expect(lowRiskWarning).toBeDefined();
     expect(lowRiskUiInfo).toBeDefined();
@@ -477,15 +477,15 @@ describe('buildReviewPrompt', () => {
 describe('evidence rule constants', () => {
   it('pins EVIDENCE_REQUIREMENT_RULE', () => {
     expect(EVIDENCE_REQUIREMENT_RULE).toBe(`Evidence rule:
-     every warning or error carries at least one evidence citation (documentation findings are exempt); for
+     every high or medium issue carries at least one evidence citation (documentation findings are exempt); for
      something missing, cite the line where it would live and quote the code that lacks it; report a finding you
-     cannot cite as "info" or as "Unverified assumption: ...".`);
+     cannot cite as "low" or as "Unverified assumption: ...".`);
   });
 
   it('pins GRADUATED_EVIDENCE_RULE', () => {
-    expect(GRADUATED_EVIDENCE_RULE).toBe(`Graduated evidence rule: evidence requirements match severity tier — info
-     needs a citation, warning also needs an entryPointTrace (call chain from user-reachable entry point like a
-     route or CLI command to the issue, with file:line:quote at each step), error also needs a concreteTrigger
+    expect(GRADUATED_EVIDENCE_RULE).toBe(`Graduated evidence rule: evidence requirements match severity tier — low
+     needs a citation, medium also needs an entryPointTrace (call chain from user-reachable entry point like a
+     route or CLI command to the issue, with file:line:quote at each step), high also needs a concreteTrigger
      (specific input/state producing wrong output, with a triggerPath of file:line:quote citations tracing the code
      path; a trigger without a triggerPath does not count). Issues lacking their tier's proof are demoted one tier
      at a time, not discarded.`);
@@ -637,7 +637,7 @@ describe('reviewSubAgentGuidance', () => {
     const flattened = reviewSubAgentGuidance.replaceAll(/\s+/g, ' ');
 
     expect(flattened).toContain('Work in this order');
-    expect(flattened).toContain('one per candidate warning or error, plus one per file that has info issues');
+    expect(flattened).toContain('one per candidate high or medium issue, plus one per file that has low issues');
     expect(flattened).toContain('The tool counts investigation and validating dispatches together, so send every validator even when that total is already met');
     expect(flattened).toContain('parallel dispatches in one message');
 
@@ -864,7 +864,7 @@ describe('evidence requirement for warnings and errors', () => {
   };
 
   it('states the rule in the output schema and the sub-agent guidance', () => {
-    expect(EVIDENCE_REQUIREMENT_RULE).toContain('every warning or error carries at least one evidence citation');
+    expect(EVIDENCE_REQUIREMENT_RULE).toContain('every high or medium issue carries at least one evidence citation');
     expect(EVIDENCE_REQUIREMENT_RULE).toContain('the line where it would live');
     expect(EVIDENCE_REQUIREMENT_RULE).toContain('Unverified assumption:');
     expect(reviewOutputSchema).toContain(EVIDENCE_REQUIREMENT_RULE);
@@ -883,7 +883,7 @@ describe('evidence requirement for warnings and errors', () => {
   it('gives every warning or error in the example an evidence citation', () => {
     const parsed = schemaExample();
     const issues = codeReviewSchema.parse(parsed).issues;
-    const blocking = issues.filter(issue => issue.severity !== 'info');
+    const blocking = issues.filter(issue => issue.severity !== 'low');
 
     expect(blocking.length).toBeGreaterThan(0);
     for (const issue of blocking) expect(issue.evidence?.length).toBeGreaterThan(0);

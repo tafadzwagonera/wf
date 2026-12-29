@@ -12,7 +12,7 @@ import { CliPresenter } from '../common/presentation/cli-presenter.service';
 import { DryRunPreviewService } from '../common/preview/dry-run-preview.service';
 import { buildTicketMarkdownPreview } from '../common/preview/preview.helpers';
 import { ExecutionError, ValidationError } from '../common/utils/errors';
-import type { PlanComplexity, PlanModelOutput, PlanRisk, PlanStep } from '../common/types/ai.schema';
+import type { PlanModelOutput, PlanRisk, PlanStep } from '../common/types/ai.schema';
 import { withDedupedRepos } from '../common/utils/dedupe-repo-dirs';
 import { estimatePlanComplexity } from '../common/utils/estimate-plan-complexity';
 import { formatPlanRiskWithEvidence } from '../common/utils/plan-risk';
@@ -53,6 +53,7 @@ import * as path from 'node:path';
 import * as YAML from 'yaml';
 import { colors } from '../common/presentation/theme';
 import { PromptService } from '../common/presentation/prompt.service';
+import type { RiskTier } from '../common/types/risk.schema';
 
 interface IssuePlanOptions {
   jiraApiMode?: JiraApiMode;
@@ -78,7 +79,7 @@ type ValidatedPlanOptions = IssuePlanOptions & { action: ResolutionAction };
 
 interface RepoAwarePlan {
   steps: PlanStep[];
-  estimatedComplexity?: PlanComplexity;
+  estimatedComplexity?: RiskTier;
   risks?: PlanRisk[];
   phases?: PlanModelOutput['phases'];
   newRepositories?: string[];

@@ -4,7 +4,7 @@ import type { JiraApiMode } from '../integrations/jira/jira-api-mode-override';
 import type { PlanRisk } from '../common/types/ai.schema';
 import { formatPlanRisk } from '../common/utils/plan-risk';
 import { formatApprovalVerdict } from '../common/presentation/approval-verdict';
-import { formatIssueSeverityLabel } from '../common/utils/risk-adjusted-severity';
+import { formatIssueLabel } from '../common/utils/risk-adjusted-severity';
 import {
   buildReviewResolutionTicket, filterReviewIssues, findRepeatedIssues, createResolutionDiffDir, saveResolutionDiff,
   buildReviewResolutionChoices, toSeverityFilter, deriveRepoReviewScope, ReviewPresenter,
@@ -2167,7 +2167,7 @@ export class IssueCommand extends CommandRunner {
     let reviewArtifact = await this.runReviewForRepo(repo, context, state.onProviderSessionId, priorRecordsSource);
     while (reviewArtifact) {
       const choice = await this.presentReviewRound({ reviewArtifact, context, state, repo, round: loop.round });
-      if (choice !== 'resolve-all' && choice !== 'resolve-errors-warnings') return;
+      if (choice !== 'resolve-all' && choice !== 'resolve-high-medium') return;
       await this.resolveNextRound(
         { repo, reviewArtifact, severityFilter: toSeverityFilter(choice), reviewContext: context }, loop
       );
@@ -2719,7 +2719,7 @@ export class IssueCommand extends CommandRunner {
       const lineRef = issue.line ? ':' + issue.line : '';
       location = ' (' + issue.file + lineRef + ')';
     }
-    return '  [' + formatIssueSeverityLabel(issue) + '] ' + issue.message + location;
+    return '  ' + formatIssueLabel(issue) + issue.message + location;
   }
 
   /**
