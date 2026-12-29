@@ -45,13 +45,14 @@ yarn test:manual sea-binary-agent-sdk-requires-claude-on-path.smoke
 
 - Version tool: `yarn release` runs `commit-and-tag-version`. It bumps `package.json`, commits, and tags in one step. The commit message is `chore(release): Set version to <tag>`, and no changelog file is written (`.versionrc`).
 - Workflow: `.github/workflows/release.yml`. It runs on a pushed tag matching `v*`, or by hand with Run workflow. It has three jobs:
-  1. `build` runs once for each of `darwin-arm64`, `darwin-x64`, `linux-x64` and `linux-arm64`. It runs the tests, builds the binary, runs `yarn smoke:binary`, packs the tarball and uploads it.
+  1. `build` runs once for each of `darwin-x64`, `linux-x64` and `linux-arm64`. It runs the tests, builds the binary, runs `yarn smoke:binary`, packs the tarball and uploads it. `darwin-arm64` is disabled in CI, so you build it by hand (see "Manual darwin-arm64 Release").
   2. `verify-install` downloads each tarball on a clean machine and runs `install.sh` against it. It also runs the bad-checksum and unsupported-chip checks, and installs in a bare `ubuntu:22.04` container on Linux.
   3. `publish` runs only for a tag. It writes `SHA256SUMS` and creates the GitHub release. It is the only job allowed to write.
 
   If `build` or `verify-install` fails, nothing is published. A tag build also stops if the tag does not match the `package.json` version.
 - Scripts: `yarn build:sea`, `yarn smoke:binary`, `yarn release:local` and `yarn release:dry-run` live in `scripts/sea/`.
-- Checked so far: a manual dry run of the workflow passed on all four targets, so the `macos-15-intel` and `ubuntu-22.04-arm` runners are available to this repository. GitHub retired the `macos-14` label, so `darwin-arm64` builds on `macos-15`.
+- Checked so far: a manual dry run of the workflow passed on all four targets, so the `macos-15-intel` and `ubuntu-22.04-arm` runners are available to this repository. GitHub retired the `macos-14` label, so `darwin-arm64` builds on `macos-15` when it is enabled.
+- `darwin-arm64` in CI: disabled since 2026-12-29 because hosted Mac arm64 runners were short on capacity, and jobs were cancelled after a 15-minute queue. Both matrices in `release.yml` list three targets. See "Re-enabling darwin-arm64 in CI" to turn it back on.
 - Not yet checked: a real Agent SDK stage run through the binary, and the Gatekeeper behaviour on a downloaded binary.
 
 Version bump rules before `1.0.0`:
@@ -76,7 +77,7 @@ What this means when you run it:
 - A `wf.config.ts` file loads without installing anything in your project. The binary includes its own copy of `jiti`.
 - Agent SDK stages run through your installed Claude Code CLI. A real `claude` command must be on `PATH`. If it is missing, or it is a script and `node` is not on `PATH`, the stage stops with a message that says so.
 
-A release publishes one tarball per target, named `wf-<version>-<os>-<arch>.tar.gz`, plus `SHA256SUMS` and `install.sh`.
+A release publishes one tarball per target, named `wf-<version>-<os>-<arch>.tar.gz`, plus `SHA256SUMS` and `install.sh`. While `darwin-arm64` is disabled in CI, CI publishes three tarballs and you attach the `darwin-arm64` one by hand.
 
 ### Installing a Release Binary
 
@@ -215,8 +216,88 @@ Checklist for every published release (`rc` or `ga`):
 - `yarn test`, `yarn typecheck`, and `yarn lint` all pass.
 - `yarn smoke:binary` passes on a fresh `yarn build:sea`.
 - `yarn release:dry-run` passes locally. It covers the same checks as CI's `build` and `verify-install` jobs, minus the other three OS/arch targets and the bare `ubuntu:22.04` container check.
-- A dry run of the Release workflow is green on all four `build` and `verify-install` jobs. In GitHub, open Actions, choose Release, and click Run workflow. This builds and checks everything and publishes nothing. `publish` shows as skipped, which is correct for a manual run.
+- A dry run of the Release workflow is green on all of its `build` and `verify-install` jobs (three while `darwin-arm64` is disabled). In GitHub, open Actions, choose Release, and click Run workflow. This builds and checks everything and publishes nothing. `publish` shows as skipped, which is correct for a manual run.
 - The `dist-bundle/` line is in `.gitignore`.
+- While `darwin-arm64` is disabled in CI, follow "Manual darwin-arm64 Release" for every `rc` and `ga`.
+
+### Manual darwin-arm64 Release
+
+CI does not build `darwin-arm64` while it is disabled. Build it on an Apple Silicon Mac for every `rc` and `ga`, and attach it to the release CI publishes. Until you do, `install.sh` fails for Apple Silicon users on that tag.
+
+You need an Apple Silicon Mac and `gh` signed in as the repository owner. Check with `gh repo view tafadzwagonera/wf --json viewerPermission`, which must print `ADMIN`.
+
+Build first, push the tag second, attach right after. The gap between CI publishing and your attach is the only time `darwin-arm64` installs fail.
+
+1. Cut the version and do not push yet. Use `yarn release --prerelease rc` for a candidate or `yarn release` for GA. `HEAD` is now the release commit, and the tag exists locally.
+2. Use the same Node.js as CI. `.nvmrc` says `22`, so CI takes the newest 22.x. The `node:` line in the `build` job summary of the last tag run shows the exact version. Download that build from nodejs.org into a new folder, check its checksum, and put it first on `PATH` for this shell only:
+
+   ```bash
+   NODE_VERSION=v22.24.0
+   NODE_DIR=$(mktemp -d /tmp/node.XXXXXX)
+   curl -fsSL -o "$NODE_DIR/node-$NODE_VERSION-darwin-arm64.tar.gz" "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz"
+   curl -fsSL -o "$NODE_DIR/SHASUMS256.txt" "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt"
+   (cd "$NODE_DIR" && grep " node-$NODE_VERSION-darwin-arm64.tar.gz\$" SHASUMS256.txt | shasum -a 256 -c -)
+   mkdir "$NODE_DIR/x" && tar -xzf "$NODE_DIR/node-$NODE_VERSION-darwin-arm64.tar.gz" -C "$NODE_DIR/x" --strip-components=1
+   export PATH="$NODE_DIR/x/bin:$PATH"
+   node -v
+   ```
+
+   `node -v` must print `NODE_VERSION`. The checksum line must print `OK`.
+3. Run the same steps as CI's `build` job, from a clean tree at the release commit:
+
+   ```bash
+   yarn install --frozen-lockfile
+   yarn test:ci
+   yarn build:sea
+   yarn smoke:binary
+   ```
+
+4. Pack the tarball the way CI does, and test the installer against it. Set `VERSION` to the tag, for example `v0.1.0`:
+
+   ```bash
+   VERSION=v0.1.0
+   WORK=$(mktemp -d /tmp/wf-arm64.XXXXXX)
+   mkdir "$WORK/artifact"
+   tar -czf "$WORK/artifact/wf-$VERSION-darwin-arm64.tar.gz" -C dist-bundle wf
+   cp install.sh "$WORK/artifact/install.sh"
+   (cd "$WORK/artifact" && shasum -a 256 "wf-$VERSION-darwin-arm64.tar.gz" > SHA256SUMS)
+   ```
+
+   Then run the install and safety checks from steps 3 and 4 of "Testing a Release Binary", but skip its pack commands. Use `$WORK/artifact` as `WF_LOCAL_ARTIFACT_DIR`, the tag as `WF_VERSION`, and `darwin-arm64` as the target. Install, run and re-install. Then check that a bad checksum installs nothing, and that an unknown chip prints "unsupported architecture".
+5. Push the commit and the tag, and wait for the run. All its jobs must be green, and `publish` creates the release with three tarballs:
+
+   ```bash
+   git push --follow-tags origin master
+   ```
+
+6. Attach the tarball and add its line to `SHA256SUMS`. `publish` writes that file in alphabetical order, so sort it again:
+
+   ```bash
+   mkdir "$WORK/release"
+   gh release download "$VERSION" -R tafadzwagonera/wf -p SHA256SUMS -D "$WORK/release"
+   cat "$WORK/artifact/SHA256SUMS" >> "$WORK/release/SHA256SUMS"
+   sort -k 2 -o "$WORK/release/SHA256SUMS" "$WORK/release/SHA256SUMS"
+   gh release upload "$VERSION" "$WORK/artifact/wf-$VERSION-darwin-arm64.tar.gz" "$WORK/release/SHA256SUMS" -R tafadzwagonera/wf --clobber
+   ```
+
+7. Check the release. `SHA256SUMS` must list four tarballs. Install from a clean place and check the version. For GA use the plain command. For a candidate, name the tag as in "Release Candidate":
+
+   ```bash
+   curl -fsSL https://github.com/tafadzwagonera/wf/releases/latest/download/install.sh | WF_INSTALL_DIR="$WORK/bin" sh
+   "$WORK/bin/wf" issue:cowsay
+   ```
+
+8. Remove the temporary folders. Print each path with `echo "$NODE_DIR" "$WORK"`, then run `rm -rf` on those literal paths.
+
+This was used for `0.1.0`. That tarball was built on a Mac, not by CI, and the `darwin-arm64` install checks ran on that Mac.
+
+### Re-enabling darwin-arm64 in CI
+
+Do this when hosted Mac arm64 runners have capacity again.
+
+1. Add `- { target: darwin-arm64, runner: macos-15 }` as the first entry under `include` in both the `build` and `verify-install` matrices in `.github/workflows/release.yml`. `macos-14` is retired, so do not use it.
+2. In GitHub, open Actions, choose Release, and click Run workflow. Confirm that both `darwin-arm64` jobs get a runner and pass. A job that waits 15 minutes and is cancelled with "not acquired by Runner of type hosted" means the capacity problem is still there.
+3. Undo the edits made for the disabled state in this file: the `build` item and the `darwin-arm64 in CI` bullet under "Current Configuration", the sentence about attaching the tarball by hand under "Binary Anatomy", the last checklist bullet and the "lists four tarballs" note under "Release Candidate". Then delete "Manual darwin-arm64 Release" and this section.
 
 ### Local
 
@@ -248,7 +329,7 @@ No tag, no push, no GitHub release. Follow "Testing a Release Binary" above, sta
    All `build` and `verify-install` jobs must be green, and then `publish` runs. If any job fails, nothing is published.
 5. Open the release page, `https://github.com/tafadzwagonera/wf/releases/tag/v0.1.0-rc.1`. Check that:
    - it is marked as a pre-release;
-   - it lists four tarballs (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`), `SHA256SUMS` and `install.sh`.
+   - it lists four tarballs (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`), `SHA256SUMS` and `install.sh`. While `darwin-arm64` is disabled in CI, CI publishes only the other three, and the fourth appears after "Manual darwin-arm64 Release".
 6. Install it from a clean place. Use a second machine if you can, or a fresh shell. The short install link skips pre-releases, so name the tag:
 
    ```bash
