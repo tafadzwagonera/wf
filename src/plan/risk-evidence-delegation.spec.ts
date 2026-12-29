@@ -31,7 +31,7 @@ describe('requiredPlanDispatches', () => {
 });
 
 describe('requiredReviewDispatches', () => {
-  it('counts one per warning or error plus one per distinct file with info issues', () => {
+  it('counts one per high or medium issue plus one per distinct file with low issues', () => {
     const issues = [
       { severity: 'high', file: 'a.ts' },
       { severity: 'medium', file: 'a.ts' },

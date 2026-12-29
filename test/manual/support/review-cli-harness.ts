@@ -40,6 +40,9 @@ process.stdin.on('end', () => {
     console.log(JSON.stringify({ type: 'assistant', session_id: 'sess-' + n, message: { content: toolUses.map((input, i) => (
       { type: 'tool_use', id: 'agent-' + n + '-' + i, name: 'Agent', input }
     )) } }));
+    console.log(JSON.stringify({ type: 'user', session_id: 'sess-' + n, message: { content: toolUses.map((input, i) => (
+      { type: 'tool_result', tool_use_id: 'agent-' + n + '-' + i, content: 'done' }
+    )) } }));
   }
   if (toolFailure) {
     console.log(JSON.stringify({ type: 'user', session_id: 'sess-' + n, message: { content: [
@@ -140,7 +143,10 @@ export const readReviewPrompt = (harness: ReviewHarness, callNumber: number): st
 export const readAllowedTools = (recordedCall: string): string => {
   const lines = recordedCall.split('\n');
   const flagIndex = lines.indexOf('--allowedTools');
-  return flagIndex >= 0 ? lines[flagIndex + 1] ?? '' : '';
+  if (flagIndex < 0) return '';
+  const toolsAndLater = lines.slice(flagIndex + 1);
+  const nextFlagIndex = toolsAndLater.findIndex(line => line.startsWith('--'));
+  return (nextFlagIndex < 0 ? toolsAndLater : toolsAndLater.slice(0, nextFlagIndex)).join(',');
 };
 
 export const readRecordedArg = (recordedCall: string, flag: string): string | undefined => {

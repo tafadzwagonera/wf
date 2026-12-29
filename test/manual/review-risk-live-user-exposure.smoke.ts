@@ -83,10 +83,10 @@ function verifySchemaExample(prompt: string): void {
     return;
   }
   const issues = extractIssues(parsed);
-  assert('schema example has a low-risk warning code issue',
-    issues.some(issue => issue['severity'] === 'warning' && isLowRisk(issue, 0.2)), JSON.stringify(issues));
-  assert('schema example has a low-risk info layout-shift issue',
-    issues.some(issue => issue['severity'] === 'info' && isLowRisk(issue, 0.3)
+  assert('schema example has a low-risk medium code issue',
+    issues.some(issue => issue['severity'] === 'medium' && isLowRisk(issue, 0.2)), JSON.stringify(issues));
+  assert('schema example has a low-risk low-severity layout-shift issue',
+    issues.some(issue => issue['severity'] === 'low' && isLowRisk(issue, 0.3)
       && String(issue['message']).includes('layout shift')), JSON.stringify(issues));
 }
 

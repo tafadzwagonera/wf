@@ -25,6 +25,7 @@ import {
   listSpawnPrompts,
   runIssueInPty,
   setupResolutionHarness,
+  resolutionErrorIssue,
 } from './support/review-resolution-harness';
 import { createReporter, summarise } from './support/reporter';
 
@@ -33,19 +34,19 @@ const { counts, pass, fail } = createReporter();
 const assert = (label: string, condition: boolean, detail?: string): void =>
   (condition ? pass(label) : fail(label, detail));
 
-const errorIssue = { severity: 'high', risk: 1, message: 'greet is not friendly enough', file: 'greeter.js', line: 1 };
+const errorIssue = resolutionErrorIssue;
 const infoIssue = { severity: 'low', message: 'consider renaming the greeter helper', file: 'greeter.js', line: 3 };
 const HISTORY_MARKER = 'Resolution history';
-const ERRORS_WARNINGS_KEYS = '\u001B[B\r';
+const HIGH_MEDIUM_KEYS = '\u001B[B\r';
 
 const steps = [
   { name: 'anchor', waitFor: 'anchor repository', send: 'y\r' },
-  { name: 'discuss', waitFor: 'discuss the plan', send: 'n\r' },
+  { name: 'exitPlanMenu', waitFor: 'What would you like to do with the plan?', send: '\u001B[B\r' },
   { name: 'implementSession', waitFor: 'Select provider session', send: '\r' },
   { name: 'pull', waitFor: 'Pull latest changes', send: 'n\r' },
   { name: 'reviewSession', waitFor: 'Select provider session', send: '\r' },
-  { name: 'resolve', waitFor: 'Resolve all the issues', send: ERRORS_WARNINGS_KEYS },
-  { name: 'resolveAgain', waitFor: 'Resolve all the issues', send: ERRORS_WARNINGS_KEYS },
+  { name: 'resolve', waitFor: 'Resolve all the issues', send: HIGH_MEDIUM_KEYS },
+  { name: 'resolveAgain', waitFor: 'Resolve all the issues', send: HIGH_MEDIUM_KEYS },
 ];
 
 const setupHarness = () => setupResolutionHarness('wf-review-severity-history-', {

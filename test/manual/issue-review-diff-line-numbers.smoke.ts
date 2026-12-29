@@ -92,6 +92,8 @@ const buildReviewJson = (): string =>
     ],
     suggestions: [],
     approved: false,
+    approvalReason: 'The anchored issue needs fixing.',
+    traceProvenance: 'unavailable',
   });
 
 const buildFakeClaudeScript = (invocationLogPath: string): string => `#!/usr/bin/env node

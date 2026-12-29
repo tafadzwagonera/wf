@@ -144,7 +144,7 @@ describe('verifyReviewEvidence', () => {
       expect(unverifiedIssueIndexes).toEqual([0, 1, 2]);
     });
 
-    it('never lists info issues or documentation warnings', () => {
+    it('never lists low issues or documentation warnings', () => {
       const { unverifiedIssueIndexes } = verifyReviewEvidence(
         buildIssuesReview(
           { severity: 'low' },

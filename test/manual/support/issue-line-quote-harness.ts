@@ -25,7 +25,10 @@ const runGit = (repoDir: string, args: string[]): void => {
 };
 
 export const setupQuoteHarness = (prefix: string, issues: Record<string, unknown>[]): ReviewHarness => {
-  const review = { summary: 'Issues found', issues, suggestions: [], approved: false };
+  const review = {
+    summary: 'Issues found', issues, suggestions: [], approved: false,
+    approvalReason: 'The anchored issues need fixing.', traceProvenance: 'unavailable',
+  };
   const harness = setupReviewHarness(prefix, review);
   const servicePath = path.join(harness.repoDir, serviceFileName);
   fs.writeFileSync(servicePath, baseServiceSource, 'utf-8');

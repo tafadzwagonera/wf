@@ -10,8 +10,8 @@ export const PLAN_OUTSTANDING_SUBAGENTS_RULE_ID = 'plan-outstanding-subagents';
 const DELEGATION_INSTRUCTION = `Use the read-only ${INVESTIGATOR_AGENT_NAME} sub-agent to investigate risk evidence: one per high risk, `
   + 'one shared for medium risks, and one shared for all low risks. Include call sites, consumers and tests.';
 
-const REVIEW_DELEGATION_INSTRUCTION = `Use the read-only ${INVESTIGATOR_AGENT_NAME} sub-agent to validate candidate issues: one per warning `
-  + 'or error, and one per file that has info issues. Include callers, entry points and tests.';
+const REVIEW_DELEGATION_INSTRUCTION = `Use the read-only ${INVESTIGATOR_AGENT_NAME} sub-agent to validate candidate issues: one per high `
+  + 'or medium issue, and one per file that has low issues. Include callers, entry points and tests.';
 
 type DelegationShortfall = { ruleId: string; message: string };
 

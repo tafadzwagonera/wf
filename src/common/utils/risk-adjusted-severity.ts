@@ -35,7 +35,7 @@ const resolveBlockingSeverity = (issue: RiskAssessedIssue): RiskTier =>
  * investigator's evidence can block, so an unverified one never does. When evidence-demoted,
  * judged on the demoted severity. A missing risk is treated as certain (1).
  * @param issue Issue carrying the model-reported severity and optional risk
- * @returns True for a verified non-documentation warning or error with risk at or above the threshold
+ * @returns True for a verified non-documentation high or medium issue with risk at or above the threshold
  */
 export const isBlockingIssue = (issue: RiskAssessedIssue): boolean => {
   if (isDocumentationIssue(issue) || issue.unverified) return false;

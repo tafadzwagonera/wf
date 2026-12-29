@@ -5967,7 +5967,7 @@ describe('IssueCommand', () => {
         ]);
       });
 
-      it('ignores repeated info issues when the user resolved high and medium only', async () => {
+      it('ignores repeated low issues when the user resolved high and medium only', async () => {
         mockGitService.getDiffFromRef.mockResolvedValue('diff --git a/x b/x');
         const repeatedInfoIssue = { severity: 'low', message: 'fyi', file: 'src/b.ts' };
         const built = await buildResolutionCommand([

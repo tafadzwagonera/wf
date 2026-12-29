@@ -27,6 +27,7 @@ import {
   cleanupResolutionHarness,
   runIssueInPty,
   setupResolutionHarness,
+  resolutionErrorIssue,
 } from './support/review-resolution-harness';
 import { createReporter, summarise } from './support/reporter';
 
@@ -36,7 +37,7 @@ const assert = (label: string, condition: boolean, detail?: string): void =>
   (condition ? pass(label) : fail(label, detail));
 
 const MENU_MESSAGE = 'What would you like to do with the review?';
-const errorIssue = { severity: 'high', risk: 1, message: 'greet is not friendly enough', file: 'greeter.js', line: 1 };
+const errorIssue = resolutionErrorIssue;
 
 const confirmAnchor = { name: 'anchor', waitFor: 'anchor repository', send: 'y\r' };
 const newSession = { name: 'session', waitFor: 'Start a new session', send: '\r' };

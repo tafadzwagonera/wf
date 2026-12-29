@@ -30,6 +30,7 @@ import {
   buildReviewResponse,
   cleanupResolutionHarness,
   listSpawnPrompts,
+  resolutionErrorIssue,
   runIssueInPty,
   setupResolutionHarness,
   type ResolutionHarness,
@@ -41,12 +42,12 @@ const { counts, pass, fail } = createReporter();
 const assert = (label: string, condition: boolean, detail?: string): void =>
   (condition ? pass(label) : fail(label, detail));
 
-const repeatedIssue = { severity: 'high', risk: 1, message: 'greet is not friendly enough', file: 'greeter.js', line: 1 };
+const repeatedIssue = resolutionErrorIssue;
 const HISTORY_MARKER = 'Resolution history';
 
 const steps = [
   { name: 'anchor', waitFor: 'anchor repository', send: 'y\r' },
-  { name: 'discuss', waitFor: 'discuss the plan', send: 'n\r' },
+  { name: 'exitPlanMenu', waitFor: 'What would you like to do with the plan?', send: '\u001B[B\r' },
   { name: 'implementSession', waitFor: 'Select provider session', send: '\r' },
   { name: 'pull', waitFor: 'Pull latest changes', send: 'n\r' },
   { name: 'reviewSession', waitFor: 'Select provider session', send: '\r' },

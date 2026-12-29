@@ -14,7 +14,7 @@ describe('review resolution menu', () => {
     it.each([
       ['an error with full risk', [createMockIssue({ severity: 'high', risk: 1 })], true],
       ['a warning with full risk', [createMockIssue({ severity: 'medium', risk: 1 })], true],
-      ['only info issues', [createMockIssue()], false],
+      ['only low issues', [createMockIssue()], false],
       ['an error demoted to info by a tiny risk', [createMockIssue({ severity: 'high', risk: 0.05 })], false],
     ])('is decided by displayed severity for %s', (_label, issues, expected) => {
       expect(hasHighOrMediumIssues(issues)).toBe(expected);
@@ -22,7 +22,7 @@ describe('review resolution menu', () => {
   });
 
   describe('buildReviewResolutionChoices', () => {
-    it('offers resolve all, discuss and exit when only info issues exist', () => {
+    it('offers resolve all, discuss and exit when only low issues exist', () => {
       expect(buildReviewResolutionChoices([createMockIssue()])).toEqual([
         { name: 'Resolve all the issues', value: 'resolve-all' },
         { name: 'Discuss the review', value: 'discuss' },

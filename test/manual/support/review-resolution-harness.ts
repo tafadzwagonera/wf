@@ -11,7 +11,7 @@ export const distMainPath = path.join(projectRoot, 'dist', 'main.js');
 export const REPO_NAME = 'repo';
 export const CUSTOM_SOURCE_FILE = 'spec.md';
 
-export type ScenarioResponse = { text: string; editFile?: string };
+export type ScenarioResponse = { text: string; editFile?: string; investigatorDispatches?: number };
 export type ScenarioRole = 'review' | 'plan' | 'implement';
 export type Scenario = Record<ScenarioRole, ScenarioResponse[]>;
 
@@ -63,6 +63,21 @@ if (response.editFile) {
   emit({
     type: 'assistant',
     message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: path.resolve(response.editFile) } }] },
+  });
+}
+const dispatchIds = Array.from({ length: response.investigatorDispatches ?? 0 }, (_, i) => 'agent-' + n + '-' + i);
+if (dispatchIds.length) {
+  emit({
+    type: 'assistant',
+    session_id: sessionId,
+    message: { content: dispatchIds.map(id => ({
+      type: 'tool_use', id, name: 'Agent', input: { subagent_type: 'wf-investigator', description: 'Validate issue', prompt: 'Cite file:line evidence.' },
+    })) },
+  });
+  emit({
+    type: 'user',
+    session_id: sessionId,
+    message: { content: dispatchIds.map(id => ({ type: 'tool_result', tool_use_id: id, content: 'done' })) },
   });
 }
 emit({ type: 'result', subtype: 'success', is_error: false, result: response.text, session_id: sessionId, num_turns: 1 });
@@ -142,7 +157,14 @@ export const setupResolutionHarness = (
   return harness;
 };
 
+const requiredInvestigatorDispatches = (issues: Record<string, unknown>[]): number => {
+  const highOrMedium = issues.filter(issue => issue.severity !== 'low').length;
+  const lowIssueFiles = new Set(issues.filter(issue => issue.severity === 'low').map(issue => issue.file));
+  return highOrMedium + lowIssueFiles.size;
+};
+
 export const buildReviewResponse = (issues: Record<string, unknown>[]): ScenarioResponse => ({
+  investigatorDispatches: requiredInvestigatorDispatches(issues),
   text: JSON.stringify({
     summary: 'Smoke review', issues, suggestions: [], approved: issues.length === 0, traceProvenance: 'unavailable',
     ...(issues.length === 0 ? {} : { approvalReason: 'Issues need resolving' }),
@@ -185,8 +207,15 @@ export const listSpawnPrompts = (harness: ResolutionHarness): SpawnPrompt[] => f
 export const LOADED_SKILL_TEXT = 'already loaded';
 export const LOADED_SKILL_REMINDER = 'Follow the loaded skill';
 
+const greeterCitation = { file: 'greeter.js', line: 1, quote: "exports.greet = () => 'hello there';" };
+
 export const resolutionErrorIssue = {
-  severity: 'high', risk: 1, message: 'greet is not friendly enough', file: 'greeter.js', line: 1,
+  severity: 'high', risk: 1, message: 'greet is not friendly enough', ...greeterCitation,
+  evidence: [{ ...greeterCitation, note: 'the greeting is curt' }],
+  entryPointTrace: { entryPoint: 'greet()', steps: [greeterCitation] },
+  concreteTrigger: {
+    input: 'greet()', expectedOutput: 'a friendly greeting', actualOutput: 'hello there', triggerPath: [greeterCitation],
+  },
 };
 
 export type SkillSections = { plan: string; implement: string };

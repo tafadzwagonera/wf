@@ -102,6 +102,7 @@ const buildReview = (): string => JSON.stringify({
   suggestions: [],
   approved: false,
   approvalReason: 'The shared role access is broader than the service under review.',
+  traceProvenance: 'unavailable',
 });
 
 const buildClaudeScript = (paths: Paths): string => [
