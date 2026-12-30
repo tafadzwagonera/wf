@@ -694,7 +694,7 @@ describe('GitService', () => {
   });
 
   describe('createCommitGit configuration', () => {
-    it('constructs simple-git with a 90s block timeout for commits', async () => {
+    it('constructs simple-git without a timeout for commits so slow hooks can finish', async () => {
       const { simpleGit: simpleGitMock } = jest.requireMock('simple-git');
       mockCwdGitInstance.status.mockResolvedValue({ staged: ['src/a.ts'], files: [] });
       mockCwdGitInstance.commit.mockResolvedValue({ commit: 'abc123' });
@@ -702,7 +702,7 @@ describe('GitService', () => {
       await service.commit({ message: 'feat: Add thing', cwd: '/repo' });
 
       expect(simpleGitMock).toHaveBeenCalledWith(
-        expect.objectContaining({ timeout: { block: 90_000 } })
+        expect.not.objectContaining({ timeout: expect.anything() })
       );
     });
 

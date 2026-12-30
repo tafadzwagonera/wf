@@ -21,8 +21,6 @@ export type { BranchInfo, CommitOptions, CommitInfo, CreateBranchOptions } from 
 const createGit = (cwd?: string): SimpleGit =>
   simpleGit({ baseDir: cwd });
 
-const COMMIT_HOOK_BLOCK_TIMEOUT_MS = 90_000;
-
 const UNBORN_HEAD = 'unborn';
 
 const UNKNOWN_HEAD_PATTERN = /unknown revision|bad revision|ambiguous argument/i;
@@ -38,8 +36,9 @@ const stripGuardedAmbientGitEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
   Object.fromEntries(Object.entries(env).filter(([key]) => !guardedAmbientGitEnvKeys.has(key.toLowerCase().trim())));
 
 /**
- * Create a SimpleGit instance for `cwd` with a block timeout and non-interactive
- * environment so git hooks run without prompting or hanging.
+ * Create a SimpleGit instance for `cwd` with no inactivity timeout, so slow
+ * pre-commit hooks can finish, and a non-interactive environment so git hooks
+ * never prompt.
  *
  * @param cwd - Repository working directory
  * @returns A SimpleGit instance with hook-friendly environment variables
@@ -47,7 +46,6 @@ const stripGuardedAmbientGitEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
 const createCommitGit = (cwd: string): SimpleGit =>
   simpleGit({
     baseDir: cwd,
-    timeout: { block: COMMIT_HOOK_BLOCK_TIMEOUT_MS },
     unsafe: { allowUnsafeEditor: true },
     allowEnvironment: ['GIT_TERMINAL_PROMPT', 'GIT_EDITOR'],
   }).env({ ...stripGuardedAmbientGitEnv(process.env), GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true' });
