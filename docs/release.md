@@ -263,6 +263,8 @@ Build first, push the tag second, attach right after. The gap between CI publish
    (cd "$WORK/artifact" && shasum -a 256 "wf-$VERSION-darwin-arm64.tar.gz" > SHA256SUMS)
    ```
 
+   `mktemp -d` swaps each trailing `X` in the template for a random character, so each run gets its own empty folder under `/tmp` (for example `/tmp/wf-arm64.k3Fj9a`), which is why step 8 needs the printed path before it runs `rm -rf`.
+
    Then run the install and safety checks from steps 3 and 4 of "Testing a Release Binary", but skip its pack commands. Use `$WORK/artifact` as `WF_LOCAL_ARTIFACT_DIR`, the tag as `WF_VERSION`, and `darwin-arm64` as the target. Install, run and re-install. Then check that a bad checksum installs nothing, and that an unknown chip prints "unsupported architecture".
 5. Push the commit and the tag, and wait for the run. All its jobs must be green, and `publish` creates the release with three tarballs:
 
