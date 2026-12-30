@@ -442,7 +442,7 @@ export class IssueCommand extends CommandRunner {
   @Option({
     flags: '--from <stage>',
     description:
-      'Start from stage (fetch|plan|implement|review|commit) — defaults to `plan` when `--custom-plan` is provided, `implement` when a plan token is provided, or the saved session stage when `--session-id` is used',
+      'Start from stage (fetch|plan|implement|review|commit) — defaults to `fetch` when `--ticket-key` is provided, `plan` when `--custom-plan` is provided, `implement` when a plan token is provided, or the saved session stage when `--session-id` is used',
   })
   parseFrom(val: string): string {
     return val;
@@ -715,14 +715,16 @@ export class IssueCommand extends CommandRunner {
     }
   }
 
+  private defaultFromStage(planToken: string | undefined, options: IssueOptions): string | undefined {
+    if (planToken && isPlanToken(planToken)) return 'implement';
+    if (options.customPlan) return 'plan';
+    if (options.ticketKey) return 'fetch';
+    return undefined;
+  }
+
   private resolveFromStage(planToken: string | undefined, options?: IssueOptions): IssueOptions {
-    let resolved = options ?? {} as IssueOptions;
-    if (planToken && isPlanToken(planToken) && !resolved.from) {
-      resolved = { ...resolved, from: 'implement' };
-    }
-    if (resolved.customPlan && !resolved.from) {
-      resolved = { ...resolved, from: 'plan' };
-    }
+    const given = options ?? {} as IssueOptions;
+    const resolved = given.from ? given : { ...given, from: this.defaultFromStage(planToken, given) };
     if (!resolved.from) {
       throw new ValidationError(
         '--from option is required\n'

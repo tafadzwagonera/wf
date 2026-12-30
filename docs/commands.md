@@ -446,8 +446,8 @@ wf issue:pr PROJ-2971 --dry-run
 Orchestrate the full issue workflow in a single command. Runs any contiguous range of stages: `fetch → plan → implement → review → commit`. `--session-id` resumes saved workflow metadata and rejects a redundant positional plan token.
 
 ```bash
-# Full workflow from scratch
-wf issue -k PROJ-2971 --from fetch --action fix
+# Full workflow from scratch (--from defaults to fetch with -k)
+wf issue -k PROJ-2971 --action fix
 
 # Resume from plan and run through review
 wf issue -k PROJ-2971 --from plan --to review --action fix
@@ -498,7 +498,7 @@ In an interactive terminal the commit stage shows the generated commit message a
 
 | Flag                        | Description                                                                                                                                        | Default            |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| `--from <stage>`            | Start stage: `fetch \| plan \| implement \| review \| commit` — defaults to `plan` when `--custom-plan` is provided, `implement` when a plan token is provided, or the saved session stage when `--session-id` is used | —                  |
+| `--from <stage>`            | Start stage: `fetch \| plan \| implement \| review \| commit` — defaults to `fetch` when `--ticket-key` is provided, `plan` when `--custom-plan` is provided, `implement` when a plan token is provided, or the saved session stage when `--session-id` is used | —                  |
 | `--to <stage>`              | Stop at stage (inclusive). A run that ends before commit still commits for low/medium complexity plans                                             | `commit`           |
 | `--action <action>`         | Resolution action: `feature \| fix \| investigate` — required when `plan` stage runs, optional when resuming from a canonical hashed plan artifact; also scopes the diff-grounded commit description generated during the `review` stage | —                  |
 | `--auto-pilot`              | Answer plan chat (exit), the "Pull latest changes on <branch>?" prompt on the stay-on-branch path (`--no-branch` or choosing to stay; no) and implement/review session prompts (new session) automatically; the review-resolution menu is answered by the approval model (`stages.review.approval`) when configured, else the `stages.review` model, and auto-pilot exits after `autopilot.maxResolutionRounds` resolution rounds; in multi-repo runs, any review-stage error stops the whole run instead of becoming a per-repo warning, so later repos are skipped; the `autopilot` block in `wf.config` changes these answers only when the flag is set. The create-branch path still pulls the source branch, and in a terminal the "Branch workflow:" select and the dirty-tree stash prompt still appear | —                  |

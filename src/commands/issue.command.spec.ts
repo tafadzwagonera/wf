@@ -533,18 +533,23 @@ describe('IssueCommand', () => {
     consoleErrorSpy.mockRestore();
   });
 
-  it('requires --from when only a ticket key is provided', async () => {
+  it('defaults --from to fetch when a ticket key is provided', async () => {
     const command = await buildCommand();
     const exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => {}) as any);
     const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-    await command.run([], { ticketKey: 'PROJ-1000', action: 'fix' } as any);
+    await command.run([], { ticketKey: 'PROJ-1000', action: 'fix', to: 'plan' } as any);
 
-    expect(exitSpy).toHaveBeenCalledWith(1);
-    expect(consoleErrorSpy.mock.calls.map(call => call.join(' ')).join('\n')).toContain('--from option is required');
+    const errorOutput = consoleErrorSpy.mock.calls.map(call => call.join(' ')).join('\n');
+    expect(errorOutput).not.toContain('--from option is required');
+
+    const logOutput = consoleLogSpy.mock.calls.map(call => call.join(' ')).join('\n');
+    expect(logOutput).toContain('Stages: fetch → plan');
 
     exitSpy.mockRestore();
     consoleErrorSpy.mockRestore();
+    consoleLogSpy.mockRestore();
   });
 
   it('defaults --from to implement when a plan token is provided', async () => {

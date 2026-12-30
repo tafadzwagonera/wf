@@ -8,8 +8,8 @@ export const COMMAND_DOCS = {
     summary: 'Complete workflow: fetch, plan, implement, review, and commit.',
     examples: [
       {
-        comment: 'Run full workflow from fetch',
-        command: 'wf issue -k PROJ-2971 --from fetch --action fix',
+        comment: 'Run full workflow from fetch (--from defaults to fetch with -k)',
+        command: 'wf issue -k PROJ-2971 --action fix',
       },
       {
         comment: 'Resume from implement stage',

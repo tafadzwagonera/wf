@@ -749,7 +749,7 @@
       },
       {
         "flags": "--from <stage>",
-        "description": "Start from stage (fetch|plan|implement|review|commit) — defaults to `plan` when `--custom-plan` is provided, `implement` when a plan token is provided, or the saved session stage when `--session-id` is used"
+        "description": "Start from stage (fetch|plan|implement|review|commit) — defaults to `fetch` when `--ticket-key` is provided, `plan` when `--custom-plan` is provided, `implement` when a plan token is provided, or the saved session stage when `--session-id` is used"
       },
       {
         "flags": "--jira-api-mode <legacy|scoped>",
@@ -806,8 +806,8 @@
     ],
     "examples": [
       {
-        "comment": "Run full workflow from fetch",
-        "command": "wf issue -k PROJ-2971 --from fetch --action fix"
+        "comment": "Run full workflow from fetch (--from defaults to fetch with -k)",
+        "command": "wf issue -k PROJ-2971 --action fix"
       },
       {
         "comment": "Resume from implement stage",
