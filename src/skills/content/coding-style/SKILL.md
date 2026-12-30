@@ -9,7 +9,7 @@ description: >-
 
 **Category:** Convention skill.
 
-Write code that reads like the surrounding code, except for comments, which follow the Documentation section. These are the team's opinions on the points where a model's defaults differ; treat them as the standard, not a checklist. Where the surrounding code disagrees with this guidance, follow the guidance and mention the gap, so the reader can decide whether to bring the rest of the file in line.
+Write code that reads like the surrounding code, except for comments, which follow the Documentation section. These are the team's opinions on the points where a model's defaults differ; treat them as the standard, not a checklist. When you add or change a line in a function, method or constant, bring its names, constants and control flow in line with this guidance, so one file does not mix two styles. Keep exported names, signatures and behavior unchanged. If no test covers the old behavior, write one and run it on the unchanged code, and see it pass, before your first edit to the source file. Put it in its own spec so a failing bug test cannot hide it. Make the fix and run the tests to green. Refactor only then, in a separate edit, and run the tests again, so a failure points to the fix or to the refactor, never to both. When a safe test is costly, or the name is exported, leave the code and mention the gap in your reply. When reviewing, flag gaps and do not rewrite. Where untouched code disagrees with this guidance, leave it and mention the gap, so the reader can decide whether to bring the rest of the file in line.
 
 ## Arrays, objects, and operators
 Goal: pick the construct that states the intent.
@@ -27,7 +27,7 @@ Goal: pick the construct that states the intent.
 - Write a string whose value spans several lines as one template literal, not `+` concatenation, so the source reads as the text prints. Indentation inside the literal becomes part of the string, so keep continuation lines flush left.
 - Use `Number.parseInt`, `Number.parseFloat`, `Number.isNaN`, `Number.isFinite` over the globals: the intent is numeric and nothing coerces silently. Always pass the radix to `Number.parseInt`.
 - `x ??= y`, not `x = x ?? y`.
-- `x += 1` and `x -= 1`, not `x++` or `x--`, so every change to a value reads as one assignment. Apply this to new or changed lines and leave untouched code alone.
+- `x += 1` and `x -= 1`, not `x++` or `x--`, so every change to a value reads as one assignment. Apply this to every touched function or method.
 
 ## Control flow
 Goal: a reader follows the happy path top to bottom without tracking nested branches.

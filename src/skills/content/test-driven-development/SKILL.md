@@ -22,9 +22,9 @@ Objections do not change this. Simple code still breaks, and the test takes seco
 
 **GREEN** — Write the smallest implementation that makes the test pass. Run again to confirm.
 
-**REFACTOR** — Clean up names and duplication while tests stay green. Add no behavior.
+**REFACTOR** — After a green run, in its own edit, clean up names and duplication while tests stay green, and, when the `coding-style` skill is loaded, bring every touched function, method and constant in line with it. Add no behavior.
 
-Stop and reassess when a test passes immediately with no implementation, when you cannot explain why a test failed, or when you are building a case for skipping the test just this once.
+Stop and reassess when a test passes immediately with no implementation, unless it is a characterization test (a test that pins existing behavior before a refactor), when you cannot explain why a test failed, or when you are building a case for skipping the test just this once.
 
 ### Good tests
 
